@@ -547,4 +547,9 @@ vector formatting for supported printf conversions. The image SDK
 display-name adapter uses the shared `fileparts` semantics.
 `coverage/verify_focus_presentation.py` also runs the original Focus
 Stack empty-state presenter. Full Focus Stack packaging currently
-reaches the unlinked `colorbar` call in its renderer.
+reaches the unlinked `parula` palette in its renderer.
+
+The target supports a scaled image with explicit color limits and a
+numeric colormap, plus a side colorbar with a label. The shared
+`coverage/verify_scaled_image.py` fixture checks color bins, image
+orientation, hidden axes decorations, and colorbar removal.

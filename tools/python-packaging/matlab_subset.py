@@ -285,6 +285,16 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
 
 
 @dataclass
+class GraphicsColorbar:
+    label: dict = field(default_factory=lambda: {"String": ""})
+
+    def __getitem__(self, key):
+        if key != "Label":
+            raise Unsupported(f"Unlinked colorbar property: {key}")
+        return self.label
+
+
+@dataclass
 class GraphicsAxis:
     title: str = ""
     x_label: str = ""
@@ -302,6 +312,10 @@ class GraphicsAxis:
     equal_data_units: bool = False
     tight: bool = False
     raster: np.ndarray | None = None
+    indexed_raster: tuple | None = None
+    colormap: np.ndarray | None = None
+    colorbar: GraphicsColorbar | None = None
+    axes_visible: bool = True
     reverse_y: bool = False
     boxed: bool = True
 
@@ -476,13 +490,59 @@ def graphics_image(axis, value):
     if np.ndim(value) != 3:
         raise Unsupported("image currently links truecolor RGB arrays")
     raster = image_pixels(value)
+    prepare_raster(axis, raster.shape[:2])
+    axis.raster = raster
+
+
+def prepare_raster(axis, shape):
     if axis.held:
         raise Unsupported("Held image layers are not linked")
     graphics_clear(axis)
-    axis.raster = raster
+    height, width = shape
     axis.reverse_y = True
     axis.boxed = True
-    axis.x_bounds, axis.y_bounds = (0.5, raster.shape[1] + 0.5), (0.5, raster.shape[0] + 0.5)
+    axis.x_bounds, axis.y_bounds = (0.5, width + 0.5), (0.5, height + 0.5)
+
+
+def graphics_scaled_image(axis, value, limits):
+    axis = graphics_axis(axis)
+    data = np.asarray(value)
+    limits = np.asarray(limits)
+    if data.ndim != 2 or not data.size or data.dtype.kind not in "iuf" or not np.isfinite(data).all():
+        raise Unsupported("imagesc currently links nonempty finite real matrices")
+    if limits.shape != (2,) or limits.dtype.kind not in "iuf" or not np.isfinite(limits).all() or limits[0] >= limits[1]:
+        raise NumericalError("Color limits must be finite and increasing.")
+    prepare_raster(axis, data.shape)
+    axis.indexed_raster = (data.copy(), tuple(map(float, limits)))
+
+
+def graphics_colormap(axis, colors):
+    data = np.asarray(colors)
+    if (data.ndim != 2 or not len(data) or data.shape[1] != 3 or data.dtype.kind not in "iuf"
+            or not np.all((data >= 0) & (data <= 1))):
+        raise NumericalError("Expected a nonempty colormap of RGB values in [0, 1].")
+    graphics_axis(axis).colormap = data.copy()
+
+
+def graphics_colorbar(axis, mode=None):
+    axis = graphics_axis(axis)
+    if mode == "off":
+        axis.colorbar = None
+        return None
+    if mode is not None:
+        raise Unsupported("Only the default colorbar and colorbar off are linked")
+    if axis.colorbar is None:
+        axis.colorbar = GraphicsColorbar()
+    return axis.colorbar
+
+
+def scaled_raster(axis):
+    if axis.indexed_raster is None or axis.colormap is None:
+        raise Unsupported("Scaled images require an explicit numeric colormap")
+    data, limits = axis.indexed_raster
+    fraction = np.clip((data - limits[0]) / (limits[1] - limits[0]), 0, 1)
+    index = np.minimum((fraction * len(axis.colormap)).astype(np.intp), len(axis.colormap) - 1)
+    return image_pixels(axis.colormap[index])
 
 
 def graphics_box(axis, mode):
@@ -692,6 +752,7 @@ def graphics_clear(axis):
     axis.annotations.clear()
     axis.guides.clear()
     axis.raster = None
+    axis.indexed_raster = None
 
 
 def graphics_clear_axes(axis, *pairs):
@@ -776,10 +837,13 @@ def graphics_fit_axes(axis, *args):
 
 def graphics_axis_mode(axis, mode):
     axes = graphics_axis(axis)
-    if mode == "image" and axes.raster is not None:
+    has_raster = axes.raster is not None or axes.indexed_raster is not None
+    if mode in ("off", "on"):
+        axes.axes_visible = mode == "on"
+    elif mode == "image" and has_raster:
         axes.equal_data_units = True
         axes.tight = False
-    elif mode == "tight" and axes.raster is None:
+    elif mode == "tight" and not has_raster:
         axes.tight = True
         axes.x_bounds = axes.y_bounds = None
     else:
@@ -1028,7 +1092,7 @@ def join_text_vector(value, delimiter=" "):
 def clone(value):
     if isinstance(value, GraphicsHandles):
         return GraphicsHandles(value)
-    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsChildren, TextFileId)):
+    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsChildren, GraphicsColorbar, TextFileId)):
         return value
     return deepcopy(value)
 

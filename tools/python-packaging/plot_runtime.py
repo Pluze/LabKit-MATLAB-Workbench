@@ -5,7 +5,7 @@ from math import isfinite, log10
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPatch, LineAppearance, graphics_tight_bounds, padded_plot_bounds, qt_image
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPatch, LineAppearance, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -69,6 +69,8 @@ class PlotSpec:
     raster: G.QImage | None = None
     reverse_y: bool = False
     boxed: bool = True
+    axes_visible: bool = True
+    colorbar: tuple | None = None
 
     def bars(self, line):
         for bar in line.bars:
@@ -103,7 +105,8 @@ class PlotView:
                          y + (bottom - y) * factor, y + (top - y) * factor)
 
     def plot_area(self, rect):
-        area = C.QRectF(rect).adjusted(48, 30, -18, -37)
+        right_margin = 76 if self.spec.colorbar else 18
+        area = C.QRectF(rect).adjusted(48, 30, -right_margin, -37)
         if self.spec.equal_data_units and area.width() > 0 and area.height() > 0:
             left, right, bottom, top = self.viewport
             x_span, y_span = right - left, top - bottom
@@ -118,17 +121,20 @@ class PlotView:
         if area.width() <= 0 or area.height() <= 0:
             return
         painter.drawText(16, 20, self.spec.title)
-        painter.drawText(area.left(), area.bottom() + 17, self.spec.x_label)
-        painter.save()
-        painter.translate(15, area.bottom())
-        painter.rotate(-90)
-        painter.drawText(0, 0, self.spec.y_label)
-        painter.restore()
-        if self.spec.boxed:
-            painter.drawRect(area)
+        if self.spec.axes_visible:
+            painter.drawText(area.left(), area.bottom() + 17, self.spec.x_label)
+            painter.save()
+            painter.translate(15, area.bottom())
+            painter.rotate(-90)
+            painter.drawText(0, 0, self.spec.y_label)
+            painter.restore()
+            if self.spec.boxed:
+                painter.drawRect(area)
+        if self.spec.colorbar:
+            self.paint_colorbar(painter, area)
         painter.save()
         painter.setClipRect(area.adjusted(-1, -1, 1, 1))
-        if self.spec.grid:
+        if self.spec.grid and self.spec.axes_visible:
             painter.setPen(G.QColor("#b9c0c8"))
             for index in range(1, 5):
                 x = area.left() + area.width() * index / 5
@@ -268,6 +274,36 @@ class PlotView:
         painter.restore()
 
 
+    def paint_colorbar(self, painter, area):
+        ramp, limits, label = self.spec.colorbar
+        bounds = C.QRectF(area.right() + 10, area.top(), 12, area.height())
+        painter.drawImage(bounds, ramp)
+        painter.drawRect(bounds)
+        for fraction in (0, 0.5, 1):
+            value = limits[1] + fraction * (limits[0] - limits[1])
+            y = bounds.top() + fraction * bounds.height()
+            painter.drawText(C.QPointF(bounds.right() + 5, y + 4), f"{value:g}")
+        painter.save()
+        painter.translate(bounds.right() + 52, bounds.bottom())
+        painter.rotate(-90)
+        painter.drawText(C.QRectF(0, -12, bounds.height(), 16), C.Qt.AlignmentFlag.AlignCenter, label)
+        painter.restore()
+
+
+def raster_spec(axis):
+    raster = scaled_raster(axis) if axis.indexed_raster is not None else axis.raster
+    colorbar = None
+    if axis.colorbar is not None:
+        if axis.indexed_raster is None or axis.colormap is None:
+            raise Unsupported("A linked colorbar requires a scaled image and an explicit colormap")
+        label = axis.colorbar.label["String"]
+        if not isinstance(label, str):
+            raise Unsupported("Colorbar label must be scalar text")
+        ramp = qt_image(image_pixels(axis.colormap[::-1, None, :]))
+        colorbar = (ramp, axis.indexed_raster[1], label)
+    return qt_image(raster) if raster is not None else None, colorbar
+
+
 def fit(spec):
     points = [point for line in spec.lines for segment in spec.segments(line) for point in segment]
     points.extend(point for line in spec.lines for bar in spec.bars(line) for point in bar)
@@ -336,14 +372,16 @@ def renderer_for_callback(callback, node, palette=None):
         for axis in staging.values():
             if axis.tight:
                 axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
-        specs = {name: PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
+        specs = {}
+        for name, axis in staging.items():
+            raster, colorbar = raster_spec(axis)
+            specs[name] = PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
                                tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
                                                        appearance=line.appearance) for line in axis.vectors),
                                axis.line_width, axis.legend, x_domain=axis.x_bounds, y_domain=axis.y_bounds,
                                annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
                                guides=tuple(axis.guides), paint_order=paint_order(axis),
-                               raster=qt_image(axis.raster) if axis.raster is not None else None,
-                               reverse_y=axis.reverse_y, boxed=axis.boxed)
-                 for name, axis in staging.items()}
+                               raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
+                               axes_visible=axis.axes_visible, colorbar=colorbar)
         return prepare_axes(axes, specs, revision)
     return prepare
