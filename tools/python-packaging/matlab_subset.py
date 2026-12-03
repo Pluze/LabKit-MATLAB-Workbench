@@ -904,6 +904,32 @@ def string_array(value):
     raise Unsupported(f"Unsupported string conversion: {type(value).__name__}")
 
 
+def newline():
+    return "\n"
+
+
+def join_strings(value, delimiter=" ", dimension=None):
+    if not isinstance(delimiter, str):
+        raise Unsupported("join requires a scalar text delimiter")
+    if isinstance(value, Text):
+        values = np.asarray(value).reshape(1, 1)
+    elif isinstance(value, np.ndarray) and value.ndim in (1, 2) and value.dtype.kind == "U":
+        values = np.atleast_2d(value)
+    else:
+        raise Unsupported("join currently links string scalars and matrices")
+    if dimension is None:
+        axis = 0 if values.shape[1] == 1 and values.shape[0] != 1 else 1
+    else:
+        axis = reduction_axis(values, dimension)
+    lines = np.moveaxis(values, axis, -1)
+    if lines.shape[0] and not lines.shape[1]:
+        raise Unsupported("join over an empty dimension would produce missing strings")
+    joined = np.asarray([delimiter.join(line) for line in lines], dtype=str)
+    if joined.size == 1:
+        return Text(joined[0])
+    return np.expand_dims(joined, axis)
+
+
 def clone(value):
     if isinstance(value, GraphicsHandles):
         return GraphicsHandles(value)

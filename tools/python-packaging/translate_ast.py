@@ -28,6 +28,7 @@ BUILTINS = {
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "sprintf": "_m_runtime.sprintf",
+    "join": "_m_runtime.join_strings", "newline": "_m_runtime.newline",
     "jsonencode": "_m_runtime.json_encode",
     "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_np.diff",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
@@ -328,8 +329,8 @@ class Emitter:
                 if self.lambda_captures is not None:
                     self.lambda_captures.add(name)
                 return name
-            if name == "pwd":
-                return "_m_runtime.pwd()"
+            if name in ("newline", "pwd"):
+                return f"_m_runtime.{name}()"
             if name in constants:
                 return constants[name]
             fail(node, "semantic", f"unresolved variable {name}")
