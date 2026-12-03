@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 from importlib.metadata import distribution
 import json
+import os
 from pathlib import Path
 import shutil
 import stat
@@ -16,7 +17,40 @@ deps = ("numpy", "PySide6-Essentials", "shiboken6")
 shared = {"workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.py",
           "matlab_subset.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py"}
 chrono_runtime = {"chrono.py", "dta_link.py"}
+
+
+def app_sources(repository, commands, private_roots):
+    """Resolve MATLAB Launcher commands without invoking an App."""
+    roots = [repository / "apps", repository / "private_apps" / "apps"]
+    for private_root in private_roots:
+        roots.append(private_root if private_root.name == "apps" else private_root / "apps")
+    candidates = {command: set() for command in commands}
+    for app_root in dict.fromkeys(path.resolve() for path in roots):
+        for path, directories, filenames in os.walk(app_root):
+            directories[:] = sorted(name for name in directories
+                                    if name != "private" and not name.startswith((".", "+", "@")))
+            directory = Path(path)
+            for filename in filenames:
+                if not filename.endswith(".m") or filename[:-2] not in candidates:
+                    continue
+                entry = directory / filename
+                if entry.is_file() and entry.resolve().parent == directory:
+                    candidates[entry.stem].add(directory)
+    selected = []
+    for command, matches in candidates.items():
+        if not matches:
+            raise ValueError(f"No App entry point for {command}")
+        if len(matches) != 1:
+            raise ValueError(f"Multiple App entry points for {command}; select an explicit --app-root")
+        selected.append(next(iter(matches)))
+    return selected
+
+
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--app", action="append", default=[], metavar="COMMAND",
+                    help="select a MATLAB Launcher App command")
+parser.add_argument("--private-root", type=Path, action="append", default=[],
+                    help="add a trusted private app checkout or its apps folder for command selection")
 parser.add_argument("--app-root", type=Path, action="append", default=[],
                     help="derive the declaration directly from one trusted App source folder")
 parser.add_argument("--declared", nargs=2, action="append", default=[],
@@ -25,8 +59,19 @@ parser.add_argument("--with-runtime", action="store_true",
                     help="include host-matched Python and dependencies (macOS or Linux ARM64)")
 parser.add_argument("--output-dir", type=Path, default=root / "artifacts" / "python-packaging" / "bundles")
 args = parser.parse_args()
-if not args.declared and not args.app_root:
-    parser.error("Select one or more declarations")
+if not args.declared and not args.app_root and not args.app:
+    parser.error("Select one or more Apps via --app, --app-root or --declared")
+if args.private_root and not args.app:
+    parser.error("--private-root requires --app")
+if args.app:
+    configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
+                        if path]
+    try:
+        discovered = app_sources(root, args.app, [*args.private_root, *configured_roots])
+    except ValueError as error:
+        parser.error(str(error))
+    args.app_root = list(dict.fromkeys(path.resolve() for path in [*args.app_root, *discovered]))
+
 source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
             "dependencies": {name: distribution(name).version for name in deps},

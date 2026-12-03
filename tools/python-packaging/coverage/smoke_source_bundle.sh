@@ -10,6 +10,7 @@ if [ "$#" -eq 0 ]; then
     echo "Building Chrono Overlay, CIC, CSC and VT Resistance from source"
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
         "${workflow_roots[@]}" --output-dir "$stage/build"
+    UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$coverage/verify_app_selection.py"
     archive="$stage/build/LabKit-Python-$workflow_slug-experiment.zip"
 else
     archive=$1

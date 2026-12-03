@@ -16,6 +16,23 @@ without invoking MATLAB or supplying an exported plan:
 uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --app-root apps/electrochem/chrono_overlay
 ```
 
+Use repeatable `--app COMMAND` options to select the same entrypoint names
+used by the MATLAB Launcher. For example:
+
+```sh
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --app labkit_CIC_app --app labkit_CSC_app
+```
+
+Command selection searches the public `apps/` tree and configured private App
+roots under `private_apps/apps/`, `LABKIT_PRIVATE_APP_ROOTS`, or repeatable
+`--private-root` options. Specify the App checkout or its `apps/` folder for
+a private root. Use `--app-root` to select a specific owning folder when a
+command is ambiguous. Selection discovers source entrypoints and does not
+guarantee that every selected App is supported by the compiler.
+
+The Launcher currently owns MATLAB source packaging. Python execution
+is initiated by this CLI under the Base MATLAB external-process boundary.
+
 The source-only path supports the declaration and node subset covered by
 Chrono Overlay and CSC. Use `--app-root apps/electrochem/csc` for CSC. It evaluates App-owned source and normalizes the supported
 SDK constructors, then uses the same linker and packager as the
