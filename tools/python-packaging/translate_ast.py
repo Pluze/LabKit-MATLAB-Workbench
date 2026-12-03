@@ -591,6 +591,7 @@ class Emitter:
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility")
         plot_helpers = {
+            "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
             "imagesc": ("graphics_scaled_image", 3, 0, ()),
             "colormap": ("graphics_colormap", 2, 0, ()),
             "colorbar": ("graphics_colorbar", 1, 1, ()),

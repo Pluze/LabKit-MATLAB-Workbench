@@ -5,7 +5,7 @@ from contextlib import ExitStack
 import csv
 import json
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import chain
 from math import isfinite
@@ -539,7 +539,7 @@ class LineAppearance:
     marker_edge: tuple | None = None
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(eq=False)
 class GraphicsLine:
     x: list
     y: list
@@ -710,30 +710,69 @@ def graphics_plot(axis, x, y, *options):
         raise NumericalError("Expected scalar line tag text")
     color = graphics_rgb(settings.get("Color", color))
     marker_size = settings.get("MarkerSize", 6)
-    if any(not isinstance(value, Real) or not np.isfinite(value) or value <= 0
-           for value in (width, marker_size)):
-        raise NumericalError("LineWidth and MarkerSize must be finite positive numbers")
+    width, marker_size = graphics_line_sizes(width, marker_size)
     face = graphics_rgb(settings.get("MarkerFaceColor"))
     edge = graphics_rgb(settings.get("MarkerEdgeColor"))
     visibility = settings.get("HandleVisibility", "on")
     if not isinstance(visibility, str) or visibility not in ("on", "off"):
         raise Unsupported("Plot HandleVisibility requires on or off")
+    x_values, y_values = graphics_line_vectors(x, y)
+    if not axis.held:
+        graphics_clear(axis)
+    axis.line_width = width
+    appearance = LineAppearance(style, marker, marker_size, face, edge)
+    line = GraphicsLine(x_values, y_values, color, width, str(tag), axis,
+                        appearance, visibility == "on")
+    axis.vectors.append(line)
+    axis.paint_order.append(line)
+    return line
+
+
+def graphics_line_sizes(width, marker_size):
+    if any(not isinstance(value, Real) or not np.isfinite(value) or value <= 0
+           for value in (width, marker_size)):
+        raise NumericalError("LineWidth and MarkerSize must be finite positive numbers")
+    return float(width), float(marker_size)
+
+
+def graphics_line_vectors(x, y):
     values = [np.asarray(item) for item in (x, y)]
     if any(item.dtype.kind not in "iuf" or item.ndim > 2
            or (item.ndim == 2 and item.size and 1 not in item.shape) for item in values):
         raise NumericalError("Plot requires real vectors")
     if values[0].size != values[1].size:
         raise NumericalError("Plot vectors must have the same length")
-    if not axis.held:
-        graphics_clear(axis)
-    axis.line_width = float(width)
-    x_values, y_values = (item.flatten(order="F").tolist() for item in values)
-    appearance = LineAppearance(style, marker, float(marker_size), face, edge)
-    line = GraphicsLine(x_values, y_values, color, float(width), str(tag), axis,
-                        appearance, visibility == "on")
-    axis.vectors.append(line)
-    axis.paint_order.append(line)
-    return line
+    return tuple(item.flatten(order="F").tolist() for item in values)
+
+
+def graphics_set_lines(handles, *pairs):
+    if isinstance(handles, GraphicsLine):
+        handles = (handles,)
+    elif not isinstance(handles, GraphicsHandles):
+        raise Unsupported("set requires staged line handles")
+    names = pairs[::2]
+    allowed = {"xdata", "ydata", "linewidth", "marker", "markersize", "color"}
+    if len(pairs) % 2 or any(not isinstance(name, str) or name.lower() not in allowed for name in names):
+        raise Unsupported("Unlinked line property for set")
+    options = dict(zip((name.lower() for name in names), pairs[1::2], strict=True))
+    if not all(isinstance(line, GraphicsLine) and is_graphics(line) for line in handles):
+        raise NumericalError("set requires valid line handles")
+    updates = []
+    update_data = "xdata" in options or "ydata" in options
+    for line in handles:
+        width, marker_size = graphics_line_sizes(options.get("linewidth", line.width),
+                                                 options.get("markersize", line.appearance.marker_size))
+        marker = options.get("marker", line.appearance.marker or "none")
+        if not isinstance(marker, str) or marker not in {"none", "o", "s"}:
+            raise Unsupported("Unlinked line marker")
+        x, y = line.x, line.y
+        if update_data:
+            x, y = graphics_line_vectors(options.get("xdata", x), options.get("ydata", y))
+        color = graphics_rgb(options["color"]) if "color" in options else line.color
+        appearance = replace(line.appearance, marker="" if marker == "none" else marker, marker_size=marker_size)
+        updates.append((line, x, y, width, color, appearance))
+    for line, x, y, width, color, appearance in updates:
+        line.x, line.y, line.width, line.color, line.appearance = x, y, width, color, appearance
 
 
 def graphics_rgb(value):
@@ -772,7 +811,9 @@ def jet(count):
     return np.clip(np.minimum(steps, 3 * ramp - steps) / ramp, 0, 1)
 
 
-def graphics_objects(rows, columns):
+def graphics_objects(rows, columns=None):
+    if rows == 0 and columns in (None, 0):
+        return GraphicsHandles()
     if rows != 1 or not isinstance(columns, Real) or int(columns) != columns or columns < 0:
         raise Unsupported("Only row graphics placeholder arrays are linked")
     return GraphicsHandles([None] * int(columns))

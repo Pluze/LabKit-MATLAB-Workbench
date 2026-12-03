@@ -14,8 +14,12 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "hold(ax,'on');\n"
         "plot(ax,.5,.5,'o',MarkerFaceColor=[1 0 0],MarkerEdgeColor='k',"
         " MarkerSize=6,HandleVisibility='off');\n"
-        "plot(ax,[0 1],[.25 .25],'--','Color',[0 0 1]);\n"
-        "plot(ax,[0 1],[.75 .75],'k-');\n"
+        "dashed = plot(ax,[0 1],[.25 .25],'--','Color',[0 0 1]);\n"
+        "black = plot(ax,[0 1],[.75 .75],'k-');\n"
+        "set(dashed,XData=[0 .8],YData=[.3 .3],Color=[0 1 0],Marker='none');\n"
+        "handles = gobjects(1,2);\n"
+        "handles(1) = dashed; handles(2) = black;\n"
+        "set(handles,'LineWidth',2,'MarkerSize',4);\n"
         "end\n",
         encoding="utf-8",
     )
@@ -30,6 +34,8 @@ assert marker.appearance.marker_size == 6
 assert marker.appearance.marker_face == (1, 0, 0) and marker.appearance.marker_edge == (0, 0, 0)
 assert dashed.appearance.style == "--" and black.color == (0, 0, 0)
 assert graphics_find(axis, "Type", "line") == [black, dashed]
+assert dashed.x == [0, .8] and dashed.y == [.3, .3] and dashed.color == (0, 1, 0)
+assert all(line.width == 2 and line.appearance.marker_size == 4 for line in (dashed, black))
 
 application = W.QApplication([])
 lines = tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
