@@ -8,6 +8,7 @@ from translate_ast import Emitter, TranslationError
 
 
 LINKS = {
+    "labkit.image.displayName": ("_m_sdk.image_display_name", 1),
     "labkit.image.im2double": ("_m_sdk.image_to_double", 1),
     "labkit.image.ensureRgb": ("_m_sdk.ensure_rgb", 1),
     "labkit.image.rgb2gray": ("_m_sdk.rgb_to_gray", 1),

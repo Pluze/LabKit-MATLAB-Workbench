@@ -4,7 +4,7 @@ from numbers import Real
 import numpy as np
 
 from dta_tables import detect_type, get_curve_xy
-from matlab_subset import NumericalError, StructVector, is_float
+from matlab_subset import NumericalError, StructVector, Text, file_parts, is_float, string_array
 
 
 def invalid(message):
@@ -134,3 +134,13 @@ def rgb_to_gray(image):
     elif data.dtype.kind == "f":
         gray = gray.astype(data.dtype)
     return np.repeat(gray[:, None], 3, axis=1) if data.ndim == 2 else gray
+
+
+def image_display_name(path):
+    value = string_array(path)
+    if isinstance(value, np.ndarray):
+        if value.size != 1:
+            raise NumericalError("displayName expects one path value.", identifier="labkit:image:InvalidPath")
+        value = Text(value.item())
+    _, stem, extension = file_parts(value)
+    return Text(stem + extension or value.strip())

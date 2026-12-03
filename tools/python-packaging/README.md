@@ -541,3 +541,10 @@ operations. The compiler also supports rectangular cell literals for
 table data and scalar-delimiter `strjoin` for string vectors and cells of
 character rows. `coverage/verify_snapshot_include.py` exercises valid
 composition, duplicates, invalid fragments and hidden Qt presentation.
+
+The compiler links scalar `compose` formatting and one-conversion
+vector formatting for supported printf conversions. The image SDK
+display-name adapter uses the shared `fileparts` semantics.
+`coverage/verify_focus_presentation.py` also runs the original Focus
+Stack empty-state presenter. Full Focus Stack packaging currently
+reaches the unlinked `colorbar` call in its renderer.

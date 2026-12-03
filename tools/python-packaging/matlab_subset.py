@@ -2270,6 +2270,40 @@ def sprintf(template, *values):
     return template % values
 
 
+def compose(template, *values):
+    if not isinstance(template, str):
+        raise Unsupported("compose currently requires a scalar format")
+    token = re.compile(r"%%|%[-+0 #]*[0-9]*(?:[.][0-9]+)?[difeEgGs]")
+    conversions = [match.group()[-1] for match in token.finditer(template) if match.group() != "%%"]
+    if "%" in token.sub("", template) or len(conversions) != len(values):
+        raise Unsupported("compose requires one supported format conversion per argument")
+    escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
+    if re.search(r"\\(?![nrt\\])", template):
+        raise Unsupported("compose format contains an unsupported escape")
+    format_text = re.sub(r"\\([nrt\\])", lambda match: escapes[match[1]], template)
+
+    def format_row(items):
+        for kind, value in zip(conversions, items, strict=True):
+            if kind == "s":
+                if not isinstance(value, str):
+                    raise Unsupported("compose %s requires scalar text")
+            elif not isinstance(value, Real) or kind in ("d", "i") and (
+                    not np.isfinite(value) or int(value) != value):
+                raise Unsupported("compose requires a real scalar or an integer for an integer conversion")
+        return sprintf(format_text, *items)
+
+    if len(values) == 1 and isinstance(values[0], np.ndarray):
+        array = values[0]
+        if array.ndim > 2 or array.ndim == 2 and 1 not in array.shape and array.size:
+            raise Unsupported("compose currently links one vector of format arguments")
+        formatted = [format_row((item,)) for item in array.ravel(order="F")]
+        if isinstance(template, Text):
+            return np.asarray(formatted, dtype=str).reshape(array.shape, order="F")
+        return Cell(formatted, shape=matlab_shape(array))
+    formatted = format_row(values)
+    return Text(formatted) if isinstance(template, Text) else Cell([formatted])
+
+
 def scalar_list_offset(value, key):
     if not isinstance(key, Real) or int(key) != key or not 1 <= key <= len(value):
         raise Unsupported("Expected one in-range scalar index")
