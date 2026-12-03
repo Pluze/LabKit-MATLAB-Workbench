@@ -1881,9 +1881,9 @@ def argument(value):
             item is None or isinstance(item, str) for item in array.flat)
         if array.ndim == 0 and array.dtype.kind in "bifu":
             return array[()]
-        real_tensor = array.ndim == 3 and array.dtype.kind in "bifu"
+        real_tensor = array.ndim >= 3 and array.dtype.kind in "bifu"
         if not real_tensor and (array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text)):
-            raise Unsupported("Expected a real array up to three dimensions or a text vector or matrix")
+            raise Unsupported("Expected a real array or a text vector or matrix")
         return array.copy()
     if value is MISSING or isinstance(value, (Real, str, np.bool_)):
         return value
@@ -2305,13 +2305,15 @@ def numel(value):
     return np.size(value)
 
 
-def end_index(value, axis=None):
+def end_index(value, axis=None, rank=None):
     if axis is None:
         return numel(value)
     if isinstance(value, Cell):
         return value.shape[axis - 1]
     if isinstance(value, StructVector):
         return matlab_shape(value)[axis - 1] if axis in (1, 2) else 1
+    if rank is not None and axis == rank and rank >= 3:
+        return prod(matlab_shape(value)[axis - 1:])
     return size(value, axis)
 
 
@@ -2462,7 +2464,7 @@ def index(value, key):
             return StructVector(selected, fields=value.fields,
                                 column=value.column or isinstance(key, slice) and key == slice(None))
         return GraphicsHandles(selected, column=value.column or isinstance(key, slice) and key == slice(None))
-    if isinstance(value, np.ndarray) and value.ndim in (2, 3):
+    if isinstance(value, np.ndarray) and value.ndim >= 2:
         selected = index(flatten(value), flatten(key) if np.ndim(key) else key)
         if isinstance(selected, np.ndarray):
             indices = np.asarray(key)
@@ -2571,7 +2573,7 @@ def assign_index(value, key, replacement):
                 updated[scalar_list_offset(value, key)] = clone(replacement)
             return updated
         raise Unsupported("Unlinked cell or struct array assignment")
-    if isinstance(value, np.ndarray) and value.ndim in (2, 3):
+    if isinstance(value, np.ndarray) and value.ndim >= 2:
         if isinstance(replacement, np.ndarray) and replacement.size == 0 and 1 not in value.shape:
             if isinstance(key, np.ndarray) and key.dtype.kind == "b" and not np.any(key):
                 return value.copy()
@@ -2580,7 +2582,7 @@ def assign_index(value, key, replacement):
         updated = assign_index(flatten(value), flatten(key) if np.ndim(key) else key, replacement)
         if updated.size == value.size:
             return updated.reshape(value.shape, order="F")
-        if value.ndim == 3 or 1 not in value.shape:
+        if value.ndim > 2 or 1 not in value.shape:
             raise Unsupported("Linear growth requires a vector")
         if value.shape == (1, 1) and updated.size == 0:
             return updated.reshape(1, 0)
@@ -2738,8 +2740,8 @@ def zeros(rows, columns=None, *options):
         columns = rows
     if len(options) == 1 and isinstance(options[0], str) and options[0] in NUMERIC_DTYPES:
         return np.zeros(ones(rows, columns).shape, dtype=NUMERIC_DTYPES[options[0]])
-    if options and not isinstance(rows, np.ndarray) and len(options) == 1 and isinstance(options[0], Real):
-        return np.zeros(ones(rows, columns, *options).shape)
+    if options and not isinstance(rows, np.ndarray) and all(isinstance(n, Real) for n in options):
+        return np.zeros(array_dimensions((rows, columns, *options)))
 
     if isinstance(rows, np.ndarray):
         if options or columns is not None:
@@ -2755,16 +2757,20 @@ def zeros(rows, columns=None, *options):
     return np.zeros(int(columns) if rows == 1 and columns else (int(rows), int(columns)))
 
 
-def ones(*dimensions):
+def array_dimensions(dimensions):
     if len(dimensions) == 1:
         shape = dimensions[0]
         dimensions = tuple(shape.flat) if isinstance(shape, np.ndarray) else (shape, shape)
-    if len(dimensions) not in (2, 3) or any(
+    if len(dimensions) < 2 or any(
             not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0 for n in dimensions):
-        raise Unsupported("ones requires two or three nonnegative integer dimensions")
-    if len(dimensions) == 3 and dimensions[-1] == 1:
-        dimensions = dimensions[:2]
-    return np.ones(tuple(map(int, dimensions)))
+        raise Unsupported("Array dimensions must be nonnegative integers")
+    while len(dimensions) > 2 and dimensions[-1] == 1:
+        dimensions = dimensions[:-1]
+    return tuple(map(int, dimensions))
+
+
+def ones(*dimensions):
+    return np.ones(array_dimensions(dimensions))
 
 
 def for_columns(value):
@@ -3529,34 +3535,41 @@ def tensor_indices(shape, *keys):
     return np.ix_(*positions)
 
 
-def index3(value, row, column, page):
+def tensor_view(value, count):
+    if not isinstance(value, np.ndarray) or value.dtype.kind not in "bifu":
+        raise Unsupported("Tensor indexing requires a real numeric or logical array")
+    shape = matlab_shape(value)
+    if len(shape) < count:
+        shape = (*shape, *((1,) * (count - len(shape))))
+    else:
+        shape = (*shape[:count - 1], prod(shape[count - 1:]))
+    return value.reshape(shape, order="F")
+
+
+def index_tensor(value, *indices):
     if isinstance(value, AnonymousFunction):
-        return invoke_anonymous(value, row, column, page)
+        return invoke_anonymous(value, *indices)
     if isinstance(value, NestedFunction):
-        return invoke_nested(value, 1, row, column, page)
-    if not isinstance(value, np.ndarray) or value.ndim not in (2, 3):
-        raise Unsupported("Three indices require a rectangular matrix or tensor")
-    data = value[:, :, None] if value.ndim == 2 else value
-    result = data[tensor_indices(data.shape, row, column, page)]
-    return result[:, :, 0] if result.shape[2] == 1 else result
+        return invoke_nested(value, 1, *indices)
+    tensor = tensor_view(value, len(indices))
+    result = tensor[tensor_indices(tensor.shape, *indices)]
+    return result.reshape(matlab_shape(result))
 
 
-def assign_index3(value, row, column, page, replacement):
-    if not isinstance(value, np.ndarray) or value.ndim not in (2, 3) or value.dtype.kind not in "bifu":
-        raise Unsupported("Three-index assignment requires an existing real numeric or logical matrix or tensor")
-    tensor = value[:, :, None] if value.ndim == 2 else value
-    keys = tensor_indices(tensor.shape, row, column, page)
+def assign_tensor(value, replacement, *indices):
+    tensor = tensor_view(value, len(indices))
+    keys = tensor_indices(tensor.shape, *indices)
     shape = tuple(key.size for key in keys)
     data = np.asarray(replacement)
     if value.dtype.kind in "biu" and data.dtype != value.dtype:
-        raise Unsupported("Three-index assignment into integer or logical tensors requires matching classes")
+        raise Unsupported("Assignment into integer or logical tensors requires matching classes")
     selected_shape = tuple(extent for extent in shape if extent != 1)
     replacement_shape = tuple(extent for extent in data.shape if extent != 1)
     if data.size != 1 and replacement_shape != selected_shape:
         raise NumericalError("The indexed tensor and replacement must have matching nonsingleton dimensions.")
     updated = tensor.copy()
     updated[keys] = data.reshape(shape, order="F") if data.size != 1 else data.item()
-    return updated[:, :, 0] if value.ndim == 2 else updated
+    return updated.reshape(value.shape, order="F")
 
 
 def assign_index2(value, row, column, replacement):

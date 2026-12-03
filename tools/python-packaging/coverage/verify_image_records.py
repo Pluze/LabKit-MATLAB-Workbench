@@ -66,7 +66,19 @@ validateattributes(value, {'numeric'}, {'scalar', 'finite', 'nonnegative', '<=',
 validateattributes(window, {'numeric'}, {'scalar', 'finite', 'positive'});
 end
 """, encoding="utf-8")
-    code, _ = link(["imagePathProbe", "validateImageOption", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
+    (folder / "tensorProbe.m").write_text(
+        """function [plane, folded, linear, changed] = tensorProbe()
+stack = zeros(2, 3, 1, 2);
+stack(:, :, :, 1) = [1 3 5; 2 4 6];
+stack(:, :, :, 2) = [7 9 11; 8 10 12];
+plane = stack(:, :, :, end);
+folded = stack(:, :, end);
+linear = stack([2 9 12]);
+stack(1, 2, 1, 2) = -9;
+changed = stack(1, 2, 1, 2);
+end
+""", encoding="utf-8")
+    code, _ = link(["tensorProbe", "imagePathProbe", "validateImageOption", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
                    [folder, root / "apps/image_measurement/image_match"])
     scope = {}
     exec(code, scope)
@@ -88,6 +100,11 @@ end
             assert error.identifier == f"MATLAB:{identifier}"
         else:
             raise AssertionError(f"Expected validation failure {identifier}")
+    plane, folded, linear, changed = scope["ENTRIES"]["tensorProbe"]()
+    np.testing.assert_array_equal(plane, [[7, 9, 11], [8, 10, 12]])
+    np.testing.assert_array_equal(folded, plane)
+    np.testing.assert_array_equal(linear, [2, 9, 12])
+    assert changed.item() == -9
     probe = scope["ENTRIES"]["readProbe"]
     paths = np.array([[str(folder / "alpha.png")], [str(folder / "gray.png")]])
     records, stages = probe(paths, False, True)

@@ -421,11 +421,14 @@ class Emitter:
         return lines or [pad + "pass"]
 
     def assignment(self, target, right):
-        if isinstance(target, a.Reference) and 1 <= len(target.l_args) <= 3:
+        if isinstance(target, a.Reference) and target.l_args:
             left = self.expression(target.n_ident)
             keys = self.subscripts(left, target.l_args)
-            dimension = "" if len(target.l_args) == 1 else len(target.l_args)
-            return f"{left} = _m_runtime.assign_index{dimension}({left}, {keys}, {right})"
+            count = len(target.l_args)
+            if count >= 3:
+                return f"{left} = _m_runtime.assign_tensor({left}, {right}, {keys})"
+            operation = "assign_index" if count == 1 else "assign_index2"
+            return f"{left} = _m_runtime.{operation}({left}, {keys}, {right})"
         if isinstance(target, a.Cell_Reference) and len(target.l_args) in (1, 2):
             left = self.expression(target.n_ident)
             keys = self.subscripts(left, target.l_args)
@@ -470,8 +473,8 @@ class Emitter:
             name = ident(node)
             constants = {"true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "realmin": "_m_runtime.realmin", "pi": "_m_np.pi", "namelengthmax": "_m_runtime.name_length_max"}
             if name == "end" and self.index_target is not None:
-                target, axis = self.index_target
-                return f"_m_runtime.end_index({target}, {axis})"
+                target, axis, rank = self.index_target
+                return f"_m_runtime.end_index({target}, {axis}, {rank})"
             if name in self.locals:
                 if self.lambda_captures is not None:
                     self.lambda_captures.add(name)
@@ -605,7 +608,7 @@ class Emitter:
         try:
             keys = []
             for axis, arg in enumerate(arguments, 1):
-                self.index_target = (target, axis if len(arguments) > 1 else None)
+                self.index_target = (target, axis if len(arguments) > 1 else None, len(arguments))
                 keys.append("slice(None)" if isinstance(arg, a.Reshape) else self.expression(arg))
             return ", ".join(keys)
         finally:
@@ -726,15 +729,14 @@ class Emitter:
                 args = [self.expression(callee), repr(outputs)]
                 args.extend(self.expression(arg) for arg in node.l_args)
                 return f"_m_runtime.invoke_handle({', '.join(args)})"
-            if outputs != 1 or not 1 <= len(node.l_args) <= 3:
-                fail(node, "semantic", f"unsupported subscript for local {name}")
             target = self.expression(callee)
             if len(node.l_args) == 1:
                 if isinstance(node.l_args[0], a.Reshape):
                     self.features.add("Reshape")
                     return f"_m_runtime.linear_column({target})"
                 return f"_m_runtime.index({target}, {self.subscripts(target, node.l_args)})"
-            return f"_m_runtime.index{len(node.l_args)}({target}, {self.subscripts(target, node.l_args)})"
+            operation = "index2" if len(node.l_args) == 2 else "index_tensor"
+            return f"_m_runtime.{operation}({target}, {self.subscripts(target, node.l_args)})"
         if (name in ("true", "false") and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
             if outputs != 1 or len(node.l_args) > 2:
