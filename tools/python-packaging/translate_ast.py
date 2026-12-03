@@ -1,4 +1,5 @@
 """Closed-subset MATLAB AST emitter. Targets are selected by the caller."""
+from collections import Counter
 import keyword
 from pathlib import Path
 import sys
@@ -13,7 +14,9 @@ BUILTINS = {
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun",
     "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
-    "fileparts": "_m_runtime.file_parts",
+    "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
+    "fclose": "_m_runtime.close_text_file", "fprintf": "_m_runtime.write_formatted",
+    "strrep": "_m_runtime.replace_text",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
@@ -84,10 +87,13 @@ def snapshot_expression(node, locals_with_snapshot):
 class Variables(a.AST_Visitor):
     def __init__(self):
         self.names = set()
+        self.mentions = Counter()
         self.matrix_targets = set()
         self.assigned_expressions = []
 
     def visit(self, node, parent, relation):
+        if isinstance(node, a.Identifier) and str(node) != "~":
+            self.mentions[ident(node)] += 1
         if (isinstance(parent, a.Simple_Assignment_Statement) and relation == "LHS"
                 and isinstance(node, a.Reference) and len(node.l_args) == 2
                 and isinstance(node.n_ident, a.Identifier)):
@@ -125,6 +131,8 @@ class Emitter:
         node.n_body.visit(node, found, "body")
         self.locals = {name for name in inputs if name is not None} | set(outputs) | found.names
         self.matrix_targets = found.matrix_targets
+        self.cleanup_slots = {name for name, count in found.mentions.items()
+                              if count == 1 and name not in inputs and name not in outputs}
         self.snapshots = set()
         for _ in found.assigned_expressions:
             self.snapshots.update(name for name, value in found.assigned_expressions
@@ -132,6 +140,7 @@ class Emitter:
         self.output = ", ".join(outputs) or "None"
         self.switch_count = 0
         self.catch_count = 0
+        self.scoped_cleanup = False
         variadic = bool(inputs and inputs[-1] == "varargin")
         fixed = inputs[:-1] if variadic else inputs
         body = [f"def {generated_name or name}(*_m_args, _m_nargout={len(outputs)}):",
@@ -175,7 +184,11 @@ class Emitter:
                     body.extend((f"    if {var} is _m_runtime.MISSING:",
                                  f"        {var} = {self.expression(constraint.n_default_value)}"))
                 body.append(f"    {var} = _m_runtime.validate_argument({var}, {cls!r}, {shape!r}, {validators!r})")
-        return "\n".join(body + self.statements(node.n_body, 1) + [f"    return {self.output}"])
+        statements = self.statements(node.n_body, 1) + [f"    return {self.output}"]
+        if self.scoped_cleanup:
+            statements = ["    with _m_runtime.ExitStack() as _m_cleanup:",
+                          *("    " + line for line in statements)]
+        return "\n".join(body + statements)
 
     def statements(self, body, depth):
         lines = []
@@ -184,6 +197,18 @@ class Emitter:
             self.features.add(type(node).__name__)
             if isinstance(node, a.Simple_Assignment_Statement):
                 target = node.n_lhs
+                if (isinstance(node.n_rhs, a.Reference) and str(node.n_rhs.n_ident) == "onCleanup"
+                        and "onCleanup" not in self.locals and "onCleanup" not in self.targets
+                        and "onCleanup" not in self.links
+                        and (self.resolve is None or self.resolve("onCleanup", None) is None)):
+                    args = node.n_rhs.l_args
+                    if (depth != 1 or not isinstance(target, a.Identifier)
+                            or ident(target) not in self.cleanup_slots or len(args) != 1
+                            or not isinstance(args[0], a.Lambda_Function) or args[0].l_parameters):
+                        fail(node, "semantic", "onCleanup requires an unused function-local cleanup variable")
+                    self.scoped_cleanup = True
+                    lines.append(f"{pad}_m_runtime.register_cleanup(_m_cleanup, {self.expression(args[0])})")
+                    continue
                 right = self.expression(node.n_rhs)
                 if (isinstance(target, a.Identifier) and ident(target) in self.matrix_targets
                         and isinstance(node.n_rhs, a.Reference) and str(node.n_rhs.n_ident) == "NaN"

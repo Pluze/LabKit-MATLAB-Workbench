@@ -1,6 +1,7 @@
 """Runtime for the experimental real scalar/1-D MATLAB subset."""
 from copy import deepcopy
 from contextvars import ContextVar
+from contextlib import ExitStack
 import csv
 import json
 import os
@@ -748,7 +749,7 @@ def string_array(value):
 def clone(value):
     if isinstance(value, GraphicsHandles):
         return GraphicsHandles(value)
-    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsChildren)):
+    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsChildren, TextFileId)):
         return value
     return deepcopy(value)
 
@@ -1106,9 +1107,10 @@ def colon(first, last, stride=1):
 
 
 def zeros(rows, columns):
-    if rows != 1 or int(columns) != columns or columns < 0:
-        raise Unsupported("Only row vector zeros are linked")
-    return np.zeros(int(columns))
+    if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
+           for n in (rows, columns)):
+        raise Unsupported("zeros requires two nonnegative integer dimensions")
+    return np.zeros(int(columns) if rows == 1 else (int(rows), int(columns)))
 
 
 def for_columns(value):
@@ -1614,6 +1616,84 @@ def strtrim(value):
     if not isinstance(value, str):
         raise Unsupported("Expected scalar text for strtrim")
     return value.strip()
+
+
+class TextFileId(int):
+    def __new__(cls, stream):
+        result = super().__new__(cls, stream.fileno())
+        result.stream = stream
+        return result
+
+
+def open_text_file(path, mode):
+    if not isinstance(path, str) or mode not in ("w", "wt"):
+        raise Unsupported("Only write-mode scalar text files are linked")
+    try:
+        return TextFileId(open(path, "w", encoding="utf-8", newline=""))
+    except OSError:
+        return -1
+
+
+def close_text_file(identifier):
+    if not isinstance(identifier, TextFileId):
+        raise NumericalError("Invalid file identifier")
+    try:
+        identifier.stream.close()
+    except OSError:
+        return -1
+    return 0
+
+
+def register_cleanup(stack, action):
+    if not isinstance(action, AnonymousFunction) or action.arity != 0:
+        raise Unsupported("Cleanup requires a zero-input anonymous callback")
+    stack.callback(action.function)
+
+
+def write_formatted(identifier, template, *values):
+    if not isinstance(identifier, TextFileId) or identifier.stream.closed:
+        raise NumericalError("Invalid file identifier")
+    if not isinstance(template, str):
+        raise Unsupported("Formatted file output requires scalar text format")
+    escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
+    template = re.sub(r"\\([nrt\\])", lambda match: escapes[match[1]], template)
+    parts = []
+    end = used = 0
+    try:
+        for match in re.finditer(r"%(?:%|[-+ #0]*\d*(?:\.\d+)?[diufegFEGs])", template):
+            literal = template[end:match.start()]
+            if "%" in literal:
+                raise Unsupported("Unsupported file format conversion")
+            parts.append(literal)
+            end = match.end()
+            spec = match.group()
+            if spec == "%%":
+                parts.append("%")
+                continue
+            if used == len(values):
+                raise Unsupported("Formatted writing requires one scalar per conversion")
+            value = values[used]
+            used += 1
+            rendered = spec % value
+            if spec[-1] in "fegFEG" and isinstance(value, Real) and not np.isfinite(value):
+                rendered = re.sub(r"nan|inf", lambda token: "NaN" if token.group().lower() == "nan" else "Inf",
+                                  rendered, flags=re.IGNORECASE)
+            parts.append(rendered)
+        if "%" in template[end:] or used != len(values):
+            raise Unsupported("Unsupported file format or extra values")
+        formatted = "".join(parts) + template[end:]
+        identifier.stream.write(formatted)
+    except Unsupported:
+        raise
+    except (OSError, TypeError, ValueError) as error:
+        raise NumericalError(str(error)) from error
+    return len(formatted.encode("utf-8"))
+
+
+def replace_text(value, old, new):
+    if not all(isinstance(item, str) for item in (value, old, new)) or not old:
+        raise Unsupported("strrep requires scalar text with a nonempty pattern")
+    return type(value)(value.replace(old, new))
 
 
 def sprintf(template, *values):
