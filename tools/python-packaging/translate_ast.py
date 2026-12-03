@@ -10,7 +10,7 @@ from ast_probe import parse
 BUILTINS = {
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
-    "allchild": "_m_runtime.graphics_children", "lines": "_m_runtime.graphics_lines",
+    "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun",
     "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
     "fileparts": "_m_runtime.file_parts",
@@ -529,12 +529,11 @@ class Emitter:
             if name in graphics and (len(args) == 2 or plain_label):
                 function, attribute = graphics[name]
                 return f"_m_runtime.{function}({args[0]}, {attribute!r}, {args[1]})"
-            if name == "plot" and len(args) in (3, 5, 7):
+            if name == "plot" and len(args) in (3, 5, 7, 9):
                 return f"_m_runtime.graphics_plot({', '.join(args)})"
             if name == "cla" and len(args) == 1:
                 return f"_m_runtime.graphics_clear({args[0]})"
-            if (name == "delete" and len(args) == 1 and isinstance(node.l_args[0], a.Reference)
-                    and str(node.l_args[0].n_ident) == "allchild"):
+            if name == "delete" and len(args) == 1:
                 return f"_m_runtime.graphics_delete({args[0]})"
             if name == "legend" and len(args) in (2, 6):
                 return f"_m_runtime.graphics_legend({', '.join(args)})"

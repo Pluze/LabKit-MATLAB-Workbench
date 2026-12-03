@@ -264,11 +264,14 @@ class AxesAnnotation:
     vertical: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class GraphicsLine:
     x: list
     y: list
     color: tuple | None
+    width: float = 1.25
+    tag: str = ""
+    owner: GraphicsAxis | None = None
 
     def __getitem__(self, name):
         if name not in ("XData", "YData"):
@@ -294,11 +297,14 @@ def graphics_axis(axis):
 def graphics_plot(axis, x, y, *options):
     axis = graphics_axis(axis)
     names = options[::2]
-    if (len(options) % 2 or any(name not in ("LineWidth", "Color") for name in names)
+    if (len(options) % 2 or any(name not in ("LineWidth", "Color", "Tag") for name in names)
             or len(set(names)) != len(names)):
-        raise Unsupported("Only plot LineWidth and RGB Color options are linked")
+        raise Unsupported("Only plot LineWidth, RGB Color, and Tag options are linked")
     settings = dict(zip(names, options[1::2], strict=True))
     width = settings.get("LineWidth", 1.25)
+    tag = settings.get("Tag", "")
+    if not isinstance(tag, str):
+        raise NumericalError("Expected scalar line tag text")
     color = settings.get("Color")
     if color is not None:
         color = np.asarray(color)
@@ -315,11 +321,9 @@ def graphics_plot(axis, x, y, *options):
         raise NumericalError("Plot vectors must have the same length")
     if not axis.held:
         graphics_clear(axis)
-    elif axis.vectors and axis.line_width != width:
-        raise Unsupported("Mixed line widths on one axes are not linked")
     axis.line_width = float(width)
     x_values, y_values = (item.flatten(order="F").tolist() for item in values)
-    line = GraphicsLine(x_values, y_values, color)
+    line = GraphicsLine(x_values, y_values, color, float(width), str(tag), axis)
     axis.vectors.append(line)
     return line
 
@@ -344,18 +348,35 @@ def graphics_objects(rows, columns):
 
 def is_graphics(handles):
     if isinstance(handles, GraphicsHandles):
-        return np.asarray([isinstance(handle, GraphicsLine) for handle in handles], dtype=bool)
-    return isinstance(handles, (GraphicsAxis, GraphicsLine))
+        return np.asarray([is_graphics(handle) for handle in handles], dtype=bool)
+    if isinstance(handles, GraphicsLine):
+        return handles.owner is not None and handles in handles.owner.vectors
+    return isinstance(handles, GraphicsAxis)
 
 
 def graphics_children(axis):
     return GraphicsChildren(graphics_axis(axis))
 
 
-def graphics_delete(children):
-    if not isinstance(children, GraphicsChildren):
-        raise Unsupported("delete currently supports children of staged graphics axes")
-    graphics_clear(children.axis)
+def graphics_find(axis, property_name, expected):
+    axis = graphics_axis(axis)
+    if property_name == "Tag" and isinstance(expected, str):
+        return GraphicsHandles(line for line in reversed(axis.vectors) if line.tag == expected)
+    if property_name == "Type" and expected == "line":
+        return GraphicsHandles(reversed(axis.vectors))
+    raise Unsupported("findobj currently links axes line Type or Tag queries")
+
+
+def graphics_delete(handles):
+    if isinstance(handles, GraphicsChildren):
+        graphics_clear(handles.axis)
+        return
+    if isinstance(handles, GraphicsLine):
+        handles = GraphicsHandles([handles])
+    if not isinstance(handles, GraphicsHandles) or not all(is_graphics(line) for line in handles):
+        raise Unsupported("delete requires valid staged graphics handles")
+    for line in dict.fromkeys(handles):
+        line.owner.vectors.remove(line)
 
 
 def graphics_limits(axis, name, value):
@@ -477,7 +498,7 @@ def graphics_fit_axes(axis, *args):
                              identifier="labkit:app:plot:InvalidOption")
     if not isinstance(padding, Real) or not np.isfinite(padding):
         raise Unsupported("Axis fitting requires finite scalar padding")
-    x, y = graphics_data_bounds([line for line in handles if isinstance(line, GraphicsLine)], max(0, padding))
+    x, y = graphics_data_bounds([line for line in handles if isinstance(line, GraphicsLine) and is_graphics(line)], max(0, padding))
     axis.x_bounds, axis.y_bounds = x, y
     axis.equal_data_units = bool(equal)
     axis.tight = False
@@ -672,7 +693,11 @@ def string_array(value):
 
 
 def clone(value):
-    return value if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine)) else deepcopy(value)
+    if isinstance(value, GraphicsHandles):
+        return GraphicsHandles(value)
+    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsChildren)):
+        return value
+    return deepcopy(value)
 
 
 def logical_matrix(value, rows=1, columns=None):

@@ -135,3 +135,18 @@ shape. Generate the reference with `coverage` on the MATLAB path using
 `writelines(jsonencode(curveXYProbe()), output)`. Then run
 `PYTHONPATH=. uv run --locked python coverage/verify_curve_xy.py REFERENCE_JSON`.
 The full CSC declaration advances to its graphics `findobj` call.
+
+## Tagged plot lines
+
+Generated plots preserve per-line widths and tags. The shared graphics
+adapter supports `findobj` by line type or tag, and deletes matching handles
+without removing unrelated curves. Lookup order and handle validity are
+checked against native MATLAB, including a no-match deletion and mixed
+widths on a single axis.
+
+With `coverage` on the MATLAB R2025a path, run `taggedLinesProbe(ax)`
+on a fresh hidden axes. Write the result as JSON field `out`, and include
+the remaining line's `Tag` and `LineWidth` as `tag` and `width`.
+Verify with `PYTHONPATH=. uv run --locked python coverage/verify_tagged_lines.py REFERENCE_JSON`.
+The CSC declaration advances past graphics tag lookup to `islogical`
+in cycle selection.

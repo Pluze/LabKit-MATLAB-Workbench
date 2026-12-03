@@ -25,13 +25,14 @@ class Line:
     y: tuple
     bars: tuple = ()
     color: tuple | None = None
+    width: float | None = None
 
     @classmethod
-    def from_vectors(cls, x, y, *, color=None):
+    def from_vectors(cls, x, y, *, color=None, width=None):
         x, y = coordinates(x), coordinates(y)
         if len(x) != len(y):
             raise Unsupported("Plot coordinates must be paired")
-        return cls(x, y, color=color)
+        return cls(x, y, color=color, width=width)
 
     def segments(self):
         points = []
@@ -133,7 +134,7 @@ class PlotView:
             return G.QColor(colors[index % len(colors)])
 
         for index, line in enumerate(self.spec.lines):
-            painter.setPen(G.QPen(line_color(index), self.spec.line_width))
+            painter.setPen(G.QPen(line_color(index), line.width or self.spec.line_width))
             def position(x, y):
                 return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
                                  area.bottom() - area.height() * (y - bottom) / (top - bottom))
@@ -166,7 +167,8 @@ class PlotView:
             painter.fillRect(box, G.QColor("#ffffff"))
             for index, label in enumerate(self.spec.legend):
                 y = box.top() + 4 + height * index
-                painter.setPen(G.QPen(line_color(index), self.spec.line_width))
+                width = self.spec.lines[index].width if index < len(self.spec.lines) else None
+                painter.setPen(G.QPen(line_color(index), width or self.spec.line_width))
                 painter.drawLine(C.QPointF(box.left() + 5, y + height / 2),
                                  C.QPointF(box.left() + 25, y + height / 2))
                 painter.setPen(G.QColor("#161616"))
@@ -243,7 +245,7 @@ def renderer_for_callback(callback, node, palette=None):
             if axis.tight:
                 axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
         specs = {name: PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
-                               tuple(Line.from_vectors(line.x, line.y, color=line.color) for line in axis.vectors),
+                               tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width) for line in axis.vectors),
                                axis.line_width, axis.legend, x_domain=axis.x_bounds, y_domain=axis.y_bounds,
                                annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units)
                  for name, axis in staging.items()}

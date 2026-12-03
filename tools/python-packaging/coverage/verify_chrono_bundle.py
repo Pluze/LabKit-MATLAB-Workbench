@@ -83,6 +83,7 @@ with TemporaryDirectory(prefix="Chrono Overlay ") as temp:
             assert all(isclose(a, b, abs_tol=1e-12)
                        for a, b in zip(axis.plot_view.viewport, want["viewport"], strict=True))
             for line, expected in zip(current.lines, want["lines"], strict=True):
+                assert isclose(line.width, expected["width"], abs_tol=1e-12)
                 assert all(isclose(a, b, abs_tol=1e-12) for a, b in zip(line.color, expected["color"], strict=True))
                 for left, right in ((line.x, expected["x"]), (line.y, expected["y"])):
                     assert all(isclose(a, b, abs_tol=1e-12) for a, b in zip(left, right, strict=True))
