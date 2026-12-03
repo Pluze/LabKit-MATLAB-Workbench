@@ -167,3 +167,21 @@ check. Importing a public synthetic CV/CT file reaches the shared loader,
 which reports that the CV/CT item contract is unavailable and leaves
 the source list empty. This is a build and startup result. CSC analysis,
 plotting on imported data and CSV export still need workflow validation.
+
+## Python-only declaration evaluation
+
+From this tool directory, run
+`uv run --locked python declaration_source.py APP_SOURCE_ROOT`. This reads
+the original MATLAB declaration and layout helpers through the same parser
+and package symbol resolver as the compiler. It emits the explicit SDK
+constructor graph with source-relative callback references. The output is an
+intermediate declaration. Full SDK defaults and PlatformPlan normalization
+are still required to connect it to the existing packaging CLI.
+
+The focused comparison uses the previously exported MATLAB PlatformPlan as
+an oracle. To repeat it, run
+`PYTHONPATH=. uv run --locked python coverage/verify_declaration_source.py APP_SOURCE_ROOT MATLAB_REFERENCE_JSON`
+against Chrono Overlay. It checks Definition metadata and requirements,
+explicit node kinds, selected layout options, and callback references. It
+also re-evaluates a temporary App copy after a source edit. No MATLAB
+process is used during this check.

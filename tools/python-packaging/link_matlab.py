@@ -3,7 +3,7 @@ import argparse
 from collections import deque
 from pathlib import Path
 
-from ast_probe import parse
+from ast_probe import parse_functions
 from translate_ast import Emitter, TranslationError
 
 
@@ -25,6 +25,22 @@ def qualified_parts(symbol):
     return parts
 
 
+def resolve_source(symbol, roots):
+    parts = qualified_parts(symbol)
+    relative = Path(*("+" + part for part in parts[:-1]), parts[-1] + ".m")
+    matches = set()
+    for root in roots:
+        path = root / relative
+        if path.is_file():
+            resolved = path.resolve()
+            if not resolved.is_relative_to(root):
+                raise TranslationError(f"MATLAB symbol {symbol} resolves outside its declared root")
+            matches.add(resolved)
+    if len(matches) > 1:
+        raise TranslationError(f"Ambiguous MATLAB symbol {symbol}: {sorted(map(str, matches))}")
+    return next(iter(matches), None)
+
+
 def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None):
     roots = tuple(Path(root).resolve() for root in roots)
     facade_links = LINKS | (facade_links or {})
@@ -38,26 +54,9 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     emitted = {}
     owners = {}
 
-    def source_for(symbol):
-        parts = qualified_parts(symbol)
-        relative = Path(*("+" + part for part in parts[:-1]), parts[-1] + ".m")
-        matches = set()
-        for root in roots:
-            path = root / relative
-            if path.is_file():
-                resolved = path.resolve()
-                if not resolved.is_relative_to(root):
-                    raise TranslationError(f"MATLAB symbol {symbol} resolves outside its declared root")
-                matches.add(resolved)
-        if len(matches) > 1:
-            raise TranslationError(f"Ambiguous MATLAB symbol {symbol}: {sorted(map(str, matches))}")
-        return next(iter(matches), None)
-
     def load(source):
         if source not in declarations:
-            tree = parse(source)
-            declarations[source] = {str(node.n_sig.n_name): node
-                                    for node in getattr(tree, "l_functions", ())}
+            declarations[source] = parse_functions(source)
         return declarations[source]
 
     def schedule(symbol, source, function, context_slot=None):
@@ -102,7 +101,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
             owner = ".".join([*qualifiers, source.stem])
             public[entry] = schedule(owner, source, function, context_roles.get(entry))[0]
             continue
-        source = source_for(entry)
+        source = resolve_source(entry, roots)
         if source is None:
             raise TranslationError(f"Unknown MATLAB entry symbol {entry}")
         public[entry] = schedule(entry, source, entry.rsplit(".", 1)[-1])[0]
@@ -132,7 +131,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 qualifiers = [part[1:] for part in parent.parts if part.startswith("+")]
                 private_owner = ".".join([*qualifiers, "private", name])
                 return schedule(private_owner, resolved, name, slot)
-            dependency = source_for(name)
+            dependency = resolve_source(name, roots)
             if dependency is None:
                 return None
             return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)

@@ -12,6 +12,10 @@ def parse(path):
     return m_parser.MATLAB_Parser(handler, lexer, config.Config()).parse_file()
 
 
+def parse_functions(path):
+    return {str(node.n_sig.n_name): node for node in getattr(parse(path), "l_functions", ())}
+
+
 class Inventory(m_ast.AST_Visitor):
     def __init__(self):
         self.counts = {}
