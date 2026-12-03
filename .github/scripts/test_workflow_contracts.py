@@ -1,5 +1,7 @@
 """Protect executable CI obligations without copying workflow prose or layout."""
 from pathlib import Path
+import json
+from zipfile import ZipFile
 import os
 import subprocess
 import sys
@@ -56,6 +58,43 @@ class WorkflowContracts(unittest.TestCase):
                     result = subprocess.run(["bash", "-e", "-c", script], capture_output=True)
                     valid_scope = event == "push" or bool(scope)
                     self.assertEqual(result.returncode == 0, failed_job is None and valid_scope)
+
+    def test_release_checks_python_provenance_before_tagging(self):
+        spec = workflow("release")
+        self.assertFalse(spec[True]["workflow_dispatch"]["inputs"]["include_python"]["default"])
+        jobs = spec["jobs"]
+        self.assertEqual(jobs["python-assets"]["needs"], "validate-request")
+        self.assertEqual(jobs["python-assets"]["if"], "inputs.include_python")
+        draft = jobs["create-draft"]
+        self.assertIn("python-assets", draft["needs"])
+        self.assertIn("needs.python-assets.result == 'success'", draft["if"])
+        steps = draft["steps"]
+        verify_index, verify = next((i, step) for i, step in enumerate(steps)
+                                    if step["name"].startswith("Verify Python archive"))
+        tag_index = next(i for i, step in enumerate(steps) if step["name"] == "Push validated tag")
+        self.assertLess(verify_index, tag_index)
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "artifacts/python-release"
+            output.mkdir(parents=True)
+
+            def archive(suffix, manifest):
+                with ZipFile(output / f"LabKit-Python-v1.2.3{suffix}.zip", "w") as bundle:
+                    bundle.writestr("LabKit Python CHRONO-OVERLAY/manifest.json", json.dumps(manifest))
+
+            expected = {"sourceCommit": "expected", "apps": {"chrono_overlay": {}}}
+            archive("", expected)
+            subprocess_options = {"cwd": folder, "capture_output": True,
+                                  "env": {**os.environ, "RELEASE_TAG": "v1.2.3", "RELEASE_SHA": "expected"}}
+            for sha, target, code in (
+                ("expected", "macos-arm64", 0),
+                ("different", "macos-arm64", 1),
+                ("expected", "linux-x64", 1),
+            ):
+                with self.subTest(sha=sha, target=target):
+                    archive("-macOS-arm64", {**expected, "sourceCommit": sha,
+                                             "embeddedRuntime": {"target": target}})
+                    result = subprocess.run(["bash", "-e", "-c", verify["run"]], **subprocess_options)
+                    self.assertEqual(result.returncode, code, result.stderr)
 
     def test_pr_scope_combines_all_changed_paths(self):
         from pr_scope import validation_scope

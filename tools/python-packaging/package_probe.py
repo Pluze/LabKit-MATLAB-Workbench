@@ -91,7 +91,7 @@ def member(name, mode):
 
 
 with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as temp:
-    stage = Path(temp)
+    stage = Path(temp).resolve()
     try:
         embedded = prepare_runtime(folder / "target", stage) if args.with_runtime else None
     except (ValueError, OSError, subprocess.CalledProcessError) as error:

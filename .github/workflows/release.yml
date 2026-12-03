@@ -7,6 +7,11 @@ on:
         description: Release version using vX.Y.Z.
         required: true
         type: string
+      include_python:
+        description: Include verified Chrono Overlay Python assets in the draft.
+        required: true
+        default: false
+        type: boolean
       manual_validation_confirmed:
         description: Confirm that the Apps completed manual interactive validation.
         required: true
@@ -68,11 +73,44 @@ jobs:
           echo "Using successful exact-commit integration record: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${ci_run_id}" \
             >> "$GITHUB_STEP_SUMMARY"
 
+  python-assets:
+    name: Build and verify Python draft assets
+    needs: validate-request
+    if: inputs.include_python
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+      - name: Install the verified uv version
+        env:
+          PIPX_HOME: ${{ runner.temp }}/labkit-pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/labkit-uv-bin
+        run: |
+          pipx install uv==0.13.10
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+      - name: Build and test both Python bundle forms
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
+        run: bash .github/scripts/build_python_release_assets.sh "$RELEASE_TAG" artifacts/python-release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-release-assets
+          path: artifacts/python-release/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
   create-draft:
     name: Create validated tag and draft release
-    needs: validate-request
+    needs: [validate-request, python-assets]
+    if: >-
+      always() && !cancelled() && needs.validate-request.result == 'success' &&
+      ((!inputs.include_python && needs.python-assets.result == 'skipped') ||
+       (inputs.include_python && needs.python-assets.result == 'success'))
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
 
@@ -82,6 +120,39 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.sha }}
+
+      - name: Download verified Python assets
+        if: inputs.include_python
+        uses: actions/download-artifact@v8
+        with:
+          name: python-release-assets
+          path: artifacts/python-release
+
+      - name: Verify Python archive source commits before tagging
+        if: inputs.include_python
+        env:
+          RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          python3 - "$RELEASE_TAG" "$RELEASE_SHA" <<'PYTHON'
+          import json
+          from pathlib import Path
+          import sys
+          from zipfile import ZipFile
+
+          tag, sha = sys.argv[1:]
+          for suffix in ('', '-macOS-arm64'):
+              path = Path('artifacts/python-release') / f'LabKit-Python-{tag}{suffix}.zip'
+              with ZipFile(path) as archive:
+                  name, = [entry for entry in archive.namelist() if entry.count('/') == 1
+                           and entry.endswith('/manifest.json')]
+                  manifest = json.loads(archive.read(name))
+              if manifest['sourceCommit'] != sha or set(manifest['apps']) != {'chrono_overlay'}:
+                  raise SystemExit(f'Invalid release provenance in {path.name}')
+              target = manifest.get('embeddedRuntime', {}).get('target')
+              if target != ('macos-arm64' if suffix else None):
+                  raise SystemExit(f'Unexpected runtime target in {path.name}')
+          PYTHON
 
       - name: Create annotated tag and stage launcher from its blob
         env:
@@ -109,37 +180,33 @@ jobs:
           RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
         run: git push origin "refs/tags/${RELEASE_TAG}"
 
-      - name: Create draft release with verified tag asset
+      - name: Create draft release with verified assets
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
+          INCLUDE_PYTHON: ${{ inputs.include_python }}
         run: |
-          asset="artifacts/release/${RELEASE_TAG}/labkit_launcher.m"
-          gh release create "$RELEASE_TAG" \
-            "${asset}#labkit_launcher.m" \
+          assets=("artifacts/release/${RELEASE_TAG}/labkit_launcher.m")
+          if [[ "$INCLUDE_PYTHON" == true ]]; then
+            assets+=("artifacts/python-release/LabKit-Python-${RELEASE_TAG}.zip"
+                     "artifacts/python-release/LabKit-Python-${RELEASE_TAG}-macOS-arm64.zip")
+          fi
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "V${RELEASE_TAG#v}" \
             --notes-file .github/RELEASE_NOTES_TEMPLATE.md \
             --draft
-          local_digest="sha256:$(cut -d' ' -f1 \
-            "artifacts/release/${RELEASE_TAG}/asset.sha256")"
-          local_size="$(wc -c < "$asset" | tr -d '[:space:]')"
-          remote_digest="$(gh release view "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --json assets \
-            --jq '.assets[] | select(.name == "labkit_launcher.m") | .digest')"
-          remote_size="$(gh release view "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --json assets \
-            --jq '.assets[] | select(.name == "labkit_launcher.m") | .size')"
-          if [[ "$remote_digest" != "$local_digest" ]]; then
-            echo "::error::Remote launcher digest does not match the tag blob."
-            exit 1
-          fi
-          if [[ "$remote_size" != "$local_size" ]]; then
-            echo "::error::Remote launcher byte count does not match the tag blob."
-            exit 1
-          fi
-          echo "Rewrite the release notes for users, then review the asset and validation evidence before publishing the draft." \
+          for asset in "${assets[@]}"; do
+            name="${asset##*/}"
+            local_digest="sha256:$(sha256sum "$asset" | cut -d' ' -f1)"
+            local_size="$(wc -c < "$asset" | tr -d '[:space:]')"
+            remote="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+              | jq -er --arg name "$name" '.assets[] | select(.name == $name) | [.digest, .size] | @tsv')"
+            if [[ "$remote" != "$local_digest"$'\t'"$local_size" ]]; then
+              echo "::error::Remote asset digest or byte count does not match: $name"
+              exit 1
+            fi
+          done
+          echo "Rewrite the release notes for users, then review the assets and validation evidence before publishing the draft." \
             >> "$GITHUB_STEP_SUMMARY"
