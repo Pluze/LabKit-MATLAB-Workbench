@@ -399,4 +399,8 @@ message, and omits stack data. MATLAB R2025a and the compiled fixture in
 `coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
 messages. The compiler also links `join` for nonmissing string arrays
 with scalar delimiters and `newline` as a char scalar. The DIC Postprocess
-source-only build now reaches `regexp` in `+resultFiles/tagFromPath.m`.
+source-only build now reaches `isfloat` in `+resultFiles/exportOverlayImage.m`.
+The linker supports single-output `regexp` start offsets and token captures
+with optional `once` for scalar text in the tested regex subset. It also
+supports scalar brace reads from string arrays, which return char rows.
+`coverage/verify_regex.py` exercises those rules and the original App tag helper.

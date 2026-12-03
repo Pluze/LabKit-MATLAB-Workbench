@@ -1907,6 +1907,14 @@ def scalar_list_offset(value, key):
 
 
 def cell_index(value, key, column=None):
+    if isinstance(value, Text) or isinstance(value, np.ndarray) and value.dtype.kind == "U":
+        values = np.atleast_2d(value)
+        if column is None:
+            flat = values.ravel(order="F")
+            return str(flat[scalar_list_offset(flat, key)])
+        row = scalar_list_offset(values, key)
+        col = scalar_list_offset(range(values.shape[1]), column)
+        return str(values[row, col])
     if not isinstance(value, Cell):
         raise Unsupported("Brace indexing requires a Cell")
     if isinstance(value, CellRows):
@@ -2461,3 +2469,39 @@ def regex_replace(value, pattern, replacement):
     if not all(isinstance(item, str) for item in (value, pattern, replacement)):
         raise Unsupported("regexprep currently requires scalar text")
     return re.sub(pattern, replacement, value)
+
+
+def regex_match(value, pattern, *options):
+    if not isinstance(value, str) or not isinstance(pattern, str):
+        raise Unsupported("regexp currently links scalar text and char rows")
+    if not all(isinstance(option, str) for option in options):
+        raise Unsupported("regexp requires scalar text options")
+    if len(set(options)) != len(options) or set(options) - {"once", "tokens", "start"}:
+        raise Unsupported("regexp currently supports start, tokens and once")
+    if "tokens" in options and "start" in options:
+        raise Unsupported("regexp currently links one output kind")
+    try:
+        pattern = re.compile(pattern, re.DOTALL)
+    except re.error as error:
+        raise Unsupported("regexp pattern is outside the linked regular-expression dialect") from error
+    matches = (match for match in pattern.finditer(value) if match.start() != match.end())
+    once = "once" in options
+    if once:
+        match = next(matches, None)
+        matches = () if match is None else (match,)
+    if "tokens" not in options:
+        starts = [strlength(value[:match.start()]) + 1 for match in matches]
+        if not starts:
+            return np.empty((0, 0))
+        return starts[0] if once else np.asarray(starts)
+
+    captures = [match.groups(default="") for match in matches]
+    if isinstance(value, Text):
+        if not captures:
+            return empty_strings()
+        tokens = [Text(row[0]) if len(row) == 1 else np.asarray(row, dtype=str) for row in captures]
+        return tokens[0] if once else Cell(tokens)
+    tokens = [Cell(row) for row in captures]
+    if once:
+        return tokens[0] if tokens else Cell()
+    return Cell(tokens)
