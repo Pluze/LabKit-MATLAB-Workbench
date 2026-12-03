@@ -63,8 +63,8 @@ to check an extracted and moved bundle from another working directory
 with an empty HOME and no uv on PATH. Four-App archives run the same
 focused checks in both formats. The Linux ARM64 runtime was verified in
 a no-MATLAB Ubuntu guest with no external network interfaces. The optional
-release workflow currently prepares the macOS ARM64 runtime artifact
-when enabled.
+release workflow prepares both the macOS ARM64 and Linux ARM64 runtime
+artifacts when enabled.
 
 ### Python-only CI smoke
 

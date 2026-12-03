@@ -16,12 +16,22 @@ export UV_PROJECT_ENVIRONMENT="$stage/build-env"
 build=(uv run --project "$tool" --locked python "$tool/package_probe.py"
        "${workflow_roots[@]}" --output-dir "$stage")
 
-"${build[@]}"
-"${build[@]}" --with-runtime
+case "$(uname -s)/$(uname -m)" in
+    Darwin/arm64) target=macos-arm64; label=macOS-arm64 ;;
+    Linux/aarch64) target=linux-arm64; label=Linux-arm64 ;;
+    *) echo "No verified Python release runtime for this platform" >&2; exit 2 ;;
+esac
+
 pure="$stage/LabKit-Python-$workflow_slug-experiment.zip"
-embedded="$stage/LabKit-Python-$workflow_slug-experiment-macos-arm64.zip"
-bash "$tool/coverage/smoke_source_bundle.sh" "$pure"
+embedded="$stage/LabKit-Python-$workflow_slug-experiment-$target.zip"
+if [ "$target" = macos-arm64 ]; then
+    "${build[@]}"
+    bash "$tool/coverage/smoke_source_bundle.sh" "$pure"
+fi
+"${build[@]}" --with-runtime
 bash "$tool/coverage/smoke_runtime_bundle.sh" "$embedded"
 mkdir -p "$destination"
-mv "$pure" "$destination/LabKit-Python-$tag.zip"
-mv "$embedded" "$destination/LabKit-Python-$tag-macOS-arm64.zip"
+if [ "$target" = macos-arm64 ]; then
+    mv "$pure" "$destination/LabKit-Python-$tag.zip"
+fi
+mv "$embedded" "$destination/LabKit-Python-$tag-$label.zip"

@@ -1,5 +1,6 @@
 """Protect executable CI obligations without copying workflow prose or layout."""
 from pathlib import Path
+from hashlib import sha256
 import json
 from zipfile import ZipFile
 import os
@@ -65,6 +66,8 @@ class WorkflowContracts(unittest.TestCase):
         jobs = spec["jobs"]
         self.assertEqual(jobs["python-assets"]["needs"], "validate-request")
         self.assertEqual(jobs["python-assets"]["if"], "inputs.include_python")
+        self.assertEqual({row["platform"] for row in jobs["python-assets"]["strategy"]["matrix"]["include"]},
+                         {"macos-arm64", "linux-arm64"})
         draft = jobs["create-draft"]
         self.assertIn("python-assets", draft["needs"])
         self.assertIn("needs.python-assets.result == 'success'", draft["if"])
@@ -77,28 +80,37 @@ class WorkflowContracts(unittest.TestCase):
             output = Path(folder) / "artifacts/python-release"
             output.mkdir(parents=True)
 
-            def archive(suffix, manifest):
-                with ZipFile(output / f"LabKit-Python-v1.2.3{suffix}.zip", "w") as bundle:
-                    bundle.writestr("LabKit Python CHRONO-OVERLAY/manifest.json", json.dumps(manifest))
+            apps = dict.fromkeys(("chrono_overlay", "cic", "csc", "vt_resistance"), {})
 
-            expected = {"sourceCommit": "expected",
-                        "apps": dict.fromkeys(("chrono_overlay", "cic", "csc", "vt_resistance"), {}),
-                        "payloadSha256": {"launcher.py": "same-payload"}}
-            archive("", expected)
+            def archive(suffix, *, source="expected", target=None, code=b"common", write=None):
+                name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
+                license_text = suffix.encode()
+                manifest = {"sourceCommit": source, "apps": apps,
+                            "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
+                                              "LICENSES/example.txt": sha256(license_text).hexdigest()}}
+                if target:
+                    manifest["embeddedRuntime"] = {"target": target}
+                prefix = "LabKit Python/"
+                with ZipFile(name, "w") as bundle:
+                    bundle.writestr(prefix + "manifest.json", json.dumps(manifest))
+                    bundle.writestr(prefix + "launcher.py", code if write is None else write)
+                    bundle.writestr(prefix + "LICENSES/example.txt", license_text)
+
+            archive("")
+            archive("-macOS-arm64", target="macos-arm64")
             subprocess_options = {"cwd": folder, "capture_output": True,
                                   "env": {**os.environ, "RELEASE_TAG": "v1.2.3", "RELEASE_SHA": "expected"}}
-            for sha, target, payload, code in (
-                ("expected", "macos-arm64", "same-payload", 0),
-                ("different", "macos-arm64", "same-payload", 1),
-                ("expected", "linux-x64", "same-payload", 1),
-                ("expected", "macos-arm64", "different-payload", 1),
+            for edited, expected_code in (
+                ({}, 0),
+                ({"source": "different"}, 1),
+                ({"target": "linux-x64"}, 1),
+                ({"code": b"different-payload"}, 1),
+                ({"write": b"tampered executable"}, 1),
             ):
-                with self.subTest(sha=sha, target=target, payload=payload):
-                    archive("-macOS-arm64", {**expected, "sourceCommit": sha,
-                                            "payloadSha256": {"launcher.py": payload},
-                                             "embeddedRuntime": {"target": target}})
+                with self.subTest(edited=edited):
+                    archive("-Linux-arm64", **({"target": "linux-arm64"} | edited))
                     result = subprocess.run(["bash", "-e", "-c", verify["run"]], **subprocess_options)
-                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(result.returncode, expected_code, result.stderr)
 
     def test_pr_scope_combines_all_changed_paths(self):
         from pr_scope import validation_scope
