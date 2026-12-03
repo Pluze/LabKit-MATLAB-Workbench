@@ -34,6 +34,8 @@ BUILTINS = {
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "sprintf": "_m_runtime.sprintf",
     "join": "_m_runtime.join_strings", "newline": "_m_runtime.newline",
     "jsonencode": "_m_runtime.json_encode",
+    "ismatrix": "_m_runtime.is_matrix", "intmin": "_m_runtime.integer_min",
+    "isa": "_m_runtime.numeric_class", "rgb2hsv": "_m_runtime.rgb_to_hsv", "hsv2rgb": "_m_runtime.hsv_to_rgb",
     "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
     "linspace": "_m_runtime.linear_space",
     "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_np.diff",
@@ -57,7 +59,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
+ONE_INPUT = {"ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -226,10 +228,10 @@ class Emitter:
                         and len(node.n_rhs.l_args) == 2):
                     dims = ", ".join(self.expression(arg) for arg in node.n_rhs.l_args)
                     right = f"_m_runtime.nan_matrix({dims})"
-                if isinstance(target, a.Reference) and len(target.l_args) == 2:
+                if isinstance(target, a.Reference) and len(target.l_args) in (2, 3):
                     left = self.expression(target.n_ident)
                     keys = self.subscripts(left, target.l_args)
-                    lines.append(f"{pad}{left} = _m_runtime.assign_index2({left}, {keys}, {right})")
+                    lines.append(f"{pad}{left} = _m_runtime.assign_index{len(target.l_args)}({left}, {keys}, {right})")
                 elif isinstance(target, a.Reference) and len(target.l_args) == 1:
                     left = self.expression(target.n_ident)
                     key = self.subscripts(left, target.l_args)

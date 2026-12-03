@@ -1534,7 +1534,15 @@ def pairwise(op, left, right):
         if isinstance(left, Text) or isinstance(right, Text):
             return Text(left + right)
         raise Unsupported("Numeric addition of char rows is outside the experiment")
-    if np.ndim(left) and np.ndim(right) and np.shape(left) != np.shape(right) and not (
+    if (op in ("add", "subtract") and isinstance(left, np.integer)
+            and type(left) is type(right) and left.dtype != np.dtype(int)):
+        limits = np.iinfo(left.dtype)
+        result = int(left) + int(right) if op == "add" else int(left) - int(right)
+        return type(left)(max(limits.min, min(limits.max, result)))
+    if np.ndim(left) == np.ndim(right) == 3 and np.shape(left) != np.shape(right):
+        if not all(a == b or a == 1 or b == 1 for a, b in zip(left.shape, right.shape, strict=True)):
+            raise Unsupported("Tensor dimensions must match or be singleton")
+    elif np.ndim(left) and np.ndim(right) and np.shape(left) != np.shape(right) and not (
             np.ndim(left) == np.ndim(right) == 2
             and all(a == b or a == 1 or b == 1 for a, b in zip(left.shape, right.shape))):
         raise Unsupported("Vector shapes must match")
@@ -1607,6 +1615,10 @@ def num_dimensions(value):
     return len(matlab_shape(value))
 
 
+def is_matrix(value):
+    return num_dimensions(value) == 2
+
+
 def size(value, dimension=None, *, outputs=1):
     shape = matlab_shape(value)
     if outputs > 1:
@@ -1626,19 +1638,28 @@ def linear_space(first, last, count=100):
     return np.array([last], dtype=float) if count == 1 else np.linspace(first, last, count)
 
 
-def integer_max(name):
+def integer_limits(name):
     if not isinstance(name, str) or name not in ("int8", "int16", "int32", "int64",
                                                   "uint8", "uint16", "uint32", "uint64"):
-        raise Unsupported("intmax requires an explicit integer class name")
-    dtype = np.dtype(name)
-    return dtype.type(np.iinfo(dtype).max)
+        raise Unsupported("Integer bounds require an explicit integer class name")
+    return np.iinfo(np.dtype(name))
+
+
+def integer_max(name):
+    limits = integer_limits(name)
+    return limits.dtype.type(limits.max)
+
+
+def integer_min(name):
+    limits = integer_limits(name)
+    return limits.dtype.type(limits.min)
 
 
 def reshape(value, *dimensions):
-    if len(dimensions) == 1 and isinstance(dimensions[0], np.ndarray) and dimensions[0].size == 2:
+    if len(dimensions) == 1 and isinstance(dimensions[0], np.ndarray):
         dimensions = tuple(dimensions[0].flat)
-    if len(dimensions) != 2:
-        raise Unsupported("reshape currently supports exactly two dimensions")
+    if len(dimensions) not in (2, 3) or isinstance(value, Cell) and len(dimensions) != 2:
+        raise Unsupported("reshape currently supports matrices and numeric tensors")
     shape = []
     for dimension in dimensions:
         if isinstance(dimension, np.ndarray) and dimension.size == 0:
@@ -1661,8 +1682,8 @@ def reshape(value, *dimensions):
         raise Unsupported("reshape does not yet link character matrices")
     else:
         data = np.asarray(value)
-    if data.ndim > 2:
-        raise Unsupported("reshape does not yet link higher-dimensional input")
+    if data.ndim > 3:
+        raise Unsupported("reshape does not yet link input above three dimensions")
     if -1 in shape and 0 in shape and not data.size:
         shape[shape.index(-1)] = 0
     try:
@@ -1705,16 +1726,33 @@ def index2(value, row, column):
     return value[matrix_indices(value, row, column)]
 
 
+def tensor_indices(shape, *keys):
+    positions = []
+    for extent, key in zip(shape, keys, strict=True):
+        axis = np.arange(extent)
+        positions.append(np.atleast_1d(axis[key if isinstance(key, slice) else subscript(axis, key)]))
+    return np.ix_(*positions)
+
+
 def index3(value, row, column, page):
     if not isinstance(value, np.ndarray) or value.ndim not in (2, 3):
         raise Unsupported("Three indices require a rectangular matrix or tensor")
     data = value[:, :, None] if value.ndim == 2 else value
-    positions = []
-    for extent, key in zip(data.shape, (row, column, page), strict=True):
-        axis = np.arange(extent)
-        positions.append(np.atleast_1d(axis[key if isinstance(key, slice) else subscript(axis, key)]))
-    result = data[np.ix_(*positions)]
+    result = data[tensor_indices(data.shape, row, column, page)]
     return result[:, :, 0] if result.shape[2] == 1 else result
+
+
+def assign_index3(value, row, column, page, replacement):
+    if not isinstance(value, np.ndarray) or value.ndim != 3 or value.dtype.kind != "f":
+        raise Unsupported("Three-index assignment requires an existing floating-point tensor")
+    keys = tensor_indices(value.shape, row, column, page)
+    shape = tuple(key.size for key in keys)
+    data = np.asarray(replacement)
+    if data.size != 1 and matlab_shape(data) != matlab_shape(np.broadcast_to(0, shape)):
+        raise NumericalError("The indexed tensor and replacement must have matching dimensions.")
+    updated = value.copy()
+    updated[keys] = data.reshape(shape, order="F") if data.size != 1 else data.item()
+    return updated
 
 
 def assign_index2(value, row, column, replacement):
@@ -2384,7 +2422,23 @@ def cellstr(values):
     raise Unsupported("cellstr requires character text or an array of text")
 
 
-def repeat_cell(values, rows, columns):
+def repeat_cell(values, rows, columns=None):
+    if isinstance(values, np.ndarray) and isinstance(rows, np.ndarray) and columns is None:
+        if values.dtype.kind not in "bifu":
+            raise Unsupported("Vector repetitions currently link real numeric or logical arrays")
+        if rows.ndim != 1 or rows.size not in (2, 3) or rows.dtype.kind not in "iuf":
+            raise Unsupported("Expected a vector of repetition dimensions")
+        if np.any(~np.isfinite(rows)) or np.any(rows < 0) or np.any(rows != np.trunc(rows)):
+            raise NumericalError("Repetition dimensions must be nonnegative integers")
+        shape = matlab_shape(values)
+        dimensions = max(len(shape), rows.size)
+        if dimensions > 3:
+            raise Unsupported("Repetition currently links numeric arrays up to three dimensions")
+        data = values.reshape((*shape, *((1,) * (dimensions - len(shape)))))
+        repeats = (*map(int, rows), *((1,) * (dimensions - rows.size)))
+        return np.tile(data, repeats)
+    if columns is None:
+        raise Unsupported("Expected explicit row and column repetitions")
     if isinstance(values, (Real, np.bool_)):
         if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
                for n in (rows, columns)):
@@ -2739,3 +2793,48 @@ def regex_match(value, pattern, *options):
     if once:
         return tokens[0] if tokens else Cell()
     return Cell(tokens)
+
+
+def numeric_class(value, name):
+    if not isinstance(name, str):
+        raise Unsupported("isa requires one scalar class name")
+    data = np.asarray(value)
+    if name == "double":
+        return is_float(value) and data.dtype not in (np.dtype("float32"), np.dtype("complex64"))
+    if name == "single":
+        return data.dtype in (np.dtype("float32"), np.dtype("complex64"))
+    if name in ("uint8", "uint16", "int16", "logical"):
+        return data.dtype == np.dtype("bool" if name == "logical" else name)
+    raise Unsupported("isa currently links supported numeric classes")
+
+
+def color_triplets(image):
+    data = np.atleast_2d(image)
+    if data.ndim not in (2, 3) or data.shape[-1] != 3 or data.dtype.kind != "f":
+        raise Unsupported("Expected floating-point color triplets")
+    if not np.all(np.isfinite(data)) or np.any((data < 0) | (data > 1)):
+        raise Unsupported("Color triplets must be finite values in [0, 1]")
+    return data
+
+
+def rgb_to_hsv(image):
+    data = color_triplets(image)
+    red, green, blue = np.moveaxis(data, -1, 0)
+    value = data.max(axis=-1)
+    spread = value - data.min(axis=-1)
+    scale = np.where(spread == 0, 1, spread)
+    hue = np.select([value == red, value == green],
+                    [(green - blue) / scale, 2 + (blue - red) / scale],
+                    default=4 + (red - green) / scale)
+    saturation = np.divide(spread, value, where=value != 0, out=np.zeros_like(value))
+    return np.stack((np.mod(hue / 6, 1), saturation, value), axis=-1).astype(data.dtype)
+
+
+def hsv_to_rgb(image):
+    data = color_triplets(image)
+    hue, saturation, value = np.moveaxis(data, -1, 0)
+    sector = (hue * 6)[..., None]
+    offsets = np.array([5, 3, 1], dtype=data.dtype)
+    distance = np.mod(sector + offsets, 6)
+    chroma = np.clip(np.minimum(distance, 4 - distance), 0, 1)
+    return (value[..., None] * (1 - saturation[..., None] * chroma)).astype(data.dtype)
