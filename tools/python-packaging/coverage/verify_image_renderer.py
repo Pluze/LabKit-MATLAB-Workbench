@@ -1,10 +1,11 @@
-"""Check the original DIC renderer through the shared Qt prepared-axes path."""
+"""Check compiled DIC renderers and the shared Qt prepared-axes path."""
 from pathlib import Path
 
 import numpy as np
 from PySide6 import QtGui as G, QtWidgets as W
 
 from link_matlab import link
+from matlab_subset import GraphicsAxis, graphics_find, valid_graphics_handle
 from plot_runtime import renderer_for_callback
 from workbench import Axis
 
@@ -51,3 +52,47 @@ model["exx"]["imageData"] = empty
 prepare(wrapper, model, 2)()
 assert exx.plot_view.spec.raster is None
 print("PASS compiled image renderer, staged axes, orientation, square pixels and clearing")
+
+root = root.parent / "dic_preprocess"
+entry = "dic_preprocess.analysisRun.drawPreview"
+code, _ = link([entry], [root])
+scope = {}
+exec(code, scope)
+draw = scope["ENTRIES"][entry]
+axes = {name: GraphicsAxis() for name in ("reference", "moving")}
+stage = axes["reference"]
+data = np.arange(600, dtype=np.uint16).reshape(20, 30)
+preview = {"title": "Reference", "imageData": data, "rectangle": [1, 2, 4, 5],
+           "pointLabels": np.array([[2, 3], [4, 5]])}
+model = {"reference": preview, "moving": {**preview, "imageData": rgb}}
+draw(axes, model)
+background, = graphics_find(stage, "Type", "image")
+overlays = graphics_find(stage, "Tag", "labkitDicPreprocessPreviewOverlay")
+assert len(overlays) == 3
+assert stage.vectors[0].appearance.style == "--"
+np.testing.assert_array_equal(background["CData"], data)
+np.testing.assert_array_equal(axes["moving"].raster_handle["CData"], rgb)
+stage["XLim"] = [3, 12]
+preview["pointLabels"] = np.array([[7, 8]])
+draw(axes, model)
+assert stage.raster_handle is background
+assert stage.x_bounds == (3, 12)
+assert not valid_graphics_handle(overlays).any()
+assert len(graphics_find(stage, "Type", "text")) == 1
+preview["imageData"] = data + 1
+draw(axes, model)
+assert not valid_graphics_handle(background)
+assert stage.x_bounds == (0.5, 30.5)
+exx.setObjectName("reference")
+eyy.setObjectName("moving")
+prepare = renderer_for_callback(draw, {"AxisIds": ["reference", "moving"], "Configuration": {}})
+prepare(wrapper, model, 1)()
+exx.plot_view.zoom(.5, .5, 1)
+viewport = exx.plot_view.viewport
+preview["pointLabels"] = empty
+prepare(wrapper, model, 1)()
+assert exx.plot_view.viewport == viewport and not exx.plot_view.spec.annotations
+prepare(wrapper, model, 2)()
+assert exx.plot_view.viewport == (.5, 30.5, .5, 20.5)
+assert not wrapper.isVisible()
+print("PASS compiled DIC preview handle lifecycle, tagged overlays and Qt viewport revisions")

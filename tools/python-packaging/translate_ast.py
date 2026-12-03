@@ -31,7 +31,7 @@ BUILTINS = {
     "gray": "_m_runtime.gray",
     "jet": "_m_runtime.jet",
     "isprop": "_m_runtime.graphics_has_property",
-    "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
+    "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics", "isvalid": "_m_runtime.valid_graphics_handle",
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun", "cellfun": "_m_runtime.cell_fun",
     "tempdir": "_m_runtime.tempdir", "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_runtime.pwd", "getenv": "_m_runtime.get_environment",
@@ -100,7 +100,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -737,13 +737,13 @@ class Emitter:
         plot_helpers = {
             "legend": ("graphics_legend", 2, 0, ("Interpreter", "Location", "Box")),
             "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
-            "imagesc": ("graphics_scaled_image", 2, 0, ()),
+            "imagesc": ("graphics_scaled_image", 2, 1, ()),
             "clim": ("graphics_set_color_limits", 2, 0, ()),
             "colormap": ("graphics_colormap", 2, 0, ()),
             "colorbar": ("graphics_colorbar", 1, 1, ()),
-            "image": ("graphics_image", 2, 0, ()),
+            "image": ("graphics_image", 2, 1, ()),
             "box": ("graphics_box", 2, 0, ()),
-            "rectangle": ("graphics_rectangle", 1, 0, ("Position", "EdgeColor", "LineWidth", "HitTest", "PickableParts")),
+            "rectangle": ("graphics_rectangle", 1, 0, ("Position", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts")),
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
@@ -758,7 +758,7 @@ class Emitter:
             "labkit.app.plot.showMessage": ("graphics_show_message", 2, 1, ("Title", "Color")),
             "text": ("graphics_annotation", 4, 1,
                      ("Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color",
-                      "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight")),
+                      "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "Tag")),
         }
         if (name in plot_helpers and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):

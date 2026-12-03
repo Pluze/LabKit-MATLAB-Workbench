@@ -1,5 +1,5 @@
 """Shared Qt plotting and prepared viewport updates."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite, log10
 from weakref import ref
 
@@ -479,7 +479,8 @@ def staged_plot_spec(axis):
                        x_domain=transformed_domain(axis.x_bounds, log_x),
                        y_domain=transformed_domain(axis.y_bounds, log_y), legend_order=legend_order,
                        legend_location=axis.legend_location, legend_box=axis.legend_box,
-                       annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
+                       annotations=tuple(replace(note, owner=None) for note in axis.annotations),
+                       equal_data_units=axis.equal_data_units,
                        guides=tuple(axis.guides), paint_order=paint_order(axis),
                        raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,

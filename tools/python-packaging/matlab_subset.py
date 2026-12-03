@@ -569,6 +569,7 @@ class GraphicsAxis(GraphicsHandle):
     x_scale: str = "linear"
     y_scale: str = "linear"
     tight: bool = False
+    raster_handle: "GraphicsImage | None" = None
     raster: np.ndarray | None = None
     indexed_raster: tuple | None = None
     raster_domain: tuple | None = None
@@ -646,6 +647,14 @@ class StagedFigure(GraphicsHandle):
 @dataclass(eq=False)
 class GraphicsImage(GraphicsHandle):
     data: np.ndarray
+    owner: GraphicsAxis
+    tag: str = ""
+
+    def __setitem__(self, key, value):
+        if key == "Tag" and isinstance(value, str):
+            self.tag = value
+        else:
+            super().__setitem__(key, value)
 
     def __getitem__(self, name):
         if name != "CData":
@@ -653,7 +662,7 @@ class GraphicsImage(GraphicsHandle):
         return self.data
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class AxesAnnotation(GraphicsHandle):
     x: float
     y: float
@@ -666,6 +675,8 @@ class AxesAnnotation(GraphicsHandle):
     margin: float = 0
     handle_visible: bool = True
     bold: bool = False
+    owner: GraphicsAxis | None = None
+    tag: str = ""
 
 
 @dataclass(frozen=True)
@@ -890,6 +901,13 @@ def graphics_stack(handles, position):
 
 
 class GraphicsHandles(list):
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            if len(self) != 1:
+                raise Unsupported("Graphics property access requires one handle")
+            return self[0][key]
+        return super().__getitem__(key)
+
     def __init__(self, values=(), *, column=None):
         super().__init__(values)
         self.column = getattr(values, "column", True) if column is None else column
@@ -959,9 +977,12 @@ def graphics_image(axis, value):
     axis = graphics_axis(axis)
     if np.ndim(value) != 3:
         raise Unsupported("image currently links truecolor RGB arrays")
-    raster = image_pixels(value)
+    data = np.array(value, copy=True, order="C")
+    raster = image_pixels(data)
     prepare_raster(axis, raster.shape[:2])
     axis.raster = raster
+    axis.raster_handle = GraphicsImage(data, axis)
+    return axis.raster_handle
 
 
 def prepare_raster(axis, shape):
@@ -1021,11 +1042,15 @@ def graphics_scaled_image(axis, *args):
             axis.x_bounds = x_bounds
         if axis.y_bounds is None or not axis.held:
             axis.y_bounds = y_bounds
-    axis.indexed_raster = (data.copy(), limits)
+    axis.raster_handle = GraphicsImage(data.copy(), axis)
+    axis.indexed_raster = (axis.raster_handle.data, limits)
     if axis.colormap is None:
         # The Python target supplies a neutral default ramp. Explicit App maps
         # take precedence and are used unchanged.
         axis.colormap = np.broadcast_to(np.linspace(0, 1, 256)[:, None], (256, 3))
+
+
+    return axis.raster_handle
 
 
 def graphics_set_color_limits(axis, limits):
@@ -1072,7 +1097,7 @@ def graphics_rectangle(axis, *options):
     axis = graphics_axis(axis)
     names = options[::2]
     if (len(options) % 2 or len(set(names)) != len(names)
-            or set(names) - {"Position", "EdgeColor", "LineWidth", "HitTest", "PickableParts"}):
+            or set(names) - {"Position", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts"}):
         raise Unsupported("Unsupported rectangle graphics options")
     settings = dict(zip(names, options[1::2], strict=True))
     rect = np.asarray(settings.get("Position", (0, 0, 1, 1)))
@@ -1087,7 +1112,8 @@ def graphics_rectangle(axis, *options):
     try:
         graphics_plot(axis, [x, x + width, x + width, x, x], [y, y, y + height, y + height, y],
                       "Color", settings.get("EdgeColor", "k"), "LineWidth", settings.get("LineWidth", .5),
-                      "HandleVisibility", "off")
+                      "LineStyle", settings.get("LineStyle", "-"), "Tag", settings.get("Tag", ""),
+                      "HandleVisibility", "on" if "Tag" in settings else "off")
     finally:
         axis.held, axis.line_width = held, line_width
 
@@ -1296,6 +1322,8 @@ def graphics_type(handle):
         return "uipanel"
     if isinstance(handle, GraphicsImage):
         return "image"
+    if isinstance(handle, AxesAnnotation):
+        return "text"
     return "axes" if isinstance(handle, GraphicsAxis) else ""
 
 
@@ -1308,7 +1336,17 @@ def is_graphics(handles, kind=None):
         return handles.owner is not None and handles in handles.owner.vectors
     if isinstance(handles, (GraphicsPatch, GraphicsBar)):
         return handles in handles.owner.paint_order
+    if isinstance(handles, GraphicsImage):
+        return handles.owner.raster_handle is handles
+    if isinstance(handles, AxesAnnotation):
+        return handles.owner is not None and handles in handles.owner.annotations
     return isinstance(handles, (GraphicsAxis, GraphicsPanel))
+
+
+def valid_graphics_handle(handles):
+    if not isinstance(handles, (GraphicsHandle, GraphicsHandles)):
+        raise Unsupported("isvalid currently requires staged graphics handles")
+    return is_graphics(handles)
 
 
 def graphics_appdata(handle, key):
@@ -1365,7 +1403,7 @@ def graphics_find(root, *options):
                 or not isinstance(options[index + 1], str)):
             raise Unsupported("findobj requires supported Type or Tag clauses")
         expected = options[index + 1]
-        if key.lower() == "type" and expected.lower() not in ("line", "patch", "errorbar", "image"):
+        if key.lower() == "type" and expected.lower() not in ("line", "patch", "errorbar", "image", "text"):
             raise Unsupported(f"Unlinked findobj graphics type {expected!r}")
         predicates[-1].append((key.lower(), expected))
         index += 2
@@ -1373,9 +1411,8 @@ def graphics_find(root, *options):
         raise Unsupported("findobj requires at least one complete query")
     if isinstance(root, GraphicsAxis):
         candidates = [] if direct else list(root["Children"])
-        if not direct and (root.raster is not None or root.indexed_raster is not None):
-            data = root.indexed_raster[0] if root.indexed_raster is not None else root.raster
-            candidates.append(GraphicsImage(data))
+        if not direct and root.raster_handle is not None:
+            candidates.append(root.raster_handle)
     elif isinstance(root, GraphicsHandles):
         candidates = root
     else:
@@ -1384,11 +1421,11 @@ def graphics_find(root, *options):
     def matches(item, key, expected):
         if key == "type":
             return expected.lower() == graphics_type(item)
-        return isinstance(item, GraphicsLine) and item.tag == expected
+        return getattr(item, "tag", None) == expected
 
     return GraphicsHandles(item for item in candidates
                            if (isinstance(item, GraphicsImage) or
-                               isinstance(item, (GraphicsLine, GraphicsPatch)) and item.handle_visible)
+                               isinstance(item, (GraphicsLine, GraphicsPatch, AxesAnnotation)) and item.handle_visible)
                            and any(all(matches(item, *clause) for clause in group) for group in predicates))
 
 
@@ -1396,14 +1433,20 @@ def graphics_delete(handles):
     if isinstance(handles, GraphicsChildren):
         graphics_clear(handles.axis)
         return
-    if isinstance(handles, (GraphicsLine, GraphicsPatch)):
+    if isinstance(handles, (GraphicsLine, GraphicsPatch, GraphicsImage, AxesAnnotation)):
         handles = GraphicsHandles([handles])
     if not isinstance(handles, GraphicsHandles) or not all(is_graphics(line) for line in handles):
         raise Unsupported("delete requires valid staged graphics handles")
     for item in dict.fromkeys(handles):
-        item.owner.paint_order.remove(item)
-        if isinstance(item, GraphicsLine):
-            item.owner.vectors.remove(item)
+        axis = item.owner
+        if isinstance(item, GraphicsImage):
+            axis.raster_handle = axis.raster = axis.indexed_raster = axis.raster_domain = None
+        else:
+            axis.paint_order.remove(item)
+            if isinstance(item, GraphicsLine):
+                axis.vectors.remove(item)
+            elif isinstance(item, AxesAnnotation):
+                axis.annotations.remove(item)
 
 
 def padded_plot_bounds(values):
@@ -1512,6 +1555,7 @@ def graphics_clear(axis):
     axis.paint_order.clear()
     axis.annotations.clear()
     axis.guides.clear()
+    axis.raster_handle = None
     axis.raster = None
     axis.indexed_raster = None
     axis.raster_domain = None
@@ -1620,12 +1664,12 @@ def graphics_axis_mode(axis, mode):
 
 
 def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
-                horizontal="center", background=None, margin=0, handle_visible=True, bold=False):
+                horizontal="center", background=None, margin=0, handle_visible=True, bold=False, tag=""):
     x, y = (item.item() if isinstance(item, np.ndarray) and item.size == 1 else item for item in (x, y))
     if not isinstance(message, str) or not all(isinstance(value, Real) and np.isfinite(value) for value in (x, y)):
         raise NumericalError("Expected scalar text and finite axes coordinates")
     item = AxesAnnotation(float(x), float(y), str(message), color, vertical,
-                          units, horizontal, background, margin, handle_visible, bold)
+                          units, horizontal, background, margin, handle_visible, bold, axis, tag)
     axis.annotations.append(item)
     axis.paint_order.append(item)
     return item
@@ -1634,7 +1678,7 @@ def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
 def graphics_annotation(axis, x, y, message, *pairs):
     axis = graphics_axis(axis)
     supported = {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter",
-                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight"}
+                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "Tag"}
     names = pairs[::2]
     if (len(pairs) % 2 or any(not isinstance(key, str) or key not in supported for key in names)
             or len(set(names)) != len(names)):
@@ -1645,7 +1689,9 @@ def graphics_annotation(axis, x, y, message, *pairs):
     vertical = options.get("VerticalAlignment", "middle")
     interpreter = options.get("Interpreter", "tex")
     weight = options.get("FontWeight", "normal")
-    if (weight not in ("normal", "bold") or units not in ("data", "normalized") or horizontal not in ("left", "center", "right")
+    tag = options.get("Tag", "")
+    if (not isinstance(tag, str) or weight not in ("normal", "bold") or units not in ("data", "normalized")
+            or horizontal not in ("left", "center", "right")
             or vertical not in ("top", "middle", "bottom", "baseline")
             or options.get("HandleVisibility", "on") not in ("on", "off")
             or options.get("Clipping", "on") != "on" or options.get("HitTest", "off") != "off"
@@ -1664,7 +1710,7 @@ def graphics_annotation(axis, x, y, message, *pairs):
     color = graphics_rgb(options.get("Color", (0., 0., 0.)))
     return _annotation(axis, x, y, message, color, vertical, units=units, horizontal=horizontal,
                        background=background, margin=float(margin),
-                       handle_visible=options.get("HandleVisibility", "on") == "on", bold=weight == "bold")
+                       handle_visible=options.get("HandleVisibility", "on") == "on", bold=weight == "bold", tag=tag)
 
 
 def graphics_show_message(axis, message, *pairs):
@@ -2291,7 +2337,7 @@ def assign_scalar_field(record, key, value):
         record = {}
     if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
         return record
-    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar)):
+    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record
@@ -3332,7 +3378,7 @@ def scalar(value):
         return True
     if type(value) is str:
         return strlength(value) == 1
-    return isinstance(value, (np.ndarray, StructVector, Cell, dict)) and not isinstance(value, Table) and numel(value) == 1
+    return isinstance(value, (np.ndarray, StructVector, Cell, dict, GraphicsHandles)) and not isinstance(value, Table) and numel(value) == 1
 
 
 def is_logical(value):
