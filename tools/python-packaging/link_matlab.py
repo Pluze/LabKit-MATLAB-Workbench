@@ -63,6 +63,10 @@ def runtime_requirements(target_references, *, mat_objects=False):
 
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
+ANCHOR_RUNTIME_ENTRIES = {
+    "runtime.anchorCurve": "labkit.app.interaction.interpolateAnchorPath",
+    "runtime.insertAnchor": "labkit.app.internal.interaction.addOrInsertAnchor",
+}
 SDK_SOURCE_SYMBOLS = frozenset({
     "labkit.rhs.findFiles",
     "labkit.app.interaction.interpolateAnchorPath",
@@ -101,7 +105,7 @@ def resolve_source(symbol, roots):
 
 
 def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None,
-         target_references=None, parsed_sources=None):
+         target_references=None, parsed_sources=None, runtime_entries=()):
     roots = tuple(Path(root).resolve() for root in roots)
     facade_links = {name: (link.target, link.outputs) for name, link in LINKS.items()} | (facade_links or {})
     declared_sources = declared_sources or {}
@@ -173,6 +177,13 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
             raise TranslationError(f"Unknown MATLAB entry symbol {entry}")
         public[entry] = schedule(entry, source, entry.rsplit(".", 1)[-1])[0]
 
+    for role in runtime_entries:
+        symbol = ANCHOR_RUNTIME_ENTRIES[role]
+        source = resolve_source(symbol, (SDK_ROOT,))
+        if source is None:
+            raise TranslationError(f"Missing interaction runtime source: {symbol}")
+        public[role] = schedule(symbol, source, symbol.rsplit(".", 1)[-1])[0]
+
     while pending:
         owner, source, function = pending.popleft()
         functions = load(source)
@@ -233,7 +244,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
 
 
 def link_declaration(references, repository, roots, facade_links=None, *, source_files=None, target_references=None,
-                     parsed_sources=None):
+                     parsed_sources=None, runtime_entries=()):
     """Compile extracted roles using the exact source identified by MATLAB."""
     sources = {}
     renderer_factories = {}
@@ -276,7 +287,8 @@ def link_declaration(references, repository, roots, facade_links=None, *, source
             roles[role] = -1
     return link(sources, roots, facade_links, declared_sources=sources, context_roles=roles,
                 source_files=source_files, renderer_factories=renderer_factories,
-                target_references=target_references, parsed_sources=parsed_sources)
+                target_references=target_references, parsed_sources=parsed_sources,
+                runtime_entries=runtime_entries)
 
 
 if __name__ == "__main__":

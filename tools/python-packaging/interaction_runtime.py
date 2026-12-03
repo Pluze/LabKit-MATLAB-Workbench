@@ -133,9 +133,7 @@ class Rectangle(PlotEditor):
             self.commit("backgroundPressed", point)
         return True
 
-class ScaleReference(PlotEditor):
-    kind = "scaleReference"
-
+class ImagePointEditor(PlotEditor):
     def endpoints(self):
         return np.asarray(self.model["Points"], dtype=float).reshape(-1, 2)
 
@@ -158,22 +156,6 @@ class ScaleReference(PlotEditor):
         left, right, bottom, top = self.axis.plot_view.viewport
         index = int(np.argmin(distance))
         return index if distance[index] <= .025 * max(1, right - left, top - bottom) else None
-
-    def paint(self, painter):
-        area = self.area()
-        if area is None:
-            return
-        points = self.preview if self.preview is not None else self.endpoints()
-        screen = [self.map_point(area, point, to_screen=True) for point in points]
-        painter.save()
-        painter.setClipRect(area)
-        painter.setPen(self.pen)
-        painter.setBrush(C.Qt.BrushStyle.NoBrush)
-        if len(screen) == 2:
-            painter.drawLine(*screen)
-        for point in screen:
-            painter.drawEllipse(point, 4, 4)
-        painter.restore()
 
     def press(self, mouse):
         point = self.location(mouse)
@@ -202,6 +184,27 @@ class ScaleReference(PlotEditor):
         self.commit("interactionChanged", points)
         return True
 
+
+
+class ScaleReference(ImagePointEditor):
+    kind = "scaleReference"
+
+    def paint(self, painter):
+        area = self.area()
+        if area is None:
+            return
+        points = self.preview if self.preview is not None else self.endpoints()
+        screen = [self.map_point(area, point, to_screen=True) for point in points]
+        painter.save()
+        painter.setClipRect(area)
+        painter.setPen(self.pen)
+        painter.setBrush(C.Qt.BrushStyle.NoBrush)
+        if len(screen) == 2:
+            painter.drawLine(*screen)
+        for point in screen:
+            painter.drawEllipse(point, 4, 4)
+        painter.restore()
+
     def double_click(self, mouse):
         point = self.location(mouse)
         if point is None:
@@ -218,6 +221,57 @@ class ScaleReference(PlotEditor):
             self.commit("interactionChanged", points)
         self.gesture = self.preview = None
         self.axis.update()
+        return True
+
+
+class AnchorPath(ImagePointEditor):
+    kind = "anchorPath"
+
+    def __init__(self, axis, configuration, commit, entries):
+        super().__init__(axis, configuration, commit)
+        style = configuration["Style"]
+        self.closed = style.get("closed", False)
+        self.style = style.get("style", "Curve")
+        self.capacity = style.get("maxPoints", np.inf)
+        self.curve = entries["runtime.anchorCurve"]
+        self.insert = entries["runtime.insertAnchor"]
+        self._cached_curve = None
+        self._curve_key = None
+
+    def paint(self, painter):
+        area = self.area()
+        if area is None or not self.model["ImageSize"]:
+            return
+        points = self.preview if self.preview is not None else self.endpoints()
+        size = self.model["ImageSize"]
+        key = tuple(size), points.tobytes()
+        if key != self._curve_key:
+            self._cached_curve, _ = self.curve(points, size, Style=self.style, Closed=self.closed)
+            self._curve_key = key
+        painter.save()
+        painter.setClipRect(area)
+        painter.setPen(self.pen)
+        painter.setBrush(C.Qt.BrushStyle.NoBrush)
+        if len(self._cached_curve) >= 2:
+            painter.drawPolyline(G.QPolygonF([self.map_point(area, point, to_screen=True)
+                                              for point in self._cached_curve]))
+        for point in points:
+            painter.drawEllipse(self.map_point(area, point, to_screen=True), 4, 4)
+        painter.restore()
+
+    def double_click(self, mouse):
+        point = self.location(mouse)
+        if point is None:
+            return False
+        points = self.endpoints()
+        index = self.nearest(point)
+        if index is None:
+            points = self.insert(points, point, self.model["ImageSize"], self.style,
+                                 self.closed, self.capacity)
+        else:
+            points = np.delete(points, index, axis=0)
+        self.gesture = self.preview = None
+        self.commit("interactionChanged", points)
         return True
 
 

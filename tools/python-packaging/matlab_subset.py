@@ -446,7 +446,7 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
     elif kind in ("tableCellSelection", "listSelection"):
         expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
         valid = isinstance(value, dict) and value.get("type") == expected
-    elif kind in ("rectangle", "scaleReference", "interval"):
+    elif kind in ("rectangle", "scaleReference", "interval", "anchorPath"):
         data, shape = np.asarray(value), np.asarray(ImageSize)
         valid = (isinstance(Enabled, (bool, np.bool_)) and data.dtype.kind in "iuf"
                  and (kind == "interval" or np.isfinite(data).all())
@@ -458,7 +458,8 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         elif kind == "interval":
             geometry = {"Range": sorted(data.flat) if data.size == 2 and np.isfinite(data).all() else []}
         else:
-            valid = valid and (not data.size or data.shape in ((1, 2), (2, 2)))
+            valid = valid and (not data.size or data.ndim == 2 and data.shape[1] == 2
+                               and (kind == "anchorPath" or data.shape[0] <= 2))
             geometry = {"Points": data.tolist() if data.size else []}
         value = {**geometry, "ImageSize": shape.ravel()[:2].tolist(), "Enabled": bool(Enabled)}
     elif kind == "tableData":
@@ -4152,6 +4153,13 @@ def cellstr(values):
     if isinstance(values, Cell) and all(type(value) is str for value in cell_spread(values)):
         return clone(values)
     raise Unsupported("cellstr requires character text or an array of text")
+
+
+def vector_dot(first, second):
+    left, right = vector(first), vector(second)
+    if left.size != right.size:
+        raise NumericalError("Dot product inputs must have the same size.")
+    return np.dot(left, right)
 
 
 def repeat_elements(value, count):

@@ -9,7 +9,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from matlab_subset import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
-from interaction_runtime import Interval, Rectangle, ScaleReference
+from interaction_runtime import AnchorPath, Interval, Rectangle, ScaleReference
 
 class Unsupported(ValueError):
     pass
@@ -143,7 +143,7 @@ class Workbench(W.QWidget):
     committed = C.Signal(str, object)
 
     def __init__(self, document, handlers, source_picker=None, prepare=None, prepare_view=None,
-                 manage_sources=False, refresh_sources=None, file_panels=None, close_resources=None):
+                 manage_sources=False, refresh_sources=None, file_panels=None, close_resources=None, interaction_entries=None):
         super().__init__()
         if document["schema"] != 1:
             raise Unsupported("Unknown experiment declaration schema")
@@ -155,6 +155,7 @@ class Workbench(W.QWidget):
         self.source_picker = source_picker
         self.file_panels = file_panels
         self.close_resources = close_resources
+        self.interaction_entries = interaction_entries or {}
         self.manage_sources = manage_sources or file_panels is not None
         self.refresh_sources = refresh_sources
         self.sliders = {}
@@ -277,9 +278,10 @@ class Workbench(W.QWidget):
                         settings = interaction["Configuration"]
                         if settings["Axis"] == name:
                             factory = {"rectangle": Rectangle, "scaleReference": ScaleReference,
-                                       "interval": Interval}[interaction["Kind"]]
-                            editor = factory(axis, settings,
-                                lambda event, value, node=interaction: self.commit_interaction(node, event, value))
+                                       "interval": Interval, "anchorPath": AnchorPath}[interaction["Kind"]]
+                            callback = partial(self.commit_interaction, interaction)
+                            arguments = (self.interaction_entries,) if factory is AnchorPath else ()
+                            editor = factory(axis, settings, callback, *arguments)
                             axis.editors.append(editor)
                             self.interactions[interaction["Id"]] = editor
             case "dataTable":

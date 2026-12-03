@@ -75,7 +75,7 @@ BUILTINS = {
     "isinteger": "_m_runtime.is_integer", "gcd": "_m_runtime.integer_gcd",
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct", "istable": "_m_runtime.is_table", "isstring": "_m_runtime.is_string", "iscell": "_m_runtime.is_cell",
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
-    "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
+    "dot": "_m_runtime.vector_dot", "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows", "fliplr": "_m_runtime.flip_columns",
     "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
     "fft": "_m_runtime.fft_values",
@@ -452,7 +452,7 @@ class Emitter:
         self.features.add(type(node).__name__)
         if isinstance(node, a.Identifier):
             name = ident(node)
-            constants = {"true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "realmin": "_m_runtime.realmin", "pi": "_m_np.pi", "namelengthmax": "_m_runtime.name_length_max"}
+            constants = {"true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "realmin": "_m_runtime.realmin", "pi": "_m_np.pi", "namelengthmax": "_m_runtime.name_length_max"}
             if name == "end" and self.index_target is not None:
                 target, axis = self.index_target
                 return f"_m_runtime.end_index({target}, {axis})"
@@ -610,7 +610,7 @@ class Emitter:
         options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
                              "tableData": ("Columns", "RowNames", "ColumnEditable"),
                              "rectangle": ("ImageSize", "Enabled"), "scaleReference": ("ImageSize", "Enabled"),
-                             "interval": ("ImageSize", "Enabled")}
+                             "interval": ("ImageSize", "Enabled"), "anchorPath": ("ImageSize", "Enabled")}
         snapshot_methods = ("text", "enabled", "value", "choices", "limits", "tableCellSelection", "listSelection", "filePaths", "fileItemStatuses", *simple, *options_by_method)
         if (isinstance(callee, a.Selection)
                 and (snapshot_expression(callee.n_prefix, self.snapshots)

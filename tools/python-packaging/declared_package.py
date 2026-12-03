@@ -2,7 +2,7 @@
 from copy import deepcopy
 import re
 
-from link_matlab import link_declaration
+from link_matlab import ANCHOR_RUNTIME_ENTRIES, link_declaration
 from translate_ast import TranslationError
 
 NODE_KINDS = {"workbench", "tab", "workspace", "workspacePage", "group", "section",
@@ -35,6 +35,7 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
     if len(seen) != len(runtime["nodes"]):
         raise TranslationError(f"{app}: duplicate layout node")
     seen_axes = set()
+    use_anchor_runtime = False
     for node in runtime["nodes"]:
         kind, node_id = node["Kind"], node["Id"]
         config = node["Configuration"]
@@ -52,6 +53,7 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
         if kind == "plotArea":
             for interaction in config.get("Interactions", []):
                 target = interaction["Id"]
+                use_anchor_runtime |= interaction["Kind"] == "anchorPath"
                 axis = (node_id, interaction["Configuration"]["Axis"], interaction["Kind"])
                 if target in seen or axis in seen_axes:
                     raise TranslationError(f"{app}: duplicate interaction or occupied axes: {target}")
@@ -88,7 +90,8 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
             signal["Callback"] = {"symbol": role, "file": "compiled declaration"}
     generated, closure = link_declaration(
         references, source_root, [source_root], source_files=source_files,
-        target_references=target_references, parsed_sources=parsed_sources)
+        target_references=target_references, parsed_sources=parsed_sources,
+        runtime_entries=ANCHOR_RUNTIME_ENTRIES if use_anchor_runtime else ())
     runtime.pop("initialProject", None)
     runtime.pop("initialSession", None)
     return app, runtime, generated, closure

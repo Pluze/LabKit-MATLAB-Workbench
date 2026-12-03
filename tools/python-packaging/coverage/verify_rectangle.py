@@ -17,28 +17,32 @@ region = labkit.app.interaction.rectangle("region", @moved, ...
     Axis="preview", OnBackgroundPressed=@clicked);
 scale = labkit.app.interaction.scaleReference("scale", @scaleChanged, Axis="preview");
 range = labkit.app.interaction.interval("range", @changedRange, Axis="preview", OnScrolled=@scrolled);
+anchor = labkit.app.interaction.anchorPath("anchor", @editedAnchor, Axis="preview");
+selectAnchor = labkit.app.layout.button("selectAnchor", "Select path", @startAnchor);
 mode = labkit.app.layout.button("selectScale", "Select scale", @startScale);
 selectRange = labkit.app.layout.button("selectRange", "Select range", @startRange);
 plot = labkit.app.layout.plotArea("plot", @draw, AxisIds="preview", ...
-    Interactions={region, scale, range});
+    Interactions={region, scale, range, anchor});
 app = labkit.app.Definition(AppId="rectangle_fixture", ...
     Entrypoint="labkit_RectangleFixture_app", AppVersion="1.0.0", ...
     Title="Rectangle fixture", DisplayName="Rectangle fixture", Family="Test", ...
     Updated="2026-12-03", CreateState=@initial, PresentWorkbench=@present, ...
-    Workbench=labkit.app.layout.workbench({mode, selectRange}, Workspace=labkit.app.layout.workspace(plot)));
+    Workbench=labkit.app.layout.workbench({mode, selectRange, selectAnchor}, Workspace=labkit.app.layout.workspace(plot)));
 end
 
 function state = initial(~, ~)
 state = struct("project", struct(), ...
     "session", struct("position", [4 4 6 5], "click", [], "editing", false, "scale", zeros(0,2), ...
-        "rangeMode", false, "range", [NaN NaN], "scroll", []));
+        "rangeMode", false, "range", [NaN NaN], "scroll", [], ...
+        "anchorMode", false, "anchors", zeros(0,2)));
 end
 
 function view = present(state)
 view = labkit.app.view.Snapshot().renderPlot("plot", state.session) ...
-    .rectangle("region", state.session.position, ImageSize=[20 20], Enabled=~state.session.editing && ~state.session.rangeMode) ...
+    .rectangle("region", state.session.position, ImageSize=[20 20], Enabled=~state.session.editing && ~state.session.rangeMode && ~state.session.anchorMode) ...
     .scaleReference("scale", state.session.scale, ImageSize=[20 20], Enabled=state.session.editing) ...
-    .interval("range", state.session.range, Enabled=state.session.rangeMode);
+    .interval("range", state.session.range, Enabled=state.session.rangeMode) ...
+    .anchorPath("anchor", state.session.anchors, ImageSize=[20 20], Enabled=state.session.anchorMode);
 end
 
 function draw(axesById, model)
@@ -64,6 +68,15 @@ end
 function state = startRange(state, ~)
 state.session.editing = false;
 state.session.rangeMode = true;
+end
+
+function state = startAnchor(state, ~)
+state.session.rangeMode = false;
+state.session.anchorMode = true;
+end
+
+function state = editedAnchor(state, points, ~)
+state.session.anchors = points;
 end
 
 function state = changedRange(state, range, ~)
@@ -164,7 +177,28 @@ end
                               C.Qt.ScrollPhase.NoScrollPhase, False)
         W.QApplication.sendEvent(axis, wheel)
         np.testing.assert_allclose(window.state["session"]["scroll"], [8, -1], atol=.1)
+        window.findChild(W.QPushButton, "selectAnchor").click()
+        anchor = window.interactions["anchor"]
+        assert axis.active_editor() is anchor
+
+        def anchor_pixel(x, y):
+            return anchor.map_point(anchor.area(), (x, y), to_screen=True).toPoint()
+
+        for x, y in ((5, 7), (15, 7), (2, 7), (8, 9)):
+            QtTest.QTest.mouseDClick(axis, button, pos=anchor_pixel(x, y))
+        np.testing.assert_allclose(window.state["session"]["anchors"],
+                                   [[2, 7], [5, 7], [8, 9], [15, 7]], atol=.1)
+        canvas = G.QPixmap(axis.size())
+        axis.render(canvas)
+        assert not canvas.isNull()
+        assert len(anchor._cached_curve) > 4
+        QtTest.QTest.mousePress(axis, button, pos=anchor_pixel(8, 9))
+        QtTest.QTest.mouseRelease(axis, button, pos=anchor_pixel(9, 10))
+        np.testing.assert_allclose(window.state["session"]["anchors"][2], [9, 10], atol=.1)
+        QtTest.QTest.mouseDClick(axis, button, pos=anchor_pixel(5, 7))
+        np.testing.assert_allclose(window.state["session"]["anchors"],
+                                   [[2, 7], [9, 10], [15, 7]], atol=.1)
         assert not window.status.text(), window.status.text()
     finally:
         window.close()
-print("PASS compiled rectangle, scale reference and interval gestures on shared reversed axes")
+print("PASS compiled rectangle, scale reference, interval and anchor path gestures on shared reversed axes")

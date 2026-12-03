@@ -160,7 +160,7 @@ def layout_nodes(layout):
 
 def interaction_plan(item, axes):
     kind = item["constructor"].rsplit(".", 1)[-1]
-    if kind not in ("rectangle", "scaleReference", "interval") or len(item["arguments"]) != 2:
+    if kind not in ("rectangle", "scaleReference", "interval", "anchorPath") or len(item["arguments"]) != 2:
         raise TranslationError("Unsupported plot interaction")
     target, changed = item["arguments"]
     options = item["options"]
@@ -182,6 +182,8 @@ def interaction_plan(item, axes):
         style_keys.update(("movable", "resizable"))
     elif kind == "interval":
         style_keys.update(("faceColor", "faceAlpha"))
+    elif kind == "anchorPath":
+        style_keys.update(("closed", "style", "maxPoints"))
     if not isinstance(style, dict) or set(style) - style_keys:
         raise TranslationError(f"Unsupported interaction style: {target}")
     color = style.get("color", [1, 1, 0])
@@ -199,6 +201,12 @@ def interaction_plan(item, axes):
                 or type(alpha) not in (int, float) or not 0 <= alpha <= 1
                 or scroll and not isinstance(scroll, dict)):
             raise TranslationError(f"Invalid interval presentation: {target}")
+    if kind == "anchorPath":
+        capacity = style.get("maxPoints")
+        if (not isinstance(style.get("closed", False), bool)
+                or style.get("style", "Curve") not in ("Curve", "Straight lines")
+                or capacity is not None and (type(capacity) is not int or capacity < 2)):
+            raise TranslationError(f"Invalid anchor path style: {target}")
     if (not isinstance(color, list) or len(color) != 3
             or not all(type(channel) in (int, float) and 0 <= channel <= 1 for channel in color)
             or type(width) not in (int, float) or not isfinite(width) or width <= 0

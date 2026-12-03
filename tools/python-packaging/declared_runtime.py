@@ -113,7 +113,7 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
                      for node in document["nodes"] if node["Kind"] == "plotArea"}
         prepare_view = presenter(entries, file_panels, renderers, document["definition"]["Title"])
         window = Workbench(configured, handlers, prepare_view=prepare_view, file_panels=file_panels,
-                           close_resources=context.close_resources)
+                           close_resources=context.close_resources, interaction_entries=entries)
         start = entries.get("lifecycle.OnStart")
         if start is not None:
             window.start(start, context)
