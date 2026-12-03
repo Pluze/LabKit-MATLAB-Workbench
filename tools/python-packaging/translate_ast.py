@@ -531,6 +531,8 @@ class Emitter:
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility")
         plot_helpers = {
+            "image": ("graphics_image", 2, 0, ()),
+            "box": ("graphics_box", 2, 0, ()),
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",

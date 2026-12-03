@@ -1,11 +1,11 @@
-"""Shared Qt line plotting and prepared viewport updates."""
+"""Shared Qt plotting and prepared viewport updates."""
 from dataclasses import dataclass
 from math import isfinite, log10
 
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPatch, LineAppearance, graphics_tight_bounds, padded_plot_bounds
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPatch, LineAppearance, graphics_tight_bounds, padded_plot_bounds, qt_image
 from workbench import Axis, Unsupported
 
 
@@ -66,6 +66,9 @@ class PlotSpec:
     equal_data_units: bool = False
     guides: tuple = ()
     paint_order: tuple = ()
+    raster: G.QImage | None = None
+    reverse_y: bool = False
+    boxed: bool = True
 
     def bars(self, line):
         for bar in line.bars:
@@ -93,6 +96,8 @@ class PlotView:
         left, right, bottom, top = self.viewport
         factor = 1.2 ** max(-10, min(10, -steps))
         x = left + (right - left) * fraction_x
+        if self.spec.reverse_y:
+            fraction_y = 1 - fraction_y
         y = bottom + (top - bottom) * fraction_y
         self.viewport = (x + (left - x) * factor, x + (right - x) * factor,
                          y + (bottom - y) * factor, y + (top - y) * factor)
@@ -119,7 +124,8 @@ class PlotView:
         painter.rotate(-90)
         painter.drawText(0, 0, self.spec.y_label)
         painter.restore()
-        painter.drawRect(area)
+        if self.spec.boxed:
+            painter.drawRect(area)
         painter.save()
         painter.setClipRect(area.adjusted(-1, -1, 1, 1))
         if self.spec.grid:
@@ -141,8 +147,19 @@ class PlotView:
                   "none": C.Qt.PenStyle.NoPen}
 
         def position(x, y):
+            fraction = (y - bottom) / (top - bottom)
+            if self.spec.reverse_y:
+                fraction = 1 - fraction
             return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
-                             area.bottom() - area.height() * (y - bottom) / (top - bottom))
+                             area.bottom() - area.height() * fraction)
+
+        if self.spec.raster is not None:
+            image = self.spec.raster
+            first = position(0.5, 0.5)
+            last = position(image.width() + 0.5, image.height() + 0.5)
+            if not self.spec.reverse_y:
+                image = image.flipped(C.Qt.Orientation.Vertical)
+            painter.drawImage(C.QRectF(first, last).normalized(), image)
 
         for item in self.spec.paint_order or range(len(self.spec.lines)):
             if isinstance(item, GraphicsPatch):
@@ -204,7 +221,7 @@ class PlotView:
                 label_y = {"top": area.top() + metrics.height(), "middle": area.center().y(),
                            "bottom": area.bottom() - 3}[guide.vertical]
             else:
-                y = area.bottom() - area.height() * (coordinate - bottom) / (top - bottom)
+                y = position(left, coordinate).y()
                 painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
                 label_x = {"left": area.left() + 3, "center": area.center().x() - label_width / 2,
                            "right": area.right() - label_width - 3}[guide.horizontal]
@@ -324,7 +341,9 @@ def renderer_for_callback(callback, node, palette=None):
                                                        appearance=line.appearance) for line in axis.vectors),
                                axis.line_width, axis.legend, x_domain=axis.x_bounds, y_domain=axis.y_bounds,
                                annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
-                               guides=tuple(axis.guides), paint_order=paint_order(axis))
+                               guides=tuple(axis.guides), paint_order=paint_order(axis),
+                               raster=qt_image(axis.raster) if axis.raster is not None else None,
+                               reverse_y=axis.reverse_y, boxed=axis.boxed)
                  for name, axis in staging.items()}
         return prepare_axes(axes, specs, revision)
     return prepare

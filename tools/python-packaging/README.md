@@ -399,7 +399,7 @@ message, and omits stack data. MATLAB R2025a and the compiled fixture in
 `coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
 messages. The compiler also links `join` for nonmissing string arrays
 with scalar delimiters and `newline` as a char scalar. The DIC Postprocess
-source-only build now reaches `image` in `+overlayPreview/draw.m`.
+source-only build now reaches `load` in `+sourceFiles/loadNcorrStrain.m`.
 The linker supports single-output `regexp` start offsets and token captures
 with optional `once` for scalar text in the tested regex subset. It also
 supports scalar brace reads from string arrays, which return char rows.
@@ -411,3 +411,8 @@ types and `imwrite` for nonempty real floating-point or uint8 grayscale/RGB
 PNG images. Native integer storage still represents MATLAB double literals in
 generated code. `coverage/verify_png_export.py` checks decoded pixels through
 the unchanged DIC export helper.
+
+The shared renderer links one truecolor RGB image per axis with default
+pixel-centered coordinates, reversed Y, and equal data units through
+`axis image`. `coverage/verify_image_renderer.py` exercises the original
+DIC renderer with populated and empty axes and offscreen Qt painting.

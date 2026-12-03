@@ -264,10 +264,15 @@ class GraphicsAxis:
     guides: list = field(default_factory=list)
     equal_data_units: bool = False
     tight: bool = False
+    raster: np.ndarray | None = None
+    reverse_y: bool = False
+    boxed: bool = True
 
     def __setitem__(self, property_name, value):
         if property_name in ("XLimMode", "YLimMode") and value == "auto":
             setattr(self, "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
+        elif property_name == "YDir" and value in ("normal", "reverse"):
+            self.reverse_y = value == "reverse"
         elif ((property_name in ("XScale", "YScale") and value == "linear")
               or (property_name in ("XTickMode", "YTickMode") and value == "auto")):
             return
@@ -427,6 +432,24 @@ def graphics_axis(axis):
     if not isinstance(axis, GraphicsAxis):
         raise NumericalError("A graphics call requires a declared axes handle")
     return axis
+
+
+def graphics_image(axis, value):
+    axis = graphics_axis(axis)
+    if np.ndim(value) != 3:
+        raise Unsupported("image currently links truecolor RGB arrays")
+    raster = image_pixels(value)
+    if axis.held:
+        raise Unsupported("Held image layers are not linked")
+    graphics_clear(axis)
+    axis.raster = raster
+    axis.reverse_y = True
+    axis.boxed = True
+    axis.x_bounds, axis.y_bounds = (0.5, raster.shape[1] + 0.5), (0.5, raster.shape[0] + 0.5)
+
+
+def graphics_box(axis, mode):
+    graphics_mode(axis, "boxed", mode)
 
 
 def graphics_plot(axis, x, y, *options):
@@ -618,6 +641,7 @@ def graphics_clear(axis):
     axis.paint_order.clear()
     axis.annotations.clear()
     axis.guides.clear()
+    axis.raster = None
 
 
 def graphics_clear_axes(axis, *pairs):
@@ -701,11 +725,15 @@ def graphics_fit_axes(axis, *args):
 
 
 def graphics_axis_mode(axis, mode):
-    if not isinstance(mode, str) or mode != "tight":
-        raise Unsupported("Only axis tight is linked")
     axes = graphics_axis(axis)
-    axes.tight = True
-    axes.x_bounds = axes.y_bounds = None
+    if mode == "image" and axes.raster is not None:
+        axes.equal_data_units = True
+        axes.tight = False
+    elif mode == "tight" and axes.raster is None:
+        axes.tight = True
+        axes.x_bounds = axes.y_bounds = None
+    else:
+        raise Unsupported("Only axis tight for vectors and axis image for rasters are linked")
 
 
 def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
@@ -1813,22 +1841,29 @@ def is_float(value):
     return False
 
 
-def write_image(value, filename):
-    from PySide6.QtGui import QImage
-
-    if not isinstance(filename, str) or Path(filename).suffix.lower() != ".png":
-        raise Unsupported("imwrite currently accepts PNG output paths")
+def image_pixels(value):
     data = np.asarray(value)
     if not data.size or not (data.ndim == 2 or data.ndim == 3 and data.shape[2] == 3):
-        raise Unsupported("imwrite requires a nonempty grayscale or RGB image")
+        raise Unsupported("Expected a nonempty grayscale or RGB image")
     if is_float(data) and data.dtype.kind != "c":
         clamped = np.nan_to_num(np.clip(data.astype(float), 0, 1), nan=0)
         data = np.floor(clamped * 255 + 0.5).astype(np.uint8)
     elif data.dtype != np.uint8:
-        raise Unsupported("PNG output currently links real floating-point and uint8 images")
-    data = np.ascontiguousarray(data)
+        raise Unsupported("Image conversion currently links real floating-point and uint8 images")
+    return np.ascontiguousarray(data)
+
+
+def qt_image(data):
+    from PySide6.QtGui import QImage
+
     fmt = QImage.Format.Format_Grayscale8 if data.ndim == 2 else QImage.Format.Format_RGB888
-    image = QImage(data.data, data.shape[1], data.shape[0], data.strides[0], fmt)
+    return QImage(data.data, data.shape[1], data.shape[0], data.strides[0], fmt).copy()
+
+
+def write_image(value, filename):
+    if not isinstance(filename, str) or Path(filename).suffix.lower() != ".png":
+        raise Unsupported("imwrite currently accepts PNG output paths")
+    image = qt_image(image_pixels(value))
     destination = Path(filename)
     temporary = None
     try:
