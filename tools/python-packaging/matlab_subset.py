@@ -630,7 +630,9 @@ def graphics_stack(handles, position):
 
 
 class GraphicsHandles(list):
-    pass
+    def __init__(self, values=(), *, column=None):
+        super().__init__(values)
+        self.column = getattr(values, "column", True) if column is None else column
 
 
 @dataclass(frozen=True)
@@ -886,7 +888,7 @@ def graphics_objects(rows, columns=None):
         return GraphicsHandles()
     if rows != 1 or not isinstance(columns, Real) or int(columns) != columns or columns < 0:
         raise Unsupported("Only row graphics placeholder arrays are linked")
-    return GraphicsHandles([None] * int(columns))
+    return GraphicsHandles([None] * int(columns), column=False)
 
 
 def is_graphics(handles):
@@ -1643,7 +1645,7 @@ def index(value, key):
         selected = [value[i] for i in np.arange(len(value))[np.atleast_1d(offsets)]]
         if isinstance(value, StructVector):
             return StructVector(selected, fields=value.fields)
-        return type(value)(selected)
+        return GraphicsHandles(selected, column=value.column or isinstance(key, slice) and key == slice(None))
     if isinstance(value, np.ndarray) and value.ndim in (2, 3):
         selected = index(flatten(value), flatten(key) if np.ndim(key) else key)
         if isinstance(selected, np.ndarray):
@@ -2280,8 +2282,13 @@ def reshape(value, *dimensions):
 
 def flatten(value):
     if isinstance(value, GraphicsHandles):
-        return GraphicsHandles(value)
+        return GraphicsHandles(value, column=True)
     return np.asarray(value).ravel(order="F")
+
+
+def linear_column(value):
+    result = flatten(value)
+    return result[:, None] if isinstance(result, np.ndarray) else result
 
 
 def transpose_vector(value, *, matrix=False):
@@ -2405,10 +2412,10 @@ def assign_index2(value, row, column, replacement):
 
 def member_locations(query, reference):
     query, reference = np.asarray(query), np.asarray(reference)
-    if query.ndim > 1 or reference.ndim != 1:
-        raise Unsupported("ismember currently requires vector references and scalar or vector queries")
+    if query.ndim > 2 or reference.ndim > 2 or any(data.dtype.kind not in "biufcU" for data in (query, reference)):
+        raise Unsupported("ismember currently requires numeric, logical or string arrays up to two dimensions")
     locations = {}
-    for i, value in enumerate(reference, 1):
+    for i, value in enumerate(reference.ravel(order="F"), 1):
         if value == value:
             locations.setdefault(value, i)
     indices = np.array([locations.get(key, 0) for key in query.flat], dtype=int).reshape(query.shape)
@@ -3716,6 +3723,17 @@ def convolve_vector(value, kernel, shape="full"):
     # with equal lengths following the second input.
     oriented = weights if shape == "full" and weights.size >= data.size else data
     return result[:, None] if oriented.ndim == 2 and oriented.shape[1] == 1 else result
+
+
+def flip_rows(value):
+    if isinstance(value, GraphicsHandles):
+        return GraphicsHandles(reversed(value) if value.column else value, column=value.column)
+    if isinstance(value, Cell):
+        raise Unsupported("flipud of cell arrays is not linked")
+    data = np.asarray(value)
+    if data.dtype.kind not in "biufcU":
+        raise Unsupported("flipud requires a numeric, logical, text or staged graphics array")
+    return np.flip(data, axis=0).copy() if data.ndim >= 2 else clone(value)
 
 
 def flip_values(value):

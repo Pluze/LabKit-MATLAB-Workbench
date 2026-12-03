@@ -43,7 +43,17 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "end\n",
         encoding="utf-8",
     )
-    code, _ = link(["markerProbe", "scaleProbe"], [Path(folder)])
+    Path(folder, "flipRowsProbe.m").write_text(
+        "function [children,row,column,matrix,linear] = flipRowsProbe(ax,values)\n"
+        "children = flipud(ax.Children(:));\n"
+        "handles = gobjects(1,2);\n"
+        "handles(1) = children(1); handles(2) = children(2);\n"
+        "row = flipud(handles); column = flipud(handles(:));\n"
+        "matrix = flipud(values); linear = flipud(values(:));\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe"], [Path(folder)])
 scope = {}
 exec(code, scope)
 scale_probe = scope["ENTRIES"]["scaleProbe"]

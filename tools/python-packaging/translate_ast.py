@@ -56,7 +56,7 @@ BUILTINS = {
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct",
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
     "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
-    "flip": "_m_runtime.flip_values",
+    "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows",
     "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
     "fft": "_m_runtime.fft_values",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
@@ -74,7 +74,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"flip", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
+ONE_INPUT = {"flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -587,7 +587,7 @@ class Emitter:
             if len(node.l_args) == 1:
                 if isinstance(node.l_args[0], a.Reshape):
                     self.features.add("Reshape")
-                    return f"_m_runtime.flatten({target})"
+                    return f"_m_runtime.linear_column({target})"
                 return f"_m_runtime.index({target}, {self.subscripts(target, node.l_args)})"
             return f"_m_runtime.index{len(node.l_args)}({target}, {self.subscripts(target, node.l_args)})"
         if (name in ("true", "false") and name not in self.targets and name not in self.links
