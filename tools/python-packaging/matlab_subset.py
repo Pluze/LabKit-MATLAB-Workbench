@@ -414,9 +414,13 @@ def graphics_text(axis, name, text):
 
 
 def graphics_mode(axis, name, mode):
-    if not isinstance(mode, str) or mode not in ("on", "off"):
-        raise Unsupported("Only on/off graphics modes are linked")
-    setattr(graphics_axis(axis), name, mode == "on")
+    if isinstance(mode, (Real, np.bool_)):
+        enabled = bool(mode)
+    elif isinstance(mode, str) and mode in ("on", "off"):
+        enabled = mode == "on"
+    else:
+        raise Unsupported("Graphics mode requires on/off text or a real scalar")
+    setattr(graphics_axis(axis), name, enabled)
 
 
 def graphics_clear(axis):

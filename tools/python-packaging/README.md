@@ -243,8 +243,16 @@ curve selection and enters results-table construction. The import transaction
 now passes results-table cell slicing and summary extrema. The compiler links
 single-output `min` and `max` to MATLAB-compatible numeric reduction and
 comparison. Run `PYTHONPATH=. uv run --locked python coverage/verify_extrema.py`
-to check default dimensions, NaN options, and empty results. The import now
-reaches plot preparation and rolls back at the logical argument to `grid`.
+to check default dimensions, NaN options, and empty results.
+
+The graphics adapter now accepts real scalar and logical inputs to `grid`
+and `hold`, as well as on/off text. With the R2025a reference plan, the
+extracted CSC archive imports the synthetic `cvct normal.DTA` fixture,
+populates four result rows and two plots, and writes the all-cycles results
+CSV. From the extracted bundle directory run
+`PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python /path/to/coverage/verify_csc_import.py /path/to/fixture.DTA`.
+The separate CV data export fails on cell assignment. Numeric parity for the
+results CSV and plots still needs differential verification.
 The runtime shares struct vector indexing with scalar structs. Run
 `PYTHONPATH=. uv run --locked python coverage/verify_struct_index.py` to
 check scalar and logical selection, retained empty fields, and bounds.
