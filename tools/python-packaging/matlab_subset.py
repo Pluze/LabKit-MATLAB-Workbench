@@ -244,6 +244,11 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
     if kind == "choices":
         value = [value] if isinstance(value, str) else np.asarray(value, dtype=object).ravel(order="F").tolist()
         valid = all(isinstance(item, str) for item in value)
+    elif kind == "limits":
+        bounds = np.asarray(value)
+        valid = (bounds.shape in ((2,), (1, 2)) and bounds.dtype.kind in "iuf"
+                 and np.isfinite(bounds).all() and bounds.flat[0] < bounds.flat[1])
+        value = bounds.ravel().tolist()
     elif kind == "text":
         valid = isinstance(value, str)
     elif kind == "enabled":

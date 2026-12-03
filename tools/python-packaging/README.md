@@ -561,3 +561,10 @@ source file, returned nested symbol and arguments in the plan; the
 linker reports the unlinked nested closure explicitly.
 `coverage/verify_workspace_pages.py` compares workspace nodes with native
 EIS and ECG Print plans and exercises the Qt page behavior.
+
+File panels with a source-record `Bind` can omit `SelectionBind`.
+Their events carry row indices, and the selected rows stay local to
+the Qt list. `coverage/verify_unbound_file_panel.py` writes a synthetic
+App to a supplied scratch directory and exercises import, selection,
+remove and clear. Generated presenters also link Snapshot limits
+on chained helper results.

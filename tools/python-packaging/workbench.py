@@ -213,10 +213,10 @@ class Workbench(W.QWidget):
                 layout.addWidget(W.QLabel(config["EmptyText"]))
                 listing = W.QListWidget()
                 listing.setObjectName(node_id + "_list")
-                if self.manage_sources and config["SelectionBind"]:
-                    mode = W.QAbstractItemView.SelectionMode
-                    listing.setSelectionMode(mode.ExtendedSelection if config["SelectionMode"] == "multiple"
-                                             else mode.SingleSelection)
+                mode = W.QAbstractItemView.SelectionMode
+                listing.setSelectionMode(mode.ExtendedSelection if config["SelectionMode"] == "multiple"
+                                         else mode.SingleSelection)
+                if self.manage_sources and (config["SelectionBind"] or node["Signals"]):
                     listing.itemSelectionChanged.connect(
                         lambda node=node, listing=listing: self.commit(node, "listSelectionChanged", list_selection(Indices=sorted(index.row() + 1 for index in listing.selectedIndexes()))))
                 layout.addWidget(listing)
@@ -270,8 +270,12 @@ class Workbench(W.QWidget):
             elif action == "ClearLabel":
                 paths = []
             elif action == "RemoveLabel":
-                selection, key = binding(self.state, config["SelectionBind"])
-                removed = set(selection[key]["Indices"])
+                if config["SelectionBind"]:
+                    selection, key = binding(self.state, config["SelectionBind"])
+                    removed = set(selection[key]["Indices"])
+                else:
+                    listing = self.findChild(W.QListWidget, node_id + "_list")
+                    removed = {index.row() + 1 for index in listing.selectedIndexes()}
                 paths = [path for i, path in enumerate(current, 1) if i not in removed]
             else:
                 self.status.setText(f"Source action is not linked: {action}")

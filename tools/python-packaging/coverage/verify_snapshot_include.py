@@ -6,7 +6,7 @@ from PySide6 import QtWidgets as W
 
 from declared_runtime import presenter
 from link_matlab import link
-from matlab_subset import Cell, NumericalError, Snapshot, Text, join_text_vector
+from matlab_subset import Cell, NumericalError, Snapshot, Text, join_text_vector, snapshot_operation
 
 with TemporaryDirectory() as directory:
     source = Path(directory)
@@ -23,9 +23,17 @@ elseif mode == 3
     view = base.include(1);
 elseif mode == 4
     view = fragment.windowSubtitle("").include(fragment.windowSubtitle("Duplicate"));
+elseif mode == 5
+    view = makeBase().limits("range", [0 3]);
+elseif mode == 6
+    view = makeBase().limits("range", [3 0]);
 else
     view = base.include(labkit.app.view.Snapshot());
 end
+end
+
+function view = makeBase()
+view = labkit.app.view.Snapshot();
 end
 """
     )
@@ -39,14 +47,24 @@ assert [(item["kind"], item["target"], item["value"]) for item in combined.opera
     ("enabled", "generate", True), ("text", "status", "one\ntwo"),
 ]
 assert combined.operations[2]["value"]["Data"] == [["first", 1], ["second", 2]]
+assert probe(5).operations == ({"kind": "limits", "target": "range", "value": [0, 3]},)
 assert len(probe(0).operations) == 1 and probe(0).subtitle is None
-for mode, identifier in ((2, "DuplicateId"), (3, "InvalidValue"), (4, "DuplicateId")):
+for mode, identifier in ((2, "DuplicateId"), (3, "InvalidValue"), (4, "DuplicateId"), (6, "InvalidValue")):
     try:
         probe(mode)
     except NumericalError as error:
         assert error.identifier == f"labkit:app:contract:{identifier}"
     else:
         raise AssertionError(f"Invalid snapshot was accepted for mode {mode}")
+
+for bounds in ([[0], [3]], [0, float("inf")]):
+    try:
+        snapshot_operation(Snapshot(), "limits", "range", bounds)
+    except NumericalError as error:
+        assert error.identifier == "labkit:app:contract:InvalidValue"
+    else:
+        raise AssertionError(f"Invalid snapshot bounds accepted: {bounds}")
+
 
 assert type(join_text_vector(Cell(["a", "b"], shape=(2, 1)), "|")) is str
 assert join_text_vector(Cell(["a", "b"]), "|") == "a|b"

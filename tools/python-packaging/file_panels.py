@@ -143,9 +143,12 @@ class FilePanels:
             indices = value["Indices"]
         if any(type(index) is not int or not 1 <= index <= len(visible) for index in indices):
             raise Unsupported("File panel selection index is out of range")
-        selected = list_selection(Ids=[visible[i - 1]["id"] for i in indices], Indices=indices)
-        parent, leaf = binding(state, config["SelectionBind"])
-        parent[leaf] = selected
+        if config["SelectionBind"]:
+            selected = list_selection(Ids=[visible[i - 1]["id"] for i in indices], Indices=indices)
+            parent, leaf = binding(state, config["SelectionBind"])
+            parent[leaf] = selected
+        else:
+            selected = list_selection(Indices=indices)
         return state, "listSelectionChanged", selected
 
     @staticmethod
@@ -169,6 +172,11 @@ class FilePanels:
     def operations(state, node):
         config = node["Configuration"]
         visible = visible_records(state, config)
+        operations = [
+            {"target": node["Id"], "kind": "filePaths", "value": [record["path"] for record in visible]},
+        ]
+        if not config["SelectionBind"]:
+            return operations
         selection = bound(state, config["SelectionBind"])
         selection = list_selection(Ids=selection["Ids"], Indices=selection["Indices"])
         indices = selection["Indices"]
@@ -176,7 +184,5 @@ class FilePanels:
         if (any(not 1 <= index <= len(visible) for index in indices)
                 or ids and ids != [visible[i - 1]["id"] for i in indices]):
             raise Unsupported("File panel selection does not match its source identities")
-        return [
-            {"target": node["Id"], "kind": "filePaths", "value": [record["path"] for record in visible]},
-            {"target": node["Id"], "kind": "listSelection", "value": selection},
-        ]
+        operations.append({"target": node["Id"], "kind": "listSelection", "value": selection})
+        return operations

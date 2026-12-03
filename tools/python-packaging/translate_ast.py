@@ -455,19 +455,22 @@ class Emitter:
         name = str(node.n_ident)
         if name == "labkit.app.view.Snapshot" and node.l_args:
             fail(node, "semantic", "Snapshot constructor takes no inputs")
+        simple = {"include": "snapshot_include", "windowSubtitle": "snapshot_subtitle"}
+        options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
+                             "tableData": ("Columns", "RowNames", "ColumnEditable")}
+        snapshot_methods = ("text", "enabled", "value", "choices", "limits", *simple, *options_by_method)
         if (isinstance(node.n_ident, a.Selection)
-                and snapshot_expression(node.n_ident.n_prefix, self.snapshots)):
+                and (snapshot_expression(node.n_ident.n_prefix, self.snapshots)
+                     or isinstance(node.n_ident.n_prefix, a.Reference)
+                     and str(node.n_ident.n_field) in snapshot_methods)):
             method = str(node.n_ident.n_field)
-            simple = {"include": "snapshot_include", "windowSubtitle": "snapshot_subtitle"}
             if method in simple:
                 if outputs != 1 or len(node.l_args) != 1 or isinstance(node.l_args[0], a.Name_Value_Pair):
                     fail(node, "semantic", f"Unsupported Snapshot.{method} signature")
                 receiver = self.expression(node.n_ident.n_prefix)
                 argument = self.expression(node.l_args[0])
                 return f"_m_runtime.{simple[method]}({receiver}, {argument})"
-            options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
-                                 "tableData": ("Columns", "RowNames", "ColumnEditable")}
-            if method not in ("text", "enabled", "value", "choices", *options_by_method):
+            if method not in snapshot_methods:
                 fail(node, "semantic", f"unlinked Snapshot operation {method}")
             fixed, options = node.l_args[:2], node.l_args[2:]
             if (outputs != 1 or len(fixed) != 2 or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed)

@@ -57,7 +57,7 @@ def compile_declared(document, source_root, *, source_files=None):
             raise TranslationError(f"{app}: unsupported node {node_id} ({kind})")
         if kind == "dataTable" and (config["ColumnEditable"] is not False or node["Signals"]):
             raise TranslationError(f"{app}: unsupported editable or interactive table {node_id}")
-        if kind == "fileList" and (config["Mode"] != "files" or not config["Bind"] or not config["SelectionBind"]):
+        if kind == "fileList" and (config["Mode"] != "files" or not config["Bind"]):
             raise TranslationError(f"{app}: unsupported file panel options for {node_id}")
         for signal in node["Signals"]:
             role = f"event.{node_id}.{signal['Signal']}"

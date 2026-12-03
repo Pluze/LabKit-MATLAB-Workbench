@@ -85,6 +85,9 @@ def prepare_snapshot(workbench, operations, renderers):
                 raise Unsupported(f"Snapshot file paths require a file list: {target}")
 
             def list_paths(listing=listing, paths=paths):
+                current = [listing.item(i).data(C.Qt.ItemDataRole.UserRole) for i in range(listing.count())]
+                if current == paths:
+                    return
                 listing.clear()
                 for path in paths:
                     item = W.QListWidgetItem(Path(path).name)
