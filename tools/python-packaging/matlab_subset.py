@@ -242,6 +242,7 @@ class GraphicsAxis:
     y_bounds: tuple | None = None
     legend: tuple = ()
     annotations: list = field(default_factory=list)
+    guides: list = field(default_factory=list)
     equal_data_units: bool = False
     tight: bool = False
 
@@ -262,6 +263,53 @@ class AxesAnnotation:
     message: str
     color: tuple
     vertical: str
+
+
+@dataclass(frozen=True)
+class AxesGuide:
+    dimension: str
+    value: float
+    style: str
+    label: str
+    color: tuple
+    width: float
+    horizontal: str
+    vertical: str
+
+
+def graphics_guide(axis, dimension, value, *arguments):
+    axis = graphics_axis(axis)
+    if not isinstance(value, Real) or not np.isfinite(value):
+        raise Unsupported("Reference lines require a finite real scalar coordinate")
+    styles = ("-", "--", ":", "-.")
+    style = "-"
+    if arguments and isinstance(arguments[0], str) and arguments[0] in styles:
+        style, *arguments = arguments
+    settings = {"Color": (.15, .15, .15), "LineWidth": .5,
+                "LabelHorizontalAlignment": "right", "LabelVerticalAlignment": "top",
+                "HandleVisibility": "on"}
+    label = ""
+    if arguments and isinstance(arguments[0], str) and arguments[0] not in settings:
+        label, *arguments = arguments
+    if len(arguments) % 2:
+        raise Unsupported("Reference line options require name/value pairs")
+    for name, option in zip(arguments[::2], arguments[1::2], strict=True):
+        if not isinstance(name, str) or name not in settings:
+            raise Unsupported(f"Unsupported reference line option {name}")
+        settings[name] = option
+    color = np.asarray(settings["Color"])
+    width = settings["LineWidth"]
+    horizontal = settings["LabelHorizontalAlignment"]
+    vertical = settings["LabelVerticalAlignment"]
+    if color.shape != (3,) or color.dtype.kind not in "iuf" or not np.all((color >= 0) & (color <= 1)):
+        raise NumericalError("Expected one normalized RGB color")
+    if not isinstance(width, Real) or not np.isfinite(width) or width <= 0:
+        raise NumericalError("LineWidth must be a finite positive number")
+    if (horizontal not in ("left", "center", "right") or vertical not in ("top", "middle", "bottom")
+            or settings["HandleVisibility"] not in ("on", "off")):
+        raise Unsupported("Unlinked reference line alignment or visibility")
+    axis.guides.append(AxesGuide(dimension, float(value), style, str(label),
+                                tuple(color.tolist()), float(width), horizontal, vertical))
 
 
 @dataclass(frozen=True, eq=False)
@@ -427,6 +475,7 @@ def graphics_clear(axis):
     axis = graphics_axis(axis)
     axis.vectors.clear()
     axis.annotations.clear()
+    axis.guides.clear()
 
 
 def graphics_clear_axes(axis, *pairs):

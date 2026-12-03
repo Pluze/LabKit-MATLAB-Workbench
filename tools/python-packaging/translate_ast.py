@@ -490,7 +490,11 @@ class Emitter:
                 fail(node, "semantic", f"Unsupported {name} signature")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.{function}({args})"
+        guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
+                         "LabelVerticalAlignment", "HandleVisibility")
         plot_helpers = {
+            "xline": ("graphics_guide", 2, 0, guide_options),
+            "yline": ("graphics_guide", 2, 0, guide_options),
             "axis": ("graphics_axis_mode", 2, 0, ()),
             "labkit.app.plot.fitAxesToGraphics": ("graphics_fit_axes", 1, 1, ("Padding", "EqualDataUnits")),
             "labkit.app.plot.clearAxes": ("graphics_clear_axes", 1, 0, ("ResetScale", "ClearLegend")),
@@ -513,6 +517,8 @@ class Emitter:
                     args.extend((repr(key), self.expression(arg.n_value)))
                 else:
                     args.append(self.expression(arg))
+            if name in ("xline", "yline"):
+                args.insert(1, repr(name[0]))
             return f"_m_runtime.{helper}({', '.join(args)})"
         graphics = {"title": ("graphics_text", "title"), "xlabel": ("graphics_text", "x_label"),
                     "ylabel": ("graphics_text", "y_label"), "grid": ("graphics_mode", "grid"),

@@ -275,5 +275,9 @@ same synthetic import and dual-export differential.
 
 CIC and VT Resistance reuse source evaluation of optional positional
 arguments and SDK control value-change callbacks. Their complete plans match
-the MATLAB R2025a reference. Source-only packaging currently reaches an
-unlinked `yline` for CIC and an unlinked `fopen` for VT Resistance.
+the MATLAB R2025a reference. The shared graphics runtime translates finite
+scalar `xline` and `yline` guides with the supported styles and labels.
+Run `PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python coverage/verify_graphics_guides.py`
+from the tool directory using an environment with Qt installed. Source-only
+packaging for CIC and VT Resistance currently reaches unlinked `fopen`
+in their export writers.

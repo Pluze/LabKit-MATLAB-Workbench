@@ -63,6 +63,7 @@ class PlotSpec:
     y_domain: tuple | None = None
     annotations: tuple = ()
     equal_data_units: bool = False
+    guides: tuple = ()
 
     def bars(self, line):
         for bar in line.bars:
@@ -151,6 +152,33 @@ class PlotView:
                     radius = self.spec.marker_size / 2
                     for point in points:
                         painter.drawEllipse(point, radius, radius)
+        styles = {"-": C.Qt.PenStyle.SolidLine, "--": C.Qt.PenStyle.DashLine,
+                  ":": C.Qt.PenStyle.DotLine, "-.": C.Qt.PenStyle.DashDotLine}
+        for guide in self.spec.guides:
+            vertical = guide.dimension == "x"
+            logarithmic = self.spec.log_x if vertical else self.spec.log_y
+            if logarithmic and guide.value <= 0:
+                continue
+            coordinate = log10(guide.value) if logarithmic else guide.value
+            painter.setPen(G.QPen(G.QColor.fromRgbF(*guide.color), guide.width, styles[guide.style]))
+            metrics = painter.fontMetrics()
+            label_width = metrics.horizontalAdvance(guide.label)
+            if vertical:
+                x = area.left() + area.width() * (coordinate - left) / (right - left)
+                painter.drawLine(C.QPointF(x, area.top()), C.QPointF(x, area.bottom()))
+                label_x = {"left": x - label_width - 3, "center": x - label_width / 2,
+                           "right": x + 3}[guide.horizontal]
+                label_y = {"top": area.top() + metrics.height(), "middle": area.center().y(),
+                           "bottom": area.bottom() - 3}[guide.vertical]
+            else:
+                y = area.bottom() - area.height() * (coordinate - bottom) / (top - bottom)
+                painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
+                label_x = {"left": area.left() + 3, "center": area.center().x() - label_width / 2,
+                           "right": area.right() - label_width - 3}[guide.horizontal]
+                label_y = {"top": y - 3, "middle": y + metrics.ascent() / 2,
+                           "bottom": y + metrics.height()}[guide.vertical]
+            if guide.label:
+                painter.drawText(C.QPointF(label_x, label_y), guide.label)
         for note in self.spec.annotations:
             painter.setPen(G.QColor.fromRgbF(*note.color))
             metrics = painter.fontMetrics()
@@ -247,7 +275,8 @@ def renderer_for_callback(callback, node, palette=None):
         specs = {name: PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
                                tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width) for line in axis.vectors),
                                axis.line_width, axis.legend, x_domain=axis.x_bounds, y_domain=axis.y_bounds,
-                               annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units)
+                               annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
+                               guides=tuple(axis.guides))
                  for name, axis in staging.items()}
         return prepare_axes(axes, specs, revision)
     return prepare
