@@ -119,7 +119,18 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 imported_sdk |= target[0].startswith("_m_sdk.")
                 return target
             if "." not in name:
-                return None
+                parts = qualified_parts(name)
+                parent = source.parent.parent if source.parent.name == "private" else source.parent
+                private = parent / "private"
+                candidate = private / (parts[0] + ".m")
+                if not candidate.is_file():
+                    return None
+                resolved = candidate.resolve()
+                if resolved.parent != private:
+                    raise TranslationError(f"MATLAB private symbol {name} resolves outside its owning folder")
+                qualifiers = [part[1:] for part in parent.parts if part.startswith("+")]
+                private_owner = ".".join([*qualifiers, "private", name])
+                return schedule(private_owner, resolved, name, slot)
             dependency = source_for(name)
             if dependency is None:
                 return None

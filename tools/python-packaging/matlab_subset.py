@@ -74,6 +74,12 @@ MISSING = object()
 nan = float("nan")
 
 
+@dataclass(frozen=True)
+class AnonymousFunction:
+    function: object
+    arity: int
+
+
 class CallbackContext:
     """Notification capabilities offered by the current target platform."""
 
@@ -524,7 +530,7 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
-    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsLine, GraphicsHandles, AxesAnnotation, Choice)):
+    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsLine, GraphicsHandles, AxesAnnotation, AnonymousFunction, Choice)):
         return value
     if isinstance(value, Table):
         return Table((key, argument(item)) for key, item in value.items())
@@ -823,6 +829,59 @@ def subscript(vector, key):
     raise NumericalError("Index must be a positive in-range integer or a matching mask")
 
 
+def array_fun(function, *inputs, **named):
+    if not isinstance(function, AnonymousFunction):
+        raise Unsupported("arrayfun currently links compiled anonymous functions")
+    arrays = inputs[:function.arity]
+    pairs = inputs[function.arity:]
+    if len(pairs) % 2:
+        raise Unsupported("arrayfun expects option name/value pairs")
+    options = {}
+    for name, value in zip(pairs[::2], pairs[1::2], strict=True):
+        if not isinstance(name, str) or name in options:
+            raise Unsupported("Invalid or duplicate arrayfun option")
+        options[name] = value
+    if set(options) & set(named):
+        raise Unsupported("Duplicate arrayfun option")
+    options.update(named)
+    uniform = options.pop("UniformOutput", True)
+    if options or not isinstance(uniform, (bool, np.bool_)):
+        raise Unsupported("arrayfun supports only logical UniformOutput")
+    if not arrays or len(arrays) != function.arity:
+        raise Unsupported("arrayfun input count must match the anonymous function")
+
+    def elements(array):
+        if isinstance(array, StructVector):
+            return (1, len(array)), array
+        if isinstance(array, dict) and not isinstance(array, Table):
+            return (1, 1), [array]
+        if isinstance(array, str) and not isinstance(array, Text):
+            raise Unsupported("arrayfun does not link raw character vectors")
+        if isinstance(array, (Text, Real, np.bool_)):
+            return (1, 1), [array]
+        if not isinstance(array, np.ndarray) or array.ndim not in (1, 2) or array.dtype.kind not in "bifuU":
+            raise Unsupported("arrayfun requires numeric, logical, string, or structure arrays")
+        shape = (1, array.size) if array.ndim == 1 else array.shape
+        flat = array.ravel(order="F")
+        return shape, [Text(item) for item in flat] if array.dtype.kind == "U" else flat
+
+    shaped = [elements(array) for array in arrays]
+    shape = shaped[0][0]
+    if any(other != shape for other, _ in shaped):
+        raise NumericalError("arrayfun inputs must have the same size")
+    results = [function.function(*values) for values in zip(*(flat for _, flat in shaped), strict=True)]
+    if not uniform:
+        if 1 in shape or not results:
+            return Cell(results, shape=shape)
+        rows, columns = shape
+        return CellRows([results[r::rows] for r in range(rows)], shape=(rows, columns))
+    if not results or all(isinstance(item, (Real, np.bool_)) for item in results):
+        return np.asarray(results).reshape(shape, order="F")
+    if all(isinstance(item, Text) for item in results):
+        return np.asarray(results, dtype=str).reshape(shape, order="F")
+    raise NumericalError("arrayfun with UniformOutput requires supported scalar results")
+
+
 def char_units(value):
     return np.frombuffer(value.encode("utf-16-le", errors="surrogatepass"), dtype="<u2")
 
@@ -1107,7 +1166,9 @@ def matrix(rows):
 
 
 def size(value, dimension=None):
-    if type(value) is str:
+    if isinstance(value, Cell):
+        shape = value.shape
+    elif type(value) is str:
         shape = (1, strlength(value)) if value else (0, 0)
     else:
         shape = np.shape(value)

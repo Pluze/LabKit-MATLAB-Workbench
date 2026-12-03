@@ -57,3 +57,19 @@ From this tool directory, run
 `PYTHONPATH=. uv run --locked python coverage/verify_char_case.py REFERENCE_JSON`.
 The CSC declaration now advances to an anonymous-function `arrayfun` call
 while building its export closure. The App still needs a full package check.
+
+## Anonymous functions and private helpers
+
+The compiler links expression-bodied anonymous functions with
+capture-by-value and the observed two-dimensional, one-output `arrayfun`
+forms. It also resolves unqualified helper calls in the source owner's
+MATLAB `private` directory, including calls between its private helpers.
+
+With `coverage` on the MATLAB R2025a path, generate the test reference with
+`writelines(jsonencode(arrayFunProbe()), output)`. Then run
+`PYTHONPATH=. uv run --locked python coverage/verify_array_fun.py REFERENCE_JSON`.
+Evidence covers numeric, logical and cell results, column-major ordering,
+an empty array, and structure record evaluation. Nested anonymous
+functions, multiple arrayfun outputs, and general function handles remain
+outside this check. A fresh CSC declaration build now reaches `rmfield`
+in the voltage/current export path.

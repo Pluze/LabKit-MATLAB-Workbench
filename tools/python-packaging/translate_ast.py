@@ -11,6 +11,7 @@ BUILTINS = {
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
     "allchild": "_m_runtime.graphics_children", "lines": "_m_runtime.graphics_lines",
+    "arrayfun": "_m_runtime.array_fun",
     "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
@@ -107,6 +108,7 @@ class Emitter:
         self.resolve = resolve
         self.features = set()
         self.index_target = None
+        self.lambda_captures = None
 
     def function(self, node, generated_name=None, context_slot=None):
         signature = node.n_sig
@@ -275,12 +277,28 @@ class Emitter:
                 target, axis = self.index_target
                 return f"_m_runtime.end_index({target}, {axis})"
             if name in self.locals:
+                if self.lambda_captures is not None:
+                    self.lambda_captures.add(name)
                 return name
             if name == "pwd":
                 return "_m_runtime.pwd()"
             if name in constants:
                 return constants[name]
             fail(node, "semantic", f"unresolved variable {name}")
+        if isinstance(node, a.Lambda_Function):
+            if self.lambda_captures is not None:
+                fail(node, "semantic", "nested anonymous functions are not linked")
+            parameters = [ident(parameter) for parameter in node.l_parameters]
+            enclosing = self.locals
+            self.locals = enclosing | set(parameters)
+            self.lambda_captures = set()
+            try:
+                body = self.expression(node.n_body)
+                captures = sorted(self.lambda_captures - set(parameters))
+            finally:
+                self.locals, self.lambda_captures = enclosing, None
+            bindings = [*parameters, *(f"{name}=_m_runtime.clone({name})" for name in captures)]
+            return f"_m_runtime.AnonymousFunction(lambda {', '.join(bindings)}: {body}, {len(parameters)})"
         if isinstance(node, a.Selection):
             return f"{self.expression(node.n_prefix)}[{str(node.n_field)!r}]"
         if isinstance(node, a.Dynamic_Selection):
@@ -551,7 +569,7 @@ class Emitter:
             if self.is_cell_spread(arg):
                 args.append(self.spread(arg))
             elif isinstance(arg, a.Name_Value_Pair):
-                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode"):
+                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun"):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")
