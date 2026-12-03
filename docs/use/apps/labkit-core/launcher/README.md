@@ -37,7 +37,15 @@ Choose **LabKit MATLAB Workbench** in the upper left to open the GitHub reposito
 | Workbench tools | **Run Code Analyzer** | Scans the checkout and writes JSON and HTML Code Analyzer reports. |
 | Workbench tools | **Profile Selected App** | Starts the selected app under the MATLAB profiler and saves its report when the app closes. |
 | Workbench tools | **Clean Artifacts** | Removes ignored generated content under `artifacts/` while preserving task worktrees. See [cleanup boundaries](../../../../develop/tools/README.md#launcher-and-command-line-use) before retaining reports there. |
-| Applications heading | **Package Checked** | Creates one source ZIP containing all checked apps and their runtime support. |
+| Applications heading | **Package Checked** | Creates one MATLAB source ZIP or prepares a Python build request for all checked apps, depending on the selected packaging target. |
+
+In a source checkout with the Python packaging tool, check the apps and choose **MATLAB**, **Python**, or **Python with Runtime** beside **Package Checked**. **MATLAB** creates the source archive immediately. Either Python choice saves a JSON build request under `artifacts/deployment` and prints its path in the session log. Run the following from the LabKit checkout in a terminal with uv on PATH, replacing the quoted example with the saved request path.
+
+```sh
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --request "path/to/file.python-package.json"
+```
+
+**Python with Runtime** includes the interpreter and dependencies for the host running the builder. The verified embedded runtime targets are macOS ARM64 and Ubuntu ARM64. The independent builder checks whether the selected apps can be compiled and reports unsupported source with a diagnostic.
 
 Double-clicking an app row is equivalent to selecting it and opening it normally. The checkbox column controls package membership; ordinary launch selection does not change the checked set. Click any column heading to sort it and click again to reverse the order. Selection and double-click actions continue to address the underlying App after sorting. The application table places **Family** immediately before **App** so related tools remain visually grouped while their individual names stay easy to scan.
 
@@ -108,7 +116,7 @@ The target is checked before any network request. A new install may use a nonexi
 
 After LabKit is installed, **Update to latest release…** and **Update to a specific version…** in the full Launcher use the same published-Release boundary. Every downloaded archive is validated before replacement. Existing repairs preserve a recovery copy transactionally and retain known local workspace folders when required. Close every running LabKit App before replacing an installation. Standalone repair and the full Launcher's version update workflows refuse to replace LabKit while an App is open, preventing a partial update from disrupting a running session. Keep experimental data and exports outside the runtime folder because installed code is replaceable.
 
-Installed apps run offline unless their own inputs use a network location. Version discovery and update actions require network access. Deployment packages contain MATLAB source; see [App Deployment Packages](../../../../develop/tools/deployment.md).
+Installed apps run offline unless their own inputs use a network location. Version discovery and update actions require network access. For MATLAB deployments, see [App Deployment Packages](../../../../develop/tools/deployment.md).
 
 ## Related Documentation
 

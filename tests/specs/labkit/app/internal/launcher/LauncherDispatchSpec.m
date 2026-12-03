@@ -377,6 +377,43 @@ classdef LauncherDispatchSpec < matlab.unittest.TestCase
             delete(fig); delete(cleanup)
         end
 
+        function checkedAppsProducePythonRequestsForBothTargets(testCase)
+            root = testCase.applyFixture( ...
+                matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            commands = ["labkit_Alpha_app", "labkit_Beta_app"];
+            writeEntry(root, fullfile("apps", "fixture", "alpha"), commands(1));
+            writeEntry(root, fullfile("apps", "fixture", "beta"), commands(2));
+            writeText(fullfile(root, "tools", "python-packaging", "package_probe.py"), ...
+                "Synthetic builder availability fixture");
+            cleanup = launcherGuiFixture(strings(0, 1));
+            fig = labkit.app.internal.launcher.dispatch(root);
+            testCase.addTeardown(@delete, fig);
+            view = getappdata(fig, "labkitLauncherView");
+            invokePackageEdit(view.appTable, 1, true);
+            invokePackageEdit(view.appTable, 2, true);
+            testCase.verifyEqual(string(view.packageTarget.Value), "matlab");
+            testCase.verifyEqual(string(view.packageTarget.Visible), "on");
+            for target = ["python", "python-runtime"]
+                view.packageTarget.Value = target;
+                view.packageTarget.ValueChangedFcn(view.packageTarget, []);
+                testCase.verifyEqual(string(view.packageButton.Enable), "on");
+                view.packageButton.ButtonPushedFcn(view.packageButton, []);
+            end
+            files = dir(fullfile(root, "artifacts", "deployment", "*.python-package.json"));
+            testCase.verifyNumElements(files, 2);
+            targets = strings(1, numel(files));
+            for index = 1:numel(files)
+                request = jsondecode(fileread(fullfile(files(index).folder, files(index).name)));
+                testCase.verifyEqual(request.schema, 1);
+                testCase.verifyEqual(sort(string({request.apps.command})), sort(commands));
+                testCase.verifyTrue(all(isfolder(string({request.apps.root}))));
+                targets(index) = string(request.target);
+            end
+            testCase.verifyEqual(sort(targets), ["python", "python-runtime"]);
+            testCase.verifyTrue(any(contains(launcherText(fig), "--request REQUEST_PATH")));
+            delete(cleanup)
+        end
+
         function structuralStartupOffersRepairButOrdinaryErrorsDoNot(testCase)
             cases = {"MATLAB:UndefinedFunction", true, "labkit_StructuralProbe_app"; "MATLAB:load:couldNotReadFile", false, "labkit_LoadProbe_app"; "fixture:InvalidInput", false, "labkit_InputProbe_app"};
             for index = 1:size(cases, 1)

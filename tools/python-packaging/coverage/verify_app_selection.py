@@ -51,6 +51,22 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     build("--app", public_command, "--app", command, output=second, env=env)
     second_zip, = second.glob("*.zip")
     assert first_zip.read_bytes() == second_zip.read_bytes()
+    request = root / "Package request.json"
+    request_data = {"schema": 1, "target": "python", "apps": [
+        {"command": public_command, "root": str(repository / "apps/electrochem/cic")},
+        {"command": command, "root": str(app)},
+    ]}
+    request.write_text(json.dumps(request_data), encoding="utf-8")
+    third = root / "third"
+    build("--request", str(request), output=third)
+    requested_zip, = third.glob("*.zip")
+    assert first_zip.read_bytes() == requested_zip.read_bytes()
+    error = build("--request", str(request), "--app", public_command, output=third, valid=False)
+    assert "supplies both the App selection and target" in error.stderr
+    request_data["apps"][1]["command"] = "labkit_MovedFixture_app"
+    request.write_text(json.dumps(request_data), encoding="utf-8")
+    error = build("--request", str(request), output=third, valid=False)
+    assert "no longer matches the request" in error.stderr
     hidden = app / "private"
     hidden.mkdir()
     (hidden / "labkit_HiddenFixture_app.m").touch()
@@ -59,4 +75,4 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     shutil.copytree(public, independent / "apps" / "duplicate")
     error = build("--app", "labkit_ChronoOverlay_app", output=first, env=env, valid=False)
     assert "Multiple App entry points" in error.stderr
-print("PASS App command selection, independent roots, hidden entries and ambiguous commands")
+print("PASS Launcher requests, command selection, independent roots and invalid selections")

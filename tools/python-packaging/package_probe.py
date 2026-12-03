@@ -5,6 +5,7 @@ from importlib.metadata import distribution
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -46,7 +47,35 @@ def app_sources(repository, commands, private_roots):
     return selected
 
 
+def load_package_request(path):
+    """Read a Launcher request without interpreting executable text."""
+    request = json.loads(path.read_text(encoding="utf-8-sig"))
+    if (not isinstance(request, dict) or type(request.get("schema")) is not int
+            or request["schema"] != 1):
+        raise ValueError("Expected a version 1 Python package request")
+    target, apps = request.get("target"), request.get("apps")
+    if target not in ("python", "python-runtime") or not isinstance(apps, list) or not apps:
+        raise ValueError("A package request needs a Python target and selected Apps")
+    roots = []
+    for app in apps:
+        if not isinstance(app, dict):
+            raise ValueError("Invalid App in package request")
+        command, source = app.get("command"), app.get("root")
+        if (not isinstance(command, str) or not re.fullmatch(r"labkit_[A-Za-z0-9_]+_app", command)
+                or not isinstance(source, str) or not Path(source).is_absolute()):
+            raise ValueError("A requested App needs a Launcher command and an absolute source root")
+        folder = Path(source).resolve()
+        entry = folder / f"{command}.m"
+        if not entry.is_file() or entry.resolve().parent != folder:
+            raise ValueError(f"App entry point no longer matches the request: {command}")
+        roots.append(folder)
+    if len(set(roots)) != len(roots):
+        raise ValueError("Duplicate App source roots in package request")
+    return roots, target == "python-runtime"
+
+
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--request", type=Path, help="read a Python package request saved by the MATLAB Launcher")
 parser.add_argument("--app", action="append", default=[], metavar="COMMAND",
                     help="select a MATLAB Launcher App command")
 parser.add_argument("--private-root", type=Path, action="append", default=[],
@@ -59,8 +88,15 @@ parser.add_argument("--with-runtime", action="store_true",
                     help="include host-matched Python and dependencies (macOS or Linux ARM64)")
 parser.add_argument("--output-dir", type=Path, default=root / "artifacts" / "python-packaging" / "bundles")
 args = parser.parse_args()
+if args.request:
+    if args.app or args.app_root or args.declared or args.private_root or args.with_runtime:
+        parser.error("--request supplies both the App selection and target")
+    try:
+        args.app_root, args.with_runtime = load_package_request(args.request)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
 if not args.declared and not args.app_root and not args.app:
-    parser.error("Select one or more Apps via --app, --app-root or --declared")
+    parser.error("Select one or more Apps via --request, --app, --app-root or --declared")
 if args.private_root and not args.app:
     parser.error("--private-root requires --app")
 if args.app:

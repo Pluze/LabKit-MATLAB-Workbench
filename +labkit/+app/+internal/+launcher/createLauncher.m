@@ -42,6 +42,7 @@ view.docsToolButton.MenuSelectedFcn = @(~, ~) runMaintenance("docs");
 view.codeButton.MenuSelectedFcn = @(~, ~) runMaintenance("codecheck");
 view.profileButton.MenuSelectedFcn = @(~, ~) runMaintenance("profile");
 view.packageButton.ButtonPushedFcn = @(~, ~) packageChecked();
+view.packageTarget.ValueChangedFcn = @(~, ~) updateInfo();
 
 view.search.ValueChangingFcn = @(~,event) filterCatalog(event.Value,currentSelectedCommand());
 view.search.ValueChangedFcn = @(src,~) filterCatalog(src.Value,currentSelectedCommand());
@@ -326,13 +327,26 @@ refreshApps();
             setStatus("Check one or more apps in the Package column first.");
             return;
         end
+        target = string(view.packageTarget.Value);
         commands = string({apps.command});
-        beginAction("Package " + numel(commands) + " app(s)",["Creating source archive…"; string({apps.name}).']);
+        if target == "matlab"
+            progress = "Creating source archive…";
+        else
+            progress = "Preparing Python build request…";
+        end
+        beginAction("Package " + numel(commands) + " app(s)",[progress; string({apps.name}).']);
         try
-            result = invokeTool(fullfile("tools", "deployment"), ...
-                "packageLabKitApp", commands, [], "Root", root, ...
-                "ProgressFcn", @reportProgress);
-            setStatus(["Created source archive"; string(result.zipFile); ""; string({apps.name}).']);
+            if target == "matlab"
+                result = invokeTool(fullfile("tools", "deployment"), ...
+                    "packageLabKitApp", commands, [], "Root", root, ...
+                    "ProgressFcn", @reportProgress);
+                setStatus(["Created source archive"; string(result.zipFile); ""; string({apps.name}).']);
+            else
+                requestFile = labkit.app.internal.launcher.writePythonPackageRequest(root, apps, target);
+                setStatus(["Created Python build request"; requestFile; ...
+                    "From the LabKit checkout, run this command with the request path:"; ...
+                    "uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --request REQUEST_PATH"]);
+            end
         catch cause
             setStatus("Package failed: " + failureText(cause));
         end
@@ -451,8 +465,9 @@ refreshApps();
         view.appDocsButton.Enable = view.openButton.Enable;
         view.profileButton.Enable = ...
             switchState(enabled && hasApps && state.tools.profile);
+        view.packageTarget.Enable = switchState(enabled && state.tools.pythonPackage);
         view.packageButton.Enable = ...
-            switchState(enabled && hasApps && state.tools.package);
+            switchState(enabled && hasApps && packageTargetAvailable());
         view.appTable.Enable = char(value);
     end
 
@@ -491,13 +506,25 @@ refreshApps();
         end
         apps = checkedApps(state.catalog,state.checkedCommands);
         view.packageButton.Visible = switchState(~isempty(apps));
-        view.packageButton.Enable = switchState(~state.busy && state.tools.package && ~isempty(apps));
+        view.packageTarget.Visible = switchState(~isempty(apps) && state.tools.pythonPackage);
+        if ~state.tools.pythonPackage
+            view.packageTarget.Value = "matlab";
+        end
+        view.packageButton.Enable = switchState(~state.busy && packageTargetAvailable() && ~isempty(apps));
         if isempty(apps)
             view.packageButton.Text = "Package Checked";
             view.packageButton.Tooltip = "Check apps in the Package column to create a source archive.";
         else
             view.packageButton.Text = "Package Checked (" + numel(apps) + ")";
             view.packageButton.Tooltip = join(string({apps.name}),newline);
+        end
+    end
+
+    function tf = packageTargetAvailable()
+        if string(view.packageTarget.Value) == "matlab"
+            tf = state.tools.package;
+        else
+            tf = state.tools.pythonPackage;
         end
     end
 end
@@ -508,7 +535,7 @@ end
 
 function tools = emptyToolAvailability()
 tools = struct("version", false, "clean", false, "docs", false, ...
-    "codecheck", false, "profile", false, "package", false);
+    "codecheck", false, "profile", false, "package", false, "pythonPackage", false);
 end
 
 function configureTable(tableHandle, selectionCallback, doubleClickCallback)

@@ -30,8 +30,11 @@ a private root. Use `--app-root` to select a specific owning folder when a
 command is ambiguous. Selection discovers source entrypoints and does not
 guarantee that every selected App is supported by the compiler.
 
-The Launcher currently owns MATLAB source packaging. Python execution
-is initiated by this CLI under the Base MATLAB external-process boundary.
+The MATLAB Launcher can save the checked Apps and chosen Python target as
+a local JSON build request. Invoke this CLI with `--request REQUEST_PATH`
+from the checkout to build it. The Launcher writes the request using Base
+MATLAB and the terminal invocation runs uv independently. The request
+contains local source paths, so retain it in the authorized workspace.
 
 The source-only path supports the declaration and node subset covered by
 Chrono Overlay and CSC. Use `--app-root apps/electrochem/csc` for CSC. It evaluates App-owned source and normalizes the supported
