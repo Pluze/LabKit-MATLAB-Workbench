@@ -17,6 +17,8 @@ MAT_BUILTINS = {
 
 BUILTINS = {
     **MAT_BUILTINS,
+    "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
+    "close": "_m_runtime.close_figure", "exportgraphics": "_m_runtime.export_figure_png",
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
     "drawnow": "_m_runtime.drawnow",
@@ -96,7 +98,8 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -572,8 +575,8 @@ class Emitter:
                 return f"_m_runtime.pairwise('float_power', {left}, {right})"
             if op == "^":
                 return f"_m_runtime.power({left}, {right})"
-            if op in ("*", "/"):
-                name = "times" if op == "*" else "right_divide"
+            if op in MATRIX_OPERATORS:
+                name = MATRIX_OPERATORS[op]
                 return f"_m_runtime.{name}({left}, {right})"
             if op in OPS:
                 return f"_m_runtime.pairwise({OPS[op]!r}, {left}, {right})"

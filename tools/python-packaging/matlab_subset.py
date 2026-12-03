@@ -571,6 +571,7 @@ class GraphicsAxis(GraphicsHandle):
     y_tick_labels: tuple = ()
     geometry: object = None
     panel: GraphicsPanel | None = None
+    figure: object = None
 
     def __getitem__(self, property_name):
         if property_name in ("XLim", "YLim"):
@@ -617,6 +618,23 @@ class GraphicsAxis(GraphicsHandle):
             return
         else:
             raise Unsupported(f"Unlinked axes property: {property_name}={value!r}")
+
+
+@dataclass(eq=False)
+class StagedFigure(GraphicsHandle):
+    background: tuple
+    axis: GraphicsAxis | None = None
+    closed: bool = False
+
+
+@dataclass(eq=False)
+class GraphicsImage(GraphicsHandle):
+    data: np.ndarray
+
+    def __getitem__(self, name):
+        if name != "CData":
+            raise Unsupported(f"Unlinked image property: {name}")
+        return self.data
 
 
 @dataclass(frozen=True)
@@ -873,6 +891,48 @@ class GraphicsChildren:
         return GraphicsHandles(self.items)
 
 
+def staged_figure(*pairs):
+    options = named_arguments(pairs, {}, ("Visible", "Color"))
+    if options["Visible"] != "off":
+        raise Unsupported("Only explicitly hidden figures are linked")
+    color = options["Color"]
+    if color is MISSING or isinstance(color, str) and color in ("w", "white"):
+        color = (1., 1., 1.)
+    color = graphics_rgb(color)
+    return StagedFigure(color)
+
+
+def staged_axes(figure):
+    if not isinstance(figure, StagedFigure) or figure.closed or figure.axis is not None:
+        raise Unsupported("Export figures require one axes with a live hidden parent")
+    figure.axis = GraphicsAxis(figure=figure)
+    return figure.axis
+
+
+def close_figure(figure):
+    if not isinstance(figure, StagedFigure):
+        raise Unsupported("close requires a linked hidden figure")
+    figure.closed = True
+    figure.axis = None
+    return True
+
+
+def export_figure_png(axis, filename, *pairs):
+    from plot_runtime import render_staged_png
+
+    axis = graphics_axis(axis)
+    if not isinstance(axis.figure, StagedFigure) or axis.figure.closed:
+        raise Unsupported("PNG export requires an axes in a live hidden figure")
+    if not isinstance(filename, str) or Path(filename).suffix.lower() != ".png":
+        raise Unsupported("exportgraphics currently supports PNG destinations")
+    settings = named_arguments(pairs, {}, ("Resolution",))
+    dpi = settings["Resolution"]
+    if not isinstance(dpi, Real) or not np.isfinite(dpi) or dpi < 1 or int(dpi) != dpi:
+        raise Unsupported("PNG export requires an explicit positive integer resolution")
+    image = render_staged_png(axis, axis.figure.background, dpi)
+    save_qt_image(image, Path(filename), "PNG")
+
+
 def graphics_axis(axis):
     if not isinstance(axis, GraphicsAxis):
         raise NumericalError("A graphics call requires a declared axes handle")
@@ -1021,11 +1081,11 @@ def graphics_plot(axis, x, y, *options):
     style, marker, color = "-", "", None
     if len(options) % 2:
         specification, *options = options
-        match = (re.fullmatch(r"(k)?(?:(--|-\.|:|-)?([os.])?|([os.])(--|-\.|:|-))", specification)
+        match = (re.fullmatch(r"([kr])?(?:(--|-\.|:|-)?([os.])?|([os.])(--|-\.|:|-))", specification)
                  if isinstance(specification, str) else None)
         if match is None or not any(match.groups()):
             raise Unsupported("Unsupported plot LineSpec")
-        color = (0., 0., 0.) if match[1] else None
+        color = match[1]
         marker = match[3] or match[4] or ""
         style = match[2] or match[5] or ("none" if marker else "-")
     names = options[::2]
@@ -1162,8 +1222,10 @@ def graphics_set_lines(handles, *pairs):
 def graphics_rgb(value):
     if value is None:
         return None
-    if isinstance(value, str) and value == "k":
-        return (0., 0., 0.)
+    if isinstance(value, str):
+        colors = {"k": (0., 0., 0.), "r": (1., 0., 0.), "w": (1., 1., 1.)}
+        if value in colors:
+            return colors[value]
     color = np.asarray(value)
     if color.shape != (3,) or color.dtype.kind not in "iuf" or not np.all((color >= 0) & (color <= 1)):
         raise NumericalError("Expected one normalized RGB color")
@@ -1216,6 +1278,8 @@ def graphics_type(handle):
         return "patch"
     if isinstance(handle, GraphicsPanel):
         return "uipanel"
+    if isinstance(handle, GraphicsImage):
+        return "image"
     return "axes" if isinstance(handle, GraphicsAxis) else ""
 
 
@@ -1285,14 +1349,17 @@ def graphics_find(root, *options):
                 or not isinstance(options[index + 1], str)):
             raise Unsupported("findobj requires supported Type or Tag clauses")
         expected = options[index + 1]
-        if key.lower() == "type" and expected.lower() not in ("line", "patch", "errorbar"):
+        if key.lower() == "type" and expected.lower() not in ("line", "patch", "errorbar", "image"):
             raise Unsupported(f"Unlinked findobj graphics type {expected!r}")
         predicates[-1].append((key.lower(), expected))
         index += 2
     if not predicates[-1]:
         raise Unsupported("findobj requires at least one complete query")
     if isinstance(root, GraphicsAxis):
-        candidates = () if direct else root["Children"]
+        candidates = [] if direct else list(root["Children"])
+        if not direct and (root.raster is not None or root.indexed_raster is not None):
+            data = root.indexed_raster[0] if root.indexed_raster is not None else root.raster
+            candidates.append(GraphicsImage(data))
     elif isinstance(root, GraphicsHandles):
         candidates = root
     else:
@@ -1304,7 +1371,8 @@ def graphics_find(root, *options):
         return isinstance(item, GraphicsLine) and item.tag == expected
 
     return GraphicsHandles(item for item in candidates
-                           if isinstance(item, (GraphicsLine, GraphicsPatch)) and item.handle_visible
+                           if (isinstance(item, GraphicsImage) or
+                               isinstance(item, (GraphicsLine, GraphicsPatch)) and item.handle_visible)
                            and any(all(matches(item, *clause) for clause in group) for group in predicates))
 
 
@@ -2683,6 +2751,27 @@ def right_divide(left, right):
         raise Unsupported("Singular matrix right division is not linked") from error
 
 
+def left_divide(left, right):
+    divisor = np.asarray(left)
+    if divisor.size == 1:
+        return np.divide(right, divisor.item())
+    divisor, right = real_double_matrix(divisor), real_double_matrix(right)
+    rows, columns = divisor.shape
+    if rows != right.shape[0]:
+        raise NumericalError("Matrix left division requires matching row counts")
+    if not columns or rows < columns or not np.isfinite(divisor).all() or not np.isfinite(right).all():
+        raise Unsupported("Matrix left division requires finite, nonempty square or tall matrices")
+    try:
+        if rows == columns:
+            return np.linalg.solve(divisor, right)
+        solution, _, rank, _ = np.linalg.lstsq(divisor, right, rcond=None)
+    except np.linalg.LinAlgError as error:
+        raise Unsupported("Matrix left division could not solve the system") from error
+    if rank != columns:
+        raise Unsupported("Rank-deficient least squares is not linked")
+    return solution
+
+
 def pairwise(op, left, right):
     if op == "add" and (isinstance(left, Text) or isinstance(right, Text)):
         if isinstance(left, (str, Real, np.bool_)) and isinstance(right, (str, Real, np.bool_)):
@@ -3549,6 +3638,10 @@ def write_image(value, filename):
         image = QImage(plane.data, plane.shape[1], plane.shape[0], plane.strides[0], QImage.Format.Format_Grayscale16)
     else:
         image = qt_image(image_pixels(value))
+    save_qt_image(image, destination, format_name)
+
+
+def save_qt_image(image, destination, format_name):
     temporary = None
     try:
         with NamedTemporaryFile(dir=destination.parent, delete=False) as output:

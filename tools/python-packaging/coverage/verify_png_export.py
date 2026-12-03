@@ -1,12 +1,13 @@
-"""Compare pixels from a compiled PNG export with MATLAB R2025a."""
+"""Validate compiled raster and rendered plot PNG exports."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QApplication
 
 from link_matlab import link
-from matlab_subset import is_float
+from matlab_subset import is_float, struct
 
 coverage = Path(__file__).resolve().parent
 root = coverage.parents[2] / "apps" / "dic" / "dic_postprocess"
@@ -38,3 +39,24 @@ with TemporaryDirectory() as directory:
                   for y in range(image.height())]
         assert actual == pixels, actual
 print("PASS compiled DIC PNG export matches native RGB and grayscale pixels")
+
+app = QApplication([])
+root = coverage.parents[2] / "apps" / "image_measurement" / "curvature"
+entry = "curvature.resultFiles.writeOverlayPng"
+code, _ = link([entry], [root])
+scope = {}
+exec(code, scope)
+fit = struct(ok=True, xc_px=40., yc_px=35., R_px=18., R_show=18., unitLen="px",
+             kappa_show=1 / 18, unitK="1/px", rmse_show=0.)
+model = struct(imageData=np.linspace(0., 1., 80 * 70).reshape(70, 80),
+               showStaticCurve=False, fit=fit, scaleBar=np.array([]))
+with TemporaryDirectory() as directory:
+    target = Path(directory) / "overlay with spaces.png"
+    scope["ENTRIES"][entry](model, str(target))
+    image = QImage(str(target)).convertToFormat(QImage.Format.Format_RGBA8888)
+    assert image.dotsPerMeterX() == image.dotsPerMeterY() == round(300 / 0.0254)
+    colors = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.width(), 4)
+    red = (colors[:, :, 0] > 200) & (colors[:, :, 1] < 64) & (colors[:, :, 2] < 64)
+    assert np.count_nonzero(red) > 100
+    assert not app.topLevelWidgets()
+print("PASS compiled Curvature renderer exports a 300 DPI overlay without opening a window")

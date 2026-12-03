@@ -488,6 +488,28 @@ def staged_plot_spec(axis):
                        y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels)
 
 
+def render_staged_png(axis, background, dpi):
+    spec = staged_plot_spec(axis)
+    view = PlotView.prepare(None, spec, 0)
+    width, height = 560, 420
+    scale = dpi / 96
+    image = G.QImage(round(width * scale), round(height * scale), G.QImage.Format.Format_RGB888)
+    if image.isNull():
+        raise Unsupported("Unable to allocate a PNG export at the requested resolution")
+    image.fill(G.QColor.fromRgbF(*background))
+    painter = G.QPainter(image)
+    try:
+        painter.setRenderHint(G.QPainter.RenderHint.Antialiasing)
+        painter.scale(scale, scale)
+        view.paint(painter, C.QRectF(0, 0, width, height))
+    finally:
+        painter.end()
+    dots_per_meter = round(dpi / .0254)
+    image.setDotsPerMeterX(dots_per_meter)
+    image.setDotsPerMeterY(dots_per_meter)
+    return image
+
+
 def plot_geometry(widget_ref):
     def geometry(axis, inner):
         widget = widget_ref()
