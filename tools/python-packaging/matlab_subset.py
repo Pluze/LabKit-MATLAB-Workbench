@@ -919,6 +919,8 @@ def char_from_units(value):
 
 
 def index(value, key):
+    if isinstance(value, dict):
+        value = StructVector([value])
     if type(value) is str:
         units = char_units(value)
         return char_from_units(units[subscript(units, key)])
