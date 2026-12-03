@@ -22,6 +22,14 @@ if [ "$#" -eq 0 ]; then
     verify_packaged_list "$(cd "$stage" && sh "$emg/launch.sh" --list)" emg_review
     (cd "$emg" && QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 uv run --locked --group mat python \
         -c 'import os,runpy,sys; sys.path.append(os.path.dirname(sys.argv[1])); runpy.run_path(sys.argv[1], run_name="__main__")' "$coverage/verify_emg_bundle.py")
+    echo "Verifying EIS DTA import, grouping and export workflows"
+    UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
+        --app-root "$root/apps/electrochem/eis" --output-dir "$stage/build"
+    python3 -m zipfile -e "$stage/build/LabKit-Python-EIS-experiment.zip" "$stage"
+    eis="$stage/LabKit Python EIS"
+    verify_packaged_list "$(cd "$stage" && sh "$eis/launch.sh" --list)" eis
+    (cd "$eis" && QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 uv run --locked python \
+        -c 'import runpy,sys; runpy.run_path(sys.argv[1], run_name="__main__")' "$coverage/verify_eis_bundle.py")
     archive="$stage/build/LabKit-Python-$workflow_slug-experiment.zip"
 else
     archive=$1

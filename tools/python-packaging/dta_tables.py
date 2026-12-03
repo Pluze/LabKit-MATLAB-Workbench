@@ -67,9 +67,9 @@ def detection_lines(path):
     return [row for line in _source_lines(path) if (row := _line_tokens(line))]
 
 
-def table_sections(lines, width):
+def table_sections(lines, width, *, table_log=None):
     return list(_numeric_sections(
-        lines, lambda row: len(row) >= width and row[1].lower() == "table"))
+        lines, lambda row: len(row) >= width and row[1].lower() == "table", table_log=table_log))
 
 
 def _number(token):
@@ -79,7 +79,7 @@ def _number(token):
         return float("nan")
 
 
-def _numeric_sections(lines, marker, *, cvct=False, log=None, line_numbers=None):
+def _numeric_sections(lines, marker, *, cvct=False, log=None, line_numbers=None, table_log=None):
     starts = [index for index, row in enumerate(lines) if marker(row)]
     if log is not None:
         log.append(f"Detected {len(starts)} CURVE section(s)." if starts else "No CURVE line found.")
@@ -109,6 +109,9 @@ def _numeric_sections(lines, marker, *, cvct=False, log=None, line_numbers=None)
         if log is not None:
             suffix = f"{len(rows)} rows x {len(headers)} cols." if rows else "0 rows."
             log.append(f"  {name} parsed {suffix}")
+        if table_log is not None:
+            table_log.append(f"Table {name} parsed: {len(rows)} rows x {len(headers)} cols." if rows
+                             else f"Table {name} found but no numeric rows.")
         if rows:
             yield name, headers, (body[1] if include_units else [""] * len(headers)), rows
 
@@ -135,7 +138,7 @@ def cvct_sections(path):
     return rate, sections, log
 
 
-def _select(tables, preferred, columns):
+def select_section(tables, preferred, columns):
     return next((table for table in tables if table[0].strip().lower() in preferred),
                 next((table for table in tables if set(columns) <= {header.lower() for header in table[1]}), None))
 
@@ -160,14 +163,14 @@ def detect_type(filepath):
         return "unknown", status
 
     eis = table_sections(lines, 2)
-    if _select(eis, {"zcurve"}, ("freq", "zreal", "zimag")):
+    if select_section(eis, {"zcurve"}, ("freq", "zreal", "zimag")):
         return detected("eis")
     _, scan_rate = _scan_rate(lines)
     if isfinite(scan_rate) and next(_numeric_sections(lines, _is_curve, cvct=True), None):
         return detected("cvct")
     chrono = table_sections(lines, 3)
     required = ("t", "vf", "im")
-    curve = _select(chrono, {"curve", "curve1"}, required)
+    curve = select_section(chrono, {"curve", "curve1"}, required)
     headers = [header.lower() for header in curve[1]] if curve else []
     if set(required) <= set(headers):
         columns = [headers.index(name) for name in required]

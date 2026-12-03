@@ -1,14 +1,14 @@
-"""Explicit public-DTA link adapter for the supported chrono and CV/CT items."""
+"""Explicit public-DTA link adapter for the supported Gamry DTA items."""
 from math import nan
 from pathlib import Path
 import re
 
 import numpy as np
 
-from dta_tables import _number, cvct_sections, detect_type, detection_lines, table_sections
+from dta_tables import _number, cvct_sections, detect_type, detection_lines, select_section, table_sections
 
 from chrono import Chrono, detect, phase, gap, timed_window
-from matlab_subset import Cell, NumericalError, StructVector, Text, Unsupported, vector
+from matlab_subset import Cell, NumericalError, StructVector, Text, Unsupported, clone, vector
 
 
 def get_column(curve, name, *, matlab_shape=False):
@@ -159,6 +159,60 @@ def _chrono_item(filepath, opts):
                 tAligned_s=np.array([]), analysis={}, pulse=pulse, pulseMessage=pulse_message)
 
 
+def _eis_item(filepath):
+    lines = detection_lines(filepath)
+    logs = Cell([f"Parsing DTA: {filepath}"])
+    sections = table_sections(lines, 2, table_log=logs)
+    if not sections:
+        raise ValueError("No numeric TABLE section was parsed from this DTA file.")
+    selected = select_section(sections, {"zcurve"}, ("freq", "zreal", "zimag"))
+    if selected is None:
+        raise ValueError("ZCURVE table not found.")
+    tables = StructVector()
+    curve = None
+    for section in sections:
+        name, headers, units, rows = section
+        data = np.asarray(rows, dtype=float)
+        table = dict(name=name, headers=Cell(headers), units=Cell(units), data=data,
+                     numericMask=np.any(~np.isnan(data), axis=0))
+        tables.append(table)
+        if section is selected:
+            curve = table
+
+    metadata = dict(filepath=filepath, tag="", title="", area_cm2=nan)
+    for row in lines:
+        if len(row) < 3:
+            continue
+        key, value = row[0].strip().lower(), row[2]
+        if key in ("tag", "title"):
+            metadata[key] = value
+        elif key == "area" and np.isfinite(area := _number(value)):
+            metadata["area_cm2"] = area
+
+    mapping = dict(point="Pt", time_s="Time", freq_Hz="Freq", Zreal_ohm="Zreal",
+                   Zimag_ohm="Zimag", Zmod_ohm="Zmod", Zphz_deg="Zphz", Idc_A="Idc", Vdc_V="Vdc")
+    values = {}
+    for field, column in mapping.items():
+        data = get_column(curve, column, matlab_shape=True)
+        values[field] = data if data.size else np.full((len(curve["data"]), 1), nan)
+    values["negZimag_ohm"] = -values["Zimag_ohm"]
+    valid = np.logical_or.reduce([np.isfinite(values[field][:, 0])
+                                  for field in ("freq_Hz", "Zreal_ohm", "Zimag_ohm", "Zmod_ohm", "Zphz_deg")])
+    count = int(np.count_nonzero(valid))
+    if count < 2:
+        raise ValueError("Not enough valid ZCURVE points.")
+    values = {field: data[valid, :] for field, data in values.items()}
+    if not np.any(np.isfinite(values["point"])):
+        values["point"] = np.arange(count, dtype=float)[:, None]
+    frequency = values["freq_Hz"]
+    finite_frequency = frequency[np.isfinite(frequency)]
+    changes = np.diff(finite_frequency)
+    descending = bool(changes.size and np.count_nonzero(changes < 0) >= np.count_nonzero(changes > 0))
+    return dict(type=Text("eis"), filepath=filepath, name=Path(filepath).name, meta=metadata,
+                tables=tables, logmsg=Cell(logs), curve=clone(curve), zcurve=clone(curve), **values,
+                n=count, freqDesc=descending, message=f"Using table: {curve['name']}", analysis={})
+
+
 def _cvct_item(filepath):
     rate, sections, logs = cvct_sections(filepath)
     if not sections:
@@ -186,12 +240,13 @@ def load_file(filepath, expected_kind="auto", opts=None):
         status.update(ok=False, code="kind_mismatch", message=f"Expected {expected} DTA, detected {detected}.")
         return StructVector(), status
     kind = detected if expected == "auto" else expected
-    if kind not in ("chrono", "cvct"):
-        raise Unsupported(f"DTA loadFile target does not yet link the {kind} item contract")
     if opts is not None and not isinstance(opts, dict):
         raise Unsupported("DTA loadFile expects a scalar options struct")
     try:
-        item = _chrono_item(filepath, opts or {}) if kind == "chrono" else _cvct_item(filepath)
+        if kind == "chrono":
+            item = _chrono_item(filepath, opts or {})
+        else:
+            item = (_eis_item if kind == "eis" else _cvct_item)(filepath)
     except (ValueError, OSError) as error:
         status.update(ok=False, kind=Text(kind), code="parse_failure", message=str(error))
         return StructVector(), status

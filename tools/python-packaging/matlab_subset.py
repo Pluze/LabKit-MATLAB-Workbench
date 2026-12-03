@@ -1807,7 +1807,7 @@ def index(value, key):
     if isinstance(value, Cell):
         return index_cell(value, key)
     if isinstance(value, (StructVector, GraphicsHandles)):
-        offsets = subscript(np.arange(len(value)), key)
+        offsets = subscript(np.arange(len(value)), flatten(key) if isinstance(key, np.ndarray) else key)
         if isinstance(offsets, int):
             return value[offsets]
         selected = [value[i] for i in np.arange(len(value))[np.atleast_1d(offsets).ravel(order="F")]]
@@ -3245,9 +3245,13 @@ def ends_with(value, suffix):
 
 
 def starts_with(value, prefix):
-    if not isinstance(value, str) or not isinstance(prefix, str):
-        raise Unsupported("startsWith currently requires scalar text inputs")
-    return value.startswith(prefix)
+    if not isinstance(prefix, str):
+        raise Unsupported("startsWith requires one scalar text pattern")
+    if isinstance(value, str):
+        return value.startswith(prefix)
+    if isinstance(value, np.ndarray) and value.dtype.kind == "U" and value.ndim in (1, 2):
+        return np.char.startswith(value, prefix)
+    raise Unsupported("startsWith requires scalar text or a text array")
 
 
 def text_equal(left, right, *, ignore_case=False):
@@ -3354,7 +3358,7 @@ def nan_vector(rows, columns=None):
     if columns is None:
         if not isinstance(rows, np.ndarray) or rows.shape != (2,):
             raise Unsupported("Expected an explicit two-entry size")
-        rows, columns = rows
+        return nan_matrix(*rows)
     return np.full(vector_length(rows, columns), nan)
 
 

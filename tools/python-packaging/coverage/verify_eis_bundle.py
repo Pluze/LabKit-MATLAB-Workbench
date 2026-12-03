@@ -1,0 +1,85 @@
+"""Exercise import, plots, grouping and CSV export in an extracted EIS package."""
+import csv
+import json
+from math import atan2, degrees, hypot, sqrt
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from PySide6 import QtWidgets as W
+
+from compiled_eis import ENTRIES
+from declared_runtime import declared_window
+from matlab_subset import Choice
+from workbench import Axis
+
+
+def write_scan(path, frequencies):
+    rows = ["EXPLAIN", "TAG\tTEXT\tEISPOT", "TITLE\tTEXT\tSynthetic EIS", "AREA\tQUANT\t2",
+            "ZCURVE\tTABLE", "Pt\tTime\tFreq\tZreal\tZimag\tZmod\tZphz\tIdc\tVdc",
+            "#\ts\tHz\tohm\tohm\tohm\tdeg\tA\tV"]
+    for index, frequency in enumerate(frequencies):
+        real, imaginary = 100 + index, -4 - index
+        values = (index, index, frequency, real, imaginary, hypot(real, imaginary),
+                  degrees(atan2(imaginary, real)), 0, .5)
+        rows.append("\t".join(map(str, values)))
+    path.write_text("\n".join(rows) + "\n")
+
+
+application = W.QApplication([])
+with TemporaryDirectory(prefix="LabKit EIS ", dir="/tmp") as directory:
+    root = Path(directory)
+    scans = {"match-1": (1, 10, 100), "match-2": (100, 10, 1), "bad-1": (1, 10, 100), "bad-2": (1, 10, 99)}
+    paths = [root / (name + ".DTA") for name in scans]
+    for path, frequencies in zip(paths, scans.values(), strict=True):
+        write_scan(path, frequencies)
+    output = root / "overlay.csv"
+    notices = []
+    window = declared_window(
+        json.loads(Path("eis.json").read_text()), ENTRIES,
+        picker=lambda *_: [str(path) for path in paths], notice=lambda *args: notices.append(args),
+        dialog=lambda operation, *_: Choice("Auto-group files" if operation == "chooseOption" else str(output)),
+    )
+    try:
+        window.findChild(W.QPushButton, "files_ChooseLabel").click()
+        assert not window.status.text() and not notices
+        items = window.state["session"]["cache"]["items"]
+        assert len(items) == 4 and [bool(item["freqDesc"]) for item in items] == [False, True, False, False]
+        for item, frequencies in zip(items, scans.values(), strict=True):
+            np.testing.assert_array_equal(item["freq_Hz"], np.array(frequencies)[:, None])
+            np.testing.assert_array_equal(item["negZimag_ohm"], [[4], [5], [6]])
+            assert item["meta"]["area_cm2"] == 2 and item["meta"]["tag"] == "EISPOT"
+        axes = {axis.objectName(): axis for axis in window.findChildren(Axis)}
+        assert set(axes) == {"main", "nyquist", "magnitude", "phase"}
+        assert all(len(axis.plot_view.spec.lines) == 4 for axis in axes.values())
+        assert axes["magnitude"].plot_view.spec.log_x and axes["phase"].plot_view.spec.log_x
+
+        window.findChild(W.QPushButton, "exportPlot").click()
+        assert not window.status.text() and not notices
+        with output.open(newline="", encoding="utf-8") as stream:
+            records = list(csv.DictReader(stream))
+        assert len(records) == 3 and len(records[0]) == 9
+        np.testing.assert_allclose(
+            [float(row["X_zreal_kohm_match_1_DTA"]) for row in records], [.1, .101, .102], atol=1e-15, rtol=0,
+        )
+
+        window.controls["groupingEnabled"].click()
+        assert not window.status.text()
+        groups = window.state["project"]["groups"]
+        assert len(groups) == 1 and groups[0]["name"] == "match"
+        assert len(notices) == 1 and notices[0][0] == "inform" and "1 filename group(s)" in notices[0][1]
+        assert all(any(line.bars for line in axis.plot_view.spec.lines) for axis in axes.values())
+        window.findChild(W.QPushButton, "exportPlot").click()
+        assert not window.status.text()
+        with output.open(newline="", encoding="utf-8") as stream:
+            records = list(csv.DictReader(stream))
+        assert [row["Group"] for row in records] == ["match"] * 3
+        assert [float(row["Frequency_Hz"]) for row in records] == [1, 10, 100]
+        assert [int(row["N"]) for row in records] == [2] * 3
+        pairs = [[float(row[field]) for field in ("XMean", "XSD", "YMean", "YSD")] for row in records]
+        spread = sqrt(2) / 1000
+        np.testing.assert_allclose(pairs, [[.101, spread, .005, spread], [.101, 0, .005, 0],
+                                           [.101, spread, .005, spread]], atol=1e-15, rtol=0)
+    finally:
+        window.close()
+print("PASS packaged EIS DTA import, four plots, grouping diagnostics, raw and grouped CSV")
