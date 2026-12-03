@@ -82,19 +82,27 @@ class WorkflowContracts(unittest.TestCase):
 
             apps = dict.fromkeys(("chrono_overlay", "cic", "csc", "dic_postprocess", "vt_resistance"), {})
 
-            def archive(suffix, *, source="expected", target=None, code=b"common", write=None):
+            def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
+                        runtime_write=None, extra=False):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
                 manifest = {"schema": 1, "sourceCommit": source, "apps": apps,
                             "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
                                               "LICENSES/example.txt": sha256(license_text).hexdigest()}}
+                interpreter = "runtime/bin/python3.14"
+                runtime = suffix.encode()
                 if target:
-                    manifest["embeddedRuntime"] = {"target": target}
+                    manifest["embeddedRuntime"] = {"target": target, "entrypoint": interpreter,
+                                                   "payloadSha256": {interpreter: sha256(runtime).hexdigest()}}
                 prefix = "LabKit Python/"
                 with ZipFile(name, "w") as bundle:
                     bundle.writestr(prefix + "manifest.json", json.dumps(manifest))
                     bundle.writestr(prefix + "launcher.py", code if write is None else write)
                     bundle.writestr(prefix + "LICENSES/example.txt", license_text)
+                    if target:
+                        bundle.writestr(prefix + interpreter, runtime if runtime_write is None else runtime_write)
+                    if extra:
+                        bundle.writestr(prefix + "undeclared.txt", b"unlisted")
 
             archive("")
             archive("-macOS-arm64", target="macos-arm64")
@@ -106,6 +114,8 @@ class WorkflowContracts(unittest.TestCase):
                 ({"target": "linux-x64"}, 1),
                 ({"code": b"different-payload"}, 1),
                 ({"write": b"tampered executable"}, 1),
+                ({"runtime_write": b"tampered runtime"}, 1),
+                ({"extra": True}, 1),
             ):
                 with self.subTest(edited=edited):
                     archive("-Linux-arm64", **({"target": "linux-arm64"} | edited))

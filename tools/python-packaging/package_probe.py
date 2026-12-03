@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -163,7 +162,8 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         suffix += f"-{runtime_platform}"
     manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
                                  for name, contents in entries.items()}
-    entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
+    if not with_runtime:
+        entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
     output_dir = output_dir or Path(mkdtemp(prefix="labkit-python-bundle-"))
     destination = output_dir.resolve() / f"LabKit-Python-{slug}-experiment{suffix}.zip"
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -184,6 +184,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
             for name, contents in sorted(entries.items()):
                 archive.writestr(member(name, 0o755 if name == "launch.sh" else 0o644), contents)
             if embedded is not None:
+                runtime_hashes = {}
                 for path in sorted(embedded.rglob("*")):
                     if not path.is_file():
                         if path.is_symlink():
@@ -193,9 +194,16 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
                     if not resolved.is_relative_to(embedded):
                         raise ValueError(f"Bundled runtime file points outside its root: {path.name}")
                     mode = 0o755 if resolved.stat().st_mode & stat.S_IXUSR else 0o644
-                    with resolved.open("rb") as infile, archive.open(
-                            member(path.relative_to(stage).as_posix(), mode), "w") as outfile:
-                        shutil.copyfileobj(infile, outfile)
+                    name = path.relative_to(stage).as_posix()
+                    digest = sha256()
+                    with resolved.open("rb") as infile, archive.open(member(name, mode), "w") as outfile:
+                        while chunk := infile.read(256 * 1024):
+                            outfile.write(chunk)
+                            digest.update(chunk)
+                    runtime_hashes[name] = digest.hexdigest()
+                manifest["embeddedRuntime"]["payloadSha256"] = runtime_hashes
+                archive.writestr(member("manifest.json", 0o644),
+                                 (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode())
             members = len(archive.namelist())
         candidate.replace(destination)
     return destination, members

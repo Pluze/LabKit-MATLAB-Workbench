@@ -24,10 +24,10 @@ args = parser.parse_args()
 # Absolute verification paths keep fixture and output outside the package.
 if args.check:
     try:
-        verify_payload(manifest, lambda name: (root / name).read_bytes())
+        count = verify_payload(manifest, lambda name: (root / name).open("rb"))
     except ValueError as error:
         parser.error(str(error))
-    print(f"PASS {len(manifest['payloadSha256'])} bundle payload files")
+    print(f"PASS {count} bundle payload files")
     raise SystemExit(0)
 if args.list:
     for app_id, app_info in apps.items():

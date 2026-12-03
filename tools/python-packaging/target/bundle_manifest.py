@@ -1,6 +1,6 @@
 """Validate metadata and byte fingerprints for a LabKit bundle."""
 import json
-from hashlib import sha256
+from hashlib import file_digest
 from pathlib import PurePosixPath
 import re
 
@@ -14,19 +14,37 @@ def decode_manifest(contents):
     payload = manifest.get("payloadSha256")
     if not isinstance(payload, dict) or not payload:
         raise ValueError("Bundle manifest has no payload fingerprints")
+    if any(name.startswith("runtime/") for name in payload):
+        raise ValueError("Runtime fingerprints belong in embeddedRuntime")
+    if "embeddedRuntime" in manifest:
+        runtime = manifest["embeddedRuntime"]
+        if not isinstance(runtime, dict):
+            raise ValueError("Invalid embedded runtime metadata")
+        runtime_payload = runtime.get("payloadSha256")
+        entrypoint = runtime.get("entrypoint")
+        if (not isinstance(runtime_payload, dict) or not isinstance(entrypoint, str)
+                or entrypoint not in runtime_payload or not all(name.startswith("runtime/") for name in runtime_payload)):
+            raise ValueError("Embedded runtime has no complete fingerprint index")
     return manifest
 
 
-def verify_payload(manifest, read_file):
-    for name, expected in manifest["payloadSha256"].items():
+def payload_entries(manifest):
+    return manifest["payloadSha256"] | manifest.get("embeddedRuntime", {}).get("payloadSha256", {})
+
+
+def verify_payload(manifest, open_file):
+    entries = payload_entries(manifest)
+    for name, expected in entries.items():
         path = PurePosixPath(name)
         if (path.is_absolute() or not path.parts or ".." in path.parts
                 or path.as_posix() != name or ":" in name or "\\" in name
                 or not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected)):
             raise ValueError(f"Invalid payload entry in bundle manifest: {name!r}")
         try:
-            content = read_file(name)
+            with open_file(name) as stream:
+                actual = file_digest(stream, "sha256").hexdigest()
         except (KeyError, OSError) as error:
             raise ValueError(f"Missing or unreadable bundle payload: {name}") from error
-        if sha256(content).hexdigest() != expected:
+        if actual != expected:
             raise ValueError(f"Invalid payload fingerprint: {name}")
+    return len(entries)

@@ -8,8 +8,8 @@ An archive with a `runtime/` directory includes Python and its dependencies.
 Extract it with executable permissions preserved and run `./launch.sh APP_ID`
 on the platform listed in `manifest.json`. uv is unnecessary at launch.
 
-Run `./launch.sh --check` to check the extracted App code, launcher, and
-configuration files against the manifest fingerprints.
+Run `./launch.sh --check` to check the extracted payload against its
+manifest fingerprints, including the Python runtime where bundled.
 
 For a source-only archive, on first launch uv prepares the pinned Python environment and may require
 network access. The runtime uses the archive contents and the locked Python

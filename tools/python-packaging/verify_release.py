@@ -6,7 +6,7 @@ from zipfile import BadZipFile, ZipFile
 
 TOOL = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOL / "target"))
-from bundle_manifest import decode_manifest, verify_payload
+from bundle_manifest import decode_manifest, payload_entries, verify_payload
 
 
 def verify_release(archives, tag, commit):
@@ -22,7 +22,11 @@ def verify_release(archives, tag, commit):
                          if name.count("/") == 1 and name.endswith("/manifest.json")]
                 manifest = decode_manifest(archive.read(name))
                 prefix = name.removesuffix("manifest.json")
-                verify_payload(manifest, lambda entry: archive.read(prefix + entry))
+                members = [entry.filename for entry in archive.infolist() if not entry.is_dir()]
+                expected_members = {name, *(prefix + entry for entry in payload_entries(manifest))}
+                if len(members) != len(expected_members) or set(members) != expected_members:
+                    raise ValueError("Archive members do not match the manifest")
+                verify_payload(manifest, lambda entry: archive.open(prefix + entry))
             if manifest.get("sourceCommit") != commit or set(manifest["apps"]) != expected_apps:
                 raise ValueError("Invalid release provenance")
             if manifest.get("embeddedRuntime", {}).get("target") != expected_target:
