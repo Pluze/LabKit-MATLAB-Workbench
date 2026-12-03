@@ -1,5 +1,7 @@
 """Exercise common text rules and the original Focus Stack empty presentation."""
+import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
@@ -9,6 +11,7 @@ from matlab_subset import Cell, NumericalError, StructVector, Text
 
 root = Path(__file__).resolve().parents[3] / "apps" / "image_measurement" / "focus_stack"
 entry = "focus_stack.workbench.present"
+scientific_entry = "focus_stack.analysisRun.computeFocusStack"
 with TemporaryDirectory() as directory:
     source = Path(directory)
     (source / "textProbe.m").write_text(
@@ -21,7 +24,7 @@ name = labkit.image.displayName(path);
 end
 """
     )
-    code, _ = link([entry, "textProbe"], [root, source])
+    code, _ = link([entry, scientific_entry, "textProbe"], [root, source])
 scope = {}
 exec(code, scope)
 entries = scope["ENTRIES"]
@@ -55,3 +58,25 @@ assert table["Columns"] == ["Metric", "Value"] and len(table["Data"]) == 7
 assert all(row[1] == "-" for row in table["Data"])
 assert operations["renderPlot", "preview"]["Model"]["result"] == {"ok": False}
 print("PASS generated formatting, image display names and original Focus Stack empty presentation")
+
+compute = entries[scientific_entry]
+for shape in ((1, 1), (1, 5), (5, 1), (2, 2)):
+    image = np.full(shape, .4)
+    result = compute(Cell([image, image]))
+    assert result["ok"]
+    np.testing.assert_allclose(result["fused"], image, rtol=0, atol=1e-12)
+    np.testing.assert_array_equal(result["focusIndex"], np.ones(shape))
+    np.testing.assert_array_equal(result["focusCoverage"], [1, 0])
+print("PASS identical singleton and small images preserve intensity, shape and first focus slice")
+
+# Optional native differential fixture uses syntheticFocusPair from FocusStackScientificSpec.
+if len(sys.argv) == 2:
+    fixture = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    stack = np.stack((fixture["a"], fixture["b"]), axis=-1)
+    result = compute(stack, {"focusWindow": 5, "smoothRadius": 0, "minConfidence": 0})
+    expected = fixture["output"]
+    for field in ("focusIndex", "focusCoverage"):
+        np.testing.assert_array_equal(result[field], expected[field])
+    for field in ("fused", "confidence"):
+        np.testing.assert_allclose(result[field], expected[field], rtol=0, atol=1e-12)
+    print("PASS complementary RGB focus indices, coverage, fusion and confidence match MATLAB")

@@ -4806,21 +4806,21 @@ def repeat_elements(value, count):
 
 def repeat_cell(values, rows, columns=None, *extra):
     if extra:
-        if len(extra) != 1 or any(not isinstance(n, Real) for n in (rows, columns, *extra)):
-            raise Unsupported("Expected three numeric repetition dimensions")
+        if any(not isinstance(n, Real) for n in (rows, columns, *extra)):
+            raise Unsupported("Expected numeric repetition dimensions")
         return repeat_cell(values, np.asarray([rows, columns, *extra]))
+    if isinstance(values, np.ndarray) and columns is not None:
+        return repeat_cell(values, np.asarray([rows, columns]))
     if isinstance(values, (np.ndarray, Real, np.bool_)) and isinstance(rows, np.ndarray) and columns is None:
         values = np.asarray(values)
         if values.dtype.kind not in "bifu":
             raise Unsupported("Vector repetitions currently link real numeric or logical arrays")
-        if rows.ndim != 1 or rows.size not in (2, 3) or rows.dtype.kind not in "iuf":
+        if rows.ndim != 1 or rows.size < 2 or rows.dtype.kind not in "iuf":
             raise Unsupported("Expected a vector of repetition dimensions")
         if np.any(~np.isfinite(rows)) or np.any(rows < 0) or np.any(rows != np.trunc(rows)):
             raise NumericalError("Repetition dimensions must be nonnegative integers")
         shape = matlab_shape(values)
         dimensions = max(len(shape), rows.size)
-        if dimensions > 3:
-            raise Unsupported("Repetition currently links numeric arrays up to three dimensions")
         data = values.reshape((*shape, *((1,) * (dimensions - len(shape)))))
         repeats = (*map(int, rows), *((1,) * (dimensions - rows.size)))
         return np.tile(data, repeats)
