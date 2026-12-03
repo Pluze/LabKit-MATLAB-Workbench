@@ -10,11 +10,10 @@ if [ "$#" -eq 0 ]; then
     echo "Building five verified Apps from source"
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
         "${workflow_roots[@]}" --output-dir "$stage/build"
-    UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$coverage/verify_app_selection.py"
-    QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
-        uv run --project "$tool" --locked python "$coverage/verify_drawnow.py"
-    PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
-        uv run --project "$tool" --locked python "$coverage/verify_mat_save.py"
+    for check in app_selection drawnow mat_save renderer_factory; do
+        QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
+            uv run --project "$tool" --locked python "$coverage/verify_$check.py"
+    done
     archive="$stage/build/LabKit-Python-$workflow_slug-experiment.zip"
 else
     archive=$1

@@ -5,7 +5,7 @@ from math import isfinite, log10
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPatch, LineAppearance, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -343,6 +343,8 @@ def renderer_for(build_axis):
 
 def renderer_for_callback(callback, node, palette=None):
     """Run a generated MATLAB renderer against isolated graphics state."""
+    if isinstance(callback, RendererFactory):
+        callback = callback.create()
     config = node["Configuration"]
     if palette is not None:
         palette = np.asarray(palette)

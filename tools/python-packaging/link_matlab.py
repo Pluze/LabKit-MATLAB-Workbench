@@ -48,7 +48,7 @@ def resolve_source(symbol, roots):
     return next(iter(matches), None)
 
 
-def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None):
+def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None):
     roots = tuple(Path(root).resolve() for root in roots)
     facade_links = LINKS | (facade_links or {})
     imported_sdk = False
@@ -96,6 +96,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         return python_name, len(node.n_sig.l_outputs)
 
     public = {}
+    public_arities = {}
     for entry in entries:
         if entry in declared_sources:
             raw_source, function = declared_sources[entry]
@@ -106,7 +107,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
             relative = source.relative_to(max(parents, key=lambda root: len(root.parts)))
             qualifiers = [part[1:] for part in relative.parts[:-1] if part.startswith("+")]
             owner = ".".join([*qualifiers, source.stem])
-            public[entry] = schedule(owner, source, function, context_roles.get(entry))[0]
+            public[entry], public_arities[entry] = schedule(owner, source, function, context_roles.get(entry))
             continue
         source = resolve_source(entry, roots)
         if source is None:
@@ -152,6 +153,11 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     if imported_sdk:
         lines.append("import sdk_links as _m_sdk")
     lines.extend(emitted.values())
+    for role, arguments in (renderer_factories or {}).items():
+        handles = [f"_m_runtime.NestedFunction({public.pop(key)}, {public_arities[key]})"
+                   for key in arguments]
+        arguments_code = ", ".join(handles)
+        public[role] = f"_m_runtime.RendererFactory({public[role]}, ({arguments_code},))"
     lines.append("ENTRIES = {" + ", ".join(f"{key!r}: {value}" for key, value in public.items()) + "}")
     output = "\n\n".join(lines) + "\n"
     compile(output, "<linked MATLAB closure>", "exec")
@@ -163,22 +169,38 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
 def link_declaration(references, repository, roots, facade_links=None, *, source_files=None):
     """Compile extracted roles using the exact source identified by MATLAB."""
     sources = {}
-    for ref in references:
-        role = ref["owner"]
+    renderer_factories = {}
+
+    def source_for(ref, role):
         symbol = ref["symbol"]
         file = Path(ref["file"])
-        if ref["kind"] == "nestedFactory":
-            raise TranslationError(
-                f"{role}: unlinked renderer closure {symbol}>{ref['nestedSymbol']} ({file.as_posix()})")
-        if ref["kind"] not in ("simple", "scopedfunction") or not ref["file"]:
+        if not ref["file"]:
             raise TranslationError(f"{role}: unsupported or unresolved MATLAB handle {symbol!r}")
         if file.is_absolute() or ".." in file.parts:
             raise TranslationError(f"{role}: expected a repository-relative source path")
         function = symbol.rsplit(">", 1)[-1].rsplit(".", 1)[-1]
         qualified_parts(function)
+        return Path(repository) / file, function
+
+    for ref in references:
+        role = ref["owner"]
         if role in sources:
             raise TranslationError(f"Duplicate MATLAB declaration role: {role}")
-        sources[role] = (Path(repository) / file, function)
+        kind = ref["kind"]
+        if kind == "nestedFactory":
+            arguments = ref["arguments"]
+            if not role.startswith("renderer.") or not arguments:
+                raise TranslationError(f"{role}: expected a renderer factory with handle arguments")
+            renderer_factories[role] = handles = []
+            for index, argument in enumerate(arguments):
+                if not isinstance(argument, dict) or argument.get("kind") not in ("simple", "scopedfunction"):
+                    raise TranslationError(f"{role}: unsupported renderer factory argument {index + 1}")
+                key = f"{role}:argument:{index}"
+                sources[key] = source_for(argument, role)
+                handles.append(key)
+        elif kind not in ("simple", "scopedfunction"):
+            raise TranslationError(f"{role}: unsupported MATLAB handle {ref['symbol']!r}")
+        sources[role] = source_for(ref, role)
     roles = {}
     for role in sources:
         if role == "lifecycle.CreateState":
@@ -186,7 +208,7 @@ def link_declaration(references, repository, roots, facade_links=None, *, source
         elif role in ("lifecycle.RefreshState", "lifecycle.OnStart") or role.startswith(("event.", "interaction.")):
             roles[role] = -1
     return link(sources, roots, facade_links, declared_sources=sources, context_roles=roles,
-                source_files=source_files)
+                source_files=source_files, renderer_factories=renderer_factories)
 
 
 if __name__ == "__main__":

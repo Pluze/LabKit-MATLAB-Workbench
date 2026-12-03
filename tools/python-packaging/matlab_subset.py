@@ -104,6 +104,18 @@ class NestedFunction:
     outputs: int
 
 
+@dataclass(frozen=True)
+class RendererFactory:
+    function: object
+    arguments: tuple
+
+    def create(self):
+        handle = self.function(*self.arguments, _m_nargout=1)
+        if not isinstance(handle, NestedFunction) or handle.outputs != 0:
+            raise Unsupported("Renderer factory must return a no-output MATLAB function handle")
+        return handle.function
+
+
 def invoke_nested(handle, outputs, *args):
     if not isinstance(handle, NestedFunction):
         raise Unsupported("Expected a compiled nested function handle")
