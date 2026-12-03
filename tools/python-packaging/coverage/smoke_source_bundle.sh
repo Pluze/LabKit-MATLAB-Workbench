@@ -25,7 +25,11 @@ if [ "$#" -eq 0 ]; then
         standalone="$stage/LabKit Python $slug"
         verify_packaged_list "$(cd "$stage" && sh "$standalone/launch.sh" --list)" "$app"
         runtime=(uv run --locked)
-        if [ "$app" = emg_review ]; then runtime+=(--group mat); fi
+        groups=$(python3 -c 'import json, sys; manifest = json.load(open(sys.argv[1], encoding="utf-8")); print("\n".join(manifest["apps"][sys.argv[2]]["dependencyGroups"]))' \
+            "$standalone/manifest.json" "$app")
+        while IFS= read -r group; do
+            if [ -n "$group" ]; then runtime+=(--group "$group"); fi
+        done <<< "$groups"
         (cd "$standalone" && export QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1
          verify_standalone_workflow "$app" "${runtime[@]}" python)
     done

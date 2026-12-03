@@ -115,10 +115,12 @@ Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
 repository root. The workflow catalog in `coverage/workflow_apps.tsv` owns
 App selection for PR routing, source smoke, and the combined release
 archive. The combined workflow covers Chrono Overlay, CIC, CSC,
-DIC Postprocess and VT Resistance. EMG Review, EIS and RHS Preview each
-run from standalone archives. The source and embedded checks share the
-standalone verifiers. RHS Preview exercises waveforms, range gestures,
-channel-role editing, and protocol and filter JSON exports.
+DIC Postprocess and VT Resistance. EMG Review, EIS, RHS Preview and
+Curvature Measurement run from standalone archives. The source and embedded
+checks share the standalone verifiers. Curvature exercises image import,
+trace gestures, circle fitting, CSV and 300 DPI overlay PNG. RHS Preview
+exercises waveforms, range gestures, channel-role editing, and protocol and
+filter JSON exports.
 
 The CI job runs on macOS ARM64 and Ubuntu 24.04 ARM64 for main pushes,
 PRs touching cataloged Apps or their tests, and full validation. The
@@ -446,6 +448,12 @@ The shared renderer links one truecolor RGB image per axis with default
 pixel-centered coordinates, reversed Y, and equal data units through
 `axis image`. `coverage/verify_image_renderer.py` exercises the original
 DIC renderer with populated and empty axes and offscreen Qt painting.
+
+The compiler links single-result `fminsearch` for a finite real initial
+array and a one-argument anonymous objective returning a finite real scalar.
+The target uses locked SciPy Nelder–Mead and preserves the shape of the
+initial array. Linked `optimset` settings cover silent display, evaluation
+and iteration limits, and absolute step and objective tolerances.
 
 The compiler links returned-struct `load` with explicit MAT variable names.
 The target selects the locked SciPy dependency only for a generated closure

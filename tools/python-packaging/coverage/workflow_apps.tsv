@@ -6,3 +6,4 @@ combined	electrochem/vt_resistance	-
 standalone	wearable/emg_review	verify_emg_bundle.py
 standalone	electrochem/eis	verify_eis_bundle.py
 standalone	neurophysiology/rhs_preview	verify_rhs_bundle.py
+standalone	image_measurement/curvature	verify_curvature_bundle.py

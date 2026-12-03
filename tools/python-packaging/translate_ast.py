@@ -8,15 +8,17 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import parse
 
-MAT_BUILTINS = {
+SCIPY_BUILTINS = {
     "who": "_m_runtime.mat_inventory",
     "load": "_m_runtime.load_mat",
     "save": "_m_runtime.save_mat",
     "scatteredInterpolant": "_m_runtime.scattered_nearest",
+    "fminsearch": "_m_runtime.minimize_simplex",
 }
 
 BUILTINS = {
-    **MAT_BUILTINS,
+    **SCIPY_BUILTINS,
+    "optimset": "_m_runtime.simplex_options",
     "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
     "close": "_m_runtime.close_figure", "exportgraphics": "_m_runtime.export_figure_png",
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
@@ -907,6 +909,8 @@ class Emitter:
                 fail(node, "semantic", "who currently requires one output and literal -file mode")
         if target == "_m_runtime.load_mat" and (outputs != 1 or len(node.l_args) < 2):
             fail(node, "semantic", "load currently requires a returned struct and named variables")
+        if target == "_m_runtime.minimize_simplex" and len(node.l_args) not in (2, 3):
+            fail(node, "semantic", "fminsearch requires an objective, initial values and optional settings")
         if name in ONE_INPUT and len(node.l_args) != 1:
             fail(node, "semantic", f"{name} currently links one input")
         if outputs == 1 and arity == 0 and isinstance(node.n_parent, a.Lambda_Function):

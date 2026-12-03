@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ast_probe import ParsedSources
-from translate_ast import MAT_BUILTINS, Emitter, TranslationError, named_constraints
+from translate_ast import SCIPY_BUILTINS, Emitter, TranslationError, named_constraints
 
 
 @dataclass(frozen=True)
@@ -51,12 +51,12 @@ LINKS = {
 
 def runtime_requirements(target_references, *, mat_objects=False):
     modules = set()
-    groups = {"mat"} if target_references.intersection(MAT_BUILTINS.values()) else set()
+    groups = {"mat"} if target_references.intersection(SCIPY_BUILTINS.values()) else set()
     for link in LINKS.values():
         if link.target in target_references:
             modules.update(link.modules)
             groups.update(link.groups)
-    if mat_objects and MAT_BUILTINS["load"] in target_references:
+    if mat_objects and SCIPY_BUILTINS["load"] in target_references:
         groups.add("mat-objects")
         modules.add("mat_objects.py")
     return modules, sorted(groups)

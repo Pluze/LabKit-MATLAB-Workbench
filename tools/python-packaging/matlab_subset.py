@@ -2187,7 +2187,15 @@ def char_from_units(value):
     return np.asarray(value, dtype="<u2").tobytes().decode("utf-16-le", errors="surrogatepass")
 
 
+def invoke_anonymous(handle, *args):
+    if handle.arity != len(args):
+        raise NumericalError("Anonymous function received an incorrect number of inputs")
+    return handle.function(*args)
+
+
 def index(value, key):
+    if isinstance(value, AnonymousFunction):
+        return invoke_anonymous(value, key)
     if isinstance(value, GraphicsChildren):
         value = value.handles()
     if isinstance(value, NestedFunction):
@@ -2751,6 +2759,53 @@ def right_divide(left, right):
         raise Unsupported("Singular matrix right division is not linked") from error
 
 
+SIMPLEX_OPTION_NAMES = ("Display", "MaxFunEvals", "MaxIter", "TolX", "TolFun")
+
+
+def simplex_options(*pairs):
+    return {key: value for key, value in named_arguments(pairs, {}, SIMPLEX_OPTION_NAMES).items()
+            if value is not MISSING}
+
+
+def simplex_settings(options, dimension):
+    if not isinstance(options, dict) or set(options) - set(SIMPLEX_OPTION_NAMES):
+        raise Unsupported("Invalid linked fminsearch options")
+    options = options.copy()
+    if options.pop("Display", "off") != "off":
+        raise Unsupported("Only silent optimizer display is linked")
+    for key, value in options.items():
+        if (not isinstance(value, Real) or not np.isfinite(value) or value <= 0
+                or key.startswith("Max") and int(value) != value):
+            raise Unsupported(f"Invalid linked optimization option {key}")
+    budget = 200 * dimension
+    return {
+        "maxfev": int(options.get("MaxFunEvals", budget)),
+        "maxiter": int(options.get("MaxIter", budget)),
+        "xatol": options.get("TolX", 1e-4),
+        "fatol": options.get("TolFun", 1e-4),
+    }
+
+
+def minimize_simplex(objective, start, options=None):
+    from scipy.optimize import minimize
+
+    if not isinstance(objective, AnonymousFunction) or objective.arity != 1:
+        raise Unsupported("fminsearch requires a single-argument anonymous objective")
+    start = real_double_matrix(start)
+    if not start.size or not np.isfinite(start).all():
+        raise Unsupported("fminsearch requires finite, nonempty initial values")
+    settings = simplex_settings({} if options is None else options, start.size)
+
+    def evaluate(candidate):
+        value = np.asarray(invoke_anonymous(objective, candidate.reshape(start.shape, order="F")))
+        if value.size != 1 or value.dtype.kind not in "iuf" or not np.isfinite(value.item()):
+            raise Unsupported("fminsearch objective must return a finite real scalar")
+        return value.item()
+
+    result = minimize(evaluate, start.ravel(order="F"), method="Nelder-Mead", options=settings)
+    return result.x.reshape(start.shape, order="F")
+
+
 def left_divide(left, right):
     divisor = np.asarray(left)
     if divisor.size == 1:
@@ -3094,6 +3149,8 @@ def matrix_indices(value, row, column):
 
 
 def index2(value, row, column):
+    if isinstance(value, AnonymousFunction):
+        return invoke_anonymous(value, row, column)
     if isinstance(value, Table):
         names = tuple(value)
         columns = range(len(names)) if isinstance(column, slice) and column == slice(None) else table_variable_positions(names, column)
@@ -3126,6 +3183,8 @@ def tensor_indices(shape, *keys):
 
 
 def index3(value, row, column, page):
+    if isinstance(value, AnonymousFunction):
+        return invoke_anonymous(value, row, column, page)
     if isinstance(value, NestedFunction):
         return invoke_nested(value, 1, row, column, page)
     if not isinstance(value, np.ndarray) or value.ndim not in (2, 3):
