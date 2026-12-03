@@ -2,6 +2,7 @@
 from copy import deepcopy
 from decimal import Decimal
 from functools import partial
+import logging
 
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
@@ -138,7 +139,7 @@ class Workbench(W.QWidget):
     committed = C.Signal(str, object)
 
     def __init__(self, document, handlers, source_picker=None, prepare=None, prepare_view=None,
-                 manage_sources=False, refresh_sources=None, file_panels=None):
+                 manage_sources=False, refresh_sources=None, file_panels=None, close_resources=None):
         super().__init__()
         if document["schema"] != 1:
             raise Unsupported("Unknown experiment declaration schema")
@@ -149,6 +150,7 @@ class Workbench(W.QWidget):
         self.handlers = handlers
         self.source_picker = source_picker
         self.file_panels = file_panels
+        self.close_resources = close_resources
         self.manage_sources = manage_sources or file_panels is not None
         self.refresh_sources = refresh_sources
         self.sliders = {}
@@ -525,6 +527,14 @@ class Workbench(W.QWidget):
             "RowId": vertical.text() if vertical else "", "ColumnId": horizontal.text() if horizontal else "",
             "PreviousValue": previous, "NewValue": new, "Data": data,
         })
+
+    def closeEvent(self, event):
+        if self.close_resources is not None:
+            try:
+                self.close_resources()
+            except ValueError:
+                logging.getLogger("labkit.app").exception("App resource cleanup failed")
+        super().closeEvent(event)
 
     def start(self, callback, context):
         candidate = callback(deepcopy(self.state), context)

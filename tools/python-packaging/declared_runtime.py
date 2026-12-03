@@ -92,32 +92,39 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
 
     context = CallbackContext(log=log, dialog=dialog or (lambda *args: choose(window, *args)), alert=lambda message, title: deliver("alert", message, title),
                               inform=lambda message, title: deliver("inform", message, title))
-    state = entries["lifecycle.CreateState"](context, np.array([]))
-    if not isinstance(state, dict) or set(state) != {"project", "session"}:
-        raise ValueError("Compiled App requires project and session state")
-    configured = {**document, "initialProject": state["project"], "initialSession": state["session"]}
-    handlers = {}
-    for node in document["nodes"]:
-        for signal in node["Signals"]:
-            role = f"event.{node['Id']}.{signal['Signal']}"
-            handlers[role] = bind_callback(entries[role], signal["AcceptsPayload"], context)
-    for node in document["nodes"]:
-        for interaction in node["Configuration"].get("Interactions", []):
-            for signal in interaction["Signals"]:
-                role = signal["Callback"]["symbol"]
-                handlers[role] = bind_callback(entries[role], True, context)
-    file_panels = (FilePanels(entries.get("lifecycle.RefreshState"), context, picker, entries)
-                   if any(node["Kind"] == "fileList" for node in document["nodes"]) else None)
-    renderers = {node["Renderer"]["symbol"]: renderer_for_callback(entries[node["Renderer"]["symbol"]], node, document.get("graphicsPalette"))
-                 for node in document["nodes"] if node["Kind"] == "plotArea"}
-    prepare_view = presenter(entries, file_panels, renderers, document["definition"]["Title"])
-    window = Workbench(configured, handlers, prepare_view=prepare_view, file_panels=file_panels)
-    start = entries.get("lifecycle.OnStart")
-    if start is not None:
-        try:
+    try:
+        state = entries["lifecycle.CreateState"](context, np.array([]))
+        if not isinstance(state, dict) or set(state) != {"project", "session"}:
+            raise ValueError("Compiled App requires project and session state")
+        configured = {**document, "initialProject": state["project"], "initialSession": state["session"]}
+        handlers = {}
+        for node in document["nodes"]:
+            for signal in node["Signals"]:
+                role = f"event.{node['Id']}.{signal['Signal']}"
+                handlers[role] = bind_callback(entries[role], signal["AcceptsPayload"], context)
+        for node in document["nodes"]:
+            for interaction in node["Configuration"].get("Interactions", []):
+                for signal in interaction["Signals"]:
+                    role = signal["Callback"]["symbol"]
+                    handlers[role] = bind_callback(entries[role], True, context)
+        file_panels = (FilePanels(entries.get("lifecycle.RefreshState"), context, picker, entries)
+                       if any(node["Kind"] == "fileList" for node in document["nodes"]) else None)
+        renderers = {node["Renderer"]["symbol"]: renderer_for_callback(entries[node["Renderer"]["symbol"]], node, document.get("graphicsPalette"))
+                     for node in document["nodes"] if node["Kind"] == "plotArea"}
+        prepare_view = presenter(entries, file_panels, renderers, document["definition"]["Title"])
+        window = Workbench(configured, handlers, prepare_view=prepare_view, file_panels=file_panels,
+                           close_resources=context.close_resources)
+        start = entries.get("lifecycle.OnStart")
+        if start is not None:
             window.start(start, context)
-        except Exception:
+    except Exception:
+        if window is not None:
             window.close()
             window.deleteLater()
-            raise
+        else:
+            try:
+                context.close_resources()
+            except ValueError:
+                logging.getLogger("labkit.app").exception("App resource cleanup failed")
+        raise
     return window

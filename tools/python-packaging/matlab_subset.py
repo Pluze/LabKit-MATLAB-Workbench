@@ -176,6 +176,52 @@ class CallbackContext:
         self.inform = inform
         self.log = log
         self.dialog = dialog
+        self.resources = {}
+
+    @staticmethod
+    def _dispose_resource(entry):
+        value, cleanup = entry
+        if cleanup is not None:
+            invoke_nested(cleanup, 0, value)
+
+    def close_resources(self):
+        failures = []
+        while self.resources:
+            _, entry = self.resources.popitem()
+            try:
+                self._dispose_resource(entry)
+            except Exception as error:
+                failures.append(error)
+        if failures:
+            raise NumericalError("One or more runtime resources failed to clean up.",
+                                 identifier="labkit:app:runtime:ResourceCleanupFailed") from ExceptionGroup(
+                                     "Resource cleanup failures", failures)
+
+
+def resource_context(context, method, resource_id, *args):
+    if not isinstance(context, CallbackContext):
+        raise NumericalError("labkit:app:runtime:InvariantFailure: CallbackContext is unavailable.")
+    if not isinstance(resource_id, str) or not resource_id:
+        raise NumericalError("labkit:app:contract:InvalidValue: Expected a nonempty resource ID.")
+    if method == "getResource":
+        entry = context.resources.get(resource_id)
+        return clone(entry[0]) if entry is not None else np.empty((0, 0))
+    if method == "removeResource":
+        entry = context.resources.pop(resource_id, None)
+        if entry is not None:
+            context._dispose_resource(entry)
+        return None
+    value, cleanup = args
+    if isinstance(cleanup, np.ndarray) and not cleanup.size:
+        cleanup = None
+    if cleanup is not None and not (
+            isinstance(cleanup, NestedFunction) and cleanup.outputs == 0
+            and getattr(cleanup.function, "_m_inputs", None) == 1):
+        raise NumericalError("labkit:app:contract:InvalidValue: Cleanup must accept one value and return no outputs.")
+    if resource_id in context.resources:
+        context._dispose_resource(context.resources[resource_id])
+    context.resources[resource_id] = (clone(value), cleanup)
+    return None
 
 
 def notify_context(context, method, message, title):
@@ -4281,6 +4327,12 @@ def table_height(value):
     if not isinstance(value, Table):
         raise Unsupported("height requires a supported table")
     return len(next(iter(value.values()), ()))
+
+
+def get_environment(name):
+    if not isinstance(name, str):
+        raise Unsupported("getenv requires a scalar environment variable name")
+    return os.environ.get(name, "")
 
 
 def pwd():

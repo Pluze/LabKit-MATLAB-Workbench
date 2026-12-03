@@ -1,4 +1,5 @@
 """Exercise the source-linked startup hook between initial and committed views."""
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -25,13 +26,21 @@ state = struct("project", struct("count", 0), "session", struct());
 end
 
 function state = start(state, context)
+context.setResource("startup-marker", getenv("LABKIT_TEST_CLEANUP_DESTINATION"), @clean);
 state.project.count = state.project.count + 1;
 context.inform("Startup ran", "Startup fixture");
 end
 
-function state = failingStart(state, ~)
+function state = failingStart(state, context)
+context.setResource("startup-marker", getenv("LABKIT_TEST_CLEANUP_DESTINATION"), @clean);
 state.project.count = 99;
 error("fixture:RejectedStartup", "Startup rejected");
+end
+
+function clean(path)
+file = fopen(path, "w");
+fprintf(file, "cleaned");
+fclose(file);
 end
 
 function state = wrongArity(state)
@@ -54,6 +63,8 @@ def compile_fixture(root):
 app = W.QApplication([])
 with TemporaryDirectory(prefix="LabKit startup ") as folder:
     root = Path(folder)
+    marker = root / "cleanup.txt"
+    os.environ["LABKIT_TEST_CLEANUP_DESTINATION"] = str(marker)
     owner = root / "+startup_fixture"
     owner.mkdir()
     (root / "labkit_StartupFixture_app.m").touch()
@@ -75,6 +86,8 @@ with TemporaryDirectory(prefix="LabKit startup ") as folder:
             assert window.findChild(W.QLabel, "status").text() == "1"
         finally:
             window.close()
+        assert marker.read_text() == "cleaned"
+        marker.unlink()
     assert order == [("present", 0), ("inform", "Startup ran", "Startup fixture"), ("present", 1)] * 2
 
     definition.write_text(SOURCE.replace("OnStart=@start", "OnStart=@failingStart"), encoding="utf-8")
@@ -91,6 +104,7 @@ with TemporaryDirectory(prefix="LabKit startup ") as folder:
         declared_window(document, entries)
     except NumericalError as error:
         assert error.identifier == "fixture:RejectedStartup"
+        assert marker.read_text() == "cleaned"
     else:
         raise AssertionError("Rejected startup returned a window")
     assert failure_views == [0]
@@ -103,4 +117,4 @@ with TemporaryDirectory(prefix="LabKit startup ") as folder:
     else:
         raise AssertionError("Invalid startup callback arity linked")
 
-print("PASS compiled OnStart order, fresh sessions, failed startup and callback arity")
+print("PASS compiled OnStart order, fresh sessions, failed startup, resource cleanup and callback arity")

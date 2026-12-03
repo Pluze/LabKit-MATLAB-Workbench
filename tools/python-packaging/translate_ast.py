@@ -22,7 +22,7 @@ BUILTINS = {
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun", "cellfun": "_m_runtime.cell_fun",
-    "tempdir": "_m_runtime.tempdir", "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_runtime.pwd",
+    "tempdir": "_m_runtime.tempdir", "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_runtime.pwd", "getenv": "_m_runtime.get_environment",
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fwrite": "_m_runtime.write_text_characters", "fprintf": "_m_runtime.write_formatted",
     "isfile": "_m_runtime.is_file", "isfolder": "_m_runtime.is_folder",
@@ -90,7 +90,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -268,6 +268,7 @@ class Emitter:
                     *("    " + line for line in code),
                     f"    return {function_name}",
                     f"{function_name} = {factory}()"]
+        code.append(f"{function_name}._m_inputs = {len(inputs) if not variadic else None!r}")
         return "\n".join(code)
 
     def statements(self, body, depth):
@@ -628,6 +629,16 @@ class Emitter:
                 args.extend(f"{name}={self.expression(option.n_value)}"
                             for name, option in zip(names, options, strict=True))
                 return f"_m_runtime.log_context({', '.join(args)})"
+            resource_signatures = {
+                "setResource": (3, 0), "getResource": (1, 1), "removeResource": (1, 0),
+            }
+            if method in resource_signatures:
+                count, arity = resource_signatures[method]
+                if (outputs > arity or len(node.l_args) != count
+                        or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+                    fail(node, "semantic", f"Unsupported CallbackContext.{method} signature")
+                args = [self.context, repr(method), *(self.expression(arg) for arg in node.l_args)]
+                return f"_m_runtime.resource_context({', '.join(args)})"
             if method not in ("alert", "inform"):
                 fail(node, "semantic", f"unlinked CallbackContext operation {method}")
             if outputs or len(node.l_args) != 2 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
