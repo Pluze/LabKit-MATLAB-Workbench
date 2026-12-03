@@ -18,6 +18,8 @@ SCIPY_BUILTINS = {
 
 BUILTINS = {
     **SCIPY_BUILTINS,
+    "inpolygon": "_m_runtime.in_polygon",
+    "det": "_m_runtime.determinant", "norm": "_m_runtime.euclidean_norm",
     "optimset": "_m_runtime.simplex_options",
     "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
     "close": "_m_runtime.close_figure", "exportgraphics": "_m_runtime.export_figure_png",
@@ -82,7 +84,7 @@ BUILTINS = {
     "dot": "_m_runtime.vector_dot", "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows", "fliplr": "_m_runtime.flip_columns",
     "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
-    "fft": "_m_runtime.fft_values",
+    "fft": "_m_runtime.fft_values", "conj": "_m_np.conjugate",
     "acosd": "_m_runtime.acosd",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
     "ismember": "_m_runtime.is_member",
@@ -90,6 +92,7 @@ BUILTINS = {
     "contains": "_m_runtime.contains_text", "regexp": "_m_runtime.regex_match",
     "lower": "_m_runtime.lower_text", "upper": "_m_runtime.upper_text", "regexprep": "_m_runtime.regex_replace",
     "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
+    "Inf": "_m_runtime.inf_array", "inf": "_m_runtime.inf_array",
     "NaN": "_m_runtime.nan_array", "nan": "_m_runtime.nan_array",
     "readtable": "_m_runtime.read_csv_table",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
@@ -100,7 +103,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -702,9 +705,12 @@ class Emitter:
         while isinstance(head, (a.Selection, a.Dynamic_Selection, a.Reference)):
             head = head.n_ident if isinstance(head, a.Reference) else head.n_prefix
         if isinstance(head, a.Identifier) and ident(head) in self.locals:
-            if isinstance(callee, a.Identifier) and (outputs != 1 or not node.l_args):
-                args = ", ".join(self.expression(arg) for arg in node.l_args)
-                return f"_m_runtime.invoke_nested({ident(callee)}, {outputs}, {args})"
+            if not node.l_args or isinstance(callee, a.Identifier) and outputs != 1:
+                if any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                    fail(node, "semantic", "Named arguments on a stored function handle are not linked")
+                args = [self.expression(callee), repr(outputs)]
+                args.extend(self.expression(arg) for arg in node.l_args)
+                return f"_m_runtime.invoke_handle({', '.join(args)})"
             if outputs != 1 or not 1 <= len(node.l_args) <= 3:
                 fail(node, "semantic", f"unsupported subscript for local {name}")
             target = self.expression(callee)
@@ -807,6 +813,30 @@ class Emitter:
             if name == "delete" and len(args) == 1:
                 return f"_m_runtime.graphics_delete({args[0]})"
             fail(node, "semantic", f"Unsupported graphics call signature: {name}")
+        if (name in ("single", "int8", "uint8", "int16", "uint16", "int32", "uint32")
+                and name not in self.targets and name not in self.links
+                and (self.resolve is None or self.resolve(name, None) is None)):
+            if len(node.l_args) != 1 or outputs > 1 or isinstance(node.l_args[0], a.Name_Value_Pair):
+                fail(node, "semantic", f"{name} links a one-input numeric conversion")
+            return f"_m_runtime.cast_numeric({self.expression(node.l_args[0])}, {name!r})"
+        if (name in ("fft2", "ifft2", "ind2sub") and name not in self.targets and name not in self.links
+                and (self.resolve is None or self.resolve(name, None) is None)):
+            count = len(node.l_args)
+            if any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                fail(node, "semantic", f"Unsupported named arguments for {name}")
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            if name == "ind2sub":
+                if count != 2 or outputs not in (2, 3):
+                    fail(node, "semantic", "ind2sub links dimensions, indices and two or three outputs")
+                return f"_m_runtime.linear_subscripts({args}, outputs={outputs})"
+            if count not in (1, 3) or outputs > 1:
+                fail(node, "semantic", f"{name} links a matrix with optional output dimensions")
+            return f"_m_runtime.fft_matrix({args}, inverse={name == 'ifft2'!r})"
+        if (name == "svd" and name not in self.targets and name not in self.links
+                and (self.resolve is None or self.resolve(name, None) is None)):
+            if len(node.l_args) != 1 or outputs > 3 or isinstance(node.l_args[0], a.Name_Value_Pair):
+                fail(node, "semantic", "svd links one matrix and up to three outputs")
+            return f"_m_runtime.singular_values({self.expression(node.l_args[0])}, outputs={outputs})"
         if name in ("min", "max") and outputs == 2 and len(node.l_args) == 1:
             target, arity = f"_m_runtime.{name}2", 2
         elif name == "ismember" and outputs == 2:

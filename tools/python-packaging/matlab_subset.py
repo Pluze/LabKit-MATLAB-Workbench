@@ -8,7 +8,7 @@ import os
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import chain
-from math import gcd, isfinite
+from math import gcd, isfinite, prod
 from numbers import Integral, Real
 from pathlib import Path
 import re
@@ -133,6 +133,14 @@ def invoke_nested(handle, outputs, *args):
     if outputs == 1 and handle.outputs > 1:
         return result[0]
     return result[:outputs] if 1 < outputs < handle.outputs else result
+
+
+def invoke_handle(handle, outputs, *args):
+    if isinstance(handle, AnonymousFunction):
+        if outputs > 1:
+            raise NumericalError("Too many output arguments.", identifier="MATLAB:maxlhs")
+        return invoke_anonymous(handle, *args)
+    return invoke_nested(handle, outputs, *args)
 
 
 def tic():
@@ -2344,6 +2352,9 @@ def assign_scalar_field(record, key, value):
 
 
 def assign_index(value, key, replacement):
+    if isinstance(value, dict) and not isinstance(value, Table):
+        updated = assign_index(StructVector([value]), key, replacement)
+        return updated[0] if len(updated) == 1 else updated
     if isinstance(value, Text):
         return assign_index(np.asarray([value], dtype=str), key, replacement)
     if type(value) is str:
@@ -2427,11 +2438,24 @@ def colon(first, last, stride=1):
     first, last, stride = (value.item() if isinstance(value, np.ndarray) and value.size == 1 else value
                            for value in (first, last, stride))
     values = (first, last, stride)
-    if any(not isinstance(value, Real) or not np.isfinite(value) or int(value) != value for value in values):
-        raise Unsupported("Only integral range bounds and step are linked")
+    if any(not isinstance(value, Real) or not np.isfinite(value) for value in values):
+        raise Unsupported("Range bounds and step must be finite real scalars")
     if stride == 0:
         raise NumericalError("Range step may not be zero")
-    return np.arange(int(first), int(last) + (1 if stride > 0 else -1), int(stride))
+    if all(int(value) == value for value in values):
+        return np.arange(int(first), int(last) + (1 if stride > 0 else -1), int(stride))
+    quotient = (last - first) / stride
+    if quotient < 0:
+        return np.empty(0)
+    closest = round(quotient)
+    candidate = first + closest * stride
+    tolerance = 2 * np.spacing(max(abs(first), abs(last)))
+    reaches_end = closest > 0 and abs(candidate - last) <= tolerance
+    steps = closest if reaches_end else int(np.floor(quotient))
+    end = last if reaches_end else first + steps * stride
+    offsets = np.arange(steps + 1)
+    return np.where(2 * offsets <= steps, first + offsets * stride,
+                    end - (steps - offsets) * stride)
 
 
 def concatenate_dimension(dimension, *values):
@@ -2776,6 +2800,40 @@ def real_double_matrix(value):
     if data.ndim != 2 or data.dtype.kind not in "if" or data.dtype == np.dtype("float32"):
         raise Unsupported("Expected a real double matrix")
     return data.astype(float, copy=False)
+
+
+def euclidean_norm(value, order=2):
+    matrix = real_double_matrix(value)
+    if order not in (2, "fro"):
+        raise Unsupported("norm currently links Euclidean, spectral and Frobenius norms")
+    if not matrix.size:
+        return 0.
+    if order == "fro" or 1 in matrix.shape:
+        return float(np.linalg.norm(matrix.ravel()))
+    return float(np.linalg.norm(matrix, ord=2))
+
+
+def determinant(value):
+    matrix = real_double_matrix(value)
+    if matrix.shape[0] != matrix.shape[1]:
+        raise NumericalError("Determinant requires a square matrix")
+    return float(np.linalg.det(matrix))
+
+
+def singular_values(value, *, outputs=1):
+    matrix = real_double_matrix(value)
+    if not np.isfinite(matrix).all():
+        raise NumericalError("SVD requires finite inputs")
+    try:
+        if outputs <= 1:
+            return np.linalg.svd(matrix, compute_uv=False).reshape(-1, 1)
+        left, values, right_transposed = np.linalg.svd(matrix)
+    except np.linalg.LinAlgError as error:
+        raise NumericalError("SVD failed to converge") from error
+    diagonal = np.zeros(matrix.shape)
+    indices = np.arange(len(values))
+    diagonal[indices, indices] = values
+    return (left, diagonal, right_transposed.T)[:outputs]
 
 
 def sample_covariance(value):
@@ -4323,13 +4381,23 @@ def vector_length(rows, columns):
 
 
 def nan_array(*dimensions):
+    return filled_numeric_array(nan, *dimensions)
+
+
+def inf_array(*dimensions):
+    return filled_numeric_array(np.inf, *dimensions)
+
+
+def filled_numeric_array(value, *dimensions):
+    if not dimensions:
+        return value
     if len(dimensions) == 1:
         shape = dimensions[0]
         dimensions = tuple(shape.flat) if isinstance(shape, np.ndarray) else (shape, shape)
     if len(dimensions) not in (2, 3) or any(
             not isinstance(n, Real) or not np.isfinite(n) or n < 0 or int(n) != n for n in dimensions):
-        raise Unsupported("Expected two or three nonnegative integer dimensions for NaN")
-    return np.full(tuple(map(int, dimensions)), nan)
+        raise Unsupported("Expected two or three nonnegative integer dimensions")
+    return np.full(tuple(map(int, dimensions)), value)
 
 
 def make_cell(rows, columns):
@@ -4993,6 +5061,8 @@ def regex_match(value, pattern, *options):
 def numeric_class(value, name):
     if not isinstance(name, str):
         raise Unsupported("isa requires one scalar class name")
+    if name == "function_handle":
+        return isinstance(value, (AnonymousFunction, NestedFunction))
     data = np.asarray(value)
     if name == "double":
         return is_float(value) and data.dtype not in (np.dtype("float32"), np.dtype("complex64"))
@@ -5056,6 +5126,34 @@ def fill_missing(value, method, option, boundary):
         positions = np.arange(len(flat))
         result[missing] = np.interp(positions[missing], positions[known], flat[known])
     return result.reshape(data.shape)
+
+
+def in_polygon(x, y, vertices_x, vertices_y):
+    x, y = np.asarray(x), np.asarray(y)
+    vx, vy = np.asarray(vertices_x), np.asarray(vertices_y)
+    if x.shape != y.shape or vx.size != vy.size or not all(
+            part.dtype.kind in "iuf" for part in (x, y, vx, vy)):
+        raise NumericalError("Polygon coordinates must be paired real arrays")
+    if not all(np.isfinite(vertices).all() for vertices in (vx, vy)):
+        raise Unsupported("inpolygon currently links one finite vertex loop")
+    flat_x, flat_y = x.ravel(), y.ravel()
+    winding = np.zeros(x.size, dtype=np.int32)
+    boundary = np.zeros(x.size, dtype=bool)
+    vertices = np.column_stack((vx.ravel(order="F"), vy.ravel(order="F"))).astype(float)
+    for (x1, y1), (x2, y2) in zip(vertices, np.roll(vertices, -1, axis=0), strict=True):
+        candidates = np.flatnonzero((min(y1, y2) <= flat_y) & (flat_y <= max(y1, y2)))
+        px, py = flat_x[candidates], flat_y[candidates]
+        horizontal = (x2 - x1) * (py - y1)
+        vertical = (y2 - y1) * (px - x1)
+        cross = horizontal - vertical
+        # The cross-product error scales with the two products being subtracted.
+        tolerance = 4 * np.finfo(float).eps * (np.abs(horizontal) + np.abs(vertical))
+        boundary[candidates] |= (np.abs(cross) <= tolerance) & (min(x1, x2) <= px) & (px <= max(x1, x2))
+        if y1 < y2:
+            winding[candidates] += (py < y2) & (cross > 0)
+        elif y2 < y1:
+            winding[candidates] -= (py < y1) & (cross < 0)
+    return ((winding != 0) | boundary).reshape(x.shape)
 
 
 def interpolate_grid(*args):
@@ -5169,6 +5267,37 @@ def fft_values(value, length=None, dimension=None):
         shape[axis] = 0
         return np.empty(shape, dtype=complex)
     return np.fft.fft(data, n=int(length), axis=axis)
+
+
+def fft_matrix(value, *dimensions, inverse=False):
+    data = np.asarray(value)
+    if data.ndim > 2 or data.dtype.kind not in "biufc":
+        raise Unsupported("Two-dimensional FFT requires a numeric matrix")
+    data = np.atleast_2d(data)
+    shape = dimensions or data.shape
+    if len(shape) != 2 or any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
+                              for n in shape):
+        raise NumericalError("FFT matrix dimensions must be nonnegative integers.")
+    shape = tuple(map(int, shape))
+    if not all(shape):
+        return np.empty(shape, dtype=complex)
+    transform = np.fft.ifft2 if inverse else np.fft.fft2
+    return transform(data, s=shape, axes=(0, 1))
+
+
+def linear_subscripts(shape, indices, *, outputs):
+    dimensions = np.asarray(shape)
+    indices = np.asarray(indices)
+    if (dimensions.dtype.kind not in "iuf" or dimensions.size != outputs
+            or not np.isfinite(dimensions).all() or (dimensions <= 0).any()
+            or (dimensions != np.floor(dimensions)).any()):
+        raise NumericalError("ind2sub requires a positive integer size for each output")
+    sizes = tuple(map(int, dimensions.flat))
+    if (indices.dtype.kind not in "iuf" or not np.isfinite(indices).all() or (indices < 1).any()
+            or (indices > prod(sizes)).any() or (indices != np.floor(indices)).any()):
+        raise NumericalError("ind2sub indices must be integers within the specified dimensions")
+    coordinates = np.unravel_index(indices.astype(np.intp) - 1, sizes, order="F")
+    return tuple(coordinate + 1 for coordinate in coordinates)
 
 
 def convolve_same(value, kernel, shape):
