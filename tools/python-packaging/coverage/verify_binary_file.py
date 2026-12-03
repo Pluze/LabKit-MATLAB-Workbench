@@ -23,10 +23,24 @@ missing = fopen(absent, 'r');
 end
 """
 
+BYTE_ORDER_SOURCE = """function [row, column, unpacked, invalid] = byteOrderProbe()
+column = typecast(uint8([0;26;255;10]), 'uint16');
+row = swapbytes(typecast(uint8([0 26 255 10]), 'uint16'));
+unpacked = typecast(uint16(6656), 'uint8');
+invalid = "";
+try
+    typecast(uint8(1), 'uint16');
+catch caught
+    invalid = string(caught.identifier);
+end
+end
+"""
+
 with TemporaryDirectory(prefix="LabKit binary file ") as folder:
     root = Path(folder)
     (root / "binaryProbe.m").write_text(SOURCE, encoding="utf-8")
-    code, _ = link(["binaryProbe"], [root])
+    (root / "byteOrderProbe.m").write_text(BYTE_ORDER_SOURCE, encoding="utf-8")
+    code, _ = link(["binaryProbe", "byteOrderProbe"], [root])
     scope = {}
     exec(code, scope)
     path = root / "payload.bin"
@@ -43,4 +57,10 @@ with TemporaryDirectory(prefix="LabKit binary file ") as folder:
         pass
     else:
         raise AssertionError("Cleanup left the read stream open")
+    row, column, unpacked, invalid = scope["ENTRIES"]["byteOrderProbe"]()
+    np.testing.assert_array_equal(row, np.array([[26, 65290]], dtype=np.uint16), strict=True)
+    np.testing.assert_array_equal(column, np.array([[6656], [2815]], dtype=np.uint16), strict=True)
+    np.testing.assert_array_equal(unpacked, np.array([[0, 26]], dtype=np.uint8), strict=True)
+    assert invalid == "MATLAB:typecast:notMultipleInputElements"
+print("PASS compiled byte reinterpretation, endian swap and invalid byte count")
 print("PASS compiled binary I/O byte order, count, precision, missing input and cleanup")

@@ -2581,6 +2581,32 @@ NUMERIC_DTYPES = {
 }
 
 
+def typecast(value, target):
+    data = np.asarray(value, dtype=float) if type(value) in (int, float) else np.asarray(value)
+    if (data.dtype not in NUMERIC_DTYPES.values() or not isinstance(target, str)
+            or target not in NUMERIC_DTYPES or data.ndim > 2
+            or (data.ndim == 2 and data.size and min(data.shape) != 1)):
+        raise Unsupported("typecast requires a supported real numeric vector and class")
+    dtype = NUMERIC_DTYPES[target]
+    if data.nbytes % dtype.itemsize:
+        raise NumericalError("Input byte count must be divisible by the output element size",
+                             identifier="MATLAB:typecast:notMultipleInputElements")
+    result = np.frombuffer(data.tobytes(order="F"), dtype=dtype).copy()
+    if result.size == 1:
+        return result[0]
+    if data.ndim == 2 and data.shape[1] == 1 and data.shape[0] != 1:
+        return result.reshape(-1, 1)
+    return result.reshape(1, -1)
+
+
+def swapbytes(value):
+    data = np.asarray(value, dtype=float) if type(value) in (int, float) else np.asarray(value)
+    if data.dtype not in NUMERIC_DTYPES.values():
+        raise Unsupported("swapbytes requires a supported real numeric array")
+    result = data.byteswap()
+    return result[()] if result.ndim == 0 else result
+
+
 def is_integer(value):
     return isinstance(value, (np.ndarray, np.integer)) and value.dtype.kind in "iu"
 
