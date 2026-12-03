@@ -567,6 +567,9 @@ class GraphicsLine(GraphicsHandle):
     appearance: LineAppearance = LineAppearance()
     handle_visible: bool = True
     display_name: str = ""
+    visible: bool = True
+    error_arms: tuple = ()
+    cap_size: float | None = None
 
     def __getitem__(self, name):
         if name not in ("XData", "YData"):
@@ -771,7 +774,7 @@ def graphics_plot(axis, x, y, *options):
         marker = match[3] or ""
         style = match[2] or ("none" if marker else "-")
     names = options[::2]
-    valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName"}
+    valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle"}
     if any(not isinstance(name, str) or name not in valid for name in names) or len(set(names)) != len(names):
         raise Unsupported("Unsupported or duplicate plot option")
     settings = dict(zip(names, options[1::2], strict=True))
@@ -788,15 +791,64 @@ def graphics_plot(axis, x, y, *options):
     visibility = settings.get("HandleVisibility", "on")
     if not isinstance(visibility, str) or visibility not in ("on", "off"):
         raise Unsupported("Plot HandleVisibility requires on or off")
+    visible = settings.get("Visible", "on")
+    marker = settings.get("Marker", marker or "none")
+    style = settings.get("LineStyle", style)
+    if visible not in ("on", "off") or marker not in ("none", "o", "s") or style not in ("-", "--", "-.", ":", "none"):
+        raise Unsupported("Unlinked plot visibility, marker or line style")
     x_values, y_values = graphics_line_vectors(x, y)
     if not axis.held:
         graphics_clear(axis)
     axis.line_width = width
-    appearance = LineAppearance(style, marker, marker_size, face, edge)
+    appearance = LineAppearance(style, "" if marker == "none" else marker, marker_size, face, edge)
     line = GraphicsLine(x_values, y_values, color, width, str(tag), axis,
-                        appearance, visibility == "on", display_name)
+                        appearance, visibility == "on", display_name, visible == "on")
     axis.vectors.append(line)
     axis.paint_order.append(line)
+    return line
+
+
+def graphics_errorbar(axis, x, y, lower, *options):
+    coordinates = graphics_line_vectors(x, y)
+    deltas = [lower]
+    while options and not isinstance(options[0], str) and len(deltas) < 4:
+        delta, *options = options
+        deltas.append(delta)
+    if len(deltas) == 1:
+        deltas.append(lower)
+    if len(deltas) not in (2, 4) or len(options) % 2:
+        raise Unsupported("Expected one, two or four error delta vectors followed by name/value options")
+    for name, value in zip(options[::2], options[1::2], strict=True):
+        if name == "CapSize":
+            cap_size = value
+            break
+    else:
+        cap_size = 6
+    if not isinstance(cap_size, Real) or not np.isfinite(cap_size) or cap_size < 0:
+        raise NumericalError("CapSize must be finite and nonnegative")
+    pairs = [(name, value) for name, value in zip(options[::2], options[1::2], strict=True) if name != "CapSize"]
+    if len(pairs) < len(options) // 2 - 1:
+        raise Unsupported("Duplicate CapSize option")
+    arms = []
+    for index, delta in enumerate(deltas):
+        dimension = 1 if index < 2 else 0
+        direction = -1 if index % 2 == 0 else 1
+        array = np.asarray(delta)
+        if not array.size:
+            continue
+        values, _ = graphics_line_vectors(array, coordinates[dimension])
+        for offset, x_value, y_value in zip(values, *coordinates, strict=True):
+            if not all(np.isfinite((offset, x_value, y_value))):
+                continue
+            if offset < 0:
+                raise NumericalError("Error deltas must be nonnegative")
+            if offset == 0:
+                continue
+            end = (x_value, y_value + direction * offset) if dimension else (x_value + direction * offset, y_value)
+            arms.append(((x_value, y_value), end))
+    line = graphics_plot(axis, x, y, *chain.from_iterable(pairs))
+    line.error_arms = tuple(arms)
+    line.cap_size = float(cap_size)
     return line
 
 
@@ -839,6 +891,8 @@ def graphics_set_lines(handles, *pairs):
             raise Unsupported("Unlinked line marker")
         x, y = line.x, line.y
         if update_data:
+            if line.cap_size is not None:
+                raise Unsupported("Updating errorbar data requires its delta vectors")
             x, y = graphics_line_vectors(options.get("xdata", x), options.get("ydata", y))
         color = graphics_rgb(options["color"]) if "color" in options else line.color
         appearance = replace(line.appearance, marker="" if marker == "none" else marker, marker_size=marker_size)
@@ -891,9 +945,19 @@ def graphics_objects(rows, columns=None):
     return GraphicsHandles([None] * int(columns), column=False)
 
 
-def is_graphics(handles):
+def graphics_type(handle):
+    if isinstance(handle, GraphicsLine):
+        return "line" if handle.cap_size is None else "errorbar"
+    if isinstance(handle, GraphicsPatch):
+        return "patch"
+    return "axes" if isinstance(handle, GraphicsAxis) else ""
+
+
+def is_graphics(handles, kind=None):
     if isinstance(handles, GraphicsHandles):
-        return np.asarray([is_graphics(handle) for handle in handles], dtype=bool)
+        return np.asarray([is_graphics(handle, kind) for handle in handles], dtype=bool)
+    if kind is not None and (not isinstance(kind, str) or graphics_type(handles) != kind.lower()):
+        return False
     if isinstance(handles, GraphicsLine):
         return handles.owner is not None and handles in handles.owner.vectors
     if isinstance(handles, GraphicsPatch):
@@ -937,7 +1001,7 @@ def graphics_find(root, *options):
 
     def matches(item, key, expected):
         if key == "type":
-            return expected.lower() == ("line" if isinstance(item, GraphicsLine) else "patch")
+            return expected.lower() == graphics_type(item)
         return isinstance(item, GraphicsLine) and item.tag == expected
 
     return GraphicsHandles(item for item in candidates

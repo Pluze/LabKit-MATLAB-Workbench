@@ -27,13 +27,17 @@ class Line:
     color: tuple | None = None
     width: float | None = None
     appearance: LineAppearance = LineAppearance()
+    visible: bool = True
+    cap_size: float = 0
 
     @classmethod
-    def from_vectors(cls, x, y, *, color=None, width=None, appearance=LineAppearance()):
+    def from_vectors(cls, x, y, *, color=None, width=None, appearance=LineAppearance(),
+                     visible=True, bars=(), cap_size=0):
         x, y = coordinates(x), coordinates(y)
         if len(x) != len(y):
             raise Unsupported("Plot coordinates must be paired")
-        return cls(x, y, color=color, width=width, appearance=appearance)
+        return cls(x, y, bars=bars, color=color, width=width, appearance=appearance,
+                   visible=visible, cap_size=cap_size)
 
     def segments(self):
         points = []
@@ -76,6 +80,8 @@ class PlotSpec:
 
     def bars(self, line):
         for bar in line.bars:
+            if any((self.log_x and x <= 0) or (self.log_y and y <= 0) for x, y in bar):
+                continue
             yield [(log10(x) if self.log_x else x, log10(y) if self.log_y else y)
                    for x, y in bar]
 
@@ -192,13 +198,20 @@ class PlotView:
                 painter.setBrush(C.Qt.BrushStyle.NoBrush)
                 continue
             index, line = item, self.spec.lines[item]
+            if not line.visible:
+                continue
             color = line_color(index)
             width = line.width or self.spec.line_width
             appearance = line.appearance
             pen = G.QPen(color, width, styles[appearance.style])
             for first, last in self.spec.bars(line):
-                painter.setPen(pen)
-                painter.drawLine(position(*first), position(*last))
+                painter.setPen(G.QPen(color, width))
+                start, end = position(*first), position(*last)
+                painter.drawLine(start, end)
+                if line.cap_size:
+                    half = line.cap_size / 2
+                    shift = C.QPointF(half, 0) if first[0] == last[0] else C.QPointF(0, half)
+                    painter.drawLine(end - shift, end + shift)
             for segment in self.spec.segments(line):
                 points = [position(x, y) for x, y in segment]
                 painter.setPen(pen)
@@ -411,7 +424,9 @@ def renderer_for_callback(callback, node, palette=None):
                 legend_order = tuple(index for _, index in entries)
             specs[name] = PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
                                tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
-                                                       appearance=line.appearance) for line in axis.vectors),
+                                                       appearance=line.appearance, visible=line.visible,
+                                                       bars=line.error_arms, cap_size=line.cap_size or 0)
+                                     for line in axis.vectors),
                                axis.line_width, labels, log_x=log_x, log_y=log_y,
                                x_domain=transformed_domain(axis.x_bounds, log_x),
                                y_domain=transformed_domain(axis.y_bounds, log_y), legend_order=legend_order,

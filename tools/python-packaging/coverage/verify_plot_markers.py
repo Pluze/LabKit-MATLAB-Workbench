@@ -53,10 +53,23 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "end\n",
         encoding="utf-8",
     )
-    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe"], [Path(folder)])
+    Path(folder, "errorProbe.m").write_text(
+        "function errorProbe(axes,~)\n"
+        "ax = axes.main; hold(ax,'on');\n"
+        "h = errorbar(ax,[1 10],[2 20],[NaN 2],[.5 3],[2 4],[1 5], ...\n"
+        "    CapSize=8, LineStyle='none', Color=[1 0 0]);\n"
+        "if ~isgraphics(h,'errorbar'), error('probe:Type','Expected an errorbar'); end\n"
+        "plot(ax,[1 20],[1 30],'Visible','off','HandleVisibility','off');\n"
+        "ax.XScale = 'log';\n"
+        "labkit.app.plot.fitAxesToGraphics(ax,Padding=0);\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe", "errorProbe"], [Path(folder)])
 scope = {}
 exec(code, scope)
 scale_probe = scope["ENTRIES"]["scaleProbe"]
+error_probe = scope["ENTRIES"]["errorProbe"]
 axis = GraphicsAxis()
 found, combined = scope["ENTRIES"]["markerProbe"](axis)
 marker, dashed, black = axis.vectors
@@ -131,5 +144,22 @@ view = spectrum.plot_view
 assert view.spec.log_x and view.spec.log_y
 np.testing.assert_allclose(view.viewport, [-.3, 3.3, -.4, 4.4], rtol=0, atol=1e-14)
 assert list(view.spec.segments(view.spec.lines[0])) == [[(0, 1), (1, 2)], [(2, 3), (3, 4)]]
+prepare = renderer_for_callback(error_probe, {"Configuration": {}, "AxisIds": ["main"]})
+prepare(wrapper, False, 4)()
+view = spectrum.plot_view
+errors, hidden = view.spec.lines
+assert errors.cap_size == 8 and errors.appearance.style == "none"
+assert not hidden.visible and len(errors.bars) == 7 and len(list(view.spec.bars(errors))) == 6
+assert view.viewport == (0, log10(20), 1, 30)
+image.fill(G.QColor("white"))
+painter = G.QPainter(image)
+try:
+    view.paint(painter, image.rect())
+finally:
+    painter.end()
+area = view.plot_area(image.rect())
+x = round(area.left() + area.width() / log10(20))
+y = round(area.bottom() - area.height() * 22 / 29)
+assert any(image.pixelColor(x + 2, row) == G.QColor("red") for row in range(y - 1, y + 2))
 wrapper.close()
-print("PASS compiled plot styles, logarithmic limits, marker paint, EMG spectrum and EMG spectrogram")
+print("PASS compiled plot styles, logarithmic limits, capped error bars, marker paint, EMG spectrum and EMG spectrogram")
