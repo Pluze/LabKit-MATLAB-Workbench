@@ -5,17 +5,30 @@ import json
 import os
 from pathlib import Path
 
+from bundle_manifest import decode_manifest, verify_payload
+
 root = Path(__file__).resolve().parent
-manifest = json.loads((root / "manifest.json").read_text())
-apps = manifest["apps"]
 parser = argparse.ArgumentParser(description=__doc__)
+try:
+    manifest = decode_manifest((root / "manifest.json").read_bytes())
+except (OSError, ValueError) as error:
+    parser.error(f"Cannot read bundle manifest: {error}")
+apps = manifest["apps"]
 parser.add_argument("app", choices=apps, nargs="?")
 parser.add_argument("--list", action="store_true", help="list bundled Apps")
 parser.add_argument("--version", action="store_true", help="print bundle source commit")
+parser.add_argument("--check", action="store_true", help="verify extracted package payload fingerprints")
 parser.add_argument("--verify-events", type=Path, help="compare hidden Qt transactions with a reference JSON")
 args = parser.parse_args()
 # The launch scripts enter the package directory before invoking Python.
 # Absolute verification paths keep fixture and output outside the package.
+if args.check:
+    try:
+        verify_payload(manifest, lambda name: (root / name).read_bytes())
+    except ValueError as error:
+        parser.error(str(error))
+    print(f"PASS {len(manifest['payloadSha256'])} bundle payload files")
+    raise SystemExit(0)
 if args.list:
     for app_id, app_info in apps.items():
         print(app_id, app_info["version"])

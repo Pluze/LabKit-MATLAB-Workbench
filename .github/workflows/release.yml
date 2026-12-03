@@ -147,42 +147,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
           RELEASE_SHA: ${{ github.sha }}
-        run: |
-          python3 - "$RELEASE_TAG" "$RELEASE_SHA" <<'PYTHON'
-          from hashlib import sha256
-          import json
-          from pathlib import Path
-          import sys
-          from zipfile import ZipFile
-
-          tag, sha = sys.argv[1:]
-          source_payload = None
-          source_apps = None
-          for suffix, expected_target in (('', None), ('-macOS-arm64', 'macos-arm64'),
-                                          ('-Linux-arm64', 'linux-arm64')):
-              path = Path('artifacts/python-release') / f'LabKit-Python-{tag}{suffix}.zip'
-              with ZipFile(path) as archive:
-                  name, = [entry for entry in archive.namelist() if entry.count('/') == 1
-                           and entry.endswith('/manifest.json')]
-                  manifest = json.loads(archive.read(name))
-                  payload = manifest['payloadSha256']
-                  prefix = name.removesuffix('manifest.json')
-                  for entry, digest in payload.items():
-                      if sha256(archive.read(prefix + entry)).hexdigest() != digest:
-                          raise SystemExit(f'Invalid payload fingerprint in {path.name}: {entry}')
-              if manifest['sourceCommit'] != sha or set(manifest['apps']) != {'chrono_overlay', 'cic', 'csc', 'dic_postprocess', 'vt_resistance'}:
-                  raise SystemExit(f'Invalid release provenance in {path.name}')
-              target = manifest.get('embeddedRuntime', {}).get('target')
-              if target != expected_target:
-                  raise SystemExit(f'Unexpected runtime target in {path.name}')
-              # Wheel license text and distribution metadata are host-specific.
-              executable_payload = {name: digest for name, digest in payload.items()
-                                    if not name.startswith('LICENSES/')}
-              if not executable_payload or (source_payload is not None and
-                      (executable_payload != source_payload or manifest['apps'] != source_apps)):
-                  raise SystemExit(f'Python payload differs between release archives: {path.name}')
-              source_payload, source_apps = executable_payload, manifest['apps']
-          PYTHON
+        run: python3 tools/python-packaging/verify_release.py artifacts/python-release "$RELEASE_TAG" "$RELEASE_SHA"
 
       - name: Create annotated tag and stage launcher from its blob
         env:

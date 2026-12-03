@@ -85,7 +85,7 @@ class WorkflowContracts(unittest.TestCase):
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
-                manifest = {"sourceCommit": source, "apps": apps,
+                manifest = {"schema": 1, "sourceCommit": source, "apps": apps,
                             "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
                                               "LICENSES/example.txt": sha256(license_text).hexdigest()}}
                 if target:
@@ -109,8 +109,12 @@ class WorkflowContracts(unittest.TestCase):
             ):
                 with self.subTest(edited=edited):
                     archive("-Linux-arm64", **({"target": "linux-arm64"} | edited))
-                    result = subprocess.run(["bash", "-e", "-c", verify["run"]], **subprocess_options)
-                    self.assertEqual(result.returncode, expected_code, result.stderr)
+                    command = verify["run"].replace(
+                        "tools/python-packaging/verify_release.py",
+                        f'"{ROOT / "tools/python-packaging/verify_release.py"}"',
+                    )
+                    result = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
+                    self.assertEqual(result.returncode == 0, expected_code == 0, result.stderr)
 
     def test_pr_scope_combines_all_changed_paths(self):
         from pr_scope import validation_scope

@@ -4,9 +4,12 @@ Install uv and run `./launch.sh --list` to see the packaged Apps. Run
 `./launch.sh APP_ID` to launch one. The PowerShell candidate is
 `./launch.ps1 APP_ID`. Windows launch is unverified.
 
-A macOS ARM64 archive with a `runtime/` directory includes Python and its
-dependencies. Extract it with executable permissions preserved and use
-`./launch.sh APP_ID` on macOS ARM64. uv is unnecessary at launch.
+An archive with a `runtime/` directory includes Python and its dependencies.
+Extract it with executable permissions preserved and run `./launch.sh APP_ID`
+on the platform listed in `manifest.json`. uv is unnecessary at launch.
+
+Run `./launch.sh --check` to check the extracted App code, launcher, and
+configuration files against the manifest fingerprints.
 
 For a source-only archive, on first launch uv prepares the pinned Python environment and may require
 network access. The runtime uses the archive contents and the locked Python

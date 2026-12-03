@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot "runtime")) {
-    Write-Error "This archive contains a macOS ARM64 runtime." -ErrorAction Continue
+    Write-Error "This archive contains a Unix runtime. Use launch.sh on the platform named in manifest.json." -ErrorAction Continue
     exit 126
 }
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {

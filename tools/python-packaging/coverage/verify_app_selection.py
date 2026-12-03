@@ -75,6 +75,18 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
         assert not any(name.endswith("/biosignal_link.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
+    extracted = root / "relocated package"
+    with ZipFile(first_zip) as bundle:
+        bundle.extractall(extracted)
+    bundle_path, = extracted.iterdir()
+    check = [sys.executable, str(bundle_path / "launcher.py"), "--check"]
+    subprocess.run(check, cwd=root, check=True, capture_output=True)
+    compiled = bundle_path / "compiled_selection_fixture.py"
+    content = bytearray(compiled.read_bytes())
+    content[-1] ^= 1
+    compiled.write_bytes(content)
+    failed = subprocess.run(check, cwd=root, capture_output=True, text=True)
+    assert failed.returncode == 2 and "Invalid payload fingerprint: compiled_selection_fixture.py" in failed.stderr
     second = root / "second"
     env = {**environment, "LABKIT_PRIVATE_APP_ROOTS": str(independent / "apps")}
     build("--app", public_command, "--app", command, output=second, env=env)

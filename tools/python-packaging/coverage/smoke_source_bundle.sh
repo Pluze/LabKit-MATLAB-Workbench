@@ -40,6 +40,7 @@ if [ "$#" -gt 0 ] && [ -d "$stage/LabKit Python CHRONO-OVERLAY" ]; then
     suite=chrono
     bundle="$stage/LabKit Python CHRONO-OVERLAY"
 fi
+(cd "$stage" && sh "$bundle/launch.sh" --check)
 listed=$(cd "$stage" && sh "$bundle/launch.sh" --list)
 if [ "$suite" = all ]; then
     verify_packaged_list "$listed" "${workflow_apps[@]}"
