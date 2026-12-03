@@ -2,7 +2,31 @@
 from math import isfinite, isnan
 from pathlib import Path
 
-from matlab_subset import NumericalError
+import numpy as np
+
+from matlab_subset import Cell, NumericalError, Unsupported
+
+
+def get_curve_xy(curve, x_selection, y_selection):
+    if not isinstance(curve, dict) or not all(isinstance(value, str) for value in (x_selection, y_selection)):
+        raise Unsupported("getCurveXY requires a curve structure and two scalar text selectors")
+    empty = np.empty((0, 0))
+    headers, data = curve.get("headers"), curve.get("data")
+    if headers is None or data is None or not np.size(headers) or not np.size(data):
+        return empty, empty.copy(), "", ""
+    if not isinstance(headers, Cell) or not isinstance(data, np.ndarray) or data.ndim != 2:
+        raise Unsupported("getCurveXY requires a cell header vector and numeric matrix")
+    if data.dtype.kind not in "iuf":
+        raise Unsupported("getCurveXY requires real numeric curve data")
+    try:
+        x_index, y_index = headers.index(x_selection), headers.index(y_selection)
+    except ValueError:
+        return empty, empty.copy(), "", ""
+    if max(x_index, y_index) >= data.shape[1]:
+        raise NumericalError("Curve header index exceeds the available data columns")
+    x, y = data[:, x_index], data[:, y_index]
+    paired = ~(np.isnan(x) | np.isnan(y))
+    return x[paired, None], y[paired, None], str(headers[x_index]), str(headers[y_index])
 
 
 def tokenize(path):

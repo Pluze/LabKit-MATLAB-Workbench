@@ -125,3 +125,13 @@ The reference is a JSON object with `paths` containing the output of
 `unique` containing the output of `uniqueFieldsProbe()`.
 Run `PYTHONPATH=. uv run --locked python coverage/verify_path_parts.py REFERENCE_JSON`.
 CSC now reaches the unlinked `labkit.dta.getCurveXY` plotting call.
+
+## DTA curve extraction
+
+The shared DTA facade links the four outputs of `labkit.dta.getCurveXY`.
+The MATLAB R2025a comparison exercises first-match duplicate headers,
+case-sensitive lookup, paired NaN removal, retained infinity, and column
+shape. Generate the reference with `coverage` on the MATLAB path using
+`writelines(jsonencode(curveXYProbe()), output)`. Then run
+`PYTHONPATH=. uv run --locked python coverage/verify_curve_xy.py REFERENCE_JSON`.
+The full CSC declaration advances to its graphics `findobj` call.

@@ -9,6 +9,7 @@ from translate_ast import Emitter, TranslationError
 
 LINKS = {
     "labkit.dta.loadFile": ("_m_sdk.load_dta_file", 2),
+    "labkit.dta.getCurveXY": ("_m_sdk.get_curve_xy", 4),
     "labkit.dta.detectType": ("_m_sdk.detect_type", 2),
     "labkit.app.source.emptyRecords": ("_m_sdk.empty_records", 1),
     "labkit.app.source.paths": ("_m_sdk.source_paths", 1),

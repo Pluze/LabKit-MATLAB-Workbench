@@ -16,7 +16,7 @@ BUILTINS = {
     "fileparts": "_m_runtime.file_parts",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
-    "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite",
+    "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_np.any", "all": "_m_np.all", "min": "_m_np.min", "max": "_m_np.max",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "strings": "_m_runtime.strings",
@@ -524,9 +524,9 @@ class Emitter:
                     or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
                 fail(node, "semantic", f"Unsupported graphics call signature: {name}")
             args = [self.expression(arg) for arg in node.l_args]
-            plain_title = (name == "title" and len(args) == 4 and args[2] == repr("Interpreter")
+            plain_label = (name in ("title", "xlabel", "ylabel") and len(args) == 4 and args[2] == repr("Interpreter")
                            and args[3] == repr("none"))
-            if name in graphics and (len(args) == 2 or plain_title):
+            if name in graphics and (len(args) == 2 or plain_label):
                 function, attribute = graphics[name]
                 return f"_m_runtime.{function}({args[0]}, {attribute!r}, {args[1]})"
             if name == "plot" and len(args) in (3, 5, 7):

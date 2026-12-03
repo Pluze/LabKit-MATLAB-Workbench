@@ -3,7 +3,7 @@ from numbers import Real
 
 import numpy as np
 
-from dta_tables import detect_type
+from dta_tables import detect_type, get_curve_xy
 from matlab_subset import NumericalError, StructVector
 
 
