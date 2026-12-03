@@ -583,10 +583,12 @@ def graphics_patch(axis, x, y, color, *options):
     axis = graphics_axis(axis)
     names = options[::2]
     if (len(options) % 2 or any(not isinstance(name, str) or name not in
-            ("FaceAlpha", "EdgeColor", "HandleVisibility") for name in names)
+            ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts") for name in names)
             or len(set(names)) != len(names)):
         raise Unsupported("Unsupported or duplicate patch option")
     settings = dict(zip(names, options[1::2], strict=True))
+    if settings.get("HitTest", "off") != "off" or settings.get("PickableParts", "none") != "none":
+        raise Unsupported("Only noninteractive staged patches are linked")
     if settings.get("EdgeColor") != "none":
         raise Unsupported("Only edge-free patches are linked")
     visibility = settings.get("HandleVisibility", "on")
@@ -1139,6 +1141,7 @@ def graphics_axis_mode(axis, mode):
 
 def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
                 horizontal="center", background=None, margin=0):
+    x, y = (item.item() if isinstance(item, np.ndarray) and item.size == 1 else item for item in (x, y))
     if not isinstance(message, str) or not all(isinstance(value, Real) and np.isfinite(value) for value in (x, y)):
         raise NumericalError("Expected scalar text and finite axes coordinates")
     item = AxesAnnotation(float(x), float(y), str(message), color, vertical,
@@ -1150,7 +1153,7 @@ def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
 def graphics_annotation(axis, x, y, message, *pairs):
     axis = graphics_axis(axis)
     supported = {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter",
-                 "Color", "BackgroundColor", "Margin", "HandleVisibility"}
+                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts"}
     names = pairs[::2]
     if (len(pairs) % 2 or any(not isinstance(key, str) or key not in supported for key in names)
             or len(set(names)) != len(names)):
@@ -1163,7 +1166,8 @@ def graphics_annotation(axis, x, y, message, *pairs):
     if (units not in ("data", "normalized") or horizontal not in ("left", "center", "right")
             or vertical not in ("top", "middle", "bottom", "baseline")
             or options.get("HandleVisibility", "on") not in ("on", "off")
-            or interpreter not in ("tex", "none")):
+            or options.get("Clipping", "on") != "on" or options.get("HitTest", "off") != "off"
+            or options.get("PickableParts", "none") != "none" or interpreter not in ("tex", "none")):
         raise Unsupported("Unsupported axes text placement or interpreter")
     if interpreter == "tex" and isinstance(message, str) and re.search(r"[\\_^{}]", message):
         raise Unsupported("TeX markup in axes text is not linked")
@@ -1989,6 +1993,8 @@ def pairwise(op, left, right):
         limits = np.iinfo(left.dtype)
         result = int(left) + int(right) if op == "add" else int(left) - int(right)
         return type(left)(max(limits.min, min(limits.max, result)))
+    if {np.ndim(left), np.ndim(right)} == {1, 2}:
+        left, right = np.atleast_2d(left), np.atleast_2d(right)
     if np.ndim(left) == np.ndim(right) == 3 and np.shape(left) != np.shape(right):
         if not all(a == b or a == 1 or b == 1 for a, b in zip(left.shape, right.shape, strict=True)):
             raise Unsupported("Tensor dimensions must match or be singleton")
@@ -2259,6 +2265,8 @@ def index2(value, row, column):
         return invoke_nested(value, 1, row, column)
     if isinstance(value, NearestScattered):
         return value.evaluate(row, column)
+    if isinstance(value, np.ndarray) and value.ndim == 1:
+        value = value[:, None] if isinstance(value, TableColumn) else value[None, :]
     return value[matrix_indices(value, row, column)]
 
 
@@ -2325,6 +2333,17 @@ def assign_index2(value, row, column, replacement):
             if (value.shape == (1, 0) and value.dtype.kind in "UO"
                     and is_append(row, len(value)) and isinstance(replacement, str)):
                 return np.array([[None], [replacement]], dtype=object)
+    if isinstance(value, np.ndarray) and value.ndim == 1:
+        value = value[:, None] if isinstance(value, TableColumn) else value[None, :]
+    if isinstance(value, np.ndarray) and value.ndim == 2 and isinstance(column, slice) and column == slice(None):
+        if isinstance(replacement, np.ndarray) and not replacement.size:
+            selected = subscript(np.arange(value.shape[0]), row)
+            return np.delete(value, np.arange(value.shape[0])[selected], axis=0)
+        if is_append(row, value.shape[0]):
+            appended = np.asarray(replacement)
+            if appended.shape not in ((value.shape[1],), (1, value.shape[1])):
+                raise NumericalError("Appended row must have the same width.")
+            return np.concatenate((value, appended.reshape(1, -1)), axis=0)
     indices = matrix_indices(value, row, column)
     result = value.astype(np.result_type(value, np.asarray(replacement).dtype), copy=True)
     result[indices] = replacement
@@ -3013,6 +3032,24 @@ eps = float(np.finfo(float).eps)
 realmin = float(np.finfo(float).tiny)
 
 
+def logical_reduce(operation, value, dimension=None):
+    data = np.asarray(value)
+    if data.dtype.kind not in "biuf":
+        raise Unsupported("Logical reductions require real numeric or logical values")
+    reduce = np.all if operation == "all" else np.any
+    if dimension == "all" or dimension is None and (data.ndim <= 1 or data.shape == (0, 0)):
+        return bool(reduce(data))
+    data = np.atleast_2d(data)
+    if dimension is None:
+        axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
+    elif isinstance(dimension, Real) and np.isfinite(dimension) and dimension >= 1 and int(dimension) == dimension:
+        axis = int(dimension) - 1
+    else:
+        raise Unsupported("Logical reduction requires a positive dimension or all")
+    result = reduce(data, axis=axis, keepdims=True) if axis < data.ndim else data.astype(bool)
+    return result.item() if result.size == 1 else result
+
+
 def reduction_axis(value, dim):
     if np.ndim(value) != 2 or dim not in (1, 2):
         raise Unsupported("Explicit numeric dimensions are linked for matrices")
@@ -3126,11 +3163,11 @@ def repeat_cell(values, rows, columns=None):
         return np.tile(data, repeats)
     if columns is None:
         raise Unsupported("Expected explicit row and column repetitions")
-    if isinstance(values, (Real, np.bool_)):
+    if isinstance(values, (Real, np.bool_, Text)):
         if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
                for n in (rows, columns)):
             raise NumericalError("Repetition dimensions must be nonnegative integers")
-        return np.full((int(rows), int(columns)), values)
+        return np.full((int(rows), int(columns)), str(values) if isinstance(values, Text) else values)
     if isinstance(values, dict) and not isinstance(values, Table):
         if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0 for n in (rows, columns)):
             raise NumericalError("Structure repetition dimensions must be nonnegative integers")
@@ -3158,9 +3195,7 @@ def table(*values):
     if len(values) < 3 or values[-2] != "VariableNames" or not isinstance(values[-1], Cell):
         raise Unsupported("table requires explicit VariableNames")
     names = values[-1]
-    columns = tuple(column[:, 0] if isinstance(column, np.ndarray)
-                    and column.ndim == 2 and column.shape[1] == 1 else column
-                    for column in values[:-2])
+    columns = tuple(table_column_storage(column) for column in values[:-2])
     if len(names) != len(columns) or len(set(names)) != len(names):
         raise Unsupported("Table column names must be distinct and match data")
     if any(not isinstance(column, (np.ndarray, Cell)) or np.ndim(column) != 1 for column in columns):
@@ -3168,6 +3203,13 @@ def table(*values):
     if len({len(column) for column in columns}) != 1:
         raise Unsupported("All table columns must have the same row count")
     return Table(zip(names, columns, strict=True))
+
+
+def table_column_storage(column):
+    if isinstance(column, np.ndarray) and column.ndim == 2 and column.shape[1] == 1:
+        return column[:, 0]
+    return column
+
 
 class TableColumn(np.ndarray):
     """A stored vector read as a MATLAB table column."""
@@ -3181,6 +3223,7 @@ class Table(dict):
         return column.view(TableColumn) if isinstance(column, np.ndarray) else column
 
     def __setitem__(self, key, column):
+        column = table_column_storage(column)
         if not isinstance(column, (np.ndarray, Cell)) or np.ndim(column) != 1:
             raise Unsupported("Table column must be a supported vector")
         if self and len(column) != len(next(iter(self.values()))):
@@ -3212,6 +3255,24 @@ def struct_to_table(value):
             raise Unsupported(f"struct2table does not link the values of field {name!r}")
         columns.append((name, column))
     return Table(columns)
+
+
+def table_to_array(value):
+    if not isinstance(value, Table):
+        raise NumericalError("table2array requires a table.")
+    if not value:
+        return np.empty((0, 0))
+    columns = tuple(value.values())
+    if not all(isinstance(column, np.ndarray) and column.ndim == 1 for column in columns):
+        raise Unsupported("table2array requires linked array-valued variables")
+    kinds = {column.dtype.kind for column in columns}
+    if kinds == {"U"} or len({column.dtype for column in columns}) == 1 and kinds <= {"b", "i", "u", "f"}:
+        return np.column_stack(columns)
+    if all(column.dtype in (np.dtype(bool), np.dtype(np.intp), np.dtype(float)) for column in columns):
+        # The compiler uses native-width integers for untyped MATLAB indices
+        # and ranges. Mixed default-class numeric table values remain doubles.
+        return np.column_stack(columns).astype(float, copy=False)
+    raise Unsupported("table2array does not link these mixed variable classes")
 
 
 def table_height(value):
@@ -3582,6 +3643,56 @@ def interpolate_grid(x, y, values, x_query, y_query, method, outside):
     above = blend(grid[rows, cols], grid[rows, cols + 1], wx)
     below = blend(grid[rows + 1, cols], grid[rows + 1, cols + 1], wx)
     return np.where(valid_x & valid_y, blend(above, below, wy), outside)
+
+
+def convolve_vector(value, kernel, shape="full"):
+    data, weights = np.asarray(value), np.asarray(kernel)
+    if (shape not in ("full", "same") or any(
+            item.ndim > 2 or item.ndim == 2 and 1 not in item.shape or item.dtype.kind not in "iuf"
+            for item in (data, weights))):
+        raise Unsupported("conv requires real vectors and the full or same shape")
+    if not data.size or not weights.size:
+        return np.empty(0)
+    dtype = np.float32 if np.dtype("float32") in (data.dtype, weights.dtype) else float
+    result = np.convolve(data.ravel().astype(dtype, copy=False),
+                         weights.ravel().astype(dtype, copy=False), mode="full")
+    if shape == "same":
+        start = weights.size // 2
+        result = result[start:start + data.size]
+    # Full convolution follows the longer input in MATLAB R2025a,
+    # with equal lengths following the second input.
+    oriented = weights if shape == "full" and weights.size >= data.size else data
+    return result[:, None] if oriented.ndim == 2 and oriented.shape[1] == 1 else result
+
+
+def flip_values(value):
+    data = np.asarray(value)
+    if not data.ndim:
+        return value
+    axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
+    return np.flip(data, axis=axis).copy()
+
+
+def fft_values(value, length=None, dimension=None):
+    data = np.asarray(value)
+    if data.ndim > 2 or data.dtype.kind not in "biuf":
+        raise Unsupported("fft requires a real vector or matrix")
+    data = np.atleast_2d(data)
+    if dimension is None:
+        axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
+    elif isinstance(dimension, Real) and dimension in (1, 2):
+        axis = int(dimension) - 1
+    else:
+        raise Unsupported("fft currently supports dimensions 1 and 2")
+    if length is None or isinstance(length, np.ndarray) and not length.size:
+        length = data.shape[axis]
+    if not isinstance(length, Real) or not np.isfinite(length) or int(length) != length or length < 0:
+        raise NumericalError("FFT length must be a nonnegative integer.")
+    if length == 0:
+        shape = list(data.shape)
+        shape[axis] = 0
+        return np.empty(shape, dtype=complex)
+    return np.fft.fft(data, n=int(length), axis=axis)
 
 
 def convolve_same(value, kernel, shape):

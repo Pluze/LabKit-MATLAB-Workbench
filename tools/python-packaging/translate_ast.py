@@ -24,10 +24,11 @@ BUILTINS = {
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
     "strrep": "_m_runtime.replace_text",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
+    "table2array": "_m_runtime.table_to_array",
     "struct2cell": "_m_runtime.struct_to_cell",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
-    "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_np.any", "all": "_m_np.all", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
+    "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
     "string.empty": "_m_runtime.empty_strings",
@@ -55,6 +56,9 @@ BUILTINS = {
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct",
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
     "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
+    "flip": "_m_runtime.flip_values",
+    "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
+    "fft": "_m_runtime.fft_values",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
     "ismember": "_m_runtime.is_member",
     "find": "_m_runtime.find", "log10": "_m_np.log10", "floor": "_m_np.floor",
@@ -70,7 +74,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
+ONE_INPUT = {"flip", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -362,7 +366,7 @@ class Emitter:
         self.features.add(type(node).__name__)
         if isinstance(node, a.Identifier):
             name = ident(node)
-            constants = {"true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "realmin": "_m_runtime.realmin", "namelengthmax": "_m_runtime.name_length_max"}
+            constants = {"true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "realmin": "_m_runtime.realmin", "pi": "_m_np.pi", "namelengthmax": "_m_runtime.name_length_max"}
             if name == "end" and self.index_target is not None:
                 target, axis = self.index_target
                 return f"_m_runtime.end_index({target}, {axis})"
@@ -434,8 +438,15 @@ class Emitter:
                 values = ", ".join(self.concatenation_item(item) for item in rows[0].l_items)
                 return f"_m_runtime.row([{values}])"
             if all(len(row.l_items) == 1 for row in rows):
-                values = ", ".join(self.expression(row.l_items[0]) for row in rows)
-                return f"_m_runtime.column([{values}])"
+                values = []
+                for row in rows:
+                    item = row.l_items[0]
+                    value = self.expression(item)
+                    if (isinstance(item, a.Reference) and len(item.l_args) == 1
+                            and isinstance(item.l_args[0], a.Reshape)):
+                        value = f"_m_np.asarray({value}).reshape(-1, 1)"
+                    values.append(value)
+                return f"_m_runtime.column([{', '.join(values)}])"
             values = [", ".join(self.expression(item) for item in row.l_items) for row in rows]
             rendered = ", ".join(f"_m_runtime.row([{value}])" for value in values)
             return f"_m_runtime.matrix([{rendered}])"
@@ -447,7 +458,8 @@ class Emitter:
             if op == "~":
                 return f"_m_np.logical_not({expr})"
             if op == ".'":
-                return f"_m_runtime.transpose_vector({expr})"
+                has_row_shape = isinstance(node.n_expr, (a.Range_Expression, a.Matrix_Expression))
+                return f"_m_runtime.transpose_vector({expr}, matrix={has_row_shape!r})"
             if op in ("-", "+"):
                 return f"({op}{expr})"
             fail(node, "code generation", f"unary operator {op}")
@@ -603,7 +615,7 @@ class Emitter:
             "colorbar": ("graphics_colorbar", 1, 1, ()),
             "image": ("graphics_image", 2, 0, ()),
             "box": ("graphics_box", 2, 0, ()),
-            "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility")),
+            "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
                                              "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName")),
@@ -615,7 +627,7 @@ class Emitter:
             "labkit.app.plot.showMessage": ("graphics_show_message", 2, 1, ("Title", "Color")),
             "text": ("graphics_annotation", 4, 1,
                      ("Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color",
-                      "BackgroundColor", "Margin", "HandleVisibility")),
+                      "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts")),
         }
         if (name in plot_helpers and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
@@ -695,6 +707,11 @@ class Emitter:
             if len(node.l_args) != 1:
                 fail(node, "semantic", "multiple size outputs require one input")
             return f"_m_runtime.size({self.expression(node.l_args[0])}, outputs={outputs})"
+        if target == "_m_runtime.logical_reduce":
+            if not 1 <= len(node.l_args) <= 2:
+                fail(node, "semantic", f"{name} requires values and an optional dimension")
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.logical_reduce({name!r}, {args})"
         if target == "_m_runtime.values_equal":
             if len(node.l_args) < 2 or outputs > 1:
                 fail(node, "semantic", f"{name} requires at least two values and at most one output")
