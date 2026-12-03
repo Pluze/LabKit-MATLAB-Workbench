@@ -1,9 +1,11 @@
 """Run the linked numeric recording reader against native synthetic values."""
 from pathlib import Path
+import struct
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from acq_fixture import write_acq
 from link_matlab import link
 
 
@@ -50,9 +52,37 @@ end
     recorded, status, names, _ = read(str(root / "missing.csv"), {})
     assert not status["ok"] and status["message"] == "File not found." and not names
     assert recorded["sourcePath"] == status["filepath"]
-    unsupported = root / "synthetic.acq"
+    unsupported = root / "synthetic.unsupported"
     unsupported.write_bytes(b"synthetic")
     _, status, names, _ = read(str(unsupported), {})
-    assert not status["ok"] and ".acq" in status["message"] and not names
+    assert not status["ok"] and ".unsupported" in status["message"] and not names
 
-print("PASS compiled numeric biosignal import, channel selection, time repair, resampling and failure status")
+    acq = root / "synthetic.ACQ"
+    write_acq(acq)
+    original = acq.read_bytes()
+    recorded, status, names, signal = read(str(acq), {"fallbackFs": 71, "timeUnit": "samples",
+                                                      "signalColumns": 1, "resampleUniform": False})
+    assert status["ok"] and status["kind"] == "acq" and status["format"] == "biopac_acq"
+    assert names == ["Wave", "Reference", "Derived"] and recorded["metadata"]["revision"] == 133
+    assert [item["unit"] for item in recorded["signals"]] == ["mV", "V", ""]
+    np.testing.assert_array_equal(np.column_stack([item["values"] for item in recorded["signals"]]),
+                                  [[1.75, .25, -1], [-.75, .5, -2], [.25, .75, -3]])
+    np.testing.assert_array_equal(signal["time"].ravel(), [0, .0005, .001])
+    assert signal["fs"] == 2000 and not signal["metadata"]["samplingNormalization"]["enabled"]
+
+    for offset, form, value, message in (
+            (2, "I", 128, "revision 133"), (972, "i", 1, "Compressed"), (2454, "i", 12, "header length"),
+            (2606, "h", 2, "sample divider"), (2542, "i", 9000, "equal channel lengths"),
+            (2946, "h", 12, "sample type"), (2546, "d", np.nan, "integer calibration"),
+            (16, "d", 0, "sample interval")):
+        changed = bytearray(original)
+        struct.pack_into(">" + form, changed, offset, value)
+        acq.write_bytes(changed)
+        record, status, names, _ = read(str(acq), {})
+        assert not status["ok"] and not names and not record["signals"] and status["format"] == "biopac_acq"
+        assert not status["fallbackUsed"] and len(status["attempts"]) == 1 and message in status["message"]
+    acq.write_bytes(original[:-1])
+    _, status, _, _ = read(str(acq), {})
+    assert not status["ok"] and "waveform is truncated" in status["message"]
+
+print("PASS compiled numeric text and mixed-type ACQ import, channel selection, time repair, resampling and failure status")

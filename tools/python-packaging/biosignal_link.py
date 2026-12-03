@@ -1,14 +1,16 @@
-"""Target implementation of the biosignal recording contract for numeric text."""
+"""Target implementation of the biosignal recording contract for numeric text and ACQ."""
+from collections import Counter
 import csv
 from decimal import Decimal, InvalidOperation
 from numbers import Real
 from pathlib import Path
 import re
+import struct
 
 import numpy as np
 
 from matlab_subset import (Cell, NumericalError, StructVector, Text, clone, make_unique_strings,
-                           make_valid_name, name_length_max, nan, str2double)
+                           make_valid_name, name_length_max, nan, str2double, strip_text)
 
 
 OPTIONS = {"headerLine", "hasHeader", "timeColumn", "timeUnit", "signalColumns", "fallbackFs",
@@ -72,22 +74,124 @@ def read_recording(filepath, options=None):
     status["kind"] = Text(extension)
     try:
         info["bytes"] = path.stat().st_size
-        if extension not in {".csv", ".tsv", ".txt"}:
+        if extension == ".acq":
+            info["detectedFormat"] = status["format"] = Text("biopac_acq")
+            signals, metadata = read_acq(path, info["bytes"], options)
+        elif extension in {".csv", ".tsv", ".txt"}:
+            info["detectedFormat"] = status["format"] = Text("delimited_text")
+            signals, metadata = read_numeric_text(path, options)
+        else:
             raise ValueError(f"The Python biosignal reader does not support {extension or 'extensionless'} files.")
-        info["detectedFormat"] = status["format"] = Text("delimited_text")
-        signals, metadata = read_numeric_text(path, options)
     except (OSError, ValueError, csv.Error, InvalidOperation) as error:
         status["message"] = Text(str(error))
         if status["format"] != "unknown":
             status["attempts"].append(dict(format=status["format"], ok=False, message=status["message"]))
         return recording, status
     info["resolvedFormat"] = status["format"]
-    status.update(ok=True, kind=Text("table"))
+    status.update(ok=True, kind=Text("acq" if extension == ".acq" else "table"))
     status["attempts"].append(dict(format=status["format"], ok=True, message=Text("")))
     metadata.update(detectedFormat=status["format"], importFallbackUsed=False,
                     importAttempts=status["attempts"], fileInfo=info)
     recording.update(signals=signals, metadata=metadata)
     return recording, status
+
+
+def read_acq(path, file_bytes, options):
+    """Read uncompressed big-endian BIOPAC ACQ revision 133 waveform frames."""
+    with path.open("rb") as stream:
+        def read_at(offset, count):
+            if offset < 0 or offset + count > file_bytes:
+                raise ValueError(f"Incomplete BIOPAC ACQ section at byte {offset}.")
+            stream.seek(offset)
+            chunk = stream.read(count)
+            if len(chunk) != count:
+                raise ValueError(f"Incomplete BIOPAC ACQ section at byte {offset}.")
+            return chunk
+
+        def number(offset, form):
+            return struct.unpack(">" + form, read_at(offset, struct.calcsize(">" + form)))[0]
+
+        def block_end(start, minimum, length_offset=0):
+            size = number(start + length_offset, "i")
+            if not minimum <= size <= file_bytes - start:
+                raise ValueError(f"Invalid BIOPAC ACQ header length at byte {start}.")
+            return start + size
+
+        def text(offset, width):
+            return Text(strip_text(read_at(offset, width).split(b"\0", 1)[0].decode("utf-8")))
+
+        revision = number(2, "I")
+        if revision != 133:
+            raise ValueError("BIOPAC ACQ requires big-endian revision 133.")
+        cursor = block_end(0, 2400, 6)
+        channel_count = number(10, "h")
+        interval = number(16, "d") / 1000
+        if channel_count < 1 or not np.isfinite(interval) or interval <= 0 or not np.isfinite(1 / interval):
+            raise ValueError("Invalid BIOPAC ACQ channel count or sample interval.")
+        if number(972, "i") != 0:
+            raise ValueError("Compressed BIOPAC ACQ recordings are unsupported.")
+        padding = number(2398, "h")
+        if not 0 <= padding <= (file_bytes - cursor) // 40:
+            raise ValueError("Invalid BIOPAC ACQ padding count.")
+        for _ in range(padding):
+            cursor = block_end(cursor, 40)
+        if channel_count > (file_bytes - cursor) // 154:
+            raise ValueError("BIOPAC ACQ channel headers exceed the file size.")
+
+        channels = []
+        for channel in range(1, channel_count + 1):
+            next_header = block_end(cursor, 154)
+            label = text(cursor + 6, 40) or Text(f"Channel {channel}")
+            channels.append((label, text(cursor + 68, 20), number(cursor + 88, "i"),
+                             number(cursor + 92, "d"), number(cursor + 100, "d"), number(cursor + 152, "h")))
+            cursor = next_header
+        samples = channels[0][2]
+        if any(channel[2] < 1 for channel in channels) or not np.isfinite((samples - 1) * interval):
+            raise ValueError("BIOPAC ACQ requires a positive channel sample count and finite duration.")
+        if any(count != samples or divider != 1 for _, _, count, _, _, divider in channels):
+            raise ValueError("BIOPAC ACQ requires equal channel lengths and a sample divider of 1.")
+
+        type_offset = block_end(cursor, 4)
+        types = struct.iter_unpack(">hh", read_at(type_offset, 4 * channel_count))
+        formats = []
+        for (width, code), (_, _, _, scale, offset, _) in zip(types, channels, strict=True):
+            if (width, code) == (2, 2):
+                if not np.isfinite(scale) or not np.isfinite(offset):
+                    raise ValueError("Invalid BIOPAC ACQ integer calibration.")
+                formats.append(">i2")
+            elif width == 8 and code in (0, 1):
+                formats.append(">f8")
+            else:
+                raise ValueError("Unsupported BIOPAC ACQ channel sample type or width.")
+        waveform = type_offset + 4 * channel_count
+        dtype = np.dtype([(f"ch{index}", form) for index, form in enumerate(formats)])
+        if samples > (file_bytes - waveform) // dtype.itemsize:
+            raise ValueError("BIOPAC ACQ waveform is truncated.")
+        stream.seek(waveform)
+        frames = np.fromfile(stream, dtype=dtype, count=samples)
+        if len(frames) != samples:
+            raise ValueError("BIOPAC ACQ waveform is truncated.")
+
+    enabled = sampling_enabled(options)
+    gap_factor(options)
+    timing = sampling_info(enabled, samples)
+    timing["nominalIntervalSeconds"] = interval
+    time = np.arange(samples, dtype=float)[:, None] * interval
+    names = Counter(channel[0] for channel in channels)
+    signals = StructVector()
+    for index, (name, unit, _, scale, offset, _) in enumerate(channels):
+        values = frames[f"ch{index}"].astype(float)
+        if formats[index] == ">i2":
+            with np.errstate(over="ignore", invalid="ignore"):
+                values = values * scale + offset
+        display = Text(f"{name} #{index + 1}") if names[name] > 1 else name
+        fields = dict(sourceKind=Text("biopac_acq"), sourceColumn=index + 1,
+                      sampleIntervalSeconds=interval, startSample=0, samplingNormalization=timing.copy())
+        signals.append(dict(type=Text("biosignalSignal"), name=name, displayName=display, sourceName=Text(""),
+                            time=time.copy(), values=fill_samples(values)[:, None], fs=1 / interval,
+                            unit=unit, metadata=fields))
+    return signals, dict(sourceKind=Text("biopac_acq"), revision=revision,
+                         samplingNormalization=recording_sampling(timing, channel_count, True))
 
 
 def read_numeric_text(path, options):
@@ -129,11 +233,16 @@ def read_numeric_text(path, options):
                                  displayName=Text(names[index]), time=time[:, None].copy(), values=samples[:, col:col+1].copy(),
                                  fs=fs, unit=Text(""), metadata={**timing, "samplingNormalization": sampling.copy()})
                             for col, index in enumerate(columns))
-    total = dict(enabled=sampling["enabled"], uniform=is_uniform(np.diff(time)), channelCount=len(channels),
-                 resampledChannelCount=len(channels) * sampling["resampled"])
-    for key in ("compressedGapCount", "removedNonfiniteTimeCount", "removedDuplicateTimeCount"):
-        total[key] = len(channels) * sampling[key]
+    total = recording_sampling(sampling, len(channels), is_uniform(np.diff(time)))
     return channels, {**timing, "importHeaderLine": header, "importHasHeader": True, "samplingNormalization": total}
+
+
+def recording_sampling(sampling, channel_count, uniform):
+    total = dict(enabled=sampling["enabled"], uniform=uniform, channelCount=channel_count,
+                 resampledChannelCount=channel_count * sampling["resampled"])
+    for key in ("compressedGapCount", "removedNonfiniteTimeCount", "removedDuplicateTimeCount"):
+        total[key] = channel_count * sampling[key]
+    return total
 
 
 def column_index(names, value):
@@ -210,7 +319,11 @@ def read_time(rows, values, names, time_column, options):
 def fill_samples(values):
     ids = np.arange(len(values))
     finite = np.isfinite(values)
+    if finite.all():
+        return values
     x, y = ids[finite], values[finite]
+    if len(x) < 2:
+        return np.full(len(values), y[0] if len(x) else 0.0)
     result = np.interp(ids, x, y)
     left, right = ids < x[0], ids > x[-1]
     for edge, endpoint, neighbor in ((left, 0, 1), (right, -1, -2)):
@@ -238,18 +351,27 @@ def is_uniform(steps):
     return bool(dt > 0 and np.all(np.abs(steps - dt) <= max(1e-12, dt * 1e-6)))
 
 
-def normalize_samples(time, samples, options):
+def sampling_enabled(options):
     enabled = options.get("resampleUniform", True)
     if not isinstance(enabled, (bool, np.bool_)):
         raise ValueError("resampleUniform must be a logical scalar.")
+    return bool(enabled)
+
+
+def sampling_info(enabled, count):
+    return dict(enabled=enabled, applied=False, resampled=False, method=Text("none"),
+                nominalIntervalSeconds=nan, inputSampleCount=count, outputSampleCount=count, compressedGapCount=0,
+                removedNonfiniteTimeCount=0, removedDuplicateTimeCount=0, reordered=False, maxTimingDeviationSeconds=nan)
+
+
+def normalize_samples(time, samples, options):
+    enabled = sampling_enabled(options)
     factor = gap_factor(options)
     dt = nominal_dt(time)
     fallback = options.get("fallbackFs")
     fs = 1 / dt if np.isfinite(dt) else fallback if isinstance(fallback, Real) and fallback > 0 else nan
     count = len(time)
-    info = dict(enabled=bool(enabled), applied=False, resampled=False, method=Text("none"),
-                nominalIntervalSeconds=nan, inputSampleCount=count, outputSampleCount=count, compressedGapCount=0,
-                removedNonfiniteTimeCount=0, removedDuplicateTimeCount=0, reordered=False, maxTimingDeviationSeconds=nan)
+    info = sampling_info(enabled, count)
     if not enabled:
         return time, samples, fs, info
     finite = np.flatnonzero(np.isfinite(time))

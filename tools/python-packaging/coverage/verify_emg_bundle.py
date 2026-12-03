@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtWidgets as W
 
+from acq_fixture import write_acq
 from compiled_emg_review import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
@@ -74,22 +75,31 @@ with TemporaryDirectory() as folder:
                                    rtol=0, atol=1e-12)
         click("removePair")
         assert not np.size(window.state["session"]["result"])
-        source = Path(folder) / "synthetic bursts.csv"
+        source = Path(folder) / "synthetic bursts.ACQ"
         fs = 2000
         phase = np.tile([-1., 1.], fs // 2)
         bursts = (phase[:, None] * [2, 8, 2, 8]).ravel(order="F")
-        np.savetxt(source, np.column_stack((np.arange(bursts.size) / fs, bursts)),
-                   delimiter=",", header="time_s,EMG", comments="")
+        write_acq(source, bursts)
         click("recording_ChooseLabel")
+        assert window.state["session"]["sourceStatus"] == "Format biopac_acq"
+        assert window.state["session"]["signal"]["fs"] == fs
         click("autoMark")
         np.testing.assert_allclose(window.state["session"]["pairs"], [[0, 1]], rtol=0, atol=1e-12)
         click("addPair")
         click("autoMark")
         np.testing.assert_allclose(window.state["session"]["pairs"], [[0, 1], [2, 3]], rtol=0, atol=1e-12)
+        click("analyze")
+        result = window.state["session"]["result"]
+        np.testing.assert_allclose(result["metrics"]["SNR_dB"], [10 * np.log10(15)] * 2, rtol=0, atol=1e-12)
+        click("exportMetrics")
+        with output.open(newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        assert len(rows) == 2 and all(row["Channel"] == "Wave" and row["Unit"] == "mV"
+                                      and row["SampleRate_Hz"] == "2000" for row in rows)
         click("addPair")
         click("autoMark")
         assert notices and "No unused sustained activity" in notices[-1][1]
         np.testing.assert_allclose(window.state["session"]["pairs"], [[0, 1], [2, 3], [0, 0]], rtol=0, atol=1e-12)
     finally:
         window.close()
-print("PASS packaged EMG numeric CSV workflow, manual metrics export and automatic pair selection")
+print("PASS packaged EMG CSV export and ACQ automatic pair selection")
