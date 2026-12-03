@@ -66,9 +66,10 @@ Use `--output-dir` to retain a selected deliverable. For ad hoc validation,
 set `UV_PROJECT_ENVIRONMENT` to a path in your temporary run directory and
 set `PYTHONDONTWRITEBYTECODE=1` to keep local caches out of the checkout. The embedded
 launcher, embedded runtime, and dependency manifest use the same target
-`uv.lock`. The builder checks that installed distributions match the locked
-versions before including their license material. Developer tooling and
-MATLAB source stay on the build machine.
+`uv.lock`. The linker records the runtime capabilities used by each App. The builder
+uses those capabilities to select optional modules and lock groups, and
+checks installed distributions before copying their license material.
+Developer tooling and MATLAB source stay on the build machine.
 
 ### Reading MATLAB object archives
 

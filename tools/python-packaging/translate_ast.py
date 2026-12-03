@@ -8,7 +8,15 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import parse
 
+MAT_BUILTINS = {
+    "who": "_m_runtime.mat_inventory",
+    "load": "_m_runtime.load_mat",
+    "save": "_m_runtime.save_mat",
+    "scatteredInterpolant": "_m_runtime.scattered_nearest",
+}
+
 BUILTINS = {
+    **MAT_BUILTINS,
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
     "drawnow": "_m_runtime.drawnow",
@@ -27,8 +35,6 @@ BUILTINS = {
     "fclose": "_m_runtime.close_text_file", "fwrite": "_m_runtime.write_text_characters", "fprintf": "_m_runtime.write_formatted",
     "dir": "_m_runtime.directory_entries", "isfile": "_m_runtime.is_file", "isfolder": "_m_runtime.is_folder",
     "imread": "_m_runtime.read_image", "imfinfo": "_m_runtime.image_dimensions",
-    "who": "_m_runtime.mat_inventory",
-    "load": "_m_runtime.load_mat", "save": "_m_runtime.save_mat",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
     "strrep": "_m_runtime.replace_text", "replace": "_m_runtime.replace_string",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
@@ -59,7 +65,6 @@ BUILTINS = {
     "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
     "ones": "_m_runtime.ones", "conv2": "_m_runtime.convolve_same",
     "fillmissing": "_m_runtime.fill_missing", "interp2": "_m_runtime.interpolate_grid", "ind2rgb": "_m_runtime.indexed_rgb",
-    "scatteredInterpolant": "_m_runtime.scattered_nearest",
     "meshgrid": "_m_runtime.mesh_grid", "exp": "_m_np.exp", "ceil": "_m_np.ceil",
     "linspace": "_m_runtime.linear_space",
     "size": "_m_runtime.size", "squeeze": "_m_runtime.squeeze_array", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
@@ -151,11 +156,12 @@ class Variables(a.AST_Visitor):
 
 
 class Emitter:
-    def __init__(self, targets, links=None, resolve=None):
+    def __init__(self, targets, links=None, resolve=None, *, target_references=None):
         self.targets = targets
         self.links = links or {}
         self.resolve = resolve
         self.features = set()
+        self.target_references = target_references if target_references is not None else set()
         self.index_target = None
         self.lambda_captures = None
 
@@ -253,7 +259,8 @@ class Emitter:
                 body.append(f"    {var} = _m_runtime.validate_argument({var}, {cls!r}, {shape!r}, {validators!r})")
         for child in node.l_nested:
             name, _ = self.nested[str(child.n_sig.n_name)]
-            emitter = Emitter(self.targets, links=self.links, resolve=self.resolve)
+            emitter = Emitter(self.targets, links=self.links, resolve=self.resolve,
+                              target_references=self.target_references)
             code = emitter.function(child, generated_name=name, enclosing=self)
             body.extend("    " + line for line in code.splitlines())
         statements = self.statements(node.n_body, 1) + [f"    return {self.output}"]
@@ -435,6 +442,7 @@ class Emitter:
             if target is None and name not in self.locals and self.resolve is not None:
                 target = self.resolve(name, None)
             if target is not None:
+                self.target_references.add(target[0])
                 return f"_m_runtime.NestedFunction({target[0]}, {target[1]})"
             if name == "isempty" and name not in self.locals:
                 return "_m_runtime.AnonymousFunction(_m_runtime.empty, 1)"
@@ -787,6 +795,7 @@ class Emitter:
             target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2}.get(name, 1))
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
+        self.target_references.add(target)
         if target in ("_m_runtime.minimum", "_m_runtime.maximum") and outputs == 2 and len(node.l_args) == 3:
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.dimension_extremum({args}, high={target.endswith('maximum')!r})"

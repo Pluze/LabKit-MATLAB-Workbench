@@ -1,38 +1,65 @@
 """Resolve and emit the supported MATLAB function closure from declared entry symbols."""
 import argparse
 from collections import deque
+from dataclasses import dataclass
 from pathlib import Path
 
 from ast_probe import parse_functions
-from translate_ast import Emitter, TranslationError
+from translate_ast import MAT_BUILTINS, Emitter, TranslationError
+
+
+@dataclass(frozen=True)
+class FacadeLink:
+    function: str
+    outputs: int
+    modules: tuple[str, ...] = ()
+    groups: tuple[str, ...] = ()
+
+    @property
+    def target(self):
+        return f"_m_sdk.{self.function}"
 
 
 LINKS = {
-    "labkit.rhs.indexFile": ("_m_sdk.index_rhs_file", 2),
-    "labkit.rhs.readWindow": ("_m_sdk.read_rhs_window", 2),
-    "labkit.biosignal.readRecording": ("_m_sdk.read_biosignal_recording", 2),
-    "labkit.biosignal.listChannels": ("_m_sdk.list_biosignal_channels", 1),
-    "labkit.biosignal.getChannel": ("_m_sdk.get_biosignal_channel", 1),
-    "labkit.image.resizeToFit": ("_m_sdk.image_resize_to_fit", 2),
-    "labkit.image.meanFilter2": ("_m_sdk.image_mean_filter", 1),
-    "labkit.image.readFiles": ("_m_sdk.image_read_files", 1),
-    "labkit.image.writeFile": ("_m_sdk.image_write_file", 0),
-    "labkit.image.displayName": ("_m_sdk.image_display_name", 1),
-    "labkit.image.im2double": ("_m_sdk.image_to_double", 1),
-    "labkit.image.ensureRgb": ("_m_sdk.ensure_rgb", 1),
-    "labkit.image.rgb2gray": ("_m_sdk.rgb_to_gray", 1),
-    "labkit.dta.loadFile": ("_m_sdk.load_dta_file", 2),
-    "labkit.dta.detectPulses": ("_m_sdk.detect_dta_pulses", 2),
-    "labkit.dta.getMainCurve": ("_m_sdk.get_main_dta_curve", 3),
-    "labkit.dta.getColumn": ("_m_sdk.get_dta_column", 1),
-    "labkit.dta.getCurveXY": ("_m_sdk.get_curve_xy", 4),
-    "labkit.dta.detectType": ("_m_sdk.detect_type", 2),
-    "labkit.app.source.emptyRecords": ("_m_sdk.empty_records", 1),
-    "labkit.app.source.paths": ("_m_sdk.source_paths", 1),
-    "labkit.app.source.record": ("_m_sdk.source_record", 1),
-    "labkit.app.event.TableCellSelection": ("_m_sdk.table_cell_selection", 1),
-    "labkit.app.event.ListSelection": ("_m_sdk.list_selection", 1),
+    "labkit.rhs.indexFile": FacadeLink("index_rhs_file", 2, modules=("rhs_link.py",)),
+    "labkit.rhs.readWindow": FacadeLink("read_rhs_window", 2, modules=("rhs_link.py",)),
+    "labkit.biosignal.readRecording": FacadeLink(
+        "read_biosignal_recording", 2, modules=("biosignal_link.py",), groups=("mat",)),
+    "labkit.biosignal.listChannels": FacadeLink("list_biosignal_channels", 1, modules=("biosignal_link.py",)),
+    "labkit.biosignal.getChannel": FacadeLink("get_biosignal_channel", 1, modules=("biosignal_link.py",)),
+    "labkit.image.resizeToFit": FacadeLink("image_resize_to_fit", 2),
+    "labkit.image.meanFilter2": FacadeLink("image_mean_filter", 1),
+    "labkit.image.readFiles": FacadeLink("image_read_files", 1),
+    "labkit.image.writeFile": FacadeLink("image_write_file", 0),
+    "labkit.image.displayName": FacadeLink("image_display_name", 1),
+    "labkit.image.im2double": FacadeLink("image_to_double", 1),
+    "labkit.image.ensureRgb": FacadeLink("ensure_rgb", 1),
+    "labkit.image.rgb2gray": FacadeLink("rgb_to_gray", 1),
+    "labkit.dta.loadFile": FacadeLink("load_dta_file", 2, modules=("chrono.py", "dta_link.py")),
+    "labkit.dta.detectPulses": FacadeLink("detect_dta_pulses", 2, modules=("chrono.py", "dta_link.py")),
+    "labkit.dta.getMainCurve": FacadeLink("get_main_dta_curve", 3, modules=("chrono.py", "dta_link.py")),
+    "labkit.dta.getColumn": FacadeLink("get_dta_column", 1, modules=("chrono.py", "dta_link.py")),
+    "labkit.dta.getCurveXY": FacadeLink("get_curve_xy", 4),
+    "labkit.dta.detectType": FacadeLink("detect_type", 2),
+    "labkit.app.source.emptyRecords": FacadeLink("empty_records", 1),
+    "labkit.app.source.paths": FacadeLink("source_paths", 1),
+    "labkit.app.source.record": FacadeLink("source_record", 1),
+    "labkit.app.event.TableCellSelection": FacadeLink("table_cell_selection", 1),
+    "labkit.app.event.ListSelection": FacadeLink("list_selection", 1),
 }
+
+
+def runtime_requirements(target_references, *, mat_objects=False):
+    modules = set()
+    groups = {"mat"} if target_references.intersection(MAT_BUILTINS.values()) else set()
+    for link in LINKS.values():
+        if link.target in target_references:
+            modules.update(link.modules)
+            groups.update(link.groups)
+    if mat_objects and MAT_BUILTINS["load"] in target_references:
+        groups.add("mat-objects")
+        modules.add("mat_objects.py")
+    return modules, sorted(groups)
 
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
@@ -72,10 +99,9 @@ def resolve_source(symbol, roots):
     return next(iter(matches), None)
 
 
-def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None):
+def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None, target_references=None):
     roots = tuple(Path(root).resolve() for root in roots)
-    facade_links = LINKS | (facade_links or {})
-    imported_sdk = False
+    facade_links = {name: (link.target, link.outputs) for name, link in LINKS.items()} | (facade_links or {})
     declared_sources = declared_sources or {}
     context_roles = context_roles or {}
     context_slots = {}
@@ -83,6 +109,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     pending = deque()
     seen = set()
     emitted = {}
+    references_by_function = {}
     owners = {}
 
     def load(source):
@@ -147,13 +174,10 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         node = load(source)[function]
 
         def resolve(name, slot):
-            nonlocal imported_sdk
             if name in declarations[source]:
                 return schedule(owner, source, name, slot)
             if name in facade_links:
-                target = facade_links[name]
-                imported_sdk |= target[0].startswith("_m_sdk.")
-                return target
+                return facade_links[name]
             if name in SDK_SOURCE_SYMBOLS:
                 dependency = resolve_source(name, (SDK_ROOT,))
                 if dependency is None:
@@ -181,9 +205,11 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         python_name = schedule(owner, source, function)[0]
         emitted[(owner, function)] = encoder.function(
             node, generated_name=python_name, context_slot=context_slots.get((owner, source, function)))
+        references_by_function[(owner, function)] = encoder.target_references
 
     lines = ["import numpy as _m_np", "import matlab_subset as _m_runtime"]
-    if imported_sdk:
+    used_targets = set().union(*references_by_function.values())
+    if any(target.startswith("_m_sdk.") for target in used_targets):
         lines.append("import sdk_links as _m_sdk")
     lines.extend(emitted.values())
     for role, arguments in (renderer_factories or {}).items():
@@ -196,10 +222,12 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     compile(output, "<linked MATLAB closure>", "exec")
     if source_files is not None:
         source_files.update(declarations)
+    if target_references is not None:
+        target_references.update(used_targets)
     return output, tuple(emitted)
 
 
-def link_declaration(references, repository, roots, facade_links=None, *, source_files=None):
+def link_declaration(references, repository, roots, facade_links=None, *, source_files=None, target_references=None):
     """Compile extracted roles using the exact source identified by MATLAB."""
     sources = {}
     renderer_factories = {}
@@ -241,7 +269,7 @@ def link_declaration(references, repository, roots, facade_links=None, *, source
         elif role in ("lifecycle.RefreshState", "lifecycle.OnStart") or role.startswith(("event.", "interaction.")):
             roles[role] = -1
     return link(sources, roots, facade_links, declared_sources=sources, context_roles=roles,
-                source_files=source_files, renderer_factories=renderer_factories)
+                source_files=source_files, renderer_factories=renderer_factories, target_references=target_references)
 
 
 if __name__ == "__main__":

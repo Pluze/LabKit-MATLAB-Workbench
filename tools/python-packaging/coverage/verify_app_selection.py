@@ -119,6 +119,24 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         for script in ("launch.sh", "launch.ps1"):
             assert b"uv run --locked --group mat" in bundle.read(prefix + script)
         assert prefix + "LICENSES/scipy/LICENSE.txt" in bundle.namelist()
+    nested_definition = original.replace("project = initialInput;", "project = readProject(initialInput);")
+    nested_definition = nested_definition.replace(
+        '    "session", chrono_overlay.createSession(project, context));\nend',
+        '    "session", chrono_overlay.createSession(project, context));\n'
+        '    function data = readProject(path)\n'
+        '        data = load(path, "project");\n'
+        '    end\nend',
+    )
+    definition.write_text(nested_definition, encoding="utf-8")
+    nested_output = root / "with nested mat"
+    build("--app-root", str(app), output=nested_output)
+    nested_zip, = nested_output.glob("*.zip")
+    with ZipFile(nested_zip) as bundle:
+        manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
+        nested_manifest = json.loads(bundle.read(manifest_name))
+        assert nested_manifest["apps"]["selection_fixture"]["dependencyGroups"] == ["mat"]
+    definition.write_text(original.replace(
+        "project = initialInput;", 'project = load(initialInput, "project");'), encoding="utf-8")
     layout = definition.parent / "+workbench" / "buildLayout.m"
     layout.write_text(layout.read_text().replace(
         'Filters=["*.DTA;*.dta", "Gamry DTA (*.DTA)", "*.*", "All files"]',

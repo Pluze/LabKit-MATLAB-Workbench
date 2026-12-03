@@ -1,6 +1,5 @@
 """Build a deterministic, selected-App experiment archive from generated artifacts."""
 import argparse
-import ast
 from hashlib import sha256
 import json
 import os
@@ -19,28 +18,6 @@ folder = Path(__file__).resolve().parent
 root = folder.parents[1]
 shared = {"workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.py",
           "matlab_subset.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py", "interaction_runtime.py"}
-mat_runtime = {("_m_runtime", name) for name in
-               ("load_mat", "save_mat", "mat_inventory", "scattered_nearest")}
-mat_runtime.add(("_m_sdk", "read_biosignal_recording"))
-sdk_modules = {
-    **{name: ("chrono.py", "dta_link.py") for name in
-       ("load_dta_file", "get_dta_column", "get_main_dta_curve", "detect_dta_pulses")},
-    **{name: ("biosignal_link.py",) for name in
-       ("read_biosignal_recording", "list_biosignal_channels", "get_biosignal_channel")},
-    **{name: ("rhs_link.py",) for name in ("index_rhs_file", "read_rhs_window")},
-}
-
-
-def runtime_requirements(code, *, mat_objects=False):
-    references = {(node.value.id, node.attr) for node in ast.walk(ast.parse(code))
-                  if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)}
-    modules = {module for owner, name in references if owner == "_m_sdk"
-               for module in sdk_modules.get(name, ())}
-    groups = ["mat"] if references & mat_runtime else []
-    if mat_objects and ("_m_runtime", "load_mat") in references:
-        groups.append("mat-objects")
-        modules.add("mat_objects.py")
-    return modules, groups
 
 
 def app_sources(repository, commands, private_roots):
@@ -104,6 +81,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
 
     from declaration_plan import source_plan
     from declared_package import compile_declared
+    from link_matlab import runtime_requirements
 
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
@@ -119,7 +97,9 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
                     if declaration_path is not None else source_plan(source_root, source, source_files=source_files))
         if document["commit"] != source:
             raise ValueError("Re-extract the declaration for this LabKit source commit")
-        app, declaration, code, closure = compile_declared(document, source_root, source_files=source_files)
+        target_references = set()
+        app, declaration, code, closure = compile_declared(
+            document, source_root, source_files=source_files, target_references=target_references)
         if app in manifest["apps"]:
             raise ValueError(f"Duplicate App identifier: {app}")
         name, module = f"{app}.json", f"compiled_{app}"
@@ -135,7 +115,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
                           for path in sorted(source_files) if not path.is_relative_to(source_root)}
         if facade_sources:
             manifest["apps"][app]["sdkSourceSha256"] = facade_sources
-        modules, groups = runtime_requirements(code, mat_objects=mat_objects)
+        modules, groups = runtime_requirements(target_references, mat_objects=mat_objects)
         runtime.update(modules)
         dependency_groups.update(groups)
         manifest["apps"][app]["dependencyGroups"] = groups
