@@ -1313,7 +1313,8 @@ def assign_index(value, key, replacement):
         raise Unsupported("Unlinked cell or struct array assignment")
     if isinstance(value, np.ndarray) and value.ndim in (2, 3):
         if isinstance(replacement, np.ndarray) and replacement.size == 0 and 1 not in value.shape:
-            raise Unsupported("Linear deletion requires a vector")
+            raise NumericalError("Unable to assign arrays with a different number of elements.",
+                                 identifier="MATLAB:matrix:singleSubscriptNumelMismatch")
         updated = assign_index(flatten(value), flatten(key) if np.ndim(key) else key, replacement)
         if updated.size == value.size:
             return updated.reshape(value.shape, order="F")
@@ -1332,6 +1333,11 @@ def assign_index(value, key, replacement):
     if is_append(key, len(value)) and np.ndim(replacement) == 0:
         return np.append(value, replacement)
     indices = subscript(value, key)
+    if isinstance(replacement, np.ndarray) and replacement.ndim > 1:
+        replacement = flatten(replacement)
+    if np.size(replacement) not in (1, np.size(value[indices])):
+        raise NumericalError("Unable to assign arrays with a different number of elements.",
+                             identifier="MATLAB:matrix:singleSubscriptNumelMismatch")
     updated = value.astype(np.result_type(value, np.asarray(replacement).dtype), copy=True)
     updated[indices] = replacement
     return updated
@@ -1346,7 +1352,15 @@ def colon(first, last, stride=1):
     return np.arange(int(first), int(last) + (1 if stride > 0 else -1), int(stride))
 
 
-def zeros(rows, columns):
+def zeros(rows, columns=None, *options):
+    if isinstance(rows, np.ndarray):
+        if options or columns is not None:
+            if columns != "like" or len(options) != 1:
+                raise Unsupported("zeros currently links only the like option")
+            dtype = np.asarray(options[0]).dtype
+        else:
+            dtype = float
+        return ones(rows).astype(dtype) * 0
     if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
            for n in (rows, columns)):
         raise Unsupported("zeros requires two nonnegative integer dimensions")
@@ -1447,6 +1461,20 @@ def minimum(value, other=None, option=None, mode=None):
 
 def maximum(value, other=None, option=None, mode=None):
     return extremum(value, other, option, mode, np.fmax, np.maximum)
+
+
+def dimension_extremum(value, placeholder, dimension, *, high=False):
+    data = np.asarray(value)
+    if data.dtype.kind not in "bifu" or np.size(placeholder) or dimension not in (1, 2):
+        raise Unsupported("Indexed extrema require a real matrix and explicit dimension")
+    data = np.atleast_2d(data)
+    axis = int(dimension) - 1
+    if data.shape[axis] == 0:
+        return data.copy(), np.empty(data.shape)
+    reduction = np.fmax if high else np.fmin
+    result = reduction.reduce(data, axis=axis, keepdims=True)
+    positions = np.expand_dims((data == result).argmax(axis=axis) + 1, axis)
+    return result, positions
 
 
 def min2(x):
@@ -1735,6 +1763,8 @@ def matrix_indices(value, row, column):
 
 
 def index2(value, row, column):
+    if isinstance(value, NearestScattered):
+        return value.evaluate(row, column)
     return value[matrix_indices(value, row, column)]
 
 
@@ -2435,7 +2465,8 @@ def cellstr(values):
 
 
 def repeat_cell(values, rows, columns=None):
-    if isinstance(values, np.ndarray) and isinstance(rows, np.ndarray) and columns is None:
+    if isinstance(values, (np.ndarray, Real, np.bool_)) and isinstance(rows, np.ndarray) and columns is None:
+        values = np.asarray(values)
         if values.dtype.kind not in "bifu":
             raise Unsupported("Vector repetitions currently link real numeric or logical arrays")
         if rows.ndim != 1 or rows.size not in (2, 3) or rows.dtype.kind not in "iuf":
@@ -2720,7 +2751,7 @@ def switch_matches(value, case):
         return False
     raise Unsupported("Switch requires linked scalar values")
 
-def find(values, count=None, direction="first"):
+def find(values, count=None, direction="first", *, outputs=1):
     data = np.asarray(values)
     if data.dtype.kind not in "bifu" or data.ndim > 2:
         raise Unsupported("find requires a real numeric or logical array")
@@ -2735,15 +2766,26 @@ def find(values, count=None, direction="first"):
             indices = indices[-limit:]
         else:
             raise Unsupported("find direction must be first or last")
-    if indices.size == 1:
-        return int(indices[0])
-    if data.ndim == 1:
-        return indices
-    if not indices.size and data.shape in ((), (1, 1), (0, 0)):
-        return indices.reshape(0, 0)
-    if data.ndim == 2 and data.shape[0] == 1:
-        return indices.reshape(1, -1)
-    return indices.reshape(-1, 1)
+    def orient(selected):
+        if selected.size == 1:
+            return selected.item()
+        if data.ndim == 1:
+            return selected
+        if not selected.size and data.shape in ((), (1, 1), (0, 0)):
+            return selected.reshape(0, 0)
+        if data.ndim == 2 and data.shape[0] == 1:
+            return selected.reshape(1, -1)
+        return selected.reshape(-1, 1)
+
+    if outputs == 1:
+        return orient(indices)
+    height = matlab_shape(data)[0]
+    rows, columns = np.empty(0, dtype=np.intp), np.empty(0, dtype=np.intp)
+    if indices.size:
+        columns, rows = np.divmod(indices - 1, height)
+        columns, rows = columns + 1, rows + 1
+    result = (orient(rows), orient(columns))
+    return (*result, orient(data.ravel(order="F")[indices - 1])) if outputs == 3 else result
 
 
 def change_text_case(value, upper):
@@ -2916,3 +2958,44 @@ def indexed_rgb(indices, palette):
     if np.any(~np.isfinite(clipped)) or np.any(clipped != np.trunc(clipped)):
         raise NumericalError("Color indices must be integers.")
     return colors[clipped.astype(np.intp) - 1].astype(float)
+
+
+@dataclass
+class NearestScattered:
+    tree: object
+    samples: np.ndarray
+    values: np.ndarray
+
+    def evaluate(self, x, y):
+        if self.tree is None:
+            return np.empty((0, 0))
+        x, y = np.asarray(x), np.asarray(y)
+        if x.shape != y.shape or not np.isfinite(x).all() or not np.isfinite(y).all():
+            raise Unsupported("Nearest scattered queries require matching finite coordinates")
+        queries = np.column_stack((x.ravel(), y.ravel()))
+        distances, neighbors = self.tree.query(queries, k=2)
+        chosen = neighbors[:, 0].copy()
+        for i in np.flatnonzero(distances[:, 0] == distances[:, 1]):
+            possible = self.tree.query_ball_point(queries[i], np.nextafter(distances[i, 0], np.inf))
+            delta = self.samples[possible] - queries[i]
+            square = np.sum(delta * delta, axis=1)
+            # Equal-distance samples use the last position in the supplied sample order.
+            chosen[i] = np.max(np.asarray(possible)[square == square.min()])
+        result = self.values[chosen].reshape(x.shape)
+        return result.item() if result.ndim == 0 else result
+
+
+def scattered_nearest(x, y, values, method, extrapolation):
+    from scipy.spatial import cKDTree
+
+    if method != "nearest" or extrapolation != "nearest":
+        raise Unsupported("scatteredInterpolant currently links only nearest interpolation and extrapolation")
+    x, y, values = [np.asarray(part, dtype=float).ravel() for part in (x, y, values)]
+    if x.size != y.size or x.size != values.size:
+        raise NumericalError("Scattered coordinate and value counts differ.")
+    samples = np.column_stack((x, y))
+    if (not np.isfinite(samples).all() or not np.isfinite(values).all()
+            or np.unique(samples, axis=0).shape[0] != len(samples)):
+        raise Unsupported("Scattered coordinates must be finite and unique, with finite values")
+    tree = None if len(samples) < 3 or np.linalg.matrix_rank(samples - samples[0]) < 2 else cKDTree(samples)
+    return NearestScattered(tree, samples, values)

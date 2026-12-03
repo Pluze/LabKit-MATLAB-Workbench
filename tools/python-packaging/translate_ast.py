@@ -39,6 +39,7 @@ BUILTINS = {
     "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
     "ones": "_m_runtime.ones", "conv2": "_m_runtime.convolve_same",
     "interp2": "_m_runtime.interpolate_grid", "ind2rgb": "_m_runtime.indexed_rgb",
+    "scatteredInterpolant": "_m_runtime.scattered_nearest",
     "meshgrid": "_m_runtime.mesh_grid", "exp": "_m_np.exp", "ceil": "_m_np.ceil",
     "linspace": "_m_runtime.linear_space",
     "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_np.diff",
@@ -623,6 +624,12 @@ class Emitter:
             target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2}.get(name, 1))
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
+        if target in ("_m_runtime.minimum", "_m_runtime.maximum") and outputs == 2 and len(node.l_args) == 3:
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.dimension_extremum({args}, high={target.endswith('maximum')!r})"
+        if target == "_m_runtime.find" and outputs in (2, 3):
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.find({args}, outputs={outputs})"
         if target == "_m_runtime.size" and outputs > 1:
             if len(node.l_args) != 1:
                 fail(node, "semantic", "multiple size outputs require one input")

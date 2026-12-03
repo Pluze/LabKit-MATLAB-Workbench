@@ -399,8 +399,7 @@ message, and omits stack data. MATLAB R2025a and the compiled fixture in
 `coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
 messages. The compiler also links `join` for nonmissing string arrays
 with scalar delimiters and `newline` as a char scalar. The DIC Postprocess
-source-only build now reaches the two-output `find` in
-`+analysisRun/extendStrainMapToRoi.m`.
+now builds from source and initializes from its standalone ZIP on macOS.
 The linker supports single-output `regexp` start offsets and token captures
 with optional `once` for scalar text in the tested regex subset. It also
 supports scalar brace reads from string arrays, which return char rows.
@@ -420,7 +419,7 @@ DIC renderer with populated and empty axes and offscreen Qt painting.
 
 The compiler links returned-struct `load` with explicit MAT variable names.
 The target selects the locked SciPy dependency only for a generated closure
-that calls the reader. The tested subset includes scalar nested structs,
+that calls the MAT reader or nearest scattered interpolation. The tested subset includes scalar nested structs,
 real numeric arrays, logical arrays and char rows. MATLAB 7.3/HDF5 and
 other unlinked MAT types require explicit support. Run
 `coverage/verify_mat_read.py SCRATCH_DIRECTORY` to generate synthetic inputs
@@ -469,3 +468,13 @@ The shared runtime links matching rectilinear bilinear query grids,
 same-size 2-D convolution with a row or column kernel, and indexed RGB
 conversion for sampled matrix inputs. `coverage/verify_grid_math.py` compares
 the original DIC linear resize and Gaussian smoothing with MATLAB.
+
+DIC Postprocess compiles the nearest-scattered strain fill and complete
+overlay calculation. The verified nearest contract uses finite unique
+two-dimensional sample coordinates and selects the last supplied sample
+on an equal-distance tie. Degenerate sample layouts return the native
+empty result, which the original DIC assignment can surface as a size
+error. `coverage/verify_nearest_fill.py` compares the original fill and
+complete overlay calculation with native synthetic references. Hidden
+packaged App startup passed. The packaged GUI import and export sequence
+still needs its own end-to-end check.
