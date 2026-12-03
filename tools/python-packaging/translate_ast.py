@@ -19,7 +19,7 @@ BUILTINS = {
     "jet": "_m_runtime.jet",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
-    "arrayfun": "_m_runtime.array_fun",
+    "arrayfun": "_m_runtime.array_fun", "cellfun": "_m_runtime.cell_fun",
     "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fprintf": "_m_runtime.write_formatted",
@@ -388,10 +388,15 @@ class Emitter:
                 return constants[name]
             fail(node, "semantic", f"unresolved variable {name}")
         if isinstance(node, a.Function_Pointer):
-            target = self.nested.get(str(node.n_name))
-            if target is None:
-                fail(node, "semantic", "only nested function handles are linked here")
-            return f"_m_runtime.NestedFunction({target[0]}, {target[1]})"
+            name = str(node.n_name)
+            target = self.nested.get(name)
+            if target is None and name not in self.locals and self.resolve is not None:
+                target = self.resolve(name, None)
+            if target is not None:
+                return f"_m_runtime.NestedFunction({target[0]}, {target[1]})"
+            if name == "isempty" and name not in self.locals:
+                return "_m_runtime.AnonymousFunction(_m_runtime.empty, 1)"
+            fail(node, "semantic", f"unlinked function handle {name}")
         if isinstance(node, a.Lambda_Function):
             if self.lambda_captures is not None:
                 fail(node, "semantic", "nested anonymous functions are not linked")
@@ -777,7 +782,7 @@ class Emitter:
             elif self.is_cell_spread(arg):
                 args.append(self.spread(arg))
             elif isinstance(arg, a.Name_Value_Pair):
-                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun"):
+                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun"):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")

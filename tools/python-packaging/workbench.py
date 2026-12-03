@@ -308,7 +308,9 @@ class Workbench(W.QWidget):
         config = node["Configuration"]
         wrapper = W.QWidget()
         row = W.QVBoxLayout(wrapper) if config.get("LabelPosition") == "top" else W.QHBoxLayout(wrapper)
-        row.addWidget(W.QLabel(config["Label"]))
+        caption = W.QLabel(config["Label"])
+        caption.setObjectName(node["Id"] + "_label")
+        row.addWidget(caption)
         commit = partial(self.commit, node, "valueChanged")
         kind = config.get("Kind", node["Kind"])
         match kind:

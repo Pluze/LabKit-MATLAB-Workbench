@@ -74,8 +74,11 @@ def prepare_snapshot(workbench, operations, renderers):
                 raise Unsupported(f"Expected finite ordered slider limits for {target}")
             apply = workbench.sliders[target][0]
             planned.append((0, widget, lambda apply=apply, value=value: apply(value)))
-        elif kind == "text" and isinstance(widget, (W.QLabel, W.QPushButton)) and isinstance(value, str):
-            planned.append((1, widget, lambda widget=widget, value=value: widget.setText(value)))
+        elif kind == "text" and isinstance(value, str):
+            label = wrapper.findChild(W.QLabel, target + "_label") if isinstance(widget, W.QSlider) else widget
+            if not isinstance(label, (W.QLabel, W.QPushButton)):
+                raise Unsupported(f"Unsupported Snapshot text target: {target}")
+            planned.append((1, label, lambda label=label, value=value: label.setText(value)))
         elif kind == "enabled" and wrapper is not None and type(value) is bool:
             planned.append((1, wrapper, lambda wrapper=wrapper, value=value: wrapper.setEnabled(value)))
         elif kind == "filePaths" and wrapper is not None:

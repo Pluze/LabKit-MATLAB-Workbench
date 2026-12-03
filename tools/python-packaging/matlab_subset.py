@@ -1705,19 +1705,7 @@ def array_fun(function, *inputs, **named):
         raise Unsupported("arrayfun currently links compiled anonymous functions")
     arrays = inputs[:function.arity]
     pairs = inputs[function.arity:]
-    if len(pairs) % 2:
-        raise Unsupported("arrayfun expects option name/value pairs")
-    options = {}
-    for name, value in zip(pairs[::2], pairs[1::2], strict=True):
-        if not isinstance(name, str) or name in options:
-            raise Unsupported("Invalid or duplicate arrayfun option")
-        options[name] = value
-    if set(options) & set(named):
-        raise Unsupported("Duplicate arrayfun option")
-    options.update(named)
-    uniform = options.pop("UniformOutput", True)
-    if options or not isinstance(uniform, (bool, np.bool_)):
-        raise Unsupported("arrayfun supports only logical UniformOutput")
+    uniform = map_uniform_option(pairs, named)
     if not arrays or len(arrays) != function.arity:
         raise Unsupported("arrayfun input count must match the anonymous function")
 
@@ -1741,6 +1729,48 @@ def array_fun(function, *inputs, **named):
     if any(other != shape for other, _ in shaped):
         raise NumericalError("arrayfun inputs must have the same size")
     results = [function.function(*values) for values in zip(*(flat for _, flat in shaped), strict=True)]
+    return mapped_values(results, shape, uniform)
+
+
+def cell_fun(function, *inputs, **named):
+    if isinstance(function, str) and function == "isempty":
+        function = AnonymousFunction(empty, 1)
+    count = next((index for index, value in enumerate(inputs) if not isinstance(value, Cell)), len(inputs))
+    arrays, pairs = inputs[:count], inputs[count:]
+    if not arrays:
+        raise Unsupported("cellfun requires at least one cell array")
+    if isinstance(function, AnonymousFunction) and function.arity == count:
+        callback = function.function
+    elif isinstance(function, NestedFunction) and function.outputs == 1:
+        callback = function.function
+    else:
+        raise Unsupported("cellfun requires a linked callback returning one result")
+    shape = arrays[0].shape
+    if any(array.shape != shape for array in arrays):
+        raise NumericalError("cellfun inputs must have the same size")
+    uniform = map_uniform_option(pairs, named)
+    results = [callback(*values) for values in zip(*(cell_spread(array) for array in arrays), strict=True)]
+    return mapped_values(results, shape, uniform)
+
+
+def map_uniform_option(pairs, named):
+    if len(pairs) % 2:
+        raise Unsupported("Function mapping expects option name/value pairs")
+    options = {}
+    for name, value in zip(pairs[::2], pairs[1::2], strict=True):
+        if not isinstance(name, str) or name in options:
+            raise Unsupported("Invalid or duplicate Function mapping option")
+        options[name] = value
+    if set(options) & set(named):
+        raise Unsupported("Duplicate Function mapping option")
+    options.update(named)
+    uniform = options.pop("UniformOutput", True)
+    if options or not isinstance(uniform, (bool, np.bool_)):
+        raise Unsupported("Function mapping supports only logical UniformOutput")
+    return uniform
+
+
+def mapped_values(results, shape, uniform):
     if not uniform:
         if 1 in shape or not results:
             return Cell(results, shape=shape)
@@ -1750,7 +1780,7 @@ def array_fun(function, *inputs, **named):
         return np.asarray(results).reshape(shape, order="F")
     if all(isinstance(item, Text) for item in results):
         return np.asarray(results, dtype=str).reshape(shape, order="F")
-    raise NumericalError("arrayfun with UniformOutput requires supported scalar results")
+    raise NumericalError("UniformOutput requires supported scalar results")
 
 
 def char_units(value):
@@ -1780,7 +1810,7 @@ def index(value, key):
         offsets = subscript(np.arange(len(value)), key)
         if isinstance(offsets, int):
             return value[offsets]
-        selected = [value[i] for i in np.arange(len(value))[np.atleast_1d(offsets)]]
+        selected = [value[i] for i in np.arange(len(value))[np.atleast_1d(offsets).ravel(order="F")]]
         if isinstance(value, StructVector):
             return StructVector(selected, fields=value.fields)
         return GraphicsHandles(selected, column=value.column or isinstance(key, slice) and key == slice(None))
@@ -2172,9 +2202,11 @@ def divide(left, right):
 
 
 def pairwise(op, left, right):
+    if op == "add" and (isinstance(left, Text) or isinstance(right, Text)):
+        if isinstance(left, (str, Real, np.bool_)) and isinstance(right, (str, Real, np.bool_)):
+            return Text(string_array(left) + string_array(right))
+        raise Unsupported("Scalar string addition requires scalar text or numbers")
     if op == "add" and isinstance(left, str) and isinstance(right, str):
-        if isinstance(left, Text) or isinstance(right, Text):
-            return Text(left + right)
         raise Unsupported("Numeric addition of char rows is outside the experiment")
     if (op in ("add", "subtract") and isinstance(left, np.integer)
             and type(left) is type(right) and left.dtype != np.dtype(int)):
@@ -2245,8 +2277,12 @@ def row(values):
         return np.array(values)
     if any(np.ndim(value) > 1 for value in values):
         arrays = [np.atleast_2d(value) for value in values]
-        if any(item.ndim != 2 or item.dtype.kind not in "biuf" for item in arrays):
-            raise Unsupported("Matrix concatenation requires real numeric or logical arrays")
+        if all(item.dtype.kind == "U" for item in arrays):
+            arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
+        elif any(item.dtype.kind not in "biuf" for item in arrays):
+            raise Unsupported("Matrix concatenation requires homogeneous text or real numeric arrays")
+        if any(item.ndim != 2 for item in arrays):
+            raise Unsupported("Horizontal concatenation currently links matrices")
         if len({item.shape[0] for item in arrays}) != 1:
             raise NumericalError("Matrices must have the same row count for horizontal concatenation.",
                                  identifier="MATLAB:catenate:dimensionMismatch")
@@ -2432,8 +2468,8 @@ def linear_column(value):
 
 def transpose_vector(value, *, matrix=False):
     data = np.asarray(value)
-    if data.dtype.kind not in "bifu" or data.ndim > 2:
-        raise Unsupported("Transpose requires a real numeric or logical array")
+    if data.ndim > 2 or (data.dtype.kind not in "bifu" and not (data.dtype.kind == "U" and type(value) is not str)):
+        raise Unsupported("Transpose requires a real numeric, logical or string array")
     return np.atleast_2d(data).T if data.ndim == 2 or matrix and data.ndim == 1 else value
 
 
@@ -2599,7 +2635,7 @@ def is_logical(value):
 def empty(value):
     if isinstance(value, Table):
         return table_height(value) == 0
-    if isinstance(value, (dict, str)):
+    if isinstance(value, dict) or type(value) is str:
         return len(value) == 0
     return numel(value) == 0
 
@@ -3151,7 +3187,9 @@ def isstruct(value):
 def strlength(value):
     if isinstance(value, str):
         return len(value.encode("utf-16-le", errors="surrogatepass")) // 2
-    raise Unsupported("strlength requires one char row or string scalar")
+    if isinstance(value, np.ndarray) and value.dtype.kind == "U":
+        return np.array([strlength(item) for item in value.flat], dtype=int).reshape(value.shape)
+    raise Unsupported("strlength requires a char row or string array")
 
 
 def round_scalar(value, digits=None):
