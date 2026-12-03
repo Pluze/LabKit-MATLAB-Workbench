@@ -29,6 +29,10 @@ class DeclarationString(str):
     """MATLAB string scalar, distinct from a character literal in expressions."""
 
 
+class DeclarationStruct(dict):
+    """Scalar MATLAB structure in the pure declaration evaluator."""
+
+
 class DeclarationCell(list):
     """Distinguish cell literals from ordinary declaration arrays."""
 
@@ -164,9 +168,13 @@ class DeclarationEvaluator:
                 if isinstance(target, a.Selection):
                     receiver = self.expression(source, scope, target.n_prefix)
                     name = str(target.n_field)
-                    if isinstance(target.n_prefix, a.Identifier) and isinstance(receiver, dict) and name in receiver:
-                        scope[str(target.n_prefix)] = {**receiver, name: value}
-                        continue
+                    if isinstance(target.n_prefix, a.Identifier) and isinstance(receiver, dict):
+                        if isinstance(receiver, DeclarationStruct):
+                            scope[str(target.n_prefix)] = DeclarationStruct(receiver, **{name: value})
+                            continue
+                        if name in receiver:
+                            scope[str(target.n_prefix)] = {**receiver, name: value}
+                            continue
                     if isinstance(receiver, DeclarationParser) and name == "FunctionName" and isinstance(value, str):
                         continue
             elif isinstance(node, a.Compound_Assignment_Statement):
@@ -381,6 +389,12 @@ class DeclarationEvaluator:
             if node.t_op.value == "&&":
                 return left and self.condition(source, scope, node.n_rhs)
             return left or self.condition(source, scope, node.n_rhs)
+        if isinstance(node, a.Binary_Operation) and node.t_op.value == "-":
+            left = self.expression(source, scope, node.n_lhs)
+            right = self.expression(source, scope, node.n_rhs)
+            if type(left) in (int, float) and type(right) in (int, float):
+                return left - right
+            fail(node, "declaration", "subtraction requires real scalar operands")
         if isinstance(node, a.Binary_Operation) and node.t_op.value == "+":
             left = self.expression(source, scope, node.n_lhs)
             right = self.expression(source, scope, node.n_rhs)
@@ -578,7 +592,7 @@ class DeclarationEvaluator:
                     if all(not value for value in cells):
                         return DeclarationEmptyStruct(fields)
                     fail(node, "declaration", "nonempty struct cell expansion is unsupported")
-                return dict(zip(fields, values, strict=True))
+                return DeclarationStruct(zip(fields, values, strict=True))
             if symbol in ("hex2dec", "char", "string") and not options and len(args) == 1:
                 value = args[0]
                 if symbol == "string" and isinstance(value, DeclarationStringRow):

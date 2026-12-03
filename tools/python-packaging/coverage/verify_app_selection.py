@@ -13,6 +13,7 @@ from zipfile import ZipFile
 
 from ast_probe import ParsedSources
 from bundle_runtime import locked_distributions
+from declaration_plan import source_plan
 from package_probe import build_package
 
 tool = Path(__file__).resolve().parents[1]
@@ -30,6 +31,16 @@ def build(*options, output, env=environment, valid=True):
         assert result.returncode == 2, result.stderr
     return result
 
+
+ttest = source_plan(repository / "apps" / "statistics" / "ttest_wizard", "fixture")
+controls = {node["Id"]: node["Configuration"] for node in ttest["nodes"]}
+assert controls["testMethod"]["Choices"] == [
+    "Independent t-test - Welch", "Independent t-test - equal variances", "Paired t-test",
+]
+assert controls["alternative"]["Choices"] == [
+    "Different (two-sided)", "A greater than B", "A less than B",
+]
+assert controls["alpha"]["Limits"] == [sys.float_info.epsilon, 1 - sys.float_info.epsilon]
 
 with patch("bundle_runtime.distribution", return_value=SimpleNamespace(version="0.0.0")):
     try:
