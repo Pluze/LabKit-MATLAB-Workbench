@@ -3,14 +3,41 @@ coverage=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tool=$(dirname "$coverage")
 root=$(cd "$tool/../.." && pwd)
 
-workflow_apps=(chrono_overlay cic csc dic_postprocess vt_resistance)
-workflow_slug=CHRONO-OVERLAY-CIC-CSC-DIC-POSTPROCESS-VT-RESISTANCE
+workflow_catalog="$coverage/workflow_apps.tsv"
+workflow_apps=()
 workflow_roots=()
-for app in "${workflow_apps[@]}"; do
-    family=electrochem
-    if [ "$app" = dic_postprocess ]; then family=dic; fi
-    workflow_roots+=(--app-root "$root/apps/$family/$app")
-done
+workflow_slug=""
+standalone_workflow_apps=()
+
+workflow_app_path() {
+    awk -v app="$1" '$1 == "standalone" && $2 ~ ("/" app "$") { print $2; found=1 } END { exit !found }' "$workflow_catalog"
+}
+
+standalone_slug() {
+    printf '%s' "$1" | tr '[:lower:]_' '[:upper:]-'
+}
+
+verify_standalone_workflow() {
+    local path script
+    path=$(workflow_app_path "$1")
+    shift
+    script=$(awk -v path="$path" '$1 == "standalone" && $2 == path { print $3 }' "$workflow_catalog")
+    "$@" -c 'import os, runpy, sys; sys.path.append(os.path.dirname(sys.argv[1])); runpy.run_path(sys.argv[1], run_name="__main__")' \
+        "$coverage/$script"
+}
+
+while IFS=$'\t' read -r suite path _; do
+    app=${path##*/}
+    case "$suite" in
+        combined)
+            workflow_apps+=("$app")
+            workflow_roots+=(--app-root "$root/apps/$path")
+            workflow_slug="${workflow_slug:+$workflow_slug-}$(standalone_slug "$app")"
+            ;;
+        standalone) standalone_workflow_apps+=("$app") ;;
+        *) echo "Invalid Python workflow suite: $suite" >&2; return 2 ;;
+    esac
+done < "$workflow_catalog"
 
 verify_packaged_list() {
     local listed=$1 expected

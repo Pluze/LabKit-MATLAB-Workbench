@@ -24,11 +24,16 @@ elif [ -d "$stage/extracted/LabKit Python DIC-POSTPROCESS" ]; then
     expected_apps=(dic_postprocess)
     extracted="$stage/extracted/LabKit Python DIC-POSTPROCESS"
     fixtures=$(cd "${2:-$coverage/references/dic}" && pwd)
-elif [ -d "$stage/extracted/LabKit Python EMG-REVIEW" ]; then
-    suite=emg
-    expected_apps=(emg_review)
-    extracted="$stage/extracted/LabKit Python EMG-REVIEW"
-    cp "$coverage/verify_emg_bundle.py" "$coverage/acq_fixture.py" "$stage/"
+else
+    for app in "${standalone_workflow_apps[@]}"; do
+        candidate="$stage/extracted/LabKit Python $(standalone_slug "$app")"
+        if [ -d "$candidate" ]; then
+            suite=standalone
+            expected_apps=("$app")
+            extracted="$candidate"
+            break
+        fi
+    done
 fi
 bundle="$stage/moved/Relocated LabKit"
 mv "$extracted" "$bundle"
@@ -51,9 +56,8 @@ clean=(env -i PATH=/usr/bin:/bin HOME="$stage/empty home" QT_QPA_PLATFORM=offscr
     cd "$bundle"
     if [ "$suite" = dic ]; then
         verify_dic_workflow "$fixtures" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
-    elif [ "$suite" = emg ]; then
-        "${clean[@]}" ./runtime/bin/python3.14 -E -s -B \
-            -c 'import os,runpy,sys; sys.path.append(os.path.dirname(sys.argv[1])); runpy.run_path(sys.argv[1], run_name="__main__")' "$stage/verify_emg_bundle.py"
+    elif [ "$suite" = standalone ]; then
+        verify_standalone_workflow "${expected_apps[0]}" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
     else
         verify_packaged_workflows "$suite" "$stage" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
     fi

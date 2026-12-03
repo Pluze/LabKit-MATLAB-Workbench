@@ -355,7 +355,7 @@ jobs:
         run: |
           pipx install uv==0.13.10
           echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
-      - name: Verify source build and four packaged App workflows
+      - name: Verify source builds and packaged App workflows
         shell: bash
         run: bash tools/python-packaging/coverage/smoke_source_bundle.sh
 

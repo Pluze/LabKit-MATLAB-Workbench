@@ -107,23 +107,17 @@ artifacts when enabled.
 ### Python-only CI smoke
 
 Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
-repository root. It builds a single source-only archive containing Chrono
-Overlay, CIC, CSC, and VT Resistance, checks their Launcher entries, and
-runs their hidden workflows from an extracted path with spaces. CIC and
-VT Resistance cover initial and edited settings, and CSC covers both CSV
-exports. The comparison CSVs under `coverage/references` were generated
-from the public synthetic pulse fixture and the native
-`testfixtures.dta.file("cv_cyclic_voltammetry_4cycle.DTA")` fixture copied as
-`cvct normal.DTA` by `cvctLoadReference`. The source App sections below describe
-the native reference procedures. Chrono Overlay checks import and both plot
-axes. DIC Postprocess checks source selection, overlays and exports. The optional
-release build runs the five-App checks on the source-only archive and on
-relocated macOS ARM64 and Linux ARM64 embedded archives.
+repository root. The workflow catalog in `coverage/workflow_apps.tsv` owns
+App selection for PR routing, source smoke, and the combined release
+archive. The combined workflow covers Chrono Overlay, CIC, CSC,
+DIC Postprocess and VT Resistance. EMG Review, EIS and RHS Preview each
+run from standalone archives. The source and embedded checks share the
+standalone verifiers. RHS Preview exercises waveforms, range gestures,
+channel-role editing, and protocol and filter JSON exports.
 
-The CI job runs this check on macOS ARM64 and Ubuntu 24.04 ARM64 for main
-pushes, for PRs that touch any
-of the five covered Apps or their tests, and when full validation is
-required. When scheduled, the existing CI Gate requires it to pass.
+The CI job runs on macOS ARM64 and Ubuntu 24.04 ARM64 for main pushes,
+PRs touching cataloged Apps or their tests, and full validation. The
+existing CI Gate requires the job to pass when scheduled.
 
 The four-App source package also passed a cold build and first launch on
 Ubuntu 24.04 ARM64 with uv 0.13.10. The tested headless Linux host had
