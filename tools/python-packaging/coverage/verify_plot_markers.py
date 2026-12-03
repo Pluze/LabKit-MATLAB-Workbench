@@ -31,9 +31,22 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "end\n",
         encoding="utf-8",
     )
-    code, _ = link(["markerProbe"], [Path(folder)])
+    Path(folder, "scaleProbe.m").write_text(
+        "function limits = scaleProbe(axes, reset)\n"
+        "ax = axes.main;\n"
+        "ax.XScale = 'log';\n"
+        "ax.YScale = 'log';\n"
+        "labkit.app.plot.clearAxes(ax,ResetScale=reset);\n"
+        "plot(ax,[1 10 0 100 1000],[10 100 1 1000 10000]);\n"
+        "limits = labkit.app.plot.fitAxesToGraphics(ax,Padding=.1);\n"
+        "limits.xScale = ax.XScale;\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    code, _ = link(["markerProbe", "scaleProbe"], [Path(folder)])
 scope = {}
 exec(code, scope)
+scale_probe = scope["ENTRIES"]["scaleProbe"]
 axis = GraphicsAxis()
 found, combined = scope["ENTRIES"]["markerProbe"](axis)
 marker, dashed, black = axis.vectors
@@ -97,5 +110,16 @@ for times, density, bounds in (
     assert spec.raster.pixelColor(1, 1) == G.QColor("white")
     if isinstance(times, int):
         assert all(spec.raster.pixelColor(0, row) == spec.raster.pixelColor(1, row) for row in range(3))
+limits = scale_probe({"main": GraphicsAxis()}, False)
+assert limits["xScale"] == "log"
+np.testing.assert_allclose(limits["x"], [10**-.3, 10**3.3], rtol=1e-14, atol=0)
+np.testing.assert_allclose(limits["y"], [10**-.4, 10**4.4], rtol=1e-14, atol=0)
+assert scale_probe({"main": GraphicsAxis()}, True)["xScale"] == "linear"
+prepare = renderer_for_callback(scale_probe, {"Configuration": {}, "AxisIds": ["main"]})
+prepare(wrapper, False, 3)()
+view = spectrum.plot_view
+assert view.spec.log_x and view.spec.log_y
+np.testing.assert_allclose(view.viewport, [-.3, 3.3, -.4, 4.4], rtol=0, atol=1e-14)
+assert list(view.spec.segments(view.spec.lines[0])) == [[(0, 1), (1, 2)], [(2, 3), (3, 4)]]
 wrapper.close()
-print("PASS compiled plot styles, marker paint, EMG spectrum and EMG spectrogram")
+print("PASS compiled plot styles, logarithmic limits, marker paint, EMG spectrum and EMG spectrogram")

@@ -455,6 +455,8 @@ class GraphicsAxis(GraphicsHandle):
     annotations: list = field(default_factory=list)
     guides: list = field(default_factory=list)
     equal_data_units: bool = False
+    x_scale: str = "linear"
+    y_scale: str = "linear"
     tight: bool = False
     raster: np.ndarray | None = None
     indexed_raster: tuple | None = None
@@ -466,6 +468,8 @@ class GraphicsAxis(GraphicsHandle):
     boxed: bool = True
 
     def __getitem__(self, property_name):
+        if property_name in ("XScale", "YScale"):
+            return Text(self.x_scale if property_name == "XScale" else self.y_scale)
         if property_name == "Children":
             return GraphicsHandles(item for item in reversed(self.paint_order) if item.handle_visible)
         raise Unsupported(f"Unlinked axes property: {property_name}")
@@ -475,8 +479,9 @@ class GraphicsAxis(GraphicsHandle):
             setattr(self, "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
         elif property_name == "YDir" and value in ("normal", "reverse"):
             self.reverse_y = value == "reverse"
-        elif ((property_name in ("XScale", "YScale") and value == "linear")
-              or (property_name in ("XTickMode", "YTickMode") and value == "auto")):
+        elif property_name in ("XScale", "YScale") and isinstance(value, str) and value in ("linear", "log"):
+            setattr(self, "x_scale" if property_name == "XScale" else "y_scale", value)
+        elif property_name in ("XTickMode", "YTickMode") and value == "auto":
             return
         else:
             raise Unsupported(f"Unlinked axes property: {property_name}={value!r}")
@@ -1063,19 +1068,24 @@ def graphics_clear_axes(axis, *pairs):
     if settings["ClearLegend"]:
         axis.legend = ()
         axis.legend_handles = None
-    # The declared Qt axes model only exposes linear scales with automatic ticks.
+    if settings["ResetScale"]:
+        axis.x_scale = axis.y_scale = "linear"
 
 
-def graphics_data_bounds(lines, padding):
-    def bounds(name):
-        values = [value for line in lines for value in getattr(line, name) if np.isfinite(value)]
+def graphics_data_bounds(lines, padding, x_scale, y_scale):
+    def bounds(name, scale):
+        logarithmic = scale == "log"
+        values = [np.log10(value) if logarithmic else value
+                  for line in lines for value in getattr(line, name)
+                  if np.isfinite(value) and (not logarithmic or value > 0)]
         if not values:
             return None
         lo, hi = min(values), max(values)
         pad = (hi - lo) * padding if lo != hi else max(abs(lo), 1) * max(padding, 0.05)
-        return lo - pad, hi + pad
+        limits = lo - pad, hi + pad
+        return tuple(10 ** limit for limit in limits) if logarithmic else limits
 
-    return bounds("x"), bounds("y")
+    return bounds("x", x_scale), bounds("y", y_scale)
 
 
 def graphics_tight_bounds(lines):
@@ -1117,7 +1127,8 @@ def graphics_fit_axes(axis, *args):
                              identifier="labkit:app:plot:InvalidOption")
     if not isinstance(padding, Real) or not np.isfinite(padding):
         raise Unsupported("Axis fitting requires finite scalar padding")
-    x, y = graphics_data_bounds([line for line in handles if isinstance(line, GraphicsLine) and is_graphics(line)], max(0, padding))
+    x, y = graphics_data_bounds([line for line in handles if isinstance(line, GraphicsLine) and is_graphics(line)],
+                                max(0, padding), axis.x_scale, axis.y_scale)
     axis.x_bounds, axis.y_bounds = x, y
     axis.equal_data_units = bool(equal)
     axis.tight = False

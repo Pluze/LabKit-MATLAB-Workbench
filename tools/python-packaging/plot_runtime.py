@@ -81,8 +81,16 @@ class PlotSpec:
 
     def segments(self, line):
         for segment in line.segments():
-            yield [(log10(x) if self.log_x else x, log10(y) if self.log_y else y)
-                   for x, y in segment]
+            visible = []
+            for x, y in segment:
+                if (self.log_x and x <= 0) or (self.log_y and y <= 0):
+                    if visible:
+                        yield visible
+                    visible = []
+                else:
+                    visible.append((log10(x) if self.log_x else x, log10(y) if self.log_y else y))
+            if visible:
+                yield visible
 
 
 @dataclass
@@ -347,6 +355,14 @@ def renderer_for(build_axis):
     return prepare
 
 
+def transformed_domain(bounds, logarithmic):
+    if bounds is None or not logarithmic:
+        return bounds
+    if not all(isfinite(value) and value > 0 for value in bounds):
+        raise Unsupported("Logarithmic plot limits must be finite and positive")
+    return tuple(log10(value) for value in bounds)
+
+
 def renderer_for_callback(callback, node, palette=None):
     """Run a generated MATLAB renderer against isolated graphics state."""
     if isinstance(callback, RendererFactory):
@@ -383,6 +399,9 @@ def renderer_for_callback(callback, node, palette=None):
         specs = {}
         for name, axis in staging.items():
             raster, colorbar = raster_spec(axis)
+            log_x, log_y = axis.x_scale == "log", axis.y_scale == "log"
+            if (log_x or log_y) and (raster is not None or axis.equal_data_units):
+                raise Unsupported("Logarithmic raster and equal-data-unit plots are not linked")
             labels, legend_order = axis.legend, None
             if axis.legend_handles is not None:
                 indices = {line: index for index, line in enumerate(axis.vectors)}
@@ -393,7 +412,9 @@ def renderer_for_callback(callback, node, palette=None):
             specs[name] = PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
                                tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
                                                        appearance=line.appearance) for line in axis.vectors),
-                               axis.line_width, labels, x_domain=axis.x_bounds, y_domain=axis.y_bounds, legend_order=legend_order,
+                               axis.line_width, labels, log_x=log_x, log_y=log_y,
+                               x_domain=transformed_domain(axis.x_bounds, log_x),
+                               y_domain=transformed_domain(axis.y_bounds, log_y), legend_order=legend_order,
                                annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
                                guides=tuple(axis.guides), paint_order=paint_order(axis),
                                raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
