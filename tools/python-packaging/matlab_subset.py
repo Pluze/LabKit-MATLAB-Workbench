@@ -1462,7 +1462,7 @@ def argument(value):
     if isinstance(value, Cell):
         return type(value)((argument(item) for item in value), shape=value.shape)
     if isinstance(value, StructVector):
-        return StructVector((argument(item) for item in value), fields=value.fields)
+        return StructVector((argument(item) for item in value), fields=value.fields, column=value.column)
     if isinstance(value, (tuple, list, np.ndarray)):
         array = np.asarray(value)
         missing_text = array.dtype.kind == "O" and all(
@@ -2705,6 +2705,9 @@ def flatten(value):
 
 
 def linear_column(value):
+    if isinstance(value, (StructVector, dict)):
+        return StructVector([value] if isinstance(value, dict) else value, column=True,
+                            fields=tuple(value) if isinstance(value, dict) else value.fields)
     if isinstance(value, Cell):
         items = cell_spread(value)
         return Cell(items, shape=(len(items), 1))
@@ -2824,8 +2827,10 @@ def assign_index2(value, row, column, replacement):
                 updated[r + updated.shape[0] * c] = item
         return updated
     if isinstance(row, Real) and isinstance(column, Real) and column == 1:
-        if isinstance(value, StructVector):
-            return assign_index(value, row, replacement)
+        if isinstance(value, StructVector) and (value.column or len(value) <= 1):
+            updated = assign_index(value, row, replacement)
+            updated.column = True
+            return updated
         if isinstance(value, np.ndarray) and value.ndim == 2:
             if value.shape[1] == 1 and is_append(row, len(value)):
                 return assign_index(value, row, replacement)
@@ -4008,7 +4013,8 @@ def fullfile(*parts):
         raise Unsupported("fullfile requires scalar text components")
     if any(Path(part).is_absolute() for part in parts[1:]):
         raise Unsupported("Absolute components after the first fullfile argument are not linked")
-    return Text(str(Path(*parts))) if any(parts) else Text("")
+    convert = Text if any(isinstance(part, Text) for part in parts) else str
+    return convert(str(Path(*parts)) if any(parts) else "")
 
 
 def exists(path, mode):
