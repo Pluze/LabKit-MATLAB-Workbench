@@ -239,6 +239,7 @@ class GraphicsAxis:
     held: bool = False
     line_width: float = 1.25
     vectors: list = field(default_factory=list)
+    paint_order: list = field(default_factory=list)
     x_bounds: tuple | None = None
     y_bounds: tuple | None = None
     legend: tuple = ()
@@ -339,6 +340,59 @@ class GraphicsLine:
         return np.asarray(self.x if name == "XData" else self.y)
 
 
+@dataclass(frozen=True, eq=False)
+class GraphicsPatch:
+    owner: GraphicsAxis
+    x: tuple
+    y: tuple
+    color: tuple
+    alpha: float
+    handle_visible: bool
+
+
+def graphics_patch(axis, x, y, color, *options):
+    axis = graphics_axis(axis)
+    names = options[::2]
+    if (len(options) % 2 or any(not isinstance(name, str) or name not in
+            ("FaceAlpha", "EdgeColor", "HandleVisibility") for name in names)
+            or len(set(names)) != len(names)):
+        raise Unsupported("Unsupported or duplicate patch option")
+    settings = dict(zip(names, options[1::2], strict=True))
+    if settings.get("EdgeColor") != "none":
+        raise Unsupported("Only edge-free patches are linked")
+    visibility = settings.get("HandleVisibility", "on")
+    if not isinstance(visibility, str) or visibility not in ("on", "off"):
+        raise Unsupported("Patch HandleVisibility requires on or off")
+    alpha = settings.get("FaceAlpha", 1.)
+    if not isinstance(alpha, Real) or not np.isfinite(alpha) or not 0 <= alpha <= 1:
+        raise NumericalError("Patch FaceAlpha must be between zero and one")
+    coordinates = [np.asarray(value) for value in (x, y)]
+    if any(item.dtype.kind not in "iuf" or item.ndim not in (1, 2)
+           or (item.ndim == 2 and 1 not in item.shape)
+           or item.size < 3 or not np.all(np.isfinite(item)) for item in coordinates):
+        raise Unsupported("Patch requires finite polygon coordinate vectors")
+    xs, ys = (tuple(item.ravel(order="F").tolist()) for item in coordinates)
+    if len(xs) != len(ys):
+        raise NumericalError("Patch coordinate vectors must have equal length")
+    face = graphics_rgb(color)
+    if face is None:
+        raise Unsupported("Patch requires a solid RGB face color")
+    patch = GraphicsPatch(axis, xs, ys, face, float(alpha), visibility == "on")
+    axis.paint_order.append(patch)
+    return patch
+
+
+def graphics_stack(handles, position):
+    values = handles if isinstance(handles, GraphicsHandles) else [handles]
+    if position not in ("top", "bottom") or not all(
+            isinstance(handle, GraphicsPatch) and is_graphics(handle) for handle in values):
+        raise Unsupported("Only top/bottom stacking of staged patches is linked")
+    for handle in reversed(values) if position == "top" else values:
+        order = handle.owner.paint_order
+        order.remove(handle)
+        order.insert(len(order) if position == "top" else 0, handle)
+
+
 class GraphicsHandles(list):
     pass
 
@@ -398,6 +452,7 @@ def graphics_plot(axis, x, y, *options):
     line = GraphicsLine(x_values, y_values, color, float(width), str(tag), axis,
                         appearance, visibility == "on")
     axis.vectors.append(line)
+    axis.paint_order.append(line)
     return line
 
 
@@ -435,6 +490,8 @@ def is_graphics(handles):
         return np.asarray([is_graphics(handle) for handle in handles], dtype=bool)
     if isinstance(handles, GraphicsLine):
         return handles.owner is not None and handles in handles.owner.vectors
+    if isinstance(handles, GraphicsPatch):
+        return handles in handles.owner.paint_order
     return isinstance(handles, GraphicsAxis)
 
 
@@ -449,19 +506,24 @@ def graphics_find(axis, property_name, expected):
         return GraphicsHandles(line for line in visible if line.tag == expected)
     if property_name == "Type" and expected == "line":
         return GraphicsHandles(visible)
-    raise Unsupported("findobj currently links axes line Type or Tag queries")
+    if property_name == "Type" and expected == "patch":
+        return GraphicsHandles(item for item in reversed(axis.paint_order)
+                               if isinstance(item, GraphicsPatch) and item.handle_visible)
+    raise Unsupported("findobj currently links axes line or patch queries")
 
 
 def graphics_delete(handles):
     if isinstance(handles, GraphicsChildren):
         graphics_clear(handles.axis)
         return
-    if isinstance(handles, GraphicsLine):
+    if isinstance(handles, (GraphicsLine, GraphicsPatch)):
         handles = GraphicsHandles([handles])
     if not isinstance(handles, GraphicsHandles) or not all(is_graphics(line) for line in handles):
         raise Unsupported("delete requires valid staged graphics handles")
-    for line in dict.fromkeys(handles):
-        line.owner.vectors.remove(line)
+    for item in dict.fromkeys(handles):
+        item.owner.paint_order.remove(item)
+        if isinstance(item, GraphicsLine):
+            item.owner.vectors.remove(item)
 
 
 def padded_plot_bounds(values):
@@ -532,6 +594,7 @@ def graphics_mode(axis, name, mode):
 def graphics_clear(axis):
     axis = graphics_axis(axis)
     axis.vectors.clear()
+    axis.paint_order.clear()
     axis.annotations.clear()
     axis.guides.clear()
 
@@ -667,7 +730,7 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
-    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsLine, GraphicsHandles, AxesAnnotation, AnonymousFunction, Choice)):
+    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, Choice)):
         return value
     if isinstance(value, Table):
         return Table((key, argument(item)) for key, item in value.items())
@@ -806,7 +869,7 @@ def string_array(value):
 def clone(value):
     if isinstance(value, GraphicsHandles):
         return GraphicsHandles(value)
-    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsChildren, TextFileId)):
+    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsChildren, TextFileId)):
         return value
     return deepcopy(value)
 

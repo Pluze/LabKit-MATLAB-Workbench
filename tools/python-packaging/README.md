@@ -302,8 +302,13 @@ axis bounds. Explicit and tight bounds are checked against MATLAB.
 Automatic bounds follow the target Qt viewport padding.
 Run `PYTHONPATH=. uv run --locked python coverage/verify_axis_limits.py`
 to verify the getter. The DTA column verifier also checks `getMainCurve`
-selection priority. Full source-only packaging for CIC and VT Resistance
-currently reaches their `patch` rendering calls.
+selection priority. CIC and VT Resistance now produce source-only archives and open their
+workbenches. The shared renderer supports edge-free RGB polygons with alpha
+and staged patch stacking. Run
+`PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python coverage/verify_graphics_patches.py`
+to verify the offscreen result. The synthetic DTA import still rolls back
+when CIC reaches data-coordinate text and VT Resistance assigns the first
+field of an uninitialized scalar struct.
 
 A source-only archive assembled with both `--app-root apps/electrochem/csc`
 and `--app-root apps/electrochem/chrono_overlay` lists both Apps through

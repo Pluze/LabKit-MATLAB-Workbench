@@ -5,7 +5,7 @@ from math import isfinite, log10
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, LineAppearance, graphics_tight_bounds, padded_plot_bounds
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPatch, LineAppearance, graphics_tight_bounds, padded_plot_bounds
 from workbench import Axis, Unsupported
 
 
@@ -65,6 +65,7 @@ class PlotSpec:
     annotations: tuple = ()
     equal_data_units: bool = False
     guides: tuple = ()
+    paint_order: tuple = ()
 
     def bars(self, line):
         for bar in line.bars:
@@ -143,7 +144,18 @@ class PlotView:
             return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
                              area.bottom() - area.height() * (y - bottom) / (top - bottom))
 
-        for index, line in enumerate(self.spec.lines):
+        for item in self.spec.paint_order or range(len(self.spec.lines)):
+            if isinstance(item, GraphicsPatch):
+                if ((self.spec.log_x and min(item.x) <= 0) or (self.spec.log_y and min(item.y) <= 0)):
+                    continue
+                points = [position(log10(x) if self.spec.log_x else x, log10(y) if self.spec.log_y else y)
+                          for x, y in zip(item.x, item.y, strict=True)]
+                painter.setPen(C.Qt.PenStyle.NoPen)
+                painter.setBrush(G.QColor.fromRgbF(*item.color, item.alpha))
+                painter.drawPolygon(G.QPolygonF(points))
+                painter.setBrush(C.Qt.BrushStyle.NoBrush)
+                continue
+            index, line = item, self.spec.lines[item]
             color = line_color(index)
             width = line.width or self.spec.line_width
             appearance = line.appearance
@@ -235,6 +247,11 @@ def fit(spec):
     return (*(spec.x_domain or padded_plot_bounds(xs)), *(spec.y_domain or padded_plot_bounds(ys)))
 
 
+def paint_order(axis):
+    indices = {line: index for index, line in enumerate(axis.vectors)}
+    return tuple(item if isinstance(item, GraphicsPatch) else indices[item] for item in axis.paint_order)
+
+
 def prepare_axes(axes, specs, revision):
     views = [(axis, PlotView.prepare(axis.plot_view, specs[key], revision))
              for key, axis in axes.items()]
@@ -293,7 +310,7 @@ def renderer_for_callback(callback, node, palette=None):
                                                        appearance=line.appearance) for line in axis.vectors),
                                axis.line_width, axis.legend, x_domain=axis.x_bounds, y_domain=axis.y_bounds,
                                annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
-                               guides=tuple(axis.guides))
+                               guides=tuple(axis.guides), paint_order=paint_order(axis))
                  for name, axis in staging.items()}
         return prepare_axes(axes, specs, revision)
     return prepare
