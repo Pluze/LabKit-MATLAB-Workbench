@@ -5,7 +5,7 @@ from math import isfinite, log10
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, graphics_tight_bounds
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, LineAppearance, graphics_tight_bounds
 from workbench import Axis, Unsupported
 
 
@@ -26,13 +26,14 @@ class Line:
     bars: tuple = ()
     color: tuple | None = None
     width: float | None = None
+    appearance: LineAppearance = LineAppearance()
 
     @classmethod
-    def from_vectors(cls, x, y, *, color=None, width=None):
+    def from_vectors(cls, x, y, *, color=None, width=None, appearance=LineAppearance()):
         x, y = coordinates(x), coordinates(y)
         if len(x) != len(y):
             raise Unsupported("Plot coordinates must be paired")
-        return cls(x, y, color=color, width=width)
+        return cls(x, y, color=color, width=width, appearance=appearance)
 
     def segments(self):
         points = []
@@ -134,26 +135,46 @@ class PlotView:
                 return G.QColor.fromRgbF(*self.spec.lines[index].color)
             return G.QColor(colors[index % len(colors)])
 
-        for index, line in enumerate(self.spec.lines):
-            painter.setPen(G.QPen(line_color(index), line.width or self.spec.line_width))
-            def position(x, y):
-                return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
-                                 area.bottom() - area.height() * (y - bottom) / (top - bottom))
+        styles = {"-": C.Qt.PenStyle.SolidLine, "--": C.Qt.PenStyle.DashLine,
+                  ":": C.Qt.PenStyle.DotLine, "-.": C.Qt.PenStyle.DashDotLine,
+                  "none": C.Qt.PenStyle.NoPen}
 
+        def position(x, y):
+            return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
+                             area.bottom() - area.height() * (y - bottom) / (top - bottom))
+
+        for index, line in enumerate(self.spec.lines):
+            color = line_color(index)
+            width = line.width or self.spec.line_width
+            appearance = line.appearance
+            pen = G.QPen(color, width, styles[appearance.style])
             for first, last in self.spec.bars(line):
+                painter.setPen(pen)
                 painter.drawLine(position(*first), position(*last))
             for segment in self.spec.segments(line):
                 points = [position(x, y) for x, y in segment]
+                painter.setPen(pen)
                 if len(points) == 1:
                     painter.drawPoint(points[0])
                 else:
                     painter.drawPolyline(G.QPolygonF(points))
-                if self.spec.marker_size:
+                if appearance.marker:
+                    edge = G.QColor.fromRgbF(*appearance.marker_edge) if appearance.marker_edge else color
+                    painter.setPen(G.QPen(edge, width))
+                    painter.setBrush(G.QBrush(G.QColor.fromRgbF(*appearance.marker_face))
+                                     if appearance.marker_face else C.Qt.BrushStyle.NoBrush)
+                    radius = appearance.marker_size / 2
+                    for point in points:
+                        if appearance.marker == "s":
+                            painter.drawRect(C.QRectF(point.x() - radius, point.y() - radius,
+                                                       2 * radius, 2 * radius))
+                        else:
+                            painter.drawEllipse(point, radius, radius)
+                    painter.setBrush(C.Qt.BrushStyle.NoBrush)
+                elif self.spec.marker_size:
                     radius = self.spec.marker_size / 2
                     for point in points:
                         painter.drawEllipse(point, radius, radius)
-        styles = {"-": C.Qt.PenStyle.SolidLine, "--": C.Qt.PenStyle.DashLine,
-                  ":": C.Qt.PenStyle.DotLine, "-.": C.Qt.PenStyle.DashDotLine}
         for guide in self.spec.guides:
             vertical = guide.dimension == "x"
             logarithmic = self.spec.log_x if vertical else self.spec.log_y
@@ -273,7 +294,8 @@ def renderer_for_callback(callback, node, palette=None):
             if axis.tight:
                 axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
         specs = {name: PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
-                               tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width) for line in axis.vectors),
+                               tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
+                                                       appearance=line.appearance) for line in axis.vectors),
                                axis.line_width, axis.legend, x_domain=axis.x_bounds, y_domain=axis.y_bounds,
                                annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
                                guides=tuple(axis.guides))

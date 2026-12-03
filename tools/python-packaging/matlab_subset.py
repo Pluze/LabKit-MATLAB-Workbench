@@ -313,6 +313,15 @@ def graphics_guide(axis, dimension, value, *arguments):
                                 tuple(color.tolist()), float(width), horizontal, vertical))
 
 
+@dataclass(frozen=True)
+class LineAppearance:
+    style: str = "-"
+    marker: str = ""
+    marker_size: float = 6
+    marker_face: tuple | None = None
+    marker_edge: tuple | None = None
+
+
 @dataclass(frozen=True, eq=False)
 class GraphicsLine:
     x: list
@@ -321,6 +330,8 @@ class GraphicsLine:
     width: float = 1.25
     tag: str = ""
     owner: GraphicsAxis | None = None
+    appearance: LineAppearance = LineAppearance()
+    handle_visible: bool = True
 
     def __getitem__(self, name):
         if name not in ("XData", "YData"):
@@ -345,23 +356,34 @@ def graphics_axis(axis):
 
 def graphics_plot(axis, x, y, *options):
     axis = graphics_axis(axis)
+    style, marker, color = "-", "", None
+    if len(options) % 2:
+        specification, *options = options
+        match = re.fullmatch(r"(k)?(--|-\.|:|-)?([os])?", specification) if isinstance(specification, str) else None
+        if match is None or not any(match.groups()):
+            raise Unsupported("Unsupported plot LineSpec")
+        color = (0., 0., 0.) if match[1] else None
+        marker = match[3] or ""
+        style = match[2] or ("none" if marker else "-")
     names = options[::2]
-    if (len(options) % 2 or any(name not in ("LineWidth", "Color", "Tag") for name in names)
-            or len(set(names)) != len(names)):
-        raise Unsupported("Only plot LineWidth, RGB Color, and Tag options are linked")
+    valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility"}
+    if any(not isinstance(name, str) or name not in valid for name in names) or len(set(names)) != len(names):
+        raise Unsupported("Unsupported or duplicate plot option")
     settings = dict(zip(names, options[1::2], strict=True))
     width = settings.get("LineWidth", 1.25)
     tag = settings.get("Tag", "")
     if not isinstance(tag, str):
         raise NumericalError("Expected scalar line tag text")
-    color = settings.get("Color")
-    if color is not None:
-        color = np.asarray(color)
-        if color.shape != (3,) or color.dtype.kind not in "iuf" or not np.all((color >= 0) & (color <= 1)):
-            raise NumericalError("Expected one normalized RGB color")
-        color = tuple(color.tolist())
-    if not isinstance(width, Real) or not np.isfinite(width) or width <= 0:
-        raise NumericalError("LineWidth must be a finite positive number")
+    color = graphics_rgb(settings.get("Color", color))
+    marker_size = settings.get("MarkerSize", 6)
+    if any(not isinstance(value, Real) or not np.isfinite(value) or value <= 0
+           for value in (width, marker_size)):
+        raise NumericalError("LineWidth and MarkerSize must be finite positive numbers")
+    face = graphics_rgb(settings.get("MarkerFaceColor"))
+    edge = graphics_rgb(settings.get("MarkerEdgeColor"))
+    visibility = settings.get("HandleVisibility", "on")
+    if not isinstance(visibility, str) or visibility not in ("on", "off"):
+        raise Unsupported("Plot HandleVisibility requires on or off")
     values = [np.asarray(item) for item in (x, y)]
     if any(item.dtype.kind not in "iuf" or item.ndim > 2
            or (item.ndim == 2 and item.size and 1 not in item.shape) for item in values):
@@ -372,9 +394,22 @@ def graphics_plot(axis, x, y, *options):
         graphics_clear(axis)
     axis.line_width = float(width)
     x_values, y_values = (item.flatten(order="F").tolist() for item in values)
-    line = GraphicsLine(x_values, y_values, color, float(width), str(tag), axis)
+    appearance = LineAppearance(style, marker, float(marker_size), face, edge)
+    line = GraphicsLine(x_values, y_values, color, float(width), str(tag), axis,
+                        appearance, visibility == "on")
     axis.vectors.append(line)
     return line
+
+
+def graphics_rgb(value):
+    if value is None:
+        return None
+    if isinstance(value, str) and value == "k":
+        return (0., 0., 0.)
+    color = np.asarray(value)
+    if color.shape != (3,) or color.dtype.kind not in "iuf" or not np.all((color >= 0) & (color <= 1)):
+        raise NumericalError("Expected one normalized RGB color")
+    return tuple(color.tolist())
 
 
 GRAPHICS_PALETTE = ContextVar("graphics_palette", default=None)
@@ -409,10 +444,11 @@ def graphics_children(axis):
 
 def graphics_find(axis, property_name, expected):
     axis = graphics_axis(axis)
+    visible = (line for line in reversed(axis.vectors) if line.handle_visible)
     if property_name == "Tag" and isinstance(expected, str):
-        return GraphicsHandles(line for line in reversed(axis.vectors) if line.tag == expected)
+        return GraphicsHandles(line for line in visible if line.tag == expected)
     if property_name == "Type" and expected == "line":
-        return GraphicsHandles(reversed(axis.vectors))
+        return GraphicsHandles(visible)
     raise Unsupported("findobj currently links axes line Type or Tag queries")
 
 

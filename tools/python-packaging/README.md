@@ -294,8 +294,11 @@ normalization as the DTA loader. Run
 `PYTHONPATH=. uv run --locked python coverage/verify_dta_pulses.py REFERENCE_JSON`
 against the R2025a synthetic pulse reference. The comparison includes
 metadata modes, measured-current fallback, unavailable steps and NaNs.
-Full packaging currently reaches the CIC `ylim` query and the
-VT Resistance marker `plot` signature.
+The shared plot adapter supports the marker-only, dashed and black solid
+line forms used by the resistance and charge annotations. Run
+`PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python coverage/verify_plot_markers.py`
+from the tool directory. Full packaging currently reaches the `ylim` query
+for both CIC and VT Resistance.
 
 A source-only archive assembled with both `--app-root apps/electrochem/csc`
 and `--app-root apps/electrochem/chrono_overlay` lists both Apps through

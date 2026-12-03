@@ -518,6 +518,8 @@ class Emitter:
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility")
         plot_helpers = {
+            "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
+                                             "MarkerEdgeColor", "MarkerSize", "HandleVisibility")),
             "xline": ("graphics_guide", 2, 0, guide_options),
             "yline": ("graphics_guide", 2, 0, guide_options),
             "axis": ("graphics_axis_mode", 2, 0, ()),
@@ -549,10 +551,10 @@ class Emitter:
                     "ylabel": ("graphics_text", "y_label"), "grid": ("graphics_mode", "grid"),
                     "hold": ("graphics_mode", "held"), "xlim": ("graphics_limits", "x_bounds"),
                     "ylim": ("graphics_limits", "y_bounds")}
-        if ((name in graphics or name in ("plot", "cla", "delete", "legend"))
+        if ((name in graphics or name in ("cla", "delete", "legend"))
                 and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
-            if (outputs > (1 if name == "plot" else 0)
+            if (outputs > 0
                     or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
                 fail(node, "semantic", f"Unsupported graphics call signature: {name}")
             args = [self.expression(arg) for arg in node.l_args]
@@ -561,8 +563,6 @@ class Emitter:
             if name in graphics and (len(args) == 2 or plain_label):
                 function, attribute = graphics[name]
                 return f"_m_runtime.{function}({args[0]}, {attribute!r}, {args[1]})"
-            if name == "plot" and len(args) in (3, 5, 7, 9):
-                return f"_m_runtime.graphics_plot({', '.join(args)})"
             if name == "cla" and len(args) == 1:
                 return f"_m_runtime.graphics_clear({args[0]})"
             if name == "delete" and len(args) == 1:
