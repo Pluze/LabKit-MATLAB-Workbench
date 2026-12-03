@@ -21,6 +21,7 @@ BUILTINS = {
     **SCIPY_BUILTINS,
     "warning": "_m_runtime.warning_state",
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
+    "hot": "_m_runtime.hot",
     "log1p": "_m_np.log1p",
     "tempname": "_m_runtime.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
@@ -109,7 +110,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"log1p", "sign", "readlines", "det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"hot", "log1p", "sign", "readlines", "det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",

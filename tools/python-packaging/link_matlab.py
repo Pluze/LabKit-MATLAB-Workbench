@@ -68,6 +68,8 @@ ANCHOR_RUNTIME_ENTRIES = {
     "runtime.insertAnchor": "labkit.app.internal.interaction.addOrInsertAnchor",
 }
 SDK_SOURCE_SYMBOLS = frozenset({
+    "labkit.image.isSupportedPath",
+    "labkit.image.supportedExtensions",
     "labkit.rhs.findFiles",
     "labkit.thermal.inspectFile",
     "labkit.thermal.isSupportedPath",

@@ -1388,6 +1388,18 @@ def gray(count):
     return np.repeat(np.linspace(0, 1, int(count))[:, None], 3, axis=1)
 
 
+def hot(count):
+    if not isinstance(count, Real) or not np.isfinite(count) or count < 0 or int(count) != count:
+        raise NumericalError("Colormap size must be a nonnegative integer.")
+    count = int(count)
+    # Red and green ramp over the first two segments; blue fills the remainder.
+    segment = 3 * count // 8
+    steps = np.arange(1, count + 1)[:, None]
+    offsets = np.array([0, segment, 2 * segment])
+    widths = np.maximum([segment, segment, count - 2 * segment], 1)
+    return np.clip((steps - offsets) / widths, 0, 1)
+
+
 def jet(count):
     if not isinstance(count, Real) or not np.isfinite(count) or count < 0 or int(count) != count:
         raise NumericalError("Colormap size must be a nonnegative integer.")

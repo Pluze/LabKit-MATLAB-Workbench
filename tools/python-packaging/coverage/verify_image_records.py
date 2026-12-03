@@ -52,10 +52,20 @@ channels = squeeze(reshape([4 3 4],1,1,3));
 [~,locations] = unique(channels,"stable");
 end
 """, encoding="utf-8")
-    code, _ = link(["readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
+    (folder / "imagePathProbe.m").write_text(
+        """function [accepted, rejected, palette] = imagePathProbe()
+accepted = labkit.image.isSupportedPath("missing.TIFF");
+rejected = labkit.image.isSupportedPath("image.PNG.txt");
+palette = hot(4);
+end
+""", encoding="utf-8")
+    code, _ = link(["imagePathProbe", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
                    [folder, root / "apps/image_measurement/image_match"])
     scope = {}
     exec(code, scope)
+    accepted, rejected, palette = scope["ENTRIES"]["imagePathProbe"]()
+    assert accepted and not rejected
+    np.testing.assert_array_equal(palette, [[1, 0, 0], [1, 1, 0], [1, 1, .5], [1, 1, 1]])
     probe = scope["ENTRIES"]["readProbe"]
     paths = np.array([[str(folder / "alpha.png")], [str(folder / "gray.png")]])
     records, stages = probe(paths, False, True)
