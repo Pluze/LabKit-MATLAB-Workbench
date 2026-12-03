@@ -15,6 +15,14 @@ LAYOUT_CONSTRUCTORS = {
 }
 
 
+class DeclarationString(str):
+    """MATLAB string scalar, distinct from a character literal in expressions."""
+
+
+class DeclarationCell(list):
+    """Distinguish cell literals from ordinary declaration arrays."""
+
+
 def evaluate_declaration(source_root):
     root = Path(source_root).resolve()
     entries = sorted(root.glob("labkit_*_app.m"))
@@ -72,7 +80,9 @@ class DeclarationEvaluator:
     def expression(self, source, scope, node):
         if isinstance(node, (a.String_Literal, a.Char_Array_Literal)):
             value = node.t_string.value
-            return value.replace('""', '"') if isinstance(node, a.String_Literal) else value.replace("''", "'")
+            if isinstance(node, a.String_Literal):
+                return DeclarationString(value.replace('""', '"'))
+            return value.replace("''", "'")
         if isinstance(node, a.Number_Literal):
             token = str(node)
             return int(token) if token.isdecimal() else float(token)
@@ -88,14 +98,29 @@ class DeclarationEvaluator:
             if type(value) not in (int, float):
                 fail(node, "declaration", "expected a signed numeric scalar")
             return -value if node.t_op.value == "-" else value
+        if isinstance(node, a.Selection):
+            record = self.expression(source, scope, node.n_prefix)
+            key = str(node.n_field)
+            if not isinstance(record, dict) or key not in record:
+                fail(node, "declaration", f"unresolved field {key}")
+            return record[key]
+        if isinstance(node, a.Binary_Operation) and node.t_op.value == "+":
+            left = self.expression(source, scope, node.n_lhs)
+            right = self.expression(source, scope, node.n_rhs)
+            if isinstance(left, str) and isinstance(right, str) and (
+                    isinstance(left, DeclarationString) or isinstance(right, DeclarationString)):
+                return DeclarationString(left + right)
+            fail(node, "declaration", "expected scalar string concatenation")
         if isinstance(node, (a.Cell_Expression, a.Matrix_Expression)):
             rows = [[self.expression(source, scope, item) for item in row.l_items]
                     for row in node.n_content.l_items]
             if len(rows) <= 1:
-                return rows[0] if rows else []
-            if all(len(row) == 1 for row in rows):
-                return [row[0] for row in rows]
-            return rows
+                values = rows[0] if rows else []
+            elif all(len(row) == 1 for row in rows):
+                values = [row[0] for row in rows]
+            else:
+                values = rows
+            return DeclarationCell(values) if isinstance(node, a.Cell_Expression) else values
         if isinstance(node, a.Function_Pointer):
             symbol = str(node.n_name)
             local = "." not in symbol and symbol in self.functions(source)
@@ -128,6 +153,12 @@ class DeclarationEvaluator:
             target = source if local else resolve_source(symbol, (self.root,))
             if target is not None and not options:
                 return self.function(target, symbol.rsplit(".", 1)[-1], args)
+            if symbol == "struct" and not options and len(args) % 2 == 0:
+                fields, values = args[::2], args[1::2]
+                if not all(isinstance(key, str) for key in fields) or any(
+                        isinstance(value, DeclarationCell) for value in values):
+                    fail(node, "declaration", "struct requires text keys and non-cell scalar-record fields")
+                return dict(zip(fields, values, strict=True))
             fail(node, "declaration", f"unsupported declaration call {symbol}")
         fail(node, "declaration", f"unsupported expression {type(node).__name__}")
 

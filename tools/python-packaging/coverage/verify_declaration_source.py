@@ -1,4 +1,5 @@
-"""Compare source-only Chrono declaration values with MATLAB PlatformPlan."""
+"""Compare a source-only declaration with MATLAB PlatformPlan."""
+import argparse
 import json
 from pathlib import Path
 import shutil
@@ -8,10 +9,18 @@ from tempfile import TemporaryDirectory
 from declaration_plan import source_plan
 from declaration_source import evaluate_declaration
 
-source, reference_path = map(Path, sys.argv[1:])
-reference = json.loads(reference_path.read_text())
-actual = evaluate_declaration(source)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("source", type=Path)
+parser.add_argument("reference", type=Path)
+parser.add_argument("--plan-only", action="store_true", help="Skip the Chrono-specific source checks")
+args = parser.parse_args()
+source = args.source
+reference = json.loads(args.reference.read_text())
 assert source_plan(source, reference["commit"]) == reference
+if args.plan_only:
+    print(f"PASS complete source-only plan for {reference['definition']['AppId']}")
+    sys.exit(0)
+actual = evaluate_declaration(source)
 meta = reference["definition"]
 for key in ("AppId", "AppVersion", "Entrypoint", "Title", "DisplayName", "Family", "Updated",
             "CreateState", "RefreshState", "PresentWorkbench"):

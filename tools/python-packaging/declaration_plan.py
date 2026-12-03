@@ -24,10 +24,11 @@ DEFAULTS = {
                  "RemoveLabel": "Remove", "ClearLabel": "Clear",
                  "ChooseTooltip": "", "EmptyText": "No files selected", "AllowDuplicatePaths": False, "PathFilter": [],
                  "PathFilterDescription": "supported", "Bind": "", "SelectionBind": "", "SourceRole": "",
-                 "SourceIdPrefix": ""},
+                 "SourceIdPrefix": "", "OnSelectionChanged": None},
     "plotArea": {"Title": "", "Layout": "single", "AxisIds": ["main"], "AxisTitles": [], "XLabels": [],
                  "YLabels": [], "ColumnWidths": [], "ScrollZoomAxes": [], "ViewModes": [], "Interactions": []},
     "button": {"BusyMessage": "", "Enabled": True, "Tooltip": ""},
+    "dataTable": {"Title": "", "Columns": [], "RowNames": [], "ColumnEditable": False},
     "statusPanel": {"Title": "Status", "Text": [], "Lines": 5, "Presentation": "text"},
 }
 CAPABILITIES = {
@@ -37,13 +38,14 @@ CAPABILITIES = {
     "plotArea": ["renderPlot", "value", "text"],
     "button": ["enabled", "text"],
     "statusPanel": ["text"],
+    "dataTable": ["tableData", "tableCellSelection", "enabled"],
 }
 POSITIONAL = {
     "workbench": ("children",), "workspace": ("child",),
     "tab": ("id", "title", "children"), "section": ("id", "title", "children"),
     "group": ("id", "children"), "field": ("id",), "slider": ("id",),
     "fileList": ("id",), "plotArea": ("id", "renderer"),
-    "button": ("id", "label", "callback"), "statusPanel": ("id",),
+    "button": ("id", "label", "callback"), "statusPanel": ("id",), "dataTable": ("id",),
 }
 
 
@@ -86,6 +88,12 @@ def layout_nodes(layout):
                 config[key] = default
     children = list(values.get("children", []))
     axes, signals = [], []
+    if kind == "fileList":
+        handler = config.pop("OnSelectionChanged")
+        if handler:
+            signals.append({"Id": f"{node_id}__listSelectionChanged", "Signal": "listSelectionChanged",
+                            "PayloadClass": "labkit.app.event.ListSelection", "AcceptsPayload": True,
+                            "Callback": handler})
     if kind == "workbench":
         usage = config.pop("Usage")
         title = config.pop("UsageTitle")

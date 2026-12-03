@@ -17,7 +17,7 @@ uv run --project tools/python-packaging --locked python tools/python-packaging/p
 ```
 
 The source-only path supports the declaration and node subset covered by
-Chrono Overlay. It evaluates App-owned source and normalizes the supported
+Chrono Overlay and CSC. Use `--app-root apps/electrochem/csc` for CSC. It evaluates App-owned source and normalizes the supported
 SDK constructors, then uses the same linker and packager as the
 MATLAB-reference path. Unsupported constructors or options report an error.
 The R2025a reference below remains available for differential verification.
@@ -217,7 +217,8 @@ packaging command applies the supported SDK defaults and normalizes the graph.
 The focused comparison uses the previously exported MATLAB PlatformPlan as
 an oracle. To repeat it, run
 `PYTHONPATH=. uv run --locked python coverage/verify_declaration_source.py APP_SOURCE_ROOT MATLAB_REFERENCE_JSON`
-against Chrono Overlay. It checks the entire normalized plan and independently verifies metadata,
+against Chrono Overlay. Add `--plan-only` to compare the complete CSC plan.
+The Chrono check also independently verifies metadata,
 selected explicit layout options, and callback references. It
 also re-evaluates a temporary App copy after a source edit. No MATLAB
 process is used during this check.
@@ -246,8 +247,8 @@ comparison. Run `PYTHONPATH=. uv run --locked python coverage/verify_extrema.py`
 to check default dimensions, NaN options, and empty results.
 
 The graphics adapter now accepts real scalar and logical inputs to `grid`
-and `hold`, as well as on/off text. With the R2025a reference plan, the
-extracted CSC archive imports the synthetic `cvct normal.DTA` fixture,
+and `hold`, as well as on/off text. The source-only
+CSC archive imports the synthetic `cvct normal.DTA` fixture,
 populates four result rows and two plots, and writes both results and CV data
 CSVs. The shared runtime links row/column cell slice assignment and scalar
 numeric repetition. Generate `csc-reference-results.csv` and
@@ -265,5 +266,8 @@ The runtime shares struct vector indexing with scalar structs. Run
 check scalar and logical selection, retained empty fields, and bounds.
 Run `PYTHONPATH=. uv run --locked python coverage/verify_cell_index.py`
 to check cell parenthesis selection and MATLAB result orientation.
-Python-only declaration evaluation also reaches an unsupported `struct` call in
-`analysisChoices`. CSC workflow parity remains open.
+The source-only declaration evaluator resolves scalar struct fields and string
+concatenation. The plan normalizer handles read-only data tables and typed
+file selection callbacks. CSC's complete normalized plan matched its MATLAB
+R2025a reference exactly. The independently built source-only ZIP passed the
+same synthetic import and dual-export differential.
