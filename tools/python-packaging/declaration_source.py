@@ -99,7 +99,7 @@ class DeclarationEvaluator:
             self.files[source] = parse_functions(source)
         return self.files[source]
 
-    def function(self, source, name, arguments=()):
+    def function(self, source, name, arguments=(), *, requested=1):
         function = self.functions(source).get(name)
         if function is None:
             raise TranslationError(f"{source}: missing declaration helper {name}")
@@ -110,8 +110,10 @@ class DeclarationEvaluator:
         outputs = function.n_sig.l_outputs
         if function.l_nested:
             fail(function, "declaration", "nested function closures in declaration helpers are unsupported")
-        if (not variadic and len(arguments) > len(params)) or len(outputs) != 1:
-            fail(function, "declaration", "expected one output and positional inputs")
+        if not 1 <= requested <= len(outputs):
+            fail(function, "declaration", f"requested {requested} outputs but {name} declares {len(outputs)}")
+        if not variadic and len(arguments) > len(params):
+            fail(function, "declaration", "too many positional inputs")
         defaults = self.positional_defaults(function, params)
         if not function.l_validation and (len(arguments) < len(params) or
                                           not variadic and len(arguments) != len(params)):
@@ -121,7 +123,7 @@ class DeclarationEvaluator:
             fail(function, "declaration", "recursive declaration helper")
         self.active.add(key)
         try:
-            scope = dict(zip(map(str, params), arguments))
+            scope = {"nargout": requested, **dict(zip(map(str, params), arguments))}
             if variadic:
                 scope["varargin"] = DeclarationCell(arguments[len(params):])
             for param in params[len(arguments):]:
@@ -131,9 +133,12 @@ class DeclarationEvaluator:
                     fail(param, "declaration", f"missing required input {parameter}")
                 scope[parameter] = self.expression(source, scope, default)
             self.statements(source, scope, function.n_body)
-            if str(outputs[0]) not in scope:
-                fail(function, "declaration", "unassigned output")
-            return scope[str(outputs[0])]
+            result = []
+            for output in map(str, outputs[:requested]):
+                if output not in scope:
+                    fail(function, "declaration", f"unassigned output {output}")
+                result.append(scope[output])
+            return result[0] if requested == 1 else tuple(result)
         finally:
             self.active.remove(key)
 
@@ -164,6 +169,17 @@ class DeclarationEvaluator:
                         continue
                     if isinstance(receiver, DeclarationParser) and name == "FunctionName" and isinstance(value, str):
                         continue
+            elif isinstance(node, a.Compound_Assignment_Statement):
+                targets = [str(target) for target in node.l_lhs]
+                if not isinstance(node.n_rhs, a.Reference) or not all(
+                        name == "~" or name.isidentifier() for name in targets):
+                    fail(node, "declaration", "multiple outputs require a static call and local destinations")
+                result = self.expression(source, scope, node.n_rhs, requested=len(targets))
+                values = (result,) if len(targets) == 1 else result
+                for name, value in zip(targets, values, strict=True):
+                    if name != "~":
+                        scope[name] = value
+                continue
             elif isinstance(node, a.If_Statement):
                 for action in node.l_actions:
                     if action.kind() == "else" or self.condition(source, scope, action.n_expr):
@@ -296,7 +312,7 @@ class DeclarationEvaluator:
         return {"kind": "nestedFactory", "symbol": symbol, "file": source.relative_to(self.root).as_posix(),
                 "nestedSymbol": nested, "arguments": args}
 
-    def expression(self, source, scope, node):
+    def expression(self, source, scope, node, *, requested=1):
         if isinstance(node, (a.String_Literal, a.Char_Array_Literal)):
             value = node.t_string.value
             if isinstance(node, a.String_Literal):
@@ -338,6 +354,16 @@ class DeclarationEvaluator:
             if not isinstance(record, dict) or not isinstance(key, str) or key not in record:
                 fail(node, "declaration", f"unresolved field {key}")
             return record[key]
+        if isinstance(node, a.Binary_Operation) and node.t_op.value in ("==", "~="):
+            left = self.expression(source, scope, node.n_lhs)
+            right = self.expression(source, scope, node.n_rhs)
+            scalar_text = (isinstance(left, str) and isinstance(right, str)
+                           and (isinstance(left, DeclarationString) or isinstance(right, DeclarationString)
+                                or len(left) == len(right) == 1))
+            scalar_real = type(left) in (int, float, bool) and type(right) in (int, float, bool)
+            if not (scalar_text or scalar_real):
+                fail(node, "declaration", "equality requires comparable scalar values")
+            return (left == right) == (node.t_op.value == "==")
         if isinstance(node, a.Binary_Operation) and node.t_op.value == ".^":
             left = self.expression(source, scope, node.n_lhs)
             right = self.expression(source, scope, node.n_rhs)
@@ -438,14 +464,22 @@ class DeclarationEvaluator:
                     args.extend(self.arguments(source, scope, (arg,)))
                 else:
                     args.append(self.expression(source, scope, arg))
+            local_field = (isinstance(node.n_ident, (a.Selection, a.Dynamic_Selection))
+                           and isinstance(node.n_ident.n_prefix, a.Identifier)
+                           and str(node.n_ident.n_prefix) in scope)
+            if requested > 1:
+                if options or not all(part.isidentifier() for part in symbol.split(".")) or symbol in scope or local_field:
+                    fail(node, "declaration", "multiple outputs require a static positional declaration helper")
+                local = "." not in symbol and symbol in self.functions(source)
+                target = source if local else resolve_source(symbol, (self.root,))
+                if target is None:
+                    fail(node, "declaration", f"unresolved multi-output declaration helper {symbol}")
+                return self.function(target, symbol.rsplit(".", 1)[-1], args, requested=requested)
             if (isinstance(node.n_ident, a.Selection) and str(node.n_ident.n_field) in ("page", "initialPage")
                     and (isinstance(node.n_ident.n_prefix, a.Reference)
                          or isinstance(node.n_ident.n_prefix, a.Identifier)
                          and str(node.n_ident.n_prefix) in scope)):
                 return self.workspace_method(source, scope, node, args, options)
-            local_field = (isinstance(node.n_ident, (a.Selection, a.Dynamic_Selection))
-                           and isinstance(node.n_ident.n_prefix, a.Identifier)
-                           and str(node.n_ident.n_prefix) in scope)
             if symbol in scope or local_field:
                 helper = self.expression(source, scope, node.n_ident)
                 if isinstance(helper, DeclarationLambda) and not options and len(args) == len(helper.parameters):
