@@ -146,7 +146,7 @@ for declaration_path, source_root in [*args.declared, *((None, folder) for folde
                       for path in sorted(source_files) if not path.is_relative_to(source_root)}
     if facade_sources:
         manifest["apps"][app]["sdkSourceSha256"] = facade_sources
-    needs_scipy |= any(call in code for call in ("_m_runtime.load_mat(", "_m_runtime.save_mat(",
+    needs_scipy |= any(call in code for call in ("_m_runtime.load_mat(", "_m_runtime.save_mat(", "_m_runtime.mat_inventory(",
                                                 "_m_runtime.scattered_nearest(", "_m_sdk.read_biosignal_recording("))
     compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
     compiled_entries[f"{module}.py"] = code.encode()

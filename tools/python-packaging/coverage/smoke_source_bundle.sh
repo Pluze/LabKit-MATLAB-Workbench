@@ -14,6 +14,8 @@ if [ "$#" -eq 0 ]; then
         QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
             uv run --project "$tool" --locked python "$coverage/verify_$check.py"
     done
+    PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
+        uv run --project "$tool" --locked python "$coverage/verify_mat_read.py" "$stage/mat-read"
     echo "Verifying EMG numeric CSV, MAT and synthetic ACQ workflows"
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
         --app-root "$root/apps/wearable/emg_review" --output-dir "$stage/build"

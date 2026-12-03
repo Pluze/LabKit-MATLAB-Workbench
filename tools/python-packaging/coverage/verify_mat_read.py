@@ -40,4 +40,25 @@ for name, phrase in (("missing.mat", "must contain data_dic_save.strains"),
         assert phrase in error.message, error
     else:
         raise AssertionError(f"Invalid input succeeded: {name}")
-print("PASS compiled MAT strain reader, shape, logical mask and missing fields")
+source = fixtures / "inventoryProbe.m"
+source.write_text("""function names = inventoryProbe(path)
+names = string(who('-file', path));
+end
+""", encoding="utf-8")
+code, _ = link(["inventoryProbe"], [fixtures],
+               declared_sources={"inventoryProbe": (source, "inventoryProbe")})
+scope = {}
+exec(code, scope)
+inventory = scope["ENTRIES"]["inventoryProbe"]
+np.testing.assert_array_equal(inventory(str(fixtures / "strain")),
+                              [["data_dic_save"], ["unselected"]])
+for file in ("absent.mat", "broken.mat"):
+    if file == "broken.mat":
+        (fixtures / file).write_bytes(b"not a MAT file")
+    try:
+        inventory(str(fixtures / file))
+    except NumericalError as error:
+        assert "Unable to read" in error.message, error
+    else:
+        raise AssertionError(f"Invalid MAT inventory succeeded: {file}")
+print("PASS compiled MAT strain reader, inventory, shape, logical mask and missing fields")

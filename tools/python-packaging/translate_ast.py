@@ -25,6 +25,7 @@ BUILTINS = {
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fwrite": "_m_runtime.write_text_characters", "fprintf": "_m_runtime.write_formatted",
     "isfile": "_m_runtime.is_file", "imread": "_m_runtime.read_image",
+    "who": "_m_runtime.mat_inventory",
     "load": "_m_runtime.load_mat", "save": "_m_runtime.save_mat",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
     "strrep": "_m_runtime.replace_text", "replace": "_m_runtime.replace_string",
@@ -39,6 +40,7 @@ BUILTINS = {
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
     "string.empty": "_m_runtime.empty_strings",
+    "ischar": "_m_runtime.is_char", "isrow": "_m_runtime.is_row",
     "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
@@ -67,9 +69,10 @@ BUILTINS = {
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows",
     "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
     "fft": "_m_runtime.fft_values",
+    "acosd": "_m_runtime.acosd",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
     "ismember": "_m_runtime.is_member",
-    "find": "_m_runtime.find", "log10": "_m_np.log10", "floor": "_m_np.floor",
+    "find": "_m_runtime.find", "log10": "_m_np.log10", "floor": "_m_np.floor", "fix": "_m_np.trunc",
     "contains": "_m_runtime.contains_text", "regexp": "_m_runtime.regex_match",
     "lower": "_m_runtime.lower_text", "upper": "_m_runtime.upper_text", "regexprep": "_m_runtime.regex_replace",
     "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
@@ -82,7 +85,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"acosd", "fix", "ischar", "isrow", "flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -791,6 +794,12 @@ class Emitter:
                     fail(arg, "semantic", "save requires a statically bound MATLAB variable")
                 pairs.append(f"{name!r}: {local}")
             return f"_m_runtime.save_mat({self.expression(node.l_args[0])}, {{{', '.join(pairs)}}})"
+        if target == "_m_runtime.mat_inventory":
+            args = node.l_args
+            if (outputs != 1 or len(args) != 2 or
+                    not isinstance(args[0], (a.Char_Array_Literal, a.String_Literal))
+                    or args[0].t_string.value != "-file"):
+                fail(node, "semantic", "who currently requires one output and literal -file mode")
         if target == "_m_runtime.load_mat" and (outputs != 1 or len(node.l_args) < 2):
             fail(node, "semantic", "load currently requires a returned struct and named variables")
         if name in ONE_INPUT and len(node.l_args) != 1:

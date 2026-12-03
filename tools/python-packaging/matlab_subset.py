@@ -2894,6 +2894,13 @@ def cosd(values):
     return np.where(np.remainder(angle, 180) == 90, 0.0, result)
 
 
+def acosd(values):
+    data = np.asarray(values)
+    if data.dtype.kind not in "iuf" or np.any(np.abs(data.astype(float)) > 1):
+        raise Unsupported("acosd currently requires inputs with real outputs")
+    return np.rad2deg(np.arccos(data))
+
+
 def atan2d(y, x):
     return np.rad2deg(np.arctan2(y, x))
 
@@ -2923,6 +2930,15 @@ def hex2dec(value):
     if not isinstance(value, str):
         raise Unsupported("Expected one hexadecimal scalar string")
     return int(value, 16)
+
+
+def is_char(value):
+    return type(value) is str
+
+
+def is_row(value):
+    shape = matlab_shape(value)
+    return len(shape) == 2 and shape[0] == 1
 
 
 def char(value):
@@ -3027,6 +3043,28 @@ def mat_value(value):
     raise Unsupported("MAT variable type is outside the linked value subset")
 
 
+def mat_path(filename):
+    path = Path(filename)
+    return path if path.suffix else path.with_suffix(".mat")
+
+
+def mat_inventory(mode, filename):
+    from scipy.io import whosmat
+    from scipy.io.matlab import MatReadError
+
+    if mode != "-file" or not isinstance(filename, str):
+        raise Unsupported("who currently requires -file and a scalar MAT path")
+    try:
+        entries = whosmat(mat_path(filename), appendmat=False)
+    except NotImplementedError as error:
+        raise NumericalError("This MAT file format is unsupported by the Python reader.") from error
+    except (OSError, MatReadError, ValueError, CompressionError) as error:
+        raise NumericalError("Unable to read the selected MAT file.") from error
+    # SciPy exposes the MAT v5 object workspace as an internal pseudo-variable.
+    names = sorted({name for name, _, _ in entries if name != "__function_workspace__"})
+    return Cell(names, shape=(len(names), 1))
+
+
 def load_mat(filename, *variables):
     import warnings
 
@@ -3037,9 +3075,7 @@ def load_mat(filename, *variables):
             isinstance(name, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name)
             for name in variables):
         raise Unsupported("load currently requires a MAT path and explicit variable names")
-    path = Path(filename)
-    if not path.suffix:
-        path = path.with_suffix(".mat")
+    path = mat_path(filename)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", np.exceptions.ComplexWarning)
