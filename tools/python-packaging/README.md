@@ -393,3 +393,9 @@ rows, dynamic scalar struct fields, string row operations, and the
 `eps` and `realmax` constants. DIC Postprocess now matches its complete
 MATLAB PlatformPlan under `verify_declaration_source.py --plan-only`.
 Its source-only bundle still needs additional runtime linking.
+The shared callback logger now accepts a caught MATLAB exception through
+`Exception=...`. The target retains its diagnostic identifier and safe
+message, and omits stack data. MATLAB R2025a and the compiled fixture in
+`coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
+messages. The current DIC Postprocess source-only build reaches `join` in
+`+workbench/present.m`.

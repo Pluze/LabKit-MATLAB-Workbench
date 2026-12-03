@@ -153,7 +153,17 @@ def dialog_context(context, operation, *args, **options):
     return result
 
 
-def log_context(context, severity, event_name, message, *, Category="workflow", Audience="user"):
+def private_log_text(message):
+    if not isinstance(message, str) or len(message.encode("utf-16-le", errors="surrogatepass")) > 1024:
+        raise NumericalError("labkit:app:contract:InvalidValue: Invalid retained log message.")
+    path = r"(?<![\w:])(?:[^\W\d_]:[/\\]|\\\\[^\W_]|/[^\W_])"
+    filename = r"(?<=[^\W_])\.(?:csv|mat|json|txt|png|jpg|jpeg|tif|tiff|avi|xlsx|dta|rhs)(?![^\W_])"
+    if re.search(path, message) or re.search(filename, message, re.IGNORECASE):
+        raise NumericalError("labkit:app:contract:UnsafeLogData: A log message contains a path or original filename.")
+    return message
+
+
+def log_context(context, severity, event_name, message, *, Category="workflow", Audience="user", Exception=None):
     if not isinstance(context, CallbackContext) or not callable(context.log):
         raise NumericalError("labkit:app:runtime:InvariantFailure: Logging backend is unavailable.")
     tokens = (severity, event_name, Category, Audience)
@@ -163,13 +173,20 @@ def log_context(context, severity, event_name, message, *, Category="workflow", 
     severity, audience = severity.lower(), Audience.lower()
     if severity not in {"trace", "debug", "info", "warning", "error", "critical"} or audience not in {"user", "developer"}:
         raise NumericalError("labkit:app:contract:InvalidValue: Invalid log severity or audience.")
-    if not isinstance(message, str) or len(message.encode("utf-16-le", errors="surrogatepass")) > 1024:
-        raise NumericalError("labkit:app:contract:InvalidValue: Invalid retained log message.")
-    path = r"(?<![\w:])(?:[^\W\d_]:[/\\]|\\\\[^\W_]|/[^\W_])"
-    filename = r"(?<=[^\W_])\.(?:csv|mat|json|txt|png|jpg|jpeg|tif|tiff|avi|xlsx|dta|rhs)(?![^\W_])"
-    if re.search(path, message) or re.search(filename, message, re.IGNORECASE):
-        raise NumericalError("labkit:app:contract:UnsafeLogData: A log message contains a path or original filename.")
-    context.log(severity, event_name, message, Category, audience)
+    message = private_log_text(message)
+    exception = None
+    if Exception is not None and not (isinstance(Exception, np.ndarray) and not Exception.size):
+        if not isinstance(Exception, NumericalError):
+            raise NumericalError("labkit:app:contract:InvalidValue: Expected a caught MATLAB exception.")
+        identifier = Exception.identifier
+        if len(identifier) > 256 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]*", identifier):
+            identifier = "diagnostic:unspecified"
+        try:
+            detail = private_log_text(Exception.message)
+        except NumericalError:
+            detail = "Exception details omitted by diagnostic policy."
+        exception = {"identifier": identifier, "message": detail}
+    context.log(severity, event_name, message, Category, audience, exception)
 
 
 @dataclass(frozen=True)
