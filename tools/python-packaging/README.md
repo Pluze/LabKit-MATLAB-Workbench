@@ -475,6 +475,45 @@ two-dimensional sample coordinates and selects the last supplied sample
 on an equal-distance tie. Degenerate sample layouts return the native
 empty result, which the original DIC assignment can surface as a size
 error. `coverage/verify_nearest_fill.py` compares the original fill and
-complete overlay calculation with native synthetic references. Hidden
-packaged App startup passed. The packaged GUI import and export sequence
-still needs its own end-to-end check.
+complete overlay calculation with native synthetic references. The macOS source-only ZIP also passed hidden Qt import, generation, a
+brightness edit, invalid-range clearing and PNG/CSV export.
+
+To repeat the DIC package workflow, place the following synthetic native
+reference files in a scratch directory `out` with DIC Postprocess on the
+MATLAB R2025a path.
+
+```matlab
+exx = reshape(linspace(-.12, .12, 25), 5, 5);
+strains = struct("plot_exx_ref_formatted", exx, ...
+    "plot_eyy_ref_formatted", -.8 * exx, ...
+    "roi_ref_formatted", struct("mask", true(5)));
+data_dic_save = struct("strains", strains);
+paths = struct("dicMat", fullfile(out, "synthetic_2mm.mat"), ...
+    "referenceImage", fullfile(out, "reference.png"), ...
+    "maskImage", fullfile(out, "mask.png"));
+save(paths.dicMat, "data_dic_save", "-v7");
+imwrite(reshape(uint8(mod(11 * (1:168), 240)), 7, 8, 3), paths.referenceImage);
+imwrite(true(7, 8), paths.maskImage);
+cache = dic_postprocess.sourceFiles.loadProjectInputs(paths, true);
+project = dic_postprocess.initialData();
+p = project.parameters;
+for i = 1:2
+    if i == 2
+        p.brightness = .15;
+    end
+    [T, a, b] = dic_postprocess.analysisRun.prepareOutputs(cache, p);
+    stem = fullfile(out, string(i));
+    writetable(T, stem + "_summary.csv");
+    dic_postprocess.resultFiles.exportOverlayImage(a, stem + "_exx.png");
+    dic_postprocess.resultFiles.exportOverlayImage(b, stem + "_eyy.png");
+end
+```
+
+Build and extract the DIC source ZIP. From the extracted bundle, run the
+verifier with the absolute script and fixture directory paths.
+
+```sh
+QT_QPA_PLATFORM=offscreen uv run --locked --group mat python -c \
+  'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' \
+  VERIFY_DIC_BUNDLE_PY FIXTURE_DIRECTORY
+```

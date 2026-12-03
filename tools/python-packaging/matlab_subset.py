@@ -1028,6 +1028,8 @@ def empty_strings(*dimensions):
 
 
 def logical(value):
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value.item()
     if np.ndim(value) != 0 or not isinstance(value, (Real, np.bool_)):
         raise Unsupported("Expected scalar numeric truth value")
     return bool(value)
@@ -1593,6 +1595,20 @@ def pairwise(op, left, right):
 
 
 def row(values):
+    if values and all(isinstance(item, Cell) for item in values):
+        parts = [item for item in values if item.shape != (0, 0)]
+        if not parts:
+            return Cell()
+        height = parts[0].shape[0]
+        if any(item.shape[0] != height for item in parts):
+            raise NumericalError("Cell array row counts must match.",
+                                 identifier="MATLAB:catenate:dimensionMismatch")
+        width = sum(item.shape[1] for item in parts)
+        flat = list(chain.from_iterable(cell_spread(item) for item in parts))
+        if height <= 1 or width <= 1:
+            return Cell(flat, shape=(height, width))
+        rows = [[flat[row + height * col] for col in range(width)] for row in range(height)]
+        return CellRows(rows, shape=(height, width))
     if any(isinstance(item, (dict, StructVector)) for item in values):
         records = []
         fields = None
@@ -2443,6 +2459,8 @@ def make_cell(rows, columns):
 
 def num_to_cell(value):
     data = np.asarray(value)
+    if isinstance(value, TableColumn) and data.ndim == 1:
+        data = data[:, None]
     if data.ndim > 2 or data.dtype.kind not in "bifu":
         raise Unsupported("num2cell requires a real numeric or logical array")
     data = np.atleast_2d(data)
@@ -2455,7 +2473,7 @@ def cellstr(values):
     if isinstance(values, str):
         return Cell([str(values)])
     if isinstance(values, np.ndarray) and values.ndim <= 2 and values.dtype.kind == "U":
-        data = np.atleast_2d(values)
+        data = np.asarray(values)[:, None] if isinstance(values, TableColumn) and values.ndim == 1 else np.atleast_2d(values)
         if not data.size or 1 in data.shape:
             return Cell((str(item) for item in data.ravel(order="F")), shape=data.shape)
         return CellRows(data.tolist(), shape=data.shape)
@@ -2525,11 +2543,16 @@ def table(*values):
         raise Unsupported("All table columns must have the same row count")
     return Table(zip(names, columns, strict=True))
 
+class TableColumn(np.ndarray):
+    """A stored vector read as a MATLAB table column."""
+
+
 class Table(dict):
     def __getitem__(self, key):
         if key == "Properties":
             return {"VariableNames": Cell(self.keys())}
-        return super().__getitem__(key)
+        column = super().__getitem__(key)
+        return column.view(TableColumn) if isinstance(column, np.ndarray) else column
 
     def __setitem__(self, key, column):
         if not isinstance(column, (np.ndarray, Cell)) or np.ndim(column) != 1:
@@ -2935,16 +2958,15 @@ def interpolate_grid(x, y, values, x_query, y_query, method, outside):
 def convolve_same(value, kernel, shape):
     data = np.asarray(value)
     weights = np.atleast_2d(kernel)
-    if (shape != "same" or data.ndim != 2 or weights.ndim != 2 or 1 not in weights.shape
+    if (shape != "same" or data.ndim != 2 or weights.ndim != 2
             or not weights.size or data.dtype.kind not in "iuf" or weights.dtype.kind not in "iuf"):
-        raise Unsupported("conv2 currently links same-size convolution with a row or column kernel")
+        raise Unsupported("conv2 currently links same-size convolution of real matrices")
     if not data.size:
         return np.empty(data.shape)
-    axis = 1 if weights.shape[0] == 1 else 0
-    weights = weights.ravel()
-    start = weights.size // 2
-    return np.apply_along_axis(
-        lambda line: np.convolve(line, weights, mode="full")[start:start + line.size], axis, data)
+    padding = tuple((extent - 1 - extent // 2, extent // 2) for extent in weights.shape)
+    pixels = np.pad(data.astype(float), padding)
+    neighborhoods = np.lib.stride_tricks.sliding_window_view(pixels, weights.shape)
+    return np.einsum("ijmn,mn->ij", neighborhoods, weights[::-1, ::-1].astype(float))
 
 
 def indexed_rgb(indices, palette):

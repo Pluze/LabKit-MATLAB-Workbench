@@ -1,5 +1,6 @@
 """Experimental Qt consumer of the extracted workbench subset."""
 from copy import deepcopy
+from decimal import Decimal
 from functools import partial
 
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
@@ -332,7 +333,8 @@ class Workbench(W.QWidget):
                     control.setRange(0, round((bounds[1] - bounds[0]) / step()))
 
                 def value_at(index):
-                    return min(bounds[1], bounds[0] + index * step())
+                    value = Decimal(str(bounds[0])) + index * Decimal(str(step()))
+                    return min(bounds[1], float(value))
 
                 def write(value):
                     control.setValue(round((value - bounds[0]) / step()))
