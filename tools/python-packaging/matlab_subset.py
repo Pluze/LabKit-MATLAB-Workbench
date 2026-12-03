@@ -1290,6 +1290,59 @@ def graphics_scatter(axis, x, y, area, color, fill, *options):
     line.appearance = replace(line.appearance, marker_face=(*face, face_alpha), marker_edge=(*edge, edge_alpha))
 
 
+BOXCHART_OPTIONS = ("BoxWidth", "BoxFaceColor", "BoxFaceAlpha", "BoxEdgeColor",
+                    "BoxMedianLineColor", "WhiskerLineColor", "MarkerStyle",
+                    "MarkerColor", "LineWidth", "HitTest")
+
+
+def graphics_boxchart(axis, x, y, *options):
+    axis = graphics_axis(axis)
+    settings = dict(zip(BOXCHART_OPTIONS, (.5, "k", .3, "k", "k", "k", "o", "k", .5, "off"), strict=True))
+    settings.update({name: value for name, value in named_arguments(options, {}, BOXCHART_OPTIONS).items()
+                     if value is not MISSING})
+    width = settings["BoxWidth"]
+    if not isinstance(width, Real) or not isfinite(width) or width <= 0:
+        raise NumericalError("BoxWidth must be positive and finite")
+    if settings["MarkerStyle"] not in ("o", "none") or settings["HitTest"] != "off":
+        raise Unsupported("boxchart links passive circles or hidden outlier markers")
+    groups, samples = map(np.asarray, graphics_line_vectors(x, y))
+    if np.isinf(samples).any() or not np.isfinite(groups).all():
+        raise Unsupported("boxchart requires finite groups and finite or NaN samples")
+
+    def stroke(x_data, y_data, color, style="-"):
+        graphics_plot(axis, x_data, y_data, "Color", settings[color],
+                      "LineWidth", settings["LineWidth"], "HandleVisibility", "off",
+                      "LineStyle", style, "Marker", "o" if style == "none" else "none")
+
+    held, axis_width = axis.held, axis.line_width
+    if not held:
+        graphics_clear(axis)
+    axis.held = True
+    try:
+        for group in np.unique(groups):
+            values = samples[(groups == group) & ~np.isnan(samples)]
+            if not values.size:
+                continue
+            lower, median, upper = np.quantile(values, [.25, .5, .75], method="hazen")
+            fence = 1.5 * (upper - lower)
+            inside = (values >= lower - fence) & (values <= upper + fence)
+            low, high = values[inside].min(), values[inside].max()
+            left, right = group - width / 2, group + width / 2
+            cap = width / 4
+            rectangle_x = [left, right, right, left, left]
+            rectangle_y = [lower, lower, upper, upper, lower]
+            graphics_patch(axis, rectangle_x, rectangle_y, settings["BoxFaceColor"],
+                           "FaceAlpha", settings["BoxFaceAlpha"], "EdgeColor", "none", "HandleVisibility", "off")
+            stroke(rectangle_x, rectangle_y, "BoxEdgeColor")
+            stroke([left, right], [median, median], "BoxMedianLineColor")
+            stroke([group, group, nan, group, group, nan, group-cap, group+cap, nan, group-cap, group+cap],
+                   [low, lower, nan, upper, high, nan, low, low, nan, high, high], "WhiskerLineColor")
+            if settings["MarkerStyle"] == "o" and not inside.all():
+                stroke(np.full(np.count_nonzero(~inside), group), values[~inside], "MarkerColor", "none")
+    finally:
+        axis.held, axis.line_width = held, axis_width
+
+
 def graphics_errorbar(axis, x, y, lower, *options):
     coordinates = graphics_line_vectors(x, y)
     deltas = [lower]
