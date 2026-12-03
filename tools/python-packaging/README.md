@@ -517,3 +517,11 @@ QT_QPA_PLATFORM=offscreen uv run --locked --group mat python -c \
   'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' \
   VERIFY_DIC_BUNDLE_PY FIXTURE_DIRECTORY
 ```
+
+For the embedded DIC archive, run
+`bash coverage/smoke_runtime_bundle.sh DIC_RUNTIME_ZIP FIXTURE_DIRECTORY`
+from this tool directory. The check relocates the extracted bundle,
+starts the launcher from a different directory, and runs the DIC workflow
+using the bundled Python and an empty home. It passed on macOS ARM64 and
+Ubuntu 24.04.5 ARM64. On Ubuntu the full workflow also passed in a network
+namespace with no active interfaces.
