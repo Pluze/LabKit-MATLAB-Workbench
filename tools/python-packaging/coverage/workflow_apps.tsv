@@ -8,3 +8,4 @@ standalone	electrochem/eis	verify_eis_bundle.py
 standalone	neurophysiology/rhs_preview	verify_rhs_bundle.py
 standalone	image_measurement/curvature	verify_curvature_bundle.py
 standalone	dic/dic_preprocess	verify_dic_preprocess_bundle.py
+standalone	image_measurement/roi_analyzer	verify_roi_analyzer_bundle.py

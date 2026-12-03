@@ -10,6 +10,7 @@ from ast_probe import parse
 
 SCIPY_BUILTINS = {
     "who": "_m_runtime.mat_inventory",
+    "whos": "_m_runtime.mat_details",
     "load": "_m_runtime.load_mat",
     "save": "_m_runtime.save_mat",
     "scatteredInterpolant": "_m_runtime.scattered_nearest",
@@ -54,7 +55,7 @@ BUILTINS = {
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
     "string.empty": "_m_runtime.empty_strings",
-    "ischar": "_m_runtime.is_char", "isrow": "_m_runtime.is_row",
+    "ischar": "_m_runtime.is_char", "isrow": "_m_runtime.is_row", "iscolumn": "_m_runtime.is_column",
     "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
@@ -103,7 +104,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -331,7 +332,7 @@ class Emitter:
                         and "onCleanup" not in self.links
                         and (self.resolve is None or self.resolve("onCleanup", None) is None)):
                     args = node.n_rhs.l_args
-                    if (depth != 1 or not isinstance(target, a.Identifier)
+                    if (not isinstance(target, a.Identifier)
                             or ident(target) not in self.cleanup_slots or len(args) != 1
                             or not isinstance(args[0], a.Lambda_Function) or args[0].l_parameters):
                         fail(node, "semantic", "onCleanup requires an unused function-local cleanup variable")
@@ -481,8 +482,8 @@ class Emitter:
             if target is not None:
                 self.target_references.add(target[0])
                 return f"_m_runtime.NestedFunction({target[0]}, {target[1]})"
-            if name == "isempty" and name not in self.locals:
-                return "_m_runtime.AnonymousFunction(_m_runtime.empty, 1)"
+            if name in ("isempty", "isfile") and name not in self.locals:
+                return f"_m_runtime.AnonymousFunction({BUILTINS[name]}, 1)"
             fail(node, "semantic", f"unlinked function handle {name}")
         if isinstance(node, a.Lambda_Function):
             if self.lambda_captures is not None:
@@ -563,9 +564,10 @@ class Emitter:
             expr = self.expression(node.n_expr)
             if op == "~":
                 return f"_m_np.logical_not({expr})"
-            if op == ".'":
+            if op in (".'", "'"):
                 has_row_shape = isinstance(node.n_expr, (a.Range_Expression, a.Matrix_Expression))
-                return f"_m_runtime.transpose_vector({expr}, matrix={has_row_shape!r})"
+                conjugate = op == "'"
+                return f"_m_runtime.transpose_vector({expr}, matrix={has_row_shape!r}, conjugate={conjugate!r})"
             if op in ("-", "+"):
                 return f"({op}{expr})"
             fail(node, "code generation", f"unary operator {op}")
@@ -619,7 +621,7 @@ class Emitter:
                              "tableData": ("Columns", "RowNames", "ColumnEditable"),
                              "rectangle": ("ImageSize", "Enabled"), "scaleReference": ("ImageSize", "Enabled"),
                              "interval": ("ImageSize", "Enabled"), "anchorPath": ("ImageSize", "Enabled"),
-                             "pairedAnchors": ("ImageSize", "Enabled")}
+                             "pairedAnchors": ("ImageSize", "Enabled"), "pointSlots": ("ImageSize", "Enabled")}
         snapshot_methods = ("text", "enabled", "value", "choices", "limits", "tableCellSelection", "listSelection", "filePaths", "fileItemStatuses", *simple, *options_by_method)
         if (isinstance(callee, a.Selection)
                 and (snapshot_expression(callee.n_prefix, self.snapshots)
@@ -702,8 +704,8 @@ class Emitter:
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.invoke_nested(_m_runtime.NestedFunction({target}, {arity}), {outputs}, {args})"
         head = callee
-        while isinstance(head, (a.Selection, a.Dynamic_Selection, a.Reference)):
-            head = head.n_ident if isinstance(head, a.Reference) else head.n_prefix
+        while isinstance(head, (a.Selection, a.Dynamic_Selection, a.Reference, a.Cell_Reference)):
+            head = head.n_ident if isinstance(head, (a.Reference, a.Cell_Reference)) else head.n_prefix
         if isinstance(head, a.Identifier) and ident(head) in self.locals:
             if not node.l_args or isinstance(callee, a.Identifier) and outputs != 1:
                 if any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
@@ -749,7 +751,7 @@ class Emitter:
             "colorbar": ("graphics_colorbar", 1, 1, ()),
             "image": ("graphics_image", 2, 1, ()),
             "box": ("graphics_box", 2, 0, ()),
-            "rectangle": ("graphics_rectangle", 1, 0, ("Position", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts")),
+            "rectangle": ("graphics_rectangle", 1, 0, ("Position", "Curvature", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts")),
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
@@ -799,12 +801,18 @@ class Emitter:
                     node.l_args[0], a.Name_Value_Pair):
                 axis = self.expression(node.l_args[0])
                 return f"_m_runtime.graphics_get_limits({axis}, {graphics[name][1]!r})"
-            if (outputs > 0
-                    or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            args = []
+            for arg in node.l_args:
+                if isinstance(arg, a.Name_Value_Pair):
+                    if name not in ("title", "xlabel", "ylabel") or ident(arg.n_name) != "Interpreter":
+                        fail(arg, "semantic", f"Unsupported graphics option for {name}")
+                    args.extend((repr("Interpreter"), self.expression(arg.n_value)))
+                else:
+                    args.append(self.expression(arg))
+            if outputs:
                 fail(node, "semantic", f"Unsupported graphics call signature: {name}")
-            args = [self.expression(arg) for arg in node.l_args]
-            plain_label = (name in ("title", "xlabel", "ylabel") and len(args) == 4 and args[2] == repr("Interpreter")
-                           and args[3] == repr("none"))
+            plain_label = (name in ("title", "xlabel", "ylabel") and len(args) == 4 and args[2] in (repr("Interpreter"), "_m_runtime.text('Interpreter')")
+                           and args[3] in (repr("none"), "_m_runtime.text('none')"))
             if name in graphics and (len(args) == 2 or plain_label):
                 function, attribute = graphics[name]
                 return f"_m_runtime.{function}({args[0]}, {attribute!r}, {args[1]})"
@@ -932,12 +940,12 @@ class Emitter:
             return f"_m_runtime.save_mat({self.expression(node.l_args[0])}, {{{', '.join(pairs)}}})"
         if target == "_m_runtime.cast_numeric" and len(node.l_args) != 2:
             fail(node, "semantic", "cast currently requires a value and a numeric class name")
-        if target == "_m_runtime.mat_inventory":
+        if target in ("_m_runtime.mat_inventory", "_m_runtime.mat_details"):
             args = node.l_args
             if (outputs != 1 or len(args) != 2 or
                     not isinstance(args[0], (a.Char_Array_Literal, a.String_Literal))
                     or args[0].t_string.value != "-file"):
-                fail(node, "semantic", "who currently requires one output and literal -file mode")
+                fail(node, "semantic", f"{name} currently requires one output and literal -file mode")
         if target == "_m_runtime.load_mat" and (outputs != 1 or len(node.l_args) < 2):
             fail(node, "semantic", "load currently requires a returned struct and named variables")
         if target == "_m_runtime.minimize_simplex" and len(node.l_args) not in (2, 3):

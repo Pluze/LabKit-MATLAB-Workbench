@@ -160,16 +160,18 @@ def layout_nodes(layout):
 
 def interaction_plan(item, axes):
     kind = item["constructor"].rsplit(".", 1)[-1]
-    if kind not in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors") or len(item["arguments"]) != 2:
+    if kind not in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors", "pointSlots") or len(item["arguments"]) != 2:
         raise TranslationError("Unsupported plot interaction")
     target, changed = item["arguments"]
     options = item["options"]
     axis_key = "Axes" if kind == "pairedAnchors" else "Axis"
     allowed = {axis_key, "Style", "Instruction"}
-    if kind == "rectangle":
+    if kind in ("rectangle", "pointSlots"):
         allowed.add("OnBackgroundPressed")
     elif kind == "interval":
         allowed.add("OnScrolled")
+    if kind == "pointSlots":
+        allowed.add("OnSelectionChanged")
     if (not isinstance(target, str) or not target.isascii() or not target.isidentifier()
             or not isinstance(changed, dict)
             or set(options) - allowed):
@@ -196,6 +198,8 @@ def interaction_plan(item, axes):
         style_keys.update(("closed", "style", "maxPoints"))
     elif kind == "pairedAnchors":
         style_keys.add("maxPoints")
+    elif kind == "pointSlots":
+        style_keys.update(("selectedColor", "placeSelectedOnBackground"))
     if not isinstance(style, dict) or set(style) - style_keys:
         raise TranslationError(f"Unsupported interaction style: {target}")
     color = style.get("color", [1, 1, 0])
@@ -205,6 +209,14 @@ def interaction_plan(item, axes):
         instruction = "Double-click two reference endpoints. Drag either endpoint to refine."
     background = options.get("OnBackgroundPressed")
     scroll = options.get("OnScrolled")
+    selection = options.get("OnSelectionChanged")
+    if kind == "pointSlots":
+        selected_color = style.get("selectedColor", [1, .9, .15])
+        if (not isinstance(selected_color, list) or len(selected_color) != 3
+                or not all(type(channel) in (int, float) and 0 <= channel <= 1 for channel in selected_color)
+                or not isinstance(style.get("placeSelectedOnBackground", False), bool)
+                or selection and not isinstance(selection, dict)):
+            raise TranslationError(f"Invalid point slots presentation: {target}")
     if kind == "interval":
         face = style.get("faceColor", color)
         alpha = style.get("faceAlpha", 0.12)
@@ -231,6 +243,7 @@ def interaction_plan(item, axes):
             "Signals": [{"Signal": signal, "Callback": handle}
                         for signal, handle in (("interactionChanged", changed),
                                                ("backgroundPressed", background),
+                                               ("selectionChanged", selection),
                                                ("scrolled", scroll))
                         if handle]}
 

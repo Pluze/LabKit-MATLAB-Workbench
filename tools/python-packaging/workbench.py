@@ -9,7 +9,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from matlab_subset import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
-from interaction_runtime import AnchorPath, Interval, PairedAnchors, Rectangle, ScaleReference
+from interaction_runtime import AnchorPath, Interval, PairedAnchors, PointSlots, Rectangle, ScaleReference
 
 class Unsupported(ValueError):
     pass
@@ -285,7 +285,7 @@ class Workbench(W.QWidget):
                     else:
                         axis = axes[settings["Axis"]]
                         factory = {"rectangle": Rectangle, "scaleReference": ScaleReference,
-                                   "interval": Interval, "anchorPath": AnchorPath}[kind]
+                                   "interval": Interval, "anchorPath": AnchorPath, "pointSlots": PointSlots}[kind]
                         arguments = (self.interaction_entries,) if factory is AnchorPath else ()
                         editor = factory(axis, settings, callback, *arguments)
                         axis.editors.append(editor)

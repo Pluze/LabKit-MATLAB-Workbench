@@ -524,7 +524,8 @@ class DeclarationEvaluator:
                 return dict(zip(args[::2], args[1::2], strict=True))
             if symbol in ("labkit.app.Definition", "labkit.app.interaction.rectangle",
                           "labkit.app.interaction.scaleReference", "labkit.app.interaction.interval",
-                          "labkit.app.interaction.anchorPath", "labkit.app.interaction.pairedAnchors") or (
+                          "labkit.app.interaction.anchorPath", "labkit.app.interaction.pairedAnchors",
+                          "labkit.app.interaction.pointSlots") or (
                     symbol.startswith("labkit.app.layout.") and symbol.rsplit(".", 1)[-1] in LAYOUT_CONSTRUCTORS):
                 return {"constructor": symbol, "arguments": args, "options": options}
             local = "." not in symbol and symbol in self.functions(source)

@@ -116,10 +116,12 @@ repository root. The workflow catalog in `coverage/workflow_apps.tsv` owns
 App selection for PR routing, source smoke, and the combined release
 archive. The combined workflow covers Chrono Overlay, CIC, CSC,
 DIC Postprocess and VT Resistance. EMG Review, EIS, RHS Preview,
-Curvature Measurement and DIC Preprocess run from standalone archives. The source and embedded
+Curvature Measurement, DIC Preprocess and ROI Analyzer run from standalone archives. The source and embedded
 checks share the standalone verifiers. Curvature exercises image import,
 trace gestures, circle fitting, CSV and 300 DPI overlay PNG. DIC Preprocess
-exercises paired anchors, registration, crop, mask and image export. RHS Preview
+exercises paired anchors, registration, crop, mask and image export. ROI Analyzer covers
+point editing, measurement, CSV and parameter JSON. Project MAT archive round trips
+remain unsupported. RHS Preview
 exercises waveforms, range gestures, channel-role editing, and protocol and
 filter JSON exports.
 

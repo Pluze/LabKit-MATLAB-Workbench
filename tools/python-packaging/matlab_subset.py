@@ -432,6 +432,36 @@ def valid_anchor_points(value):
             and (not data.size or data.ndim == 2 and data.shape[1] == 2))
 
 
+def point_slot_geometry(value):
+    if not isinstance(value, dict):
+        value = {"points": value}
+    points = np.atleast_2d(value.get("points", ()))
+    if points.ndim != 2 or points.shape[1] != 2 or not len(points) or points.dtype.kind not in "iuf":
+        raise Unsupported("Point slots require a nonempty real N-by-2 point array")
+    count = len(points)
+    slot = np.asarray(value.get("selectedIndex", 1))
+    if slot.size == 1 and slot.dtype.kind in "iuf" and np.isfinite(slot.item()):
+        slot = int(np.clip(round_scalar(slot.item()), 1, count))
+    else:
+        slot = 1
+    selected = np.asarray(value.get("selectedIndices", slot))
+    if selected.dtype.kind not in "iuf":
+        raise Unsupported("Point slot selection requires real indices")
+    selected = round_scalar(selected[np.isfinite(selected)]).ravel(order="F")
+    selected = list(dict.fromkeys(int(index) - 1 for index in selected if 1 <= index <= count))
+    bounds = np.asarray(value.get("hitBounds", np.full((count, 4), np.nan)))
+    if (bounds.shape != (count, 4) or bounds.dtype.kind not in "iuf"
+            or np.isinf(bounds).any() or (bounds[:, 2:] < 0).any()):
+        bounds = np.full((count, 4), np.nan)
+    ellipse = np.asarray(value.get("hitEllipse", ()), dtype=bool).ravel(order="F")
+    if ellipse.size != count:
+        ellipse = np.zeros(count, dtype=bool)
+    return {"Points": points.astype(float), "Selected": selected, "Slot": slot - 1,
+            "HitBounds": bounds.copy(), "HitEllipse": ellipse.copy(),
+            "Locked": logical(value.get("locked", False)),
+            "BackgroundOnly": logical(value.get("backgroundClickOnly", False))}
+
+
 def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowRequest=0,
                        Columns=(), RowNames=(), ColumnEditable=False, ImageSize=(), Enabled=True):
     if not isinstance(snapshot, Snapshot):
@@ -460,12 +490,15 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
     elif kind in ("tableCellSelection", "listSelection"):
         expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
         valid = isinstance(value, dict) and value.get("type") == expected
-    elif kind in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors"):
+    elif kind in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors", "pointSlots"):
         shape = np.asarray(ImageSize)
         valid = (isinstance(Enabled, (bool, np.bool_))
                  and (not shape.size or shape.size >= 2 and shape.dtype.kind in "iuf"
                       and np.isfinite(shape.flat[:2]).all() and np.min(shape.flat[:2]) >= 1))
-        if kind == "pairedAnchors":
+        if kind == "pointSlots":
+            geometry = point_slot_geometry(value)
+            valid = valid and (not Enabled or shape.size >= 2)
+        elif kind == "pairedAnchors":
             if isinstance(value, Cell):
                 value = list(cell_spread(value))
             if not isinstance(value, (list, dict)):
@@ -1105,7 +1138,7 @@ def graphics_rectangle(axis, *options):
     axis = graphics_axis(axis)
     names = options[::2]
     if (len(options) % 2 or len(set(names)) != len(names)
-            or set(names) - {"Position", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts"}):
+            or set(names) - {"Position", "Curvature", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts"}):
         raise Unsupported("Unsupported rectangle graphics options")
     settings = dict(zip(names, options[1::2], strict=True))
     rect = np.asarray(settings.get("Position", (0, 0, 1, 1)))
@@ -1115,10 +1148,20 @@ def graphics_rectangle(axis, *options):
     x, y, width, height = rect.ravel()
     if min(width, height) <= 0:
         raise Unsupported("Graphics rectangle extent must be positive")
+    curvature = np.asarray(settings.get("Curvature", [0, 0]))
+    if np.array_equal(curvature, [0, 0]):
+        x_data = [x, x + width, x + width, x, x]
+        y_data = [y, y, y + height, y + height, y]
+    elif np.array_equal(curvature, [1, 1]):
+        angles = np.linspace(0, 2 * np.pi, 129)
+        x_data = x + width * (1 + np.cos(angles)) / 2
+        y_data = y + height * (1 + np.sin(angles)) / 2
+    else:
+        raise Unsupported("Rectangle Curvature currently links square corners and ellipses")
     held, line_width = axis.held, axis.line_width
     axis.held = True
     try:
-        graphics_plot(axis, [x, x + width, x + width, x, x], [y, y, y + height, y + height, y],
+        graphics_plot(axis, x_data, y_data,
                       "Color", settings.get("EdgeColor", "k"), "LineWidth", settings.get("LineWidth", .5),
                       "LineStyle", settings.get("LineStyle", "-"), "Tag", settings.get("Tag", ""),
                       "HandleVisibility", "on" if "Tag" in settings else "off")
@@ -3078,6 +3121,13 @@ def values_equal(first, second, *rest, missing_equal=False):
 def _equal_pair(left, right, missing_equal):
     if isinstance(left, Table) or isinstance(right, Table):
         raise Unsupported("Table equality is not linked")
+    if isinstance(left, StructVector) or isinstance(right, StructVector):
+        if not all(isinstance(value, (StructVector, dict)) for value in (left, right)):
+            return False
+        a, b = (value if isinstance(value, StructVector) else StructVector([value])
+                for value in (left, right))
+        return (matlab_shape(a) == matlab_shape(b) and set(a.fields) == set(b.fields)
+                and all(_equal_pair(x, y, missing_equal) for x, y in zip(a, b, strict=True)))
     if isinstance(left, dict) or isinstance(right, dict):
         return (isinstance(left, dict) and isinstance(right, dict) and left.keys() == right.keys()
                 and all(_equal_pair(value, right[key], missing_equal) for key, value in left.items()))
@@ -3085,8 +3135,6 @@ def _equal_pair(left, right, missing_equal):
         return (isinstance(left, Cell) and isinstance(right, Cell) and left.shape == right.shape
                 and all(_equal_pair(a, b, missing_equal)
                         for a, b in zip(cell_spread(left), cell_spread(right), strict=True)))
-    if isinstance(left, StructVector) or isinstance(right, StructVector):
-        raise Unsupported("Structure array equality is not linked")
     if isinstance(left, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles)) or isinstance(
             right, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles)):
         if left is right:
@@ -3142,6 +3190,10 @@ def size(value, dimension=None, *, outputs=1):
         return (*prefix, int(np.prod(shape[outputs - 1:], dtype=np.intp)))
     if dimension is None:
         return np.asarray(shape)
+    if isinstance(dimension, np.ndarray) and dimension.ndim > 0:
+        if dimension.ndim > 2 or dimension.ndim == 2 and 1 not in dimension.shape:
+            raise NumericalError("Size dimensions must be a vector.")
+        return np.asarray([size(value, d) for d in dimension.ravel()])
     if not isinstance(dimension, Real) or not np.isfinite(dimension) or dimension < 1 or int(dimension) != dimension:
         raise NumericalError("Array dimension must be a positive integer.")
     return shape[int(dimension) - 1] if dimension <= len(shape) else 1
@@ -3240,15 +3292,20 @@ def squeeze_array(value):
     return data.reshape((*shape, *((1,) * max(0, 2 - len(shape))))).copy()
 
 
-def transpose_vector(value, *, matrix=False):
+def transpose_vector(value, *, matrix=False, conjugate=False):
     if isinstance(value, Cell):
+        if conjugate:
+            raise Unsupported("Conjugate transpose is not linked for cells")
         height, width = value.shape
         if isinstance(value, CellRows):
             return CellRows(zip(*value, strict=True), shape=(width, height))
         return Cell(value, shape=(width, height))
     data = np.asarray(value)
-    if data.ndim > 2 or (data.dtype.kind not in "bifu" and not (data.dtype.kind == "U" and type(value) is not str)):
+    if data.ndim > 2 or (data.dtype.kind not in "bifuc" and not (data.dtype.kind == "U" and type(value) is not str)):
         raise Unsupported("Transpose requires a real numeric, logical or string array")
+    if conjugate and data.dtype.kind == "c":
+        data = data.conj()
+        value = data[()] if data.ndim == 0 else data
     return np.atleast_2d(data).T if data.ndim == 2 or matrix and data.ndim == 1 else value
 
 
@@ -3466,6 +3523,11 @@ def is_row(value):
     return len(shape) == 2 and shape[0] == 1
 
 
+def is_column(value):
+    shape = matlab_shape(value)
+    return len(shape) == 2 and shape[1] == 1
+
+
 def char(value):
     if isinstance(value, np.ndarray) and value.dtype.kind == "U" and value.size == 1:
         value = value.item()
@@ -3583,12 +3645,12 @@ def mat_path(filename):
     return path if path.suffix else path.with_suffix(".mat")
 
 
-def mat_inventory(mode, filename):
+def mat_directory(mode, filename):
     from scipy.io import whosmat
     from scipy.io.matlab import MatReadError
 
     if mode != "-file" or not isinstance(filename, str):
-        raise Unsupported("who currently requires -file and a scalar MAT path")
+        raise Unsupported("MAT inventory requires -file and a scalar MAT path")
     try:
         entries = whosmat(mat_path(filename), appendmat=False)
     except NotImplementedError as error:
@@ -3596,8 +3658,18 @@ def mat_inventory(mode, filename):
     except (OSError, MatReadError, ValueError, CompressionError) as error:
         raise NumericalError("Unable to read the selected MAT file.") from error
     # SciPy exposes the MAT v5 object workspace as an internal pseudo-variable.
-    names = sorted({name for name, _, _ in entries if name != "__function_workspace__"})
+    return sorted((name, shape, kind) for name, shape, kind in entries if name != "__function_workspace__")
+
+
+def mat_inventory(mode, filename):
+    names = sorted({name for name, _, _ in mat_directory(mode, filename)})
     return Cell(names, shape=(len(names), 1))
+
+
+def mat_details(mode, filename):
+    return StructVector(({"name": str(name), "size": np.asarray(shape), "class": str(kind)}
+                         for name, shape, kind in mat_directory(mode, filename)),
+                        fields=("name", "size", "class"), column=True)
 
 
 def load_mat(filename, *variables):
@@ -3934,9 +4006,10 @@ class TextFileId(int):
         return result
 
 
-def open_text_file(path, mode):
-    if not isinstance(path, str) or mode not in ("w", "wt"):
-        raise Unsupported("Only write-mode scalar text files are linked")
+def open_text_file(path, mode, machine="n", encoding="UTF-8"):
+    if (not isinstance(path, str) or mode not in ("w", "wt") or machine != "n"
+            or not isinstance(encoding, str) or encoding.casefold() != "utf-8"):
+        raise Unsupported("fopen links write-mode UTF-8 text files with native machine format")
     try:
         return TextFileId(open(path, "w", encoding="utf-8", newline=""))
     except OSError:

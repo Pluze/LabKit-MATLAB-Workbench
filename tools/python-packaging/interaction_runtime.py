@@ -191,6 +191,135 @@ class ImagePointEditor(PlotEditor):
 
 
 
+class PointSlots(ImagePointEditor):
+    kind = "pointSlots"
+
+    def __init__(self, axis, configuration, commit):
+        super().__init__(axis, configuration, commit)
+        style = configuration["Style"]
+        self.fill = G.QColor.fromRgbF(*style.get("color", (.05, .45, .95)))
+        self.pen.setColor(G.QColor.fromRgbF(*style.get("selectedColor", (1, .9, .15))))
+        self.place_selected = style.get("placeSelectedOnBackground", False)
+        self.cursor = None
+
+    def location(self, mouse, *, clip=False):
+        point = super().location(mouse, clip=clip)
+        if point is None:
+            return None
+        return np.clip(point, 1, self.model["ImageSize"][::-1])
+
+    def nearest(self, point):
+        points = self.endpoints()
+        bounds = self.model["HitBounds"]
+        origin, size = bounds[:, :2], bounds[:, 2:]
+        offset = point - origin
+        hit = ((offset >= 0) & (offset <= size)).all(axis=1)
+        radii = size / 2
+        ellipse_hit = np.sum(((offset - radii) / np.maximum(radii, np.finfo(float).eps)) ** 2, axis=1) <= 1
+        hit &= ~self.model["HitEllipse"] | ellipse_hit
+        distances = np.linalg.norm(points - point, axis=1)
+        valid = np.isfinite(distances)
+        if not valid.any():
+            return None
+        hits = hit & valid
+        index = int(np.argmin(np.where(hits if hits.any() else valid, distances, np.inf)))
+        left, right, bottom, top = self.axis.plot_view.viewport
+        return index if hits[index] or distances[index] <= .025 * max(1, right - left, top - bottom) else None
+
+    def press(self, mouse):
+        point = self.location(mouse)
+        if point is None:
+            return False
+        if self.model["BackgroundOnly"]:
+            self.commit("backgroundPressed", point)
+            return True
+        points = self.endpoints().copy()
+        index = self.nearest(point)
+        selected = self.model["Selected"]
+        if index is None:
+            missing = np.flatnonzero(~np.isfinite(points).all(axis=1))
+            if len(missing) or self.place_selected:
+                slot = self.model["Slot"]
+                index = slot if slot in missing or not len(missing) else missing[0]
+                points[index] = point
+                self.commit("interactionChanged", points)
+                return True
+        self.gesture = (index, point, selected)
+        self.cursor = point
+        self.axis.update()
+        return True
+
+    def move(self, mouse):
+        if self.gesture is None:
+            return False
+        point = self.location(mouse, clip=True)
+        if point is None:
+            return False
+        self.cursor = point
+        index, start, selected = self.gesture
+        if index is not None:
+            points = self.endpoints().copy()
+            moving = np.flatnonzero(np.isfinite(points).all(axis=1)) if self.model["Locked"] else (
+                selected if index in selected else [index])
+            if len(moving) == 1 and not self.model["Locked"]:
+                points[index] = point
+            else:
+                group = points[moving] + point - start
+                low = 1 - group.min(axis=0)
+                high = np.asarray(self.model["ImageSize"][::-1]) - group.max(axis=0)
+                points[moving] = group + np.minimum(np.maximum(0, low), high)
+            self.preview = points
+        self.axis.update()
+        return True
+
+    def release(self, mouse):
+        if not self.move(mouse):
+            return False
+        index, start, selected = self.gesture
+        points, point = self.preview, self.cursor
+        self.gesture = self.preview = self.cursor = None
+        if index is None:
+            if np.max(np.abs(point - start)) <= 2:
+                self.commit("backgroundPressed", point)
+            else:
+                candidates = self.endpoints()
+                inside = ((candidates >= np.minimum(start, point))
+                          & (candidates <= np.maximum(start, point))).all(axis=1)
+                self.commit("selectionChanged", np.flatnonzero(inside) + 1)
+        else:
+            self.commit("interactionChanged", points)
+            if index not in selected:
+                self.commit("selectionChanged", np.array([index + 1]))
+        self.axis.update()
+        return True
+
+    def paint(self, painter):
+        area = self.area()
+        if area is None:
+            return
+        points = self.preview if self.preview is not None else self.endpoints()
+        painter.save()
+        painter.setClipRect(area)
+        painter.setPen(self.pen)
+        for index, point in enumerate(points):
+            if np.isfinite(point).all():
+                center = self.map_point(area, point, to_screen=True)
+                painter.setBrush(self.fill)
+                painter.drawEllipse(center, 4, 4)
+                if index in self.model["Selected"]:
+                    painter.setBrush(C.Qt.BrushStyle.NoBrush)
+                    painter.drawEllipse(center, 6, 6)
+        if self.gesture is not None and self.gesture[0] is None:
+            pen = G.QPen(self.pen)
+            pen.setStyle(C.Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(C.Qt.BrushStyle.NoBrush)
+            first = self.map_point(area, self.gesture[1], to_screen=True)
+            second = self.map_point(area, self.cursor, to_screen=True)
+            painter.drawRect(C.QRectF(first, second).normalized())
+        painter.restore()
+
+
 class PairedPointEditor(ImagePointEditor):
     def __init__(self, axis, configuration, commit):
         super().__init__(axis, configuration, commit)
