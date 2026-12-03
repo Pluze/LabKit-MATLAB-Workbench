@@ -290,3 +290,27 @@ for mode, labels, counts in (("Counts", ("Events", "Trains", "Metrics", "Issues"
     assert image.pixelColor(x, y).rgba() == G.QColor.fromRgbF(*next(bars.rectangles())[3]).rgba()
 wrapper.close()
 print("PASS actual compiled Nerve Response Analysis counts and issues bars")
+
+with TemporaryDirectory(prefix="LabKit staged children ") as folder:
+    source = Path(folder, "childProbe.m")
+    source.write_text("""function found = childProbe(ax)
+hold(ax,'on');
+plot(ax,[0 1],[0 1],'HandleVisibility','off');
+text(ax,.5,.5,'synthetic');
+children = allchild(ax);
+plot(ax,[0 1],[1 0]);
+found = numel(children);
+for k=1:found
+    if isprop(children(k),'HitTest')
+        children(k).HitTest = 'off';
+        children(k).PickableParts = 'none';
+    end
+end
+end
+""", encoding="utf-8")
+    code, _ = link(["childProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    assert scope["ENTRIES"]["childProbe"](axis) == 2
+    assert len(axis.vectors) == 2 and len(axis.annotations) == 1

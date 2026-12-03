@@ -431,6 +431,10 @@ class GraphicsHandle:
     def __deepcopy__(self, memo):
         return self
 
+    def __setitem__(self, key, value):
+        if not passive_graphics_property(self, key) or value != {"HitTest": "off", "PickableParts": "none"}[key]:
+            raise Unsupported(f"Unlinked graphics property assignment {key}")
+
 
 @dataclass
 class GraphicsColorbar(GraphicsHandle):
@@ -538,7 +542,7 @@ class GraphicsAxis(GraphicsHandle):
 
 
 @dataclass(frozen=True)
-class AxesAnnotation:
+class AxesAnnotation(GraphicsHandle):
     x: float
     y: float
     message: str
@@ -548,10 +552,11 @@ class AxesAnnotation:
     horizontal: str = "center"
     background: tuple | None = None
     margin: float = 0
+    handle_visible: bool = True
 
 
 @dataclass(frozen=True)
-class AxesGuide:
+class AxesGuide(GraphicsHandle):
     dimension: str
     value: float
     style: str
@@ -560,6 +565,7 @@ class AxesGuide:
     width: float
     horizontal: str
     vertical: str
+    handle_visible: bool = True
 
 
 def graphics_guide(axis, dimension, value, *arguments):
@@ -593,8 +599,11 @@ def graphics_guide(axis, dimension, value, *arguments):
     if (horizontal not in ("left", "center", "right") or vertical not in ("top", "middle", "bottom")
             or settings["HandleVisibility"] not in ("on", "off")):
         raise Unsupported("Unlinked reference line alignment or visibility")
-    axis.guides.append(AxesGuide(dimension, float(value), style, str(label),
-                                tuple(color.tolist()), float(width), horizontal, vertical))
+    guide = AxesGuide(dimension, float(value), style, str(label),
+                      tuple(color.tolist()), float(width), horizontal, vertical,
+                      settings["HandleVisibility"] == "on")
+    axis.guides.append(guide)
+    axis.paint_order.append(guide)
 
 
 @dataclass(frozen=True)
@@ -656,6 +665,8 @@ class GraphicsBar(GraphicsHandle):
         raise Unsupported(f"Unlinked bar property {key}")
 
     def __setitem__(self, key, value):
+        if key != "CData":
+            return super().__setitem__(key, value)
         colors = np.asarray(value)
         if key != "CData" or colors.shape != (len(self.x), 3):
             raise Unsupported("Bar CData requires one RGB row per bar")
@@ -669,10 +680,15 @@ class GraphicsBar(GraphicsHandle):
                 yield x - half, x + half, y, (0.066, .443, .745) if color == "flat" else color
 
 
+def passive_graphics_property(handle, key):
+    return isinstance(handle, (GraphicsLine, GraphicsPatch, GraphicsBar, AxesAnnotation, AxesGuide)) and key in (
+        "HitTest", "PickableParts")
+
+
 def graphics_has_property(handle, key):
-    if not isinstance(handle, GraphicsBar) or key != "BaseLine":
-        raise Unsupported("isprop currently links only the staged bar baseline")
-    return True
+    if passive_graphics_property(handle, key) or isinstance(handle, GraphicsBar) and key == "BaseLine":
+        return True
+    raise Unsupported(f"Unlinked graphics property query {key}")
 
 
 def graphics_bar(axis, values, *options):
@@ -769,6 +785,13 @@ class GraphicsHandles(list):
 @dataclass(frozen=True)
 class GraphicsChildren:
     axis: GraphicsAxis
+    items: tuple
+    has_raster: bool
+
+    def handles(self):
+        if self.has_raster:
+            raise Unsupported("Raster handles cannot be enumerated")
+        return GraphicsHandles(self.items)
 
 
 def graphics_axis(axis):
@@ -833,7 +856,7 @@ def graphics_scaled_image(axis, *args):
 
         x_bounds, y_bounds = edges(x, data.shape[1]), edges(y, data.shape[0])
     if axis.held and coordinates:
-        if axis.paint_order or axis.raster is not None or axis.indexed_raster is not None:
+        if any(isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar)) for item in axis.paint_order) or axis.raster is not None or axis.indexed_raster is not None:
             raise Unsupported("Held image layers are not linked")
     else:
         prepare_raster(axis, data.shape)
@@ -1127,7 +1150,9 @@ def graphics_pixel_position(axis):
 
 
 def graphics_children(axis):
-    return GraphicsChildren(graphics_axis(axis))
+    axis = graphics_axis(axis)
+    return GraphicsChildren(axis, tuple(reversed(axis.paint_order)),
+                            axis.raster is not None or axis.indexed_raster is not None)
 
 
 def graphics_find(root, *options):
@@ -1393,13 +1418,14 @@ def graphics_axis_mode(axis, mode):
 
 
 def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
-                horizontal="center", background=None, margin=0):
+                horizontal="center", background=None, margin=0, handle_visible=True):
     x, y = (item.item() if isinstance(item, np.ndarray) and item.size == 1 else item for item in (x, y))
     if not isinstance(message, str) or not all(isinstance(value, Real) and np.isfinite(value) for value in (x, y)):
         raise NumericalError("Expected scalar text and finite axes coordinates")
     item = AxesAnnotation(float(x), float(y), str(message), color, vertical,
-                          units, horizontal, background, margin)
+                          units, horizontal, background, margin, handle_visible)
     axis.annotations.append(item)
+    axis.paint_order.append(item)
     return item
 
 
@@ -1434,7 +1460,8 @@ def graphics_annotation(axis, x, y, message, *pairs):
         background = graphics_rgb(background)
     color = graphics_rgb(options.get("Color", (0., 0., 0.)))
     return _annotation(axis, x, y, message, color, vertical, units=units, horizontal=horizontal,
-                       background=background, margin=float(margin))
+                       background=background, margin=float(margin),
+                       handle_visible=options.get("HandleVisibility", "on") == "on")
 
 
 def graphics_show_message(axis, message, *pairs):
@@ -1821,6 +1848,8 @@ def json_encode(value, *pairs, **named):
 
 
 def numel(value):
+    if isinstance(value, GraphicsChildren):
+        return len(value.handles())
     if isinstance(value, CellRows):
         return len(value) * (len(value[0]) if value else 0)
     if isinstance(value, (Cell, StructVector, GraphicsHandles)):
@@ -1951,6 +1980,8 @@ def char_from_units(value):
 
 
 def index(value, key):
+    if isinstance(value, GraphicsChildren):
+        value = value.handles()
     if isinstance(value, NestedFunction):
         return invoke_nested(value, 1, key)
     if isinstance(value, dict):

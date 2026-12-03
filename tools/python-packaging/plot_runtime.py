@@ -6,7 +6,7 @@ from weakref import ref
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsBar, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsBar, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -401,7 +401,8 @@ def fit(spec):
 
 def paint_order(axis):
     indices = {line: index for index, line in enumerate(axis.vectors)}
-    return tuple(item if isinstance(item, (GraphicsPatch, GraphicsBar)) else indices[item] for item in axis.paint_order)
+    return tuple(indices[item] if isinstance(item, GraphicsLine) else item
+                 for item in axis.paint_order if isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar)))
 
 
 def prepare_axes(axes, specs, revision):
