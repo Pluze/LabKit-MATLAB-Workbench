@@ -8,6 +8,9 @@ from translate_ast import Emitter, TranslationError
 
 
 LINKS = {
+    "labkit.image.im2double": ("_m_sdk.image_to_double", 1),
+    "labkit.image.ensureRgb": ("_m_sdk.ensure_rgb", 1),
+    "labkit.image.rgb2gray": ("_m_sdk.rgb_to_gray", 1),
     "labkit.dta.loadFile": ("_m_sdk.load_dta_file", 2),
     "labkit.dta.detectPulses": ("_m_sdk.detect_dta_pulses", 2),
     "labkit.dta.getMainCurve": ("_m_sdk.get_main_dta_curve", 3),

@@ -524,6 +524,19 @@ def graphics_lines(count):
     return palette[np.arange(int(count)) % len(palette)]
 
 
+def jet(count):
+    if not isinstance(count, Real) or not np.isfinite(count) or count < 0 or int(count) != count:
+        raise NumericalError("Colormap size must be a nonnegative integer.")
+    count = int(count)
+    if not count:
+        return np.empty((0, 3))
+    ramp = (count + 3) // 4
+    center_offset = (ramp + 1) // 2 - (count % 4 == 1)
+    # Red and blue shift the green trapezoid by one ramp length in either direction.
+    steps = np.arange(1, count + 1)[:, None] - center_offset - np.array([ramp, 0, -ramp])
+    return np.clip(np.minimum(steps, 3 * ramp - steps) / ramp, 0, 1)
+
+
 def graphics_objects(rows, columns):
     if rows != 1 or not isinstance(columns, Real) or int(columns) != columns or columns < 0:
         raise Unsupported("Only row graphics placeholder arrays are linked")

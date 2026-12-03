@@ -10,6 +10,7 @@ from ast_probe import parse
 
 BUILTINS = {
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
+    "jet": "_m_runtime.jet",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun",
@@ -54,7 +55,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"imread", "isfile", "double", "isstruct", "strlength"}
+ONE_INPUT = {"jet", "imread", "isfile", "double", "isstruct", "strlength"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",

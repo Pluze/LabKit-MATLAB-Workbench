@@ -4,7 +4,7 @@ from numbers import Real
 import numpy as np
 
 from dta_tables import detect_type, get_curve_xy
-from matlab_subset import NumericalError, StructVector
+from matlab_subset import NumericalError, StructVector, is_float
 
 
 def invalid(message):
@@ -82,3 +82,55 @@ def get_main_dta_curve(tables):
     from dta_link import get_main_curve
 
     return get_main_curve(tables)
+
+
+def image_to_double(image, image_type=None):
+    if image_type is not None and (
+            not isinstance(image_type, str) or image_type.lower() != "indexed"):
+        raise NumericalError('The optional image type must be "indexed".',
+                             identifier="labkit:image:im2double:InvalidImageType")
+    data = np.asarray(image)
+    if data.dtype.kind == "b" or is_float(data) and data.dtype.kind != "c":
+        return data.astype(float)
+    if data.dtype in (np.dtype("uint8"), np.dtype("uint16")):
+        values = data.astype(float)
+        return values + 1 if image_type is not None else values / np.iinfo(data.dtype).max
+    if data.dtype == np.dtype("int16"):
+        limits = np.iinfo(data.dtype)
+        return (data.astype(float) - limits.min) / (limits.max - limits.min)
+    raise NumericalError("Unsupported image class.", identifier="labkit:image:im2double:UnsupportedClass")
+
+
+def ensure_rgb(image):
+    data = np.asarray(image)
+    if data.dtype.kind not in "bifu" or data.ndim > 3:
+        raise NumericalError("Expected a real grayscale or color image.")
+    if not data.size:
+        return data.copy()
+    data = np.atleast_2d(data)
+    if data.ndim == 2:
+        data = data[:, :, None]
+    if data.shape[2] == 1:
+        return np.repeat(data, 3, axis=2)
+    if data.shape[2] == 2:
+        raise NumericalError("Image data must have one, three, or more than three channels.",
+                             identifier="labkit:image:ensureRgb:InvalidChannelCount")
+    return data[:, :, :3].copy()
+
+
+def rgb_to_gray(image):
+    data = np.atleast_2d(np.asarray(image))
+    if not (is_float(data) and data.dtype.kind != "c" or
+            data.dtype in (np.dtype("uint8"), np.dtype("uint16"), np.dtype("int16"))):
+        raise NumericalError("Expected supported real numeric RGB data.")
+    if data.ndim not in (2, 3) or data.shape[-1] != 3:
+        raise NumericalError("Input must be an M-by-N-by-3 RGB image or an M-by-3 colormap.",
+                             identifier="labkit:image:rgb2gray:InvalidShape")
+    # ITU-R BT.601 weights match the public MATLAB facade.
+    red, green, blue = np.moveaxis(data.astype(float), -1, 0)
+    gray = 0.2989 * red + 0.5870 * green + 0.1140 * blue
+    if not is_float(data):
+        gray = np.copysign(np.floor(np.abs(gray) + 0.5), gray).astype(data.dtype)
+    elif data.dtype.kind == "f":
+        gray = gray.astype(data.dtype)
+    return np.repeat(gray[:, None], 3, axis=1) if data.ndim == 2 else gray

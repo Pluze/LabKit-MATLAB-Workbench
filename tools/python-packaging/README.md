@@ -399,7 +399,7 @@ message, and omits stack data. MATLAB R2025a and the compiled fixture in
 `coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
 messages. The compiler also links `join` for nonmissing string arrays
 with scalar delimiters and `newline` as a char scalar. The DIC Postprocess
-source-only build now reaches `jet` in `+analysisRun/prepareOutputs.m`.
+source-only build now reaches `ndims` in `+analysisRun/imageMask.m`.
 The linker supports single-output `regexp` start offsets and token captures
 with optional `once` for scalar text in the tested regex subset. It also
 supports scalar brace reads from string arrays, which return char rows.
@@ -448,3 +448,8 @@ writelines(jsonencode(imread(fullfile(out, "rgb.jpg"))), ...
 
 Run `coverage/verify_image_input.py IMAGE_FIXTURES MAT_FIXTURES` from
 the locked build environment with this tool directory on `PYTHONPATH`.
+
+The target links explicit-size `jet` and the shared `labkit.image`
+`im2double`, `ensureRgb` and `rgb2gray` operations for supported real
+image arrays. `coverage/verify_image_colors.py` compares generated calls
+with MATLAB palette, luma, channel and normalization results.
