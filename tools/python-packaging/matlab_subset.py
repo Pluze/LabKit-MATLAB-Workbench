@@ -376,7 +376,7 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         raise NumericalError("labkit:app:contract:DuplicateId: Snapshot repeats an operation.")
     if isinstance(value, np.generic):
         value = value.item()
-    if kind == "choices":
+    if kind in ("choices", "filePaths", "fileItemStatuses"):
         value = [value] if isinstance(value, str) else np.asarray(value, dtype=object).ravel(order="F").tolist()
         valid = all(isinstance(item, str) for item in value)
     elif kind == "limits":

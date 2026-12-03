@@ -1,4 +1,5 @@
 """Validate and reconcile a bounded subset of LabKit Snapshot operations in Qt."""
+from collections import Counter
 from contextlib import ExitStack
 from math import isfinite
 from pathlib import Path
@@ -17,12 +18,26 @@ def _list_of_text(value):
     return value
 
 
+def _file_labels(paths, statuses):
+    files = [Path(path) for path in paths]
+    counts = Counter(path.name for path in files)
+    width = max(2, len(str(len(files))))
+    labels = []
+    for index, (path, status) in enumerate(zip(files, statuses, strict=True), 1):
+        parent = f" ({path.parent.name})" if counts[path.name] > 1 and path.parent.name else ""
+        suffix = f" [{status}]" if status else ""
+        labels.append(f"{index:0{width}d} {path.name}{parent}{suffix}")
+    return labels
+
+
 def prepare_snapshot(workbench, operations, renderers):
     """Build widget changes without mutating the current view or project."""
     planned = []
     seen = set()
     choices = {}
     file_rows = {}
+    file_statuses = {}
+    prepared_lists = set()
     active_editors = set()
     table_shapes = {op["target"]: (len(op["value"]["Data"]),
                                   len(op["value"]["Data"][0]) if op["value"]["Data"] else 0)
@@ -36,6 +51,8 @@ def prepare_snapshot(workbench, operations, renderers):
             choices[key[0]] = _list_of_text(operation["value"])
         if key[1] == "filePaths":
             file_rows[key[0]] = _list_of_text(operation["value"])
+        if key[1] == "fileItemStatuses":
+            file_statuses[key[0]] = _list_of_text(operation["value"])
 
     for op in operations:
         target, kind, value = (op[key] for key in ("target", "kind", "value"))
@@ -106,23 +123,38 @@ def prepare_snapshot(workbench, operations, renderers):
             planned.append((1, label, lambda label=label, value=value: label.setText(value)))
         elif kind == "enabled" and wrapper is not None and type(value) is bool:
             planned.append((1, wrapper, lambda wrapper=wrapper, value=value: wrapper.setEnabled(value)))
-        elif kind == "filePaths" and wrapper is not None:
+        elif kind in ("filePaths", "fileItemStatuses") and wrapper is not None:
             listing = wrapper.findChild(W.QListWidget)
-            paths = _list_of_text(value)
             if listing is None:
-                raise Unsupported(f"Snapshot file paths require a file list: {target}")
+                raise Unsupported(f"Snapshot file operations require a file list: {target}")
+            if target in prepared_lists:
+                continue
+            prepared_lists.add(target)
+            path_role = C.Qt.ItemDataRole.UserRole
+            status_role = path_role + 1
+            items = [listing.item(i) for i in range(listing.count())]
+            current = [item.data(path_role) for item in items]
+            paths = file_rows.get(target, current)
+            prior = [item.data(status_role) or "" for item in items] if len(paths) == len(current) else []
+            statuses = file_statuses.get(target, prior)
+            if statuses and len(statuses) != len(paths):
+                raise Unsupported(f"File item statuses must be empty or match file paths: {target}")
+            statuses = statuses or [""] * len(paths)
+            labels = _file_labels(paths, statuses)
 
-            def list_paths(listing=listing, paths=paths):
-                current = [listing.item(i).data(C.Qt.ItemDataRole.UserRole) for i in range(listing.count())]
-                if current == paths:
-                    return
-                listing.clear()
-                for path in paths:
-                    item = W.QListWidgetItem(Path(path).name)
-                    item.setData(C.Qt.ItemDataRole.UserRole, path)
-                    listing.addItem(item)
+            def update_files(listing=listing, paths=paths, statuses=statuses, labels=labels, current=current):
+                if current != paths:
+                    listing.clear()
+                    for path in paths:
+                        item = W.QListWidgetItem()
+                        item.setData(path_role, path)
+                        listing.addItem(item)
+                for index, (label, status) in enumerate(zip(labels, statuses, strict=True)):
+                    item = listing.item(index)
+                    item.setText(label)
+                    item.setData(status_role, status)
 
-            planned.append((0, listing, list_paths))
+            planned.append((0, listing, update_files))
         elif kind == "listSelection" and wrapper is not None:
             listing = wrapper.findChild(W.QListWidget)
             if listing is None or not isinstance(value, dict) or value.get("type") != "ListSelection":

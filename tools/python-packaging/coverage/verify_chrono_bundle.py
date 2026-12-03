@@ -117,7 +117,7 @@ with TemporaryDirectory(prefix="Chrono Overlay ") as temp:
     select([2])
     runtime.findChild(W.QPushButton, "files_RemoveLabel").click()
     assert listing.count() == 2
-    assert [listing.item(i).text() for i in range(2)] == ["pulse set.DTA", "quiet.DTA"]
+    assert [listing.item(i).text() for i in range(2)] == ["01 pulse set.DTA", "02 quiet.DTA"]
     runtime.findChild(W.QPushButton, "files_ClearLabel").click()
     assert listing.count() == 0
     assert all(not axis.plot_view.spec.lines for axis in runtime.findChildren(Axis))
