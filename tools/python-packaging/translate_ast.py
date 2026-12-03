@@ -37,6 +37,7 @@ BUILTINS = {
     "ancestor": "_m_runtime.graphics_ancestor", "getpixelposition": "_m_runtime.graphics_pixel_position",
     "log": "_m_np.log",
     "isappdata": "_m_runtime.has_graphics_appdata", "getappdata": "_m_runtime.get_graphics_appdata",
+    "rmappdata": "_m_runtime.remove_graphics_appdata", "addlistener": "_m_runtime.add_graphics_listener",
     "setappdata": "_m_runtime.set_graphics_appdata",
     "gray": "_m_runtime.gray",
     "jet": "_m_runtime.jet",

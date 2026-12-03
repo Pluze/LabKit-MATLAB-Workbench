@@ -652,6 +652,7 @@ class GraphicsAxis(GraphicsHandle):
     geometry: object = None
     panel: GraphicsPanel | None = None
     figure: object = None
+    y_limit_listeners: list = field(default_factory=list)
 
     def __getitem__(self, property_name):
         if property_name in ("XLim", "YLim"):
@@ -704,6 +705,12 @@ class GraphicsAxis(GraphicsHandle):
             return
         else:
             raise Unsupported(f"Unlinked axes property: {property_name}={value!r}")
+
+
+@dataclass(eq=False)
+class AxesLimitListener(GraphicsHandle):
+    owner: GraphicsAxis
+    callback: AnonymousFunction
 
 
 @dataclass(eq=False)
@@ -1532,6 +1539,8 @@ def is_graphics(handles, kind=None):
         return np.asarray([is_graphics(handle, kind) for handle in handles], dtype=bool)
     if kind is not None and (not isinstance(kind, str) or graphics_type(handles) != kind.lower()):
         return False
+    if isinstance(handles, AxesLimitListener):
+        return handles in handles.owner.y_limit_listeners
     if isinstance(handles, GraphicsLine):
         return handles.owner is not None and handles in handles.owner.vectors
     if isinstance(handles, (GraphicsPatch, GraphicsBar)):
@@ -1567,6 +1576,23 @@ def get_graphics_appdata(handle, key):
 
 def set_graphics_appdata(handle, key, value):
     graphics_appdata(handle, key)[key] = clone(value)
+
+
+def remove_graphics_appdata(handle, key):
+    state = graphics_appdata(handle, key)
+    if key not in state:
+        raise NumericalError("No application data exists for the requested key")
+    del state[key]
+
+
+def add_graphics_listener(axis, property_name, event, callback):
+    axis = graphics_axis(axis)
+    if (property_name != "YLim" or event != "PostSet"
+            or not isinstance(callback, AnonymousFunction) or callback.arity != 2):
+        raise Unsupported("addlistener links YLim PostSet and a two-input anonymous callback")
+    listener = AxesLimitListener(axis, callback)
+    axis.y_limit_listeners.append(listener)
+    return listener
 
 
 def graphics_ancestor(axis, kind):
@@ -1642,6 +1668,10 @@ def delete(value):
 
 
 def graphics_delete(handles):
+    if isinstance(handles, AxesLimitListener):
+        if handles in handles.owner.y_limit_listeners:
+            handles.owner.y_limit_listeners.remove(handles)
+        return
     if isinstance(handles, GraphicsChildren):
         graphics_clear(handles.axis)
         return
@@ -1695,6 +1725,10 @@ def graphics_limits(axis, name, value):
         axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
         axis.tight = False
     setattr(axis, name, limits)
+    if name == "y_bounds":
+        for listener in tuple(axis.y_limit_listeners):
+            if listener in axis.y_limit_listeners:
+                invoke_anonymous(listener.callback, {"Name": Text("YLim")}, {"AffectedObject": axis})
 
 
 def graphics_legend(axis, labels=None, *options):

@@ -6,7 +6,7 @@ from weakref import ref
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsBar, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsBar, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -118,6 +118,7 @@ class PlotView:
     revision: object
     viewport: tuple
     size_changed: object = None
+    y_limits_changed: object = None
 
     @classmethod
     def prepare(cls, previous, spec, revision):
@@ -131,8 +132,10 @@ class PlotView:
         if self.spec.reverse_y:
             fraction_y = 1 - fraction_y
         y = bottom + (top - bottom) * fraction_y
-        self.viewport = (x + (left - x) * factor, x + (right - x) * factor,
-                         y + (bottom - y) * factor, y + (top - y) * factor)
+        y_limits = (y + (bottom - y) * factor, y + (top - y) * factor)
+        if self.y_limits_changed is not None:
+            y_limits = self.y_limits_changed(y_limits)
+        self.viewport = (x + (left - x) * factor, x + (right - x) * factor, *y_limits)
 
     def legend_width(self, rect, metrics):
         width = max(metrics.horizontalAdvance(part)
@@ -575,6 +578,13 @@ def resize_plot(axis):
     return resize
 
 
+def notify_y_limits(axis, bounds):
+    data = tuple(10 ** bound for bound in bounds) if axis.y_scale == "log" else bounds
+    graphics_limits(axis, "y_bounds", data)
+    updated = graphics_get_limits(axis, "y_bounds")
+    return transformed_domain(updated, axis.y_scale == "log")
+
+
 def renderer_for_callback(callback, node, palette=None):
     """Run a generated MATLAB renderer against isolated graphics state."""
     if isinstance(callback, RendererFactory):
@@ -618,6 +628,8 @@ def renderer_for_callback(callback, node, palette=None):
         def commit():
             apply()
             for name, stage in staging.items():
+                if stage.y_limit_listeners:
+                    axes[name].plot_view.y_limits_changed = lambda bounds, axis=stage: notify_y_limits(axis, bounds)
                 if stage.panel is not None and stage.panel.resize_callback is not None:
                     axes[name].plot_view.size_changed = resize_plot(stage)
         return commit

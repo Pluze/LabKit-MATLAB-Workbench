@@ -411,3 +411,44 @@ end
     pixel = image.pixelColor(round(area.center().x()), round(area.bottom() - 3 * area.height() / 9))
     assert pixel.blue() == 255 and pixel.red() == pixel.green() < 200
 print("PASS boxchart quartiles, median, whiskers, optional outliers and painted fill")
+
+with TemporaryDirectory(prefix="LabKit axes listeners ") as folder:
+    source = Path(folder, "listenerProbe.m")
+    source.write_text("""function listenerProbe(axesById, enabled)
+ax = axesById.main;
+ax.YLim = [0 10];
+listener = addlistener(ax,"YLim","PostSet",@(~,event) enforce(event.AffectedObject));
+setappdata(ax,"fixtureListener",listener);
+if ~enabled
+    delete(getappdata(ax,"fixtureListener"));
+    rmappdata(ax,"fixtureListener");
+    assert(~isvalid(listener) && ~isappdata(ax,"fixtureListener"));
+end
+ax.YLim = [-2 10];
+end
+
+function enforce(ax)
+bounds = ax.YLim;
+if bounds(1) ~= 0
+    ax.YLim = [0 max(bounds(2), eps)];
+end
+end
+""", encoding="utf-8")
+    code, _ = link(["listenerProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    prepare = renderer_for_callback(scope["ENTRIES"]["listenerProbe"], {"Configuration": {}, "AxisIds": ["main"]})
+    wrapper = W.QWidget()
+    axis = Axis("")
+    axis.setObjectName("main")
+    axis.setParent(wrapper)
+    prepare(wrapper, True, 1)()
+    assert axis.plot_view.viewport[2:] == (0, 10)
+    axis.plot_view.zoom(.5, .5, 2)
+    assert axis.plot_view.viewport[2] == 0 and axis.plot_view.viewport[3] < 10
+    prepare(wrapper, False, 2)()
+    assert axis.plot_view.viewport[2:] == (-2, 10)
+    axis.plot_view.zoom(.5, .5, 2)
+    assert axis.plot_view.viewport[2] > -2 and axis.plot_view.viewport[2] != 0
+    wrapper.close()
+print("PASS axis limit PostSet, Qt zoom, listener deletion and app data cleanup")
