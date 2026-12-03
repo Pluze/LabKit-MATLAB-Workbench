@@ -16,6 +16,7 @@ BUILTINS = {
     "log": "_m_np.log",
     "isappdata": "_m_runtime.has_graphics_appdata", "getappdata": "_m_runtime.get_graphics_appdata",
     "setappdata": "_m_runtime.set_graphics_appdata",
+    "gray": "_m_runtime.gray",
     "jet": "_m_runtime.jet",
     "isprop": "_m_runtime.graphics_has_property",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
@@ -81,12 +82,12 @@ BUILTINS = {
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
     "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
-    "error": "_m_runtime.raise_error", "rethrow": "_m_runtime.rethrow",
+    "error": "_m_runtime.raise_error", "assert": "_m_runtime.assert_condition", "rethrow": "_m_runtime.rethrow",
 
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "isfile", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -762,6 +763,8 @@ class Emitter:
             args = ", ".join(self.spread(arg) if self.is_cell_spread(arg) else self.expression(arg)
                              for arg in node.l_args)
             return f"_m_runtime.values_equal({args}, missing_equal={name == 'isequaln'!r})"
+        if target == "_m_runtime.assert_condition" and (outputs or not node.l_args):
+            fail(node, "semantic", "assert requires a condition and no output")
         if target == "_m_runtime.drawnow":
             options = tuple(arg.t_string.value for arg in node.l_args
                             if isinstance(arg, a.Char_Array_Literal))

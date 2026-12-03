@@ -1116,6 +1116,12 @@ def graphics_lines(count):
     return palette[np.arange(int(count)) % len(palette)]
 
 
+def gray(count):
+    if not isinstance(count, Real) or not np.isfinite(count) or count < 0 or int(count) != count:
+        raise NumericalError("Colormap size must be a nonnegative integer.")
+    return np.repeat(np.linspace(0, 1, int(count))[:, None], 3, axis=1)
+
+
 def jet(count):
     if not isinstance(count, Real) or not np.isfinite(count) or count < 0 or int(count) != count:
         raise NumericalError("Colormap size must be a nonnegative integer.")
@@ -3784,9 +3790,14 @@ def power(base, exponent):
     return float(base) ** float(exponent)
 
 
-def contains_text(value, pattern):
+def contains_text(value, pattern, *options):
     if not isinstance(value, str) or not isinstance(pattern, str):
         raise Unsupported("contains currently requires scalar text inputs")
+    if options:
+        if len(options) != 2 or options[0] != "IgnoreCase" or not isinstance(options[1], (bool, np.bool_)):
+            raise Unsupported("contains currently links the logical IgnoreCase option")
+        if options[1]:
+            value, pattern = value.casefold(), pattern.casefold()
     return pattern in value
 
 
@@ -4352,6 +4363,13 @@ def raise_error(message, *values):
         template, *values = values
         raise NumericalError(template % tuple(values) if values else template, identifier=message)
     raise NumericalError(message % values if values else message, identifier="")
+
+
+def assert_condition(condition, *message):
+    if not logical(condition):
+        if message:
+            raise_error(*message)
+        raise NumericalError("Assertion failed.", identifier="MATLAB:assertion:failed")
 
 
 def rethrow(error):
