@@ -536,7 +536,8 @@ class Emitter:
             fail(node, "semantic", "Snapshot constructor takes no inputs")
         simple = {"include": "snapshot_include", "windowSubtitle": "snapshot_subtitle"}
         options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
-                             "tableData": ("Columns", "RowNames", "ColumnEditable")}
+                             "tableData": ("Columns", "RowNames", "ColumnEditable"),
+                             "rectangle": ("ImageSize", "Enabled")}
         snapshot_methods = ("text", "enabled", "value", "choices", "limits", "tableCellSelection", "listSelection", *simple, *options_by_method)
         if (isinstance(callee, a.Selection)
                 and (snapshot_expression(callee.n_prefix, self.snapshots)
@@ -653,6 +654,7 @@ class Emitter:
             "colorbar": ("graphics_colorbar", 1, 1, ()),
             "image": ("graphics_image", 2, 0, ()),
             "box": ("graphics_box", 2, 0, ()),
+            "rectangle": ("graphics_rectangle", 1, 0, ("Position", "EdgeColor", "LineWidth", "HitTest", "PickableParts")),
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",

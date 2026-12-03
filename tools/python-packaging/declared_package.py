@@ -31,12 +31,12 @@ def compile_declared(document, source_root, *, source_files=None):
             references.append({**ref, "owner": f"lifecycle.{role}"})
     if not any(ref["owner"] == "lifecycle.CreateState" for ref in references):
         raise TranslationError(f"{app}: no declared CreateState entry")
-    seen = set()
+    seen = {node["Id"] for node in runtime["nodes"]}
+    if len(seen) != len(runtime["nodes"]):
+        raise TranslationError(f"{app}: duplicate layout node")
+    seen_axes = set()
     for node in runtime["nodes"]:
         kind, node_id = node["Kind"], node["Id"]
-        if node_id in seen:
-            raise TranslationError(f"{app}: duplicate node {node_id}")
-        seen.add(node_id)
         config = node["Configuration"]
         if kind == "fileList" and config.get("PathFilter"):
             role = f"configuration.{node_id}.PathFilter"
@@ -44,12 +44,23 @@ def compile_declared(document, source_root, *, source_files=None):
             config["PathFilter"] = role
         renderer = node.get("Renderer")
         if kind == "plotArea":
-            if (not renderer or renderer.get("unlinked") or config["Layout"] not in ("single", "stack", "pair")
-                    or config.get("Interactions")):
+            if (not renderer or renderer.get("unlinked") or config["Layout"] not in ("single", "stack", "pair")):
                 raise TranslationError(f"{app}: unsupported renderer or plot layout {node_id}")
             role = f"renderer.{node_id}"
             references.append({**renderer, "owner": role})
             node["Renderer"] = {"symbol": role}
+        if kind == "plotArea":
+            for interaction in config.get("Interactions", []):
+                target = interaction["Id"]
+                axis = (node_id, interaction["Configuration"]["Axis"])
+                if target in seen or axis in seen_axes:
+                    raise TranslationError(f"{app}: duplicate interaction or occupied axes: {target}")
+                seen.add(target)
+                seen_axes.add(axis)
+                for signal in interaction["Signals"]:
+                    role = f"interaction.{target}.{signal['Signal']}"
+                    references.append({**signal["Callback"], "owner": role})
+                    signal["Callback"] = {"symbol": role}
         if (kind not in NODE_KINDS or (renderer and kind != "plotArea") or has_callback(config)
                 or (kind == "field" and node["Configuration"]["Kind"] not in FIELD_KINDS)):
             raise TranslationError(f"{app}: unsupported node {node_id} ({kind})")

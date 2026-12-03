@@ -38,6 +38,12 @@ def prepare_snapshot(workbench, operations, renderers):
 
     for op in operations:
         target, kind, value = (op[key] for key in ("target", "kind", "value"))
+        if kind == "rectangle":
+            editor = workbench.rectangles.get(target)
+            if editor is None:
+                raise Unsupported(f"Unknown rectangle target: {target}")
+            planned.append((3, editor.axis, lambda editor=editor, value=value: editor.update(value)))
+            continue
         node = workbench.nodes.get(target)
         if not node or kind not in node["Capabilities"]:
             raise Unsupported(f"Invalid Snapshot target/capability: {target}/{kind}")
@@ -214,6 +220,10 @@ def prepare_snapshot(workbench, operations, renderers):
             planned.append((2, wrapper, apply))
         else:
             raise Unsupported(f"Snapshot operation is outside the supported subset: {target}/{kind}")
+
+    for target, editor in workbench.rectangles.items():
+        if (target, "rectangle") not in seen:
+            planned.append((3, editor.axis, lambda editor=editor: editor.update({"Enabled": False})))
 
     def commit():
         with ExitStack() as stack:

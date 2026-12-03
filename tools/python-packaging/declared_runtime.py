@@ -101,6 +101,11 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
         for signal in node["Signals"]:
             role = f"event.{node['Id']}.{signal['Signal']}"
             handlers[role] = bind_callback(entries[role], signal["AcceptsPayload"], context)
+    for node in document["nodes"]:
+        for interaction in node["Configuration"].get("Interactions", []):
+            for signal in interaction["Signals"]:
+                role = signal["Callback"]["symbol"]
+                handlers[role] = bind_callback(entries[role], True, context)
     file_panels = (FilePanels(entries.get("lifecycle.RefreshState"), context, picker, entries)
                    if any(node["Kind"] == "fileList" for node in document["nodes"]) else None)
     renderers = {node["Renderer"]["symbol"]: renderer_for_callback(entries[node["Renderer"]["symbol"]], node, document.get("graphicsPalette"))

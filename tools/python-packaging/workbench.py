@@ -8,6 +8,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from matlab_subset import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
+from rectangle_runtime import Rectangle
 
 class Unsupported(ValueError):
     pass
@@ -42,6 +43,7 @@ class Axis(W.QWidget):
         self.title = title
         self.series = None
         self.plot_view = None
+        self.rectangle = None
 
         self.setMinimumSize(250, 150)
 
@@ -57,6 +59,26 @@ class Axis(W.QWidget):
                     raise
                 owner.status.setText(str(exc))
             self.update()
+
+    def mousePressEvent(self, event):
+        if (event.button() == C.Qt.MouseButton.LeftButton and self.rectangle
+                and self.rectangle.press(event.position())):
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.rectangle and self.rectangle.move(event.position()):
+            event.accept()
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if (event.button() == C.Qt.MouseButton.LeftButton and self.rectangle
+                and self.rectangle.release(event.position())):
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
 
     def wheelEvent(self, event):
         if self.plot_view is None:
@@ -76,6 +98,8 @@ class Axis(W.QWidget):
         painter.setPen(self.palette().text().color())
         if self.plot_view is not None:
             self.plot_view.paint(painter, self.rect())
+            if self.rectangle:
+                self.rectangle.paint(painter)
             painter.end()
             return
         painter.drawText(16, 20, self.title)
@@ -104,6 +128,7 @@ class Workbench(W.QWidget):
         if document["schema"] != 1:
             raise Unsupported("Unknown experiment declaration schema")
         self.nodes = {node["Id"]: node for node in document["nodes"]}
+        self.rectangles = {}
         self.state = {"project": deepcopy(document["initialProject"]),
                       "session": deepcopy(document.get("initialSession", {}))}
         self.handlers = handlers
@@ -227,6 +252,12 @@ class Workbench(W.QWidget):
                     axis = Axis(title)
                     axis.setObjectName(name)
                     axes_layout.addWidget(axis)
+                    for interaction in config.get("Interactions", []):
+                        settings = interaction["Configuration"]
+                        if settings["Axis"] == name:
+                            axis.rectangle = Rectangle(axis, settings,
+                                lambda event, value, node=interaction: self.commit_interaction(node, event, value))
+                            self.rectangles[interaction["Id"]] = axis.rectangle
             case "dataTable":
                 widget = W.QTableWidget()
                 columns = config["Columns"]
@@ -488,6 +519,10 @@ class Workbench(W.QWidget):
         if apply:
             apply()
         self.status.clear()
+
+    def commit_interaction(self, node, event, value):
+        if any(signal["Signal"] == event for signal in node["Signals"]):
+            self.commit(node, event, value)
 
     def commit(self, node, event, value):
         candidate = deepcopy(self.state)

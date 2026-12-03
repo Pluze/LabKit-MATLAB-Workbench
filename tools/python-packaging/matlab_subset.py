@@ -366,7 +366,7 @@ def snapshot_include(snapshot, fragment):
 
 
 def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowRequest=0,
-                       Columns=(), RowNames=(), ColumnEditable=False):
+                       Columns=(), RowNames=(), ColumnEditable=False, ImageSize=(), Enabled=True):
     if not isinstance(snapshot, Snapshot):
         raise NumericalError("labkit:app:contract:InvalidValue: Expected a Snapshot receiver.")
     if not isinstance(target, str) or not target:
@@ -393,6 +393,14 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
     elif kind in ("tableCellSelection", "listSelection"):
         expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
         valid = isinstance(value, dict) and value.get("type") == expected
+    elif kind == "rectangle":
+        position, shape = np.asarray(value), np.asarray(ImageSize)
+        valid = (isinstance(Enabled, (bool, np.bool_)) and position.size == 4
+                 and position.dtype.kind in "iuf" and np.isfinite(position).all()
+                 and (not shape.size or shape.size >= 2 and shape.dtype.kind in "iuf"
+                      and np.isfinite(shape.flat[:2]).all() and np.min(shape.flat[:2]) >= 1))
+        value = {"Position": position.ravel().tolist(), "ImageSize": shape.ravel()[:2].tolist(),
+                 "Enabled": bool(Enabled)}
     elif kind == "tableData":
         flags = np.asarray(ColumnEditable)
         if flags.dtype.kind != "b" or flags.ndim > 2 or flags.ndim == 2 and 1 not in flags.shape:
@@ -914,6 +922,30 @@ def scaled_raster(axis):
 
 def graphics_box(axis, mode):
     graphics_mode(axis, "boxed", mode)
+
+
+def graphics_rectangle(axis, *options):
+    axis = graphics_axis(axis)
+    names = options[::2]
+    if (len(options) % 2 or len(set(names)) != len(names)
+            or set(names) - {"Position", "EdgeColor", "LineWidth", "HitTest", "PickableParts"}):
+        raise Unsupported("Unsupported rectangle graphics options")
+    settings = dict(zip(names, options[1::2], strict=True))
+    rect = np.asarray(settings.get("Position", (0, 0, 1, 1)))
+    if (rect.dtype.kind not in "iuf" or rect.size != 4 or not np.isfinite(rect).all()
+            or settings.get("HitTest", "off") != "off" or settings.get("PickableParts", "none") != "none"):
+        raise Unsupported("Graphics rectangle requires a finite position and passive rendering")
+    x, y, width, height = rect.ravel()
+    if min(width, height) <= 0:
+        raise Unsupported("Graphics rectangle extent must be positive")
+    held, line_width = axis.held, axis.line_width
+    axis.held = True
+    try:
+        graphics_plot(axis, [x, x + width, x + width, x, x], [y, y, y + height, y + height, y],
+                      "Color", settings.get("EdgeColor", "k"), "LineWidth", settings.get("LineWidth", .5),
+                      "HandleVisibility", "off")
+    finally:
+        axis.held, axis.line_width = held, line_width
 
 
 def graphics_plot(axis, x, y, *options):

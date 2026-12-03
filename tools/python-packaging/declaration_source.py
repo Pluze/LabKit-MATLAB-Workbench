@@ -522,7 +522,7 @@ class DeclarationEvaluator:
                 if options or len(args) % 2 or not all(isinstance(arg, str) for arg in args):
                     fail(node, "declaration", "requirements need text name/version pairs")
                 return dict(zip(args[::2], args[1::2], strict=True))
-            if symbol == "labkit.app.Definition" or (
+            if symbol in ("labkit.app.Definition", "labkit.app.interaction.rectangle") or (
                     symbol.startswith("labkit.app.layout.") and symbol.rsplit(".", 1)[-1] in LAYOUT_CONSTRUCTORS):
                 return {"constructor": symbol, "arguments": args, "options": options}
             local = "." not in symbol and symbol in self.functions(source)

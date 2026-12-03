@@ -1,5 +1,6 @@
 """Normalize the supported App SDK declaration graph for the Python workbench."""
 from copy import deepcopy
+from math import isfinite
 
 from declaration_source import evaluate_declaration
 from translate_ast import TranslationError
@@ -140,6 +141,7 @@ def layout_nodes(layout):
         if "Layout" not in options:
             config["Layout"] = "stack" if len(axes) > 1 else "single"
         config["ScrollZoomAxes"] = config["ScrollZoomAxes"] or ["xy"] * len(axes)
+        config["Interactions"] = [rectangle_plan(item, axes) for item in config["Interactions"]]
     elif kind == "button":
         config["Label"] = values["label"]
         if "Tooltip" not in options:
@@ -154,6 +156,40 @@ def layout_nodes(layout):
             "Renderer": values.get("renderer", []), "AxisIds": axes, "PageIds": page_ids,
             "InitialPage": layout.get("initialPage", ""), "Configuration": config}
     return [node, *(descendant for branch in branches for descendant in branch)]
+
+
+def rectangle_plan(item, axes):
+    if item["constructor"] != "labkit.app.interaction.rectangle" or len(item["arguments"]) != 2:
+        raise TranslationError("Unsupported plot interaction")
+    target, changed = item["arguments"]
+    options = item["options"]
+    if (not isinstance(target, str) or not target.isascii() or not target.isidentifier()
+            or not isinstance(changed, dict)
+            or set(options) - {"Axis", "Style", "Instruction", "OnBackgroundPressed"}):
+        raise TranslationError("Invalid rectangle declaration")
+    axis = options.get("Axis", "main")
+    if axis not in axes:
+        raise TranslationError(f"Unknown rectangle axis: {axis}")
+    style = options.get("Style", {})
+    if not isinstance(style, dict) or set(style) - {"color", "lineWidth", "movable", "resizable"}:
+        raise TranslationError(f"Unsupported rectangle style: {target}")
+    color = style.get("color", [1, 1, 0])
+    width = style.get("lineWidth", 1.5)
+    instruction = options.get("Instruction", "")
+    background = options.get("OnBackgroundPressed")
+    if (not isinstance(color, list) or len(color) != 3
+            or not all(type(channel) in (int, float) and 0 <= channel <= 1 for channel in color)
+            or type(width) not in (int, float) or not isfinite(width) or width <= 0
+            or not all(isinstance(style.get(key, True), bool) for key in ("movable", "resizable"))
+            or not isinstance(instruction, str) or background and not isinstance(background, dict)):
+        raise TranslationError(f"Invalid rectangle presentation: {target}")
+    return {"Id": target, "Kind": "rectangle", "Capabilities": ["rectangle"],
+            "Configuration": {"Axis": axis, "Style": style, "Instruction": instruction},
+            "Signals": [{"Signal": signal, "Callback": handle}
+                        for signal, handle in (("interactionChanged", changed),
+                                               ("backgroundPressed", background))
+                        if handle]}
+
 
 
 def _constructor(kind, arguments, options=None):
