@@ -25,7 +25,8 @@ BUILTINS = {
     "tempdir": "_m_runtime.tempdir", "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_runtime.pwd",
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fwrite": "_m_runtime.write_text_characters", "fprintf": "_m_runtime.write_formatted",
-    "isfile": "_m_runtime.is_file", "imread": "_m_runtime.read_image",
+    "isfile": "_m_runtime.is_file", "isfolder": "_m_runtime.is_folder",
+    "imread": "_m_runtime.read_image", "imfinfo": "_m_runtime.image_dimensions",
     "who": "_m_runtime.mat_inventory",
     "load": "_m_runtime.load_mat", "save": "_m_runtime.save_mat",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
@@ -79,6 +80,7 @@ BUILTINS = {
     "lower": "_m_runtime.lower_text", "upper": "_m_runtime.upper_text", "regexprep": "_m_runtime.regex_replace",
     "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
     "NaN": "_m_runtime.nan_array", "nan": "_m_runtime.nan_array",
+    "readtable": "_m_runtime.read_csv_table",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
     "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
@@ -87,7 +89,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "isfile", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -752,6 +754,12 @@ class Emitter:
             if len(node.l_args) != 1:
                 fail(node, "semantic", "multiple size outputs require one input")
             return f"_m_runtime.size({self.expression(node.l_args[0])}, outputs={outputs})"
+        if target == "_m_runtime.read_csv_table":
+            args = node.l_args
+            options = [str(arg.n_name) for arg in args[1:] if isinstance(arg, a.Name_Value_Pair)]
+            if (outputs != 1 or len(args) != 3 or isinstance(args[0], a.Name_Value_Pair)
+                    or set(options) != {"TextType", "VariableNamingRule"}):
+                fail(node, "semantic", "readtable requires a CSV path, TextType and VariableNamingRule")
         if target == "_m_runtime.logical_reduce":
             if not 1 <= len(node.l_args) <= 2:
                 fail(node, "semantic", f"{name} requires values and an optional dimension")
@@ -814,7 +822,7 @@ class Emitter:
             elif self.is_cell_spread(arg):
                 args.append(self.spread(arg))
             elif isinstance(arg, a.Name_Value_Pair):
-                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun", "table", "labkit.image.resizeToFit"):
+                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun", "table", "readtable", "labkit.image.resizeToFit"):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")

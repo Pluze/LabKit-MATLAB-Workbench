@@ -1663,6 +1663,9 @@ def string_array(value):
         if not all(isinstance(item, str) for item in values):
             raise Unsupported("string currently converts only cells of scalar text")
         return np.asarray(values, dtype=str).reshape(value.shape, order="F")
+    if isinstance(value, np.ndarray) and value.dtype.kind == "O" and all(
+            item is None or isinstance(item, str) for item in value.flat):
+        return value.copy()
     if isinstance(value, np.ndarray) and value.dtype.kind in "bifuU":
         if value.dtype.kind == "U":
             return value.copy()
@@ -3271,6 +3274,22 @@ def save_mat(filename, variables):
             temporary.unlink(missing_ok=True)
 
 
+def image_dimensions(filename):
+    from PySide6.QtGui import QImageReader
+
+    if not isinstance(filename, str):
+        raise Unsupported("imfinfo requires a scalar path")
+    reader = QImageReader(filename)
+    if not reader.canRead():
+        raise NumericalError("Unable to read image metadata.")
+    if bytes(reader.format()) not in (b"png", b"bmp", b"tiff", b"jpeg") or reader.imageCount() != 1:
+        raise Unsupported("imfinfo links dimensions of single-page PNG, BMP, TIFF and JPEG")
+    dimensions = reader.size()
+    if not dimensions.isValid():
+        raise NumericalError("Unable to read image dimensions.")
+    return StructVector([{"Width": dimensions.width(), "Height": dimensions.height()}])
+
+
 def read_image(filename):
     from PySide6.QtGui import QImage, QImageReader
 
@@ -4225,6 +4244,10 @@ def is_file(path):
     return bool(exists(path, "file"))
 
 
+def is_folder(path):
+    return bool(exists(path, "dir"))
+
+
 def make_directory(path, *, outputs=0):
     if not isinstance(path, str) or not path:
         raise Unsupported("mkdir requires a nonempty scalar path")
@@ -4260,6 +4283,36 @@ def csv_value(value):
     if value is None:
         return ""
     raise Unsupported("Invalid CSV cell: expected scalar text, logical or real number")
+
+
+_CSV_REAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|"
+                       r"\.[0-9]+(?:[eE][+-]?[0-9]+)?|Inf|NaN)", re.IGNORECASE)
+
+
+def read_csv_table(path, *, TextType, VariableNamingRule):
+    if (not isinstance(path, str) or Path(path).suffix.lower() != ".csv"
+            or TextType != "string" or VariableNamingRule != "preserve"):
+        raise Unsupported("readtable links CSV with TextType=string and VariableNamingRule=preserve")
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as stream:
+            rows = [row for row in csv.reader(stream, strict=True) if row]
+    except (OSError, UnicodeError, csv.Error) as error:
+        raise NumericalError(str(error)) from error
+    if not rows:
+        return Table()
+    names, *data = rows
+    if (not all(names) or len(names) != len(set(names)) or "Properties" in names
+            or any(len(row) != len(names) for row in data)):
+        raise Unsupported("readtable requires unique nonempty headers and rectangular CSV records")
+    result = Table()
+    for index, name in enumerate(names):
+        values = [row[index].strip(TRIM_WHITESPACE) for row in data]
+        if all(not value or _CSV_REAL.fullmatch(value) for value in values):
+            result[name] = np.array([float(value) if value else nan for value in values], dtype=float)
+        else:
+            values = [value or None for value in values]
+            result[name] = np.array(values, dtype=object if None in values else str)
+    return result
 
 
 def write_csv_table(value, path):
