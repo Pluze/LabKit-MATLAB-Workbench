@@ -1396,7 +1396,10 @@ def assign_index2(value, row, column, replacement):
             positions.append(indices if isinstance(key, slice) else np.atleast_1d(indices[subscript(indices, key)]))
         rows, columns = positions
         replacements = cell_spread(replacement)
-        if len(replacements) != 1 and replacement.shape != (len(rows), len(columns)):
+        shape = (len(rows), len(columns))
+        vector_assignment = (1 in shape and 1 in replacement.shape
+                             and len(replacements) == len(rows) * len(columns))
+        if len(replacements) != 1 and replacement.shape != shape and not vector_assignment:
             raise NumericalError("The sizes of the indexed cells and replacement must match")
         updated = clone(value)
         for index, (r, c) in enumerate((r, c) for c in columns for r in rows):
@@ -1820,6 +1823,11 @@ def cellstr(values):
 
 
 def repeat_cell(values, rows, columns):
+    if isinstance(values, (Real, np.bool_)):
+        if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
+               for n in (rows, columns)):
+            raise NumericalError("Repetition dimensions must be nonnegative integers")
+        return np.full((int(rows), int(columns)), values)
     if isinstance(values, dict) and not isinstance(values, Table):
         if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0 for n in (rows, columns)):
             raise NumericalError("Structure repetition dimensions must be nonnegative integers")

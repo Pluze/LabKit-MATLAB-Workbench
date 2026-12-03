@@ -248,11 +248,18 @@ to check default dimensions, NaN options, and empty results.
 The graphics adapter now accepts real scalar and logical inputs to `grid`
 and `hold`, as well as on/off text. With the R2025a reference plan, the
 extracted CSC archive imports the synthetic `cvct normal.DTA` fixture,
-populates four result rows and two plots, and writes the all-cycles results
-CSV. From the extracted bundle directory run
-`PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python /path/to/coverage/verify_csc_import.py /path/to/fixture.DTA`.
-The separate CV data export fails on cell assignment. Numeric parity for the
-results CSV and plots still needs differential verification.
+populates four result rows and two plots, and writes both results and CV data
+CSVs. The shared runtime links row/column cell slice assignment and scalar
+numeric repetition. Generate `csc-reference-results.csv` and
+`csc-reference-cv.csv` with MATLAB R2025a by loading the synthetic fixture via
+`labkit.dta.loadFile(path, "cvct")`, then calling
+`csc.resultFiles.writeResultsCSV` and `csc.resultFiles.writeVoltageCurrentCSV`.
+Use `mode`, `area_cm2`, and `ignoreEdgeCycles` from `csc.initialData()`
+(the project parameter for `area_cm2` is `area`).
+From the extracted bundle directory run
+`PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python /path/to/coverage/verify_csc_import.py /path/to/fixture.DTA /path/to/references`.
+The verifier compares both exports field by field for that synthetic case.
+Plot data differential, nondefault settings, and multi-file variants remain open.
 The runtime shares struct vector indexing with scalar structs. Run
 `PYTHONPATH=. uv run --locked python coverage/verify_struct_index.py` to
 check scalar and logical selection, retained empty fields, and bounds.
