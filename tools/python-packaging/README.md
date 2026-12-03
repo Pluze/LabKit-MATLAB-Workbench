@@ -534,3 +534,10 @@ within its pure option-parser subset. App plans carry the actual filter
 rows, and the manifest fingerprints any SDK source the plan evaluated.
 `coverage/verify_declaration_filters.py` compares the default and
 `IncludeAll` cases against MATLAB.
+
+Generated presenters can compose Snapshot fragments with `include` and
+stage a single-line `windowSubtitle` with the same update as the other
+operations. The compiler also supports rectangular cell literals for
+table data and scalar-delimiter `strjoin` for string vectors and cells of
+character rows. `coverage/verify_snapshot_include.py` exercises valid
+composition, duplicates, invalid fragments and hidden Qt presentation.

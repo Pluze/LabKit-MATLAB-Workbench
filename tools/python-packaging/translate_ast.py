@@ -32,6 +32,7 @@ BUILTINS = {
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "sprintf": "_m_runtime.sprintf",
+    "strjoin": "_m_runtime.join_text_vector",
     "join": "_m_runtime.join_strings", "newline": "_m_runtime.newline",
     "jsonencode": "_m_runtime.json_encode",
     "ismatrix": "_m_runtime.is_matrix", "intmin": "_m_runtime.integer_min",
@@ -388,7 +389,8 @@ class Emitter:
         if isinstance(node, a.Cell_Expression):
             rows = node.n_content.l_items
             if len(rows) > 1:
-                fail(node, "semantic", "only one-dimensional cell vectors are supported")
+                rendered = [", ".join(self.concatenation_item(item) for item in row.l_items) for row in rows]
+                return "_m_runtime.cell_literal_rows([" + ", ".join(f"[{row}]" for row in rendered) + "])"
             args = [self.concatenation_item(item) for item in rows[0].l_items] if rows else []
             return f"_m_runtime.Cell([{', '.join(args)}])"
         if isinstance(node, a.Matrix_Expression):
@@ -455,6 +457,13 @@ class Emitter:
         if (isinstance(node.n_ident, a.Selection)
                 and snapshot_expression(node.n_ident.n_prefix, self.snapshots)):
             method = str(node.n_ident.n_field)
+            simple = {"include": "snapshot_include", "windowSubtitle": "snapshot_subtitle"}
+            if method in simple:
+                if outputs != 1 or len(node.l_args) != 1 or isinstance(node.l_args[0], a.Name_Value_Pair):
+                    fail(node, "semantic", f"Unsupported Snapshot.{method} signature")
+                receiver = self.expression(node.n_ident.n_prefix)
+                argument = self.expression(node.l_args[0])
+                return f"_m_runtime.{simple[method]}({receiver}, {argument})"
             options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
                                  "tableData": ("Columns", "RowNames", "ColumnEditable")}
             if method not in ("text", "enabled", "value", "choices", *options_by_method):

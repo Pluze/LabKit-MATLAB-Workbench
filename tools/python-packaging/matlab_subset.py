@@ -64,6 +64,15 @@ class CellRows(Cell):
             self.shape = (len(self), len(self[0]) if self else 0)
 
 
+def cell_literal_rows(rows):
+    width = len(rows[0])
+    if any(len(row) != width for row in rows):
+        raise NumericalError("Cell rows must have equal width.", identifier="MATLAB:catenate:dimensionMismatch")
+    if width <= 1:
+        return Cell(chain.from_iterable(rows), shape=(len(rows), width))
+    return CellRows(rows, shape=(len(rows), width))
+
+
 class StructVector(list):
     """A vector of scalar records with parenthesis indexing."""
 
@@ -193,6 +202,32 @@ def log_context(context, severity, event_name, message, *, Category="workflow", 
 @dataclass(frozen=True)
 class Snapshot:
     operations: tuple = ()
+    subtitle: str | None = None
+
+
+def snapshot_subtitle(snapshot, value):
+    if not isinstance(snapshot, Snapshot) or not isinstance(value, str) or "\n" in value or "\r" in value:
+        raise NumericalError("Window subtitle must be single-line scalar text.",
+                             identifier="labkit:app:contract:InvalidValue")
+    if snapshot.subtitle is not None:
+        raise NumericalError("View snapshot repeats its window subtitle.",
+                             identifier="labkit:app:contract:DuplicateId")
+    return Snapshot(snapshot.operations, value)
+
+
+def snapshot_include(snapshot, fragment):
+    if not isinstance(snapshot, Snapshot) or not isinstance(fragment, Snapshot):
+        raise NumericalError("View snapshot include requires another Snapshot.",
+                             identifier="labkit:app:contract:InvalidValue")
+    if fragment.subtitle is not None:
+        snapshot = snapshot_subtitle(snapshot, fragment.subtitle)
+    existing = {(item["kind"], item["target"]) for item in snapshot.operations}
+    for item in fragment.operations:
+        kind, target = item["kind"], item["target"]
+        if (kind, target) in existing:
+            raise NumericalError(f"View snapshot repeats {kind} for target {target}.",
+                                 identifier="labkit:app:contract:DuplicateId")
+    return Snapshot(snapshot.operations + fragment.operations, snapshot.subtitle)
 
 
 def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowRequest=0,
@@ -245,7 +280,8 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         raise Unsupported(f"Unlinked Snapshot operation {kind}")
     if not valid:
         raise NumericalError(f"labkit:app:contract:InvalidValue: Invalid Snapshot {kind} value.")
-    return Snapshot(snapshot.operations + ({"target": target, "kind": kind, "value": value},))
+    return Snapshot(snapshot.operations + ({"target": target, "kind": kind, "value": value},),
+                    snapshot.subtitle)
 
 
 @dataclass
@@ -971,6 +1007,22 @@ def join_strings(value, delimiter=" ", dimension=None):
     if joined.size == 1:
         return Text(joined[0])
     return np.expand_dims(joined, axis)
+
+
+def join_text_vector(value, delimiter=" "):
+    if not isinstance(delimiter, str):
+        raise Unsupported("strjoin currently requires a scalar text delimiter")
+    if isinstance(value, Cell) and (1 in value.shape or not value):
+        items = cell_spread(value)
+        if not all(type(item) is str for item in items):
+            raise Unsupported("strjoin cell elements must be character rows")
+        return delimiter.join(items)
+    if isinstance(value, Text):
+        return value
+    if isinstance(value, np.ndarray) and value.dtype.kind == "U" and (
+            not value.size or value.ndim == 1 or value.ndim == 2 and 1 in value.shape):
+        return Text(delimiter.join(value.ravel(order="F")))
+    raise Unsupported("strjoin currently links string and character-cell vectors")
 
 
 def clone(value):

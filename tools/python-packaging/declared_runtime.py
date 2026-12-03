@@ -12,7 +12,7 @@ from snapshot_runtime import prepare_snapshot
 from workbench import Workbench, bind_callback, binding
 
 
-def presenter(entries, file_panels, renderers):
+def presenter(entries, file_panels, renderers, base_title):
     custom = entries.get("lifecycle.PresentWorkbench")
     if custom is None and file_panels is None and not renderers:
         return None
@@ -52,7 +52,16 @@ def presenter(entries, file_panels, renderers):
                     base = snapshot_operation(base, "value", target, value)
         operations = {(item["target"], item["kind"]): item for item in (*base.operations, *sources)}
         operations.update({(item["target"], item["kind"]): item for item in snapshot.operations})
-        return prepare_snapshot(workbench, operations.values(), renderers)
+        apply_snapshot = prepare_snapshot(workbench, operations.values(), renderers)
+        title = base_title
+        if snapshot.subtitle:
+            title += " — " + snapshot.subtitle
+
+        def apply():
+            apply_snapshot()
+            workbench.setWindowTitle(title)
+
+        return apply
 
     return prepare
 
@@ -92,6 +101,6 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
                    if any(node["Kind"] == "fileList" for node in document["nodes"]) else None)
     renderers = {node["Renderer"]["symbol"]: renderer_for_callback(entries[node["Renderer"]["symbol"]], node, document.get("graphicsPalette"))
                  for node in document["nodes"] if node["Kind"] == "plotArea"}
-    window = Workbench(configured, handlers, prepare_view=presenter(entries, file_panels, renderers),
-                       file_panels=file_panels)
+    prepare_view = presenter(entries, file_panels, renderers, document["definition"]["Title"])
+    window = Workbench(configured, handlers, prepare_view=prepare_view, file_panels=file_panels)
     return window
