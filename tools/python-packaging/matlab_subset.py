@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 from zlib import error as CompressionError
 from tempfile import NamedTemporaryFile
+from time import perf_counter
 
 import numpy as np
 
@@ -94,6 +95,33 @@ nan = float("nan")
 class AnonymousFunction:
     function: object
     arity: int
+
+
+@dataclass(frozen=True)
+class NestedFunction:
+    function: object
+    outputs: int
+
+
+def invoke_nested(handle, outputs, *args):
+    if not isinstance(handle, NestedFunction):
+        raise Unsupported("Expected a compiled nested function handle")
+    if outputs > handle.outputs:
+        raise NumericalError("Too many output arguments.", identifier="MATLAB:maxlhs")
+    result = handle.function(*args, _m_nargout=outputs)
+    if outputs == 1 and handle.outputs > 1:
+        return result[0]
+    return result[:outputs] if 1 < outputs < handle.outputs else result
+
+
+def tic():
+    return perf_counter()
+
+
+def toc(start):
+    if not isinstance(start, Real):
+        raise Unsupported("toc requires an explicit tic token")
+    return perf_counter() - start
 
 
 class CallbackContext:
@@ -915,7 +943,7 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
-    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, Choice)):
+    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction, Choice)):
         return value
     if isinstance(value, Table):
         return Table((key, argument(item)) for key, item in value.items())
@@ -1097,7 +1125,7 @@ def join_text_vector(value, delimiter=" "):
 def clone(value):
     if isinstance(value, GraphicsHandles):
         return GraphicsHandles(value)
-    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsChildren, GraphicsColorbar, TextFileId)):
+    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsChildren, GraphicsColorbar, NestedFunction, TextFileId)):
         return value
     return deepcopy(value)
 
@@ -1325,6 +1353,8 @@ def char_from_units(value):
 
 
 def index(value, key):
+    if isinstance(value, NestedFunction):
+        return invoke_nested(value, 1, key)
     if isinstance(value, dict):
         value = StructVector([value])
     if type(value) is str:
@@ -1900,6 +1930,8 @@ def matrix_indices(value, row, column):
 
 
 def index2(value, row, column):
+    if isinstance(value, NestedFunction):
+        return invoke_nested(value, 1, row, column)
     if isinstance(value, NearestScattered):
         return value.evaluate(row, column)
     return value[matrix_indices(value, row, column)]
@@ -1914,6 +1946,8 @@ def tensor_indices(shape, *keys):
 
 
 def index3(value, row, column, page):
+    if isinstance(value, NestedFunction):
+        return invoke_nested(value, 1, row, column, page)
     if not isinstance(value, np.ndarray) or value.ndim not in (2, 3):
         raise Unsupported("Three indices require a rectangular matrix or tensor")
     data = value[:, :, None] if value.ndim == 2 else value

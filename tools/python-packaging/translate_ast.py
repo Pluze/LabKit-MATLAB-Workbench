@@ -32,6 +32,7 @@ BUILTINS = {
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "sprintf": "_m_runtime.sprintf",
+    "tic": "_m_runtime.tic", "toc": "_m_runtime.toc",
     "compose": "_m_runtime.compose",
     "strjoin": "_m_runtime.join_text_vector",
     "join": "_m_runtime.join_strings", "newline": "_m_runtime.newline",
@@ -137,10 +138,10 @@ class Emitter:
         self.index_target = None
         self.lambda_captures = None
 
-    def function(self, node, generated_name=None, context_slot=None):
+    def function(self, node, generated_name=None, context_slot=None, *, enclosing=None):
         signature = node.n_sig
-        if node.l_nested:
-            fail(node, "semantic", "nested function capture")
+        if enclosing is not None and node.l_nested:
+            fail(node, "semantic", "only one lexical level of nested functions is linked")
         name = ident(signature.n_name)
         inputs = [None if str(var) == "~" else ident(var)
                   for var in signature.l_inputs]
@@ -148,7 +149,17 @@ class Emitter:
         outputs = [ident(var) for var in signature.l_outputs]
         found = Variables()
         node.n_body.visit(node, found, "body")
-        self.locals = {name for name in inputs if name is not None} | set(outputs) | found.names
+        declared = {name for name in inputs if name is not None} | set(outputs)
+        shared = set() if enclosing is None else enclosing.locals - declared
+        if enclosing is not None and self.context is None and enclosing.context in shared:
+            self.context = enclosing.context
+        self.locals = declared | found.names | shared
+        self.nested = {} if enclosing is None else enclosing.nested
+        if enclosing is None:
+            self.nested = {
+                str(child.n_sig.n_name): (f"_m_nested_{ident(child.n_sig.n_name)}", len(child.n_sig.l_outputs))
+                for child in node.l_nested
+            }
         self.matrix_targets = found.matrix_targets
         self.cleanup_slots = {name for name, count in found.mentions.items()
                               if count == 1 and name not in inputs and name not in outputs}
@@ -162,8 +173,11 @@ class Emitter:
         self.scoped_cleanup = False
         variadic = bool(inputs and inputs[-1] == "varargin")
         fixed = inputs[:-1] if variadic else inputs
-        body = [f"def {generated_name or name}(*_m_args, _m_nargout={len(outputs)}):",
-                "    _m_nargin = len(_m_args)"]
+        body = [f"def {generated_name or name}(*_m_args, _m_nargout={len(outputs)}):"]
+        mutated = sorted(shared & found.names)
+        if mutated:
+            body.append(f"    nonlocal {', '.join(mutated)}")
+        body.append("    _m_nargin = len(_m_args)")
         if variadic:
             body.append(f"    varargin = _m_runtime.Cell(_m_runtime.argument(v) for v in _m_args[{len(fixed)}:])")
         else:
@@ -203,6 +217,11 @@ class Emitter:
                     body.extend((f"    if {var} is _m_runtime.MISSING:",
                                  f"        {var} = {self.expression(constraint.n_default_value)}"))
                 body.append(f"    {var} = _m_runtime.validate_argument({var}, {cls!r}, {shape!r}, {validators!r})")
+        for child in node.l_nested:
+            name, _ = self.nested[str(child.n_sig.n_name)]
+            emitter = Emitter(self.targets, links=self.links, resolve=self.resolve)
+            code = emitter.function(child, generated_name=name, enclosing=self)
+            body.extend("    " + line for line in code.splitlines())
         statements = self.statements(node.n_body, 1) + [f"    return {self.output}"]
         if self.scoped_cleanup:
             statements = ["    with _m_runtime.ExitStack() as _m_cleanup:",
@@ -343,11 +362,16 @@ class Emitter:
                 if self.lambda_captures is not None:
                     self.lambda_captures.add(name)
                 return name
-            if name in ("newline", "pwd"):
+            if name in ("newline", "pwd", "tic"):
                 return f"_m_runtime.{name}()"
             if name in constants:
                 return constants[name]
             fail(node, "semantic", f"unresolved variable {name}")
+        if isinstance(node, a.Function_Pointer):
+            target = self.nested.get(str(node.n_name))
+            if target is None:
+                fail(node, "semantic", "only nested function handles are linked here")
+            return f"_m_runtime.NestedFunction({target[0]}, {target[1]})"
         if isinstance(node, a.Lambda_Function):
             if self.lambda_captures is not None:
                 fail(node, "semantic", "nested anonymous functions are not linked")
@@ -525,10 +549,17 @@ class Emitter:
                 fail(node, "semantic", f"CallbackContext.{method} requires two inputs and no output")
             message, title = (self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.notify_context({self.context}, {method!r}, {message}, {title})"
+        if name in self.nested and name not in self.locals:
+            target, arity = self.nested[name]
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.invoke_nested(_m_runtime.NestedFunction({target}, {arity}), {outputs}, {args})"
         head = node.n_ident
         while isinstance(head, (a.Selection, a.Dynamic_Selection, a.Reference)):
             head = head.n_ident if isinstance(head, a.Reference) else head.n_prefix
         if isinstance(head, a.Identifier) and ident(head) in self.locals:
+            if isinstance(node.n_ident, a.Identifier) and (outputs != 1 or not node.l_args):
+                args = ", ".join(self.expression(arg) for arg in node.l_args)
+                return f"_m_runtime.invoke_nested({ident(node.n_ident)}, {outputs}, {args})"
             if outputs != 1 or not 1 <= len(node.l_args) <= 3:
                 fail(node, "semantic", f"unsupported subscript for local {name}")
             target = self.expression(node.n_ident)

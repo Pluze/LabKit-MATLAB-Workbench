@@ -568,3 +568,12 @@ the Qt list. `coverage/verify_unbound_file_panel.py` writes a synthetic
 App to a supplied scratch directory and exercises import, selection,
 remove and clear. Generated presenters also link Snapshot limits
 on chained helper results.
+
+The compiler links one lexical level of nested MATLAB functions.
+Generated handles retain shared variables, preserve aliasing, and use
+independent state for separate factory calls. Nested callbacks can
+capture the declared CallbackContext. The compiler also links explicit
+`tic`/`toc` elapsed timers. `coverage/verify_nested_functions.py` writes
+a synthetic source fixture to a supplied scratch directory and checks
+these capture and call rules. Stateful renderer factory binding into
+Qt view transactions remains a separate capability.
