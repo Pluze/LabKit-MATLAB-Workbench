@@ -59,14 +59,23 @@ class DeclarationEvaluator:
             raise TranslationError(f"{source}: missing declaration helper {name}")
         params = function.n_sig.l_inputs
         outputs = function.n_sig.l_outputs
-        if len(params) != len(arguments) or len(outputs) != 1 or function.l_nested or function.l_validation:
-            fail(function, "declaration", "expected one output and fixed positional inputs")
+        if len(arguments) > len(params) or len(outputs) != 1 or function.l_nested:
+            fail(function, "declaration", "expected one output and positional inputs")
+        defaults = self.positional_defaults(function, params)
+        if not function.l_validation and len(arguments) != len(params):
+            fail(function, "declaration", "incorrect declaration input count")
         key = source, name
         if key in self.active:
             fail(function, "declaration", "recursive declaration helper")
         self.active.add(key)
         try:
-            scope = dict(zip(map(str, params), arguments, strict=True))
+            scope = dict(zip(map(str, params), arguments))
+            for param in params[len(arguments):]:
+                parameter = str(param)
+                default = defaults.get(parameter)
+                if default is None:
+                    fail(param, "declaration", f"missing required input {parameter}")
+                scope[parameter] = self.expression(source, scope, default)
             for node in function.n_body.l_statements:
                 if not isinstance(node, a.Simple_Assignment_Statement) or not isinstance(node.n_lhs, a.Identifier):
                     fail(node, "declaration", "expected a local assignment")
@@ -76,6 +85,24 @@ class DeclarationEvaluator:
             return scope[str(outputs[0])]
         finally:
             self.active.remove(key)
+
+    def positional_defaults(self, function, params):
+        blocks = function.l_validation
+        if not blocks:
+            return {}
+        block = blocks[0]
+        if len(blocks) != 1 or block.l_attr or len(block.l_items) != len(params):
+            fail(block, "declaration", "expected one positional input arguments block")
+        defaults = {}
+        for param, constraint in zip(params, block.l_items, strict=True):
+            if (not isinstance(constraint, a.Entity_Constraints)
+                    or not isinstance(constraint.n_name, a.Identifier)
+                    or str(constraint.n_name) != str(param)
+                    or constraint.l_dim_constraint or constraint.n_class_name
+                    or constraint.l_fun_constraint):
+                fail(constraint, "declaration", "only untyped positional defaults are supported")
+            defaults[str(param)] = constraint.n_default_value
+        return defaults
 
     def expression(self, source, scope, node):
         if isinstance(node, (a.String_Literal, a.Char_Array_Literal)):

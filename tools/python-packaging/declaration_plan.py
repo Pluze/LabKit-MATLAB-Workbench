@@ -10,7 +10,7 @@ PALETTE = [[.066, .443, .745], [.866, .329, 0], [.929, .694, .125],
 
 # Defaults mirrored from the App SDK LayoutNode contract for the supported nodes.
 CONTROLS = {"Label": "", "Value": [], "Limits": [], "Step": [],
-            "ValueDisplayFormat": "", "Enabled": True, "Bind": ""}
+            "ValueDisplayFormat": "", "Enabled": True, "Bind": "", "OnValueChanged": None}
 DEFAULTS = {
     "workbench": {"Workspace": None, "Usage": [], "UsageTitle": "Usage", "HeaderAction": None},
     "workspace": {"Title": "Workspace"},
@@ -88,12 +88,16 @@ def layout_nodes(layout):
                 config[key] = default
     children = list(values.get("children", []))
     axes, signals = [], []
-    if kind == "fileList":
-        handler = config.pop("OnSelectionChanged")
+    if kind in ("field", "slider", "fileList"):
+        if kind == "fileList":
+            handler = config.pop("OnSelectionChanged")
+            signal, payload = "listSelectionChanged", "labkit.app.event.ListSelection"
+        else:
+            handler = config.pop("OnValueChanged")
+            signal, payload = "valueChanged", ""
         if handler:
-            signals.append({"Id": f"{node_id}__listSelectionChanged", "Signal": "listSelectionChanged",
-                            "PayloadClass": "labkit.app.event.ListSelection", "AcceptsPayload": True,
-                            "Callback": handler})
+            signals.append({"Id": f"{node_id}__{signal}", "Signal": signal,
+                            "PayloadClass": payload, "AcceptsPayload": True, "Callback": handler})
     if kind == "workbench":
         usage = config.pop("Usage")
         title = config.pop("UsageTitle")

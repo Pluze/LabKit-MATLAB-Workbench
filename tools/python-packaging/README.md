@@ -217,7 +217,8 @@ packaging command applies the supported SDK defaults and normalizes the graph.
 The focused comparison uses the previously exported MATLAB PlatformPlan as
 an oracle. To repeat it, run
 `PYTHONPATH=. uv run --locked python coverage/verify_declaration_source.py APP_SOURCE_ROOT MATLAB_REFERENCE_JSON`
-against Chrono Overlay. Add `--plan-only` to compare the complete CSC plan.
+against Chrono Overlay. Add `--plan-only` to compare the complete CSC, CIC,
+or VT Resistance plan against its own MATLAB reference.
 The Chrono check also independently verifies metadata,
 selected explicit layout options, and callback references. It
 also re-evaluates a temporary App copy after a source edit. No MATLAB
@@ -271,3 +272,8 @@ concatenation. The plan normalizer handles read-only data tables and typed
 file selection callbacks. CSC's complete normalized plan matched its MATLAB
 R2025a reference exactly. The independently built source-only ZIP passed the
 same synthetic import and dual-export differential.
+
+CIC and VT Resistance reuse source evaluation of optional positional
+arguments and SDK control value-change callbacks. Their complete plans match
+the MATLAB R2025a reference. Source-only packaging currently reaches an
+unlinked `yline` for CIC and an unlinked `fopen` for VT Resistance.
