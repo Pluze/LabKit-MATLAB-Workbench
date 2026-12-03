@@ -56,7 +56,7 @@ def prepare_snapshot(workbench, operations, renderers):
 
     for op in operations:
         target, kind, value = (op[key] for key in ("target", "kind", "value"))
-        if kind in ("rectangle", "scaleReference"):
+        if kind in ("rectangle", "scaleReference", "interval"):
             editor = workbench.interactions.get(target)
             if editor is None or editor.kind != kind:
                 raise Unsupported(f"Unknown interaction target or kind: {target}/{kind}")

@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from PySide6 import QtCore as C, QtTest, QtWidgets as W
+from PySide6 import QtCore as C, QtGui as G, QtTest, QtWidgets as W
 
 from declaration_plan import source_plan
 from declared_package import compile_declared
@@ -15,25 +15,29 @@ SOURCE = """function app = definition()
 region = labkit.app.interaction.rectangle("region", @moved, ...
     Axis="preview", OnBackgroundPressed=@clicked);
 scale = labkit.app.interaction.scaleReference("scale", @scaleChanged, Axis="preview");
+range = labkit.app.interaction.interval("range", @changedRange, Axis="preview", OnScrolled=@scrolled);
 mode = labkit.app.layout.button("selectScale", "Select scale", @startScale);
+selectRange = labkit.app.layout.button("selectRange", "Select range", @startRange);
 plot = labkit.app.layout.plotArea("plot", @draw, AxisIds="preview", ...
-    Interactions={region, scale});
+    Interactions={region, scale, range});
 app = labkit.app.Definition(AppId="rectangle_fixture", ...
     Entrypoint="labkit_RectangleFixture_app", AppVersion="1.0.0", ...
     Title="Rectangle fixture", DisplayName="Rectangle fixture", Family="Test", ...
     Updated="2026-12-03", CreateState=@initial, PresentWorkbench=@present, ...
-    Workbench=labkit.app.layout.workbench({mode}, Workspace=labkit.app.layout.workspace(plot)));
+    Workbench=labkit.app.layout.workbench({mode, selectRange}, Workspace=labkit.app.layout.workspace(plot)));
 end
 
 function state = initial(~, ~)
 state = struct("project", struct(), ...
-    "session", struct("position", [4 4 6 5], "click", [], "editing", false, "scale", zeros(0,2)));
+    "session", struct("position", [4 4 6 5], "click", [], "editing", false, "scale", zeros(0,2), ...
+        "rangeMode", false, "range", [NaN NaN], "scroll", []));
 end
 
 function view = present(state)
 view = labkit.app.view.Snapshot().renderPlot("plot", state.session) ...
-    .rectangle("region", state.session.position, ImageSize=[20 20], Enabled=~state.session.editing) ...
-    .scaleReference("scale", state.session.scale, ImageSize=[20 20], Enabled=state.session.editing);
+    .rectangle("region", state.session.position, ImageSize=[20 20], Enabled=~state.session.editing && ~state.session.rangeMode) ...
+    .scaleReference("scale", state.session.scale, ImageSize=[20 20], Enabled=state.session.editing) ...
+    .interval("range", state.session.range, Enabled=state.session.rangeMode);
 end
 
 function draw(axesById, model)
@@ -54,6 +58,24 @@ end
 
 function state = startScale(state, ~)
 state.session.editing = true;
+end
+
+function state = startRange(state, ~)
+state.session.editing = false;
+state.session.rangeMode = true;
+end
+
+function state = changedRange(state, range, ~)
+state.session.range = range;
+end
+
+function state = scrolled(state,event,~)
+arguments
+    state (1,1) struct
+    event (1,1) labkit.app.event.IntervalScroll
+    ~
+end
+state.session.scroll = [event.Anchor event.Count];
 end
 
 function state = scaleChanged(state, points, ~)
@@ -109,7 +131,22 @@ with TemporaryDirectory(prefix="LabKit rectangle ") as folder:
         QtTest.QTest.mouseDClick(axis, button, pos=pixel(3, 4))
         np.testing.assert_allclose(window.state["session"]["scale"], [[16, 15]], atol=.1)
         np.testing.assert_allclose(window.state["session"]["position"], [6, 7, 9, 9], atol=.1)
+        window.findChild(W.QPushButton, "selectRange").click()
+        interval = window.interactions["range"]
+        assert axis.active_editor() is interval and interval.model["Range"] == []
+        QtTest.QTest.mouseClick(axis, button, pos=pixel(4, 12))
+        assert interval.model["Range"] == []
+        QtTest.QTest.mousePress(axis, button, pos=pixel(14, 8))
+        QtTest.QTest.mouseMove(axis, pixel(4, 12))
+        QtTest.QTest.mouseRelease(axis, button, pos=pixel(4, 12))
+        np.testing.assert_allclose(window.state["session"]["range"], [4, 14], atol=.1)
+        point = C.QPointF(pixel(8, 8))
+        wheel = G.QWheelEvent(point, point, C.QPoint(), C.QPoint(0, 120),
+                              C.Qt.MouseButton.NoButton, C.Qt.KeyboardModifier.NoModifier,
+                              C.Qt.ScrollPhase.NoScrollPhase, False)
+        W.QApplication.sendEvent(axis, wheel)
+        np.testing.assert_allclose(window.state["session"]["scroll"], [8, -1], atol=.1)
         assert not window.status.text(), window.status.text()
     finally:
         window.close()
-print("PASS compiled rectangle and scale reference gestures on shared reversed axes")
+print("PASS compiled rectangle, scale reference and interval gestures on shared reversed axes")

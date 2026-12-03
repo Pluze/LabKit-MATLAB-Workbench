@@ -219,3 +219,66 @@ class ScaleReference(PlotEditor):
         self.gesture = self.preview = None
         self.axis.update()
         return True
+
+
+class Interval(PlotEditor):
+    kind = "interval"
+
+    def __init__(self, axis, configuration, commit):
+        super().__init__(axis, configuration, commit)
+        style = configuration["Style"]
+        color = style.get("color", (0.2, 0.55, 1))
+        self.pen.setColor(G.QColor.fromRgbF(*color))
+        self.pen.setStyle(C.Qt.PenStyle.DotLine)
+        self.pen.setWidthF(style.get("lineWidth", 1))
+        self.face = G.QColor.fromRgbF(*style.get("faceColor", color), style.get("faceAlpha", 0.12))
+
+    def paint(self, painter):
+        area = self.area()
+        if area is None:
+            return
+        bounds = self.preview if self.preview is not None else self.model["Range"]
+        if len(bounds) != 2:
+            return
+        left, right = [self.map_point(area, (point, 0), to_screen=True).x() for point in bounds]
+        painter.save()
+        painter.setClipRect(area)
+        painter.setPen(self.pen)
+        painter.setBrush(self.face)
+        painter.drawRect(C.QRectF(left, area.top(), right - left, area.height()))
+        painter.restore()
+
+    def press(self, mouse):
+        area = self.area()
+        if area is None or not area.contains(mouse):
+            return False
+        self.gesture = self.map_point(area, mouse)[0]
+        self.preview = [self.gesture, self.gesture]
+        self.axis.update()
+        return True
+
+    def move(self, mouse):
+        area = self.area()
+        if area is None or self.gesture is None:
+            return False
+        self.preview = sorted((self.gesture, self.map_point(area, mouse)[0]))
+        self.axis.update()
+        return True
+
+    def release(self, mouse):
+        if not self.move(mouse):
+            return False
+        bounds = self.preview
+        self.gesture = self.preview = None
+        self.axis.update()
+        if bounds[0] < bounds[1]:
+            self.commit("interactionChanged", np.array(bounds))
+        return True
+
+    def scroll(self, mouse, count):
+        area = self.area()
+        if area is None or not count or not area.contains(mouse):
+            return False
+        self.commit("scrolled", {"type": "IntervalScroll", "Anchor": float(self.map_point(area, mouse)[0]),
+                                 "Count": float(count)})
+        return True

@@ -160,13 +160,15 @@ def layout_nodes(layout):
 
 def interaction_plan(item, axes):
     kind = item["constructor"].rsplit(".", 1)[-1]
-    if kind not in ("rectangle", "scaleReference") or len(item["arguments"]) != 2:
+    if kind not in ("rectangle", "scaleReference", "interval") or len(item["arguments"]) != 2:
         raise TranslationError("Unsupported plot interaction")
     target, changed = item["arguments"]
     options = item["options"]
     allowed = {"Axis", "Style", "Instruction"}
     if kind == "rectangle":
         allowed.add("OnBackgroundPressed")
+    elif kind == "interval":
+        allowed.add("OnScrolled")
     if (not isinstance(target, str) or not target.isascii() or not target.isidentifier()
             or not isinstance(changed, dict)
             or set(options) - allowed):
@@ -178,6 +180,8 @@ def interaction_plan(item, axes):
     style_keys = {"color", "lineWidth"}
     if kind == "rectangle":
         style_keys.update(("movable", "resizable"))
+    elif kind == "interval":
+        style_keys.update(("faceColor", "faceAlpha"))
     if not isinstance(style, dict) or set(style) - style_keys:
         raise TranslationError(f"Unsupported interaction style: {target}")
     color = style.get("color", [1, 1, 0])
@@ -186,6 +190,15 @@ def interaction_plan(item, axes):
     if not instruction and kind == "scaleReference":
         instruction = "Double-click two reference endpoints. Drag either endpoint to refine."
     background = options.get("OnBackgroundPressed")
+    scroll = options.get("OnScrolled")
+    if kind == "interval":
+        face = style.get("faceColor", color)
+        alpha = style.get("faceAlpha", 0.12)
+        if (not isinstance(face, list) or len(face) != 3
+                or not all(type(component) in (int, float) and 0 <= component <= 1 for component in face)
+                or type(alpha) not in (int, float) or not 0 <= alpha <= 1
+                or scroll and not isinstance(scroll, dict)):
+            raise TranslationError(f"Invalid interval presentation: {target}")
     if (not isinstance(color, list) or len(color) != 3
             or not all(type(channel) in (int, float) and 0 <= channel <= 1 for channel in color)
             or type(width) not in (int, float) or not isfinite(width) or width <= 0
@@ -196,7 +209,8 @@ def interaction_plan(item, axes):
             "Configuration": {"Axis": axis, "Style": style, "Instruction": instruction},
             "Signals": [{"Signal": signal, "Callback": handle}
                         for signal, handle in (("interactionChanged", changed),
-                                               ("backgroundPressed", background))
+                                               ("backgroundPressed", background),
+                                               ("scrolled", scroll))
                         if handle]}
 
 

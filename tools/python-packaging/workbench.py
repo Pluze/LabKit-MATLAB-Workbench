@@ -9,7 +9,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from matlab_subset import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
-from interaction_runtime import Rectangle, ScaleReference
+from interaction_runtime import Interval, Rectangle, ScaleReference
 
 class Unsupported(ValueError):
     pass
@@ -98,6 +98,10 @@ class Axis(W.QWidget):
     def wheelEvent(self, event):
         if self.plot_view is None:
             return super().wheelEvent(event)
+        editor = self.active_editor()
+        if isinstance(editor, Interval) and editor.scroll(event.position(), -event.angleDelta().y() / 120):
+            event.accept()
+            return
         area = self.plot_view.plot_area(self.rect(), self.fontMetrics())
         if area.contains(event.position()) and event.angleDelta().y():
             x = (event.position().x() - area.left()) / area.width()
@@ -272,7 +276,8 @@ class Workbench(W.QWidget):
                     for interaction in config.get("Interactions", []):
                         settings = interaction["Configuration"]
                         if settings["Axis"] == name:
-                            factory = {"rectangle": Rectangle, "scaleReference": ScaleReference}[interaction["Kind"]]
+                            factory = {"rectangle": Rectangle, "scaleReference": ScaleReference,
+                                       "interval": Interval}[interaction["Kind"]]
                             editor = factory(axis, settings,
                                 lambda event, value, node=interaction: self.commit_interaction(node, event, value))
                             axis.editors.append(editor)

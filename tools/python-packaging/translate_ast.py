@@ -58,7 +58,7 @@ BUILTINS = {
     "isa": "_m_runtime.numeric_class", "rgb2hsv": "_m_runtime.rgb_to_hsv", "hsv2rgb": "_m_runtime.hsv_to_rgb",
     "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
     "ones": "_m_runtime.ones", "conv2": "_m_runtime.convolve_same",
-    "interp2": "_m_runtime.interpolate_grid", "ind2rgb": "_m_runtime.indexed_rgb",
+    "fillmissing": "_m_runtime.fill_missing", "interp2": "_m_runtime.interpolate_grid", "ind2rgb": "_m_runtime.indexed_rgb",
     "scatteredInterpolant": "_m_runtime.scattered_nearest",
     "meshgrid": "_m_runtime.mesh_grid", "exp": "_m_np.exp", "ceil": "_m_np.ceil",
     "linspace": "_m_runtime.linear_space",
@@ -238,7 +238,7 @@ class Emitter:
                     fail(constraint, "semantic", "only positional arguments are linked")
                 cls = str(constraint.n_class_name) if constraint.n_class_name else ""
                 validators = tuple(str(item) for item in constraint.l_fun_constraint)
-                if cls not in ("", "double", "logical", "string", "struct", "table", "labkit.app.CallbackContext", "labkit.app.event.ListSelection", "labkit.app.event.TableCellSelection", "labkit.app.event.TableCellEdit"):
+                if cls not in ("", "double", "logical", "string", "struct", "table", "labkit.app.CallbackContext", "labkit.app.event.ListSelection", "labkit.app.event.TableCellSelection", "labkit.app.event.TableCellEdit", "labkit.app.event.IntervalScroll"):
                     fail(constraint, "semantic", f"unlinked arguments class {cls}")
                 if any(item not in ("mustBeFinite", "mustBePositive", "mustBeNonnegative", "mustBeInteger", "mustBeReal", "mustBeNonempty")
                        for item in validators):
@@ -567,7 +567,8 @@ class Emitter:
         simple = {"include": "snapshot_include", "windowSubtitle": "snapshot_subtitle"}
         options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
                              "tableData": ("Columns", "RowNames", "ColumnEditable"),
-                             "rectangle": ("ImageSize", "Enabled"), "scaleReference": ("ImageSize", "Enabled")}
+                             "rectangle": ("ImageSize", "Enabled"), "scaleReference": ("ImageSize", "Enabled"),
+                             "interval": ("ImageSize", "Enabled")}
         snapshot_methods = ("text", "enabled", "value", "choices", "limits", "tableCellSelection", "listSelection", "filePaths", "fileItemStatuses", *simple, *options_by_method)
         if (isinstance(callee, a.Selection)
                 and (snapshot_expression(callee.n_prefix, self.snapshots)
@@ -791,6 +792,8 @@ class Emitter:
             if len(node.l_args) != 1:
                 fail(node, "semantic", "multiple size outputs require one input")
             return f"_m_runtime.size({self.expression(node.l_args[0])}, outputs={outputs})"
+        if target == "_m_runtime.fill_missing" and len(node.l_args) != 4:
+            fail(node, "semantic", "fillmissing links linear vector interpolation with nearest endpoints")
         if target == "_m_runtime.read_csv_table":
             args = node.l_args
             options = [str(arg.n_name) for arg in args[1:] if isinstance(arg, a.Name_Value_Pair)]

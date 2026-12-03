@@ -446,15 +446,17 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
     elif kind in ("tableCellSelection", "listSelection"):
         expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
         valid = isinstance(value, dict) and value.get("type") == expected
-    elif kind in ("rectangle", "scaleReference"):
+    elif kind in ("rectangle", "scaleReference", "interval"):
         data, shape = np.asarray(value), np.asarray(ImageSize)
         valid = (isinstance(Enabled, (bool, np.bool_)) and data.dtype.kind in "iuf"
-                 and np.isfinite(data).all()
+                 and (kind == "interval" or np.isfinite(data).all())
                  and (not shape.size or shape.size >= 2 and shape.dtype.kind in "iuf"
                       and np.isfinite(shape.flat[:2]).all() and np.min(shape.flat[:2]) >= 1))
         if kind == "rectangle":
             valid = valid and data.shape in ((4,), (1, 4), (4, 1))
             geometry = {"Position": data.ravel().tolist()}
+        elif kind == "interval":
+            geometry = {"Range": sorted(data.flat) if data.size == 2 and np.isfinite(data).all() else []}
         else:
             valid = valid and (not data.size or data.shape in ((1, 2), (2, 2)))
             geometry = {"Points": data.tolist() if data.size else []}
@@ -1644,7 +1646,8 @@ def validate_argument(value, cls, shape, validators):
     elif cls:
         classes = {"struct": (dict, StructVector), "table": (Table,),
                    "labkit.app.CallbackContext": (CallbackContext,), "labkit.app.event.ListSelection": (dict,),
-                   "labkit.app.event.TableCellSelection": (dict,), "labkit.app.event.TableCellEdit": (dict,)}
+                   "labkit.app.event.TableCellSelection": (dict,), "labkit.app.event.TableCellEdit": (dict,),
+                   "labkit.app.event.IntervalScroll": (dict,)}
         if not isinstance(value, classes[cls]) or (cls == "struct" and isinstance(value, Table)) or (
                 cls.startswith("labkit.app.event.") and value.get("type") != cls.rsplit(".", 1)[-1]):
             invalid(f"Expected {cls}")
@@ -4726,6 +4729,22 @@ def mesh_grid(x, y):
     if any(axis.dtype.kind not in "iuf" for axis in axes):
         raise Unsupported("meshgrid currently links two real coordinate vectors")
     return tuple(np.meshgrid(*axes))
+
+
+def fill_missing(value, method, option, boundary):
+    if (method, option, boundary) != ("linear", "EndValues", "nearest"):
+        raise Unsupported("fillmissing links linear vector interpolation with nearest endpoints")
+    data = np.asarray(value)
+    if not data.ndim:
+        return value
+    flat = vector(value)
+    missing = np.isnan(flat)
+    known = ~missing
+    result = flat.copy()
+    if missing.any() and known.any():
+        positions = np.arange(len(flat))
+        result[missing] = np.interp(positions[missing], positions[known], flat[known])
+    return result.reshape(data.shape)
 
 
 def interpolate_grid(*args):
