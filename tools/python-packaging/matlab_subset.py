@@ -1264,6 +1264,31 @@ def graphics_plot(axis, x, y, *options):
     return line
 
 
+def graphics_scatter(axis, x, y, area, color, fill, *options):
+    axis = graphics_axis(axis)
+    if not isinstance(area, Real) or not np.isfinite(area) or area <= 0 or fill != "filled":
+        raise Unsupported("scatter links filled circles with one positive marker area")
+    settings = named_arguments(options, {}, (
+        "MarkerFaceAlpha", "MarkerEdgeColor", "MarkerEdgeAlpha", "LineWidth", "HitTest",
+    ))
+    face_alpha, edge_alpha = (1 if settings[name] is MISSING else settings[name]
+                             for name in ("MarkerFaceAlpha", "MarkerEdgeAlpha"))
+    if any(not isinstance(alpha, Real) or not 0 <= alpha <= 1 for alpha in (face_alpha, edge_alpha)):
+        raise NumericalError("Scatter marker alpha must be between zero and one")
+    face = graphics_rgb(color)
+    edge_option = settings["MarkerEdgeColor"]
+    edge = face if edge_option is MISSING else graphics_rgb(edge_option)
+    if face is None or edge is None:
+        raise Unsupported("scatter requires explicit RGB colors")
+    width = .5 if settings["LineWidth"] is MISSING else settings["LineWidth"]
+    hit_test = "off" if settings["HitTest"] is MISSING else settings["HitTest"]
+    axes_width = axis.line_width
+    line = graphics_plot(axis, x, y, "o", "Color", face, "MarkerSize", np.sqrt(area),
+                         "LineWidth", width, "HitTest", hit_test)
+    axis.line_width = axes_width
+    line.appearance = replace(line.appearance, marker_face=(*face, face_alpha), marker_edge=(*edge, edge_alpha))
+
+
 def graphics_errorbar(axis, x, y, lower, *options):
     coordinates = graphics_line_vectors(x, y)
     deltas = [lower]

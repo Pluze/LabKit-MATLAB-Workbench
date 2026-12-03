@@ -317,3 +317,38 @@ end
     assert len(axis.vectors) == 2 and len(axis.annotations) == 1
     assert axis.vectors[-1].appearance.marker == "." and axis.vectors[-1].appearance.style == "-"
     assert axis.legend == ("visible",) and axis.legend_handles == (axis.vectors[-1],)
+
+with TemporaryDirectory(prefix="LabKit scatter ") as folder:
+    source = Path(folder, "scatterProbe.m")
+    source.write_text("""function scatterProbe(ax)
+hold(ax,'on');
+bar(ax,[.25 .75],[.75 .75],.5,FaceColor=[1 1 1]);
+scatter(ax,[.25 .75],[.5 .5],36,[1 0 0],'filled', ...
+    MarkerFaceAlpha=.5,MarkerEdgeColor=[0 0 0],MarkerEdgeAlpha=.75,LineWidth=.6,HitTest='off');
+end
+""", encoding="utf-8")
+    code, _ = link(["scatterProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    scope["ENTRIES"]["scatterProbe"](axis)
+    scatter, = axis.vectors
+    assert axis.paint_order[-1] is scatter
+    assert scatter.x == [.25, .75] and scatter.y == [.5, .5]
+    assert scatter.width == .6 and scatter.appearance.marker_size == 6
+    assert scatter.appearance.marker_face == (1, 0, 0, .5)
+    assert scatter.appearance.marker_edge == (0, 0, 0, .75)
+    assert scatter.appearance.style == "none"
+    line = Line.from_vectors(scatter.x, scatter.y, color=scatter.color,
+                             width=scatter.width, appearance=scatter.appearance)
+    view = PlotView(PlotSpec("", lines=(line,)), None, (0, 1, 0, 1))
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    try:
+        view.paint(painter, image.rect())
+    finally:
+        painter.end()
+    area = view.plot_area(image.rect())
+    center = image.pixelColor(round(area.left() + .25 * area.width()), round(area.center().y()))
+    assert center.red() == 255 and 126 <= center.green() == center.blue() <= 129
+print("PASS compiled scatter coordinates, marker alpha, paint and draw order")

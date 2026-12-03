@@ -773,6 +773,7 @@ class Emitter:
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
                                              "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle", "HitTest", "PickableParts")),
+            "scatter": ("graphics_scatter", 6, 0, ("MarkerFaceAlpha", "MarkerEdgeColor", "MarkerEdgeAlpha", "LineWidth", "HitTest")),
             "bar": ("graphics_bar", 2, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "HitTest", "DisplayName")),
             "errorbar": ("graphics_errorbar", 4, 1, ("LineWidth", "Color", "Marker", "MarkerSize", "LineStyle", "CapSize", "DisplayName")),
             "xline": ("graphics_guide", 2, 0, guide_options),
