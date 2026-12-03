@@ -2358,7 +2358,13 @@ def max2(x):
 
 
 def sort_vector_with_indices(x, direction="ascend"):
-    values = vector(x)
+    data = np.asarray(x)
+    if isinstance(x, Text) or isinstance(x, np.ndarray) and x.dtype.kind == "U":
+        if data.ndim > 2 or data.ndim == 2 and data.size and 1 not in data.shape:
+            raise Unsupported("String sort requires a vector")
+        values = data.ravel(order="F")
+    else:
+        values = vector(x)
     if direction not in ("ascend", "descend"):
         raise Unsupported("Only an explicit ascending or descending vector sort is linked")
     if direction == "ascend":
@@ -3029,7 +3035,7 @@ def fieldnames(value):
         return Cell(value.fields, shape=(len(value.fields), 1))
     if not isinstance(value, dict):
         raise Unsupported("Expected scalar struct for fieldnames")
-    return Cell(value)
+    return Cell(value, shape=(len(value), 1))
 
 
 def remove_fields(value, names):
@@ -3064,7 +3070,15 @@ def remove_fields(value, names):
 
 
 def isfield(value, key):
-    return key in value.fields if isinstance(value, StructVector) else isinstance(value, dict) and key in value
+    fields = value.fields if isinstance(value, StructVector) else value if isinstance(value, dict) else ()
+    if isinstance(key, Cell):
+        keys = cell_spread(key)
+        if not all(isinstance(item, str) for item in keys):
+            raise Unsupported("isfield requires text field names")
+        return np.asarray([item in fields for item in keys], dtype=bool).reshape(key.shape, order="F")
+    if isinstance(key, np.ndarray) and key.dtype.kind == "U":
+        return np.asarray([item in fields for item in key.flat], dtype=bool).reshape(key.shape)
+    return isinstance(key, str) and key in fields
 
 
 def numeric(value):

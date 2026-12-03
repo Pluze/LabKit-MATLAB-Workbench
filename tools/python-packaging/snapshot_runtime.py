@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PySide6 import QtCore as C, QtWidgets as W
 
+from sdk_links import list_selection
 from workbench import Unsupported
 
 
@@ -113,10 +114,10 @@ def prepare_snapshot(workbench, operations, renderers):
             listing = wrapper.findChild(W.QListWidget)
             if listing is None or not isinstance(value, dict) or value.get("type") != "ListSelection":
                 raise Unsupported(f"Expected ListSelection for file list: {target}")
-            indices = value.get("Indices")
+            selection = list_selection(Ids=value["Ids"], Indices=value["Indices"])
+            indices = selection["Indices"]
             count = len(file_rows[target]) if target in file_rows else listing.count()
-            if ((value.get("Ids") and workbench.file_panels is None) or not isinstance(indices, list)) or any(
-                    type(index) is not int or not 1 <= index <= count for index in indices):
+            if (selection["Ids"] and workbench.file_panels is None) or any(i > count for i in indices):
                 raise Unsupported(f"Unsupported selection indices for {target}")
             if node["Configuration"]["SelectionMode"] == "single" and len(indices) > 1:
                 raise Unsupported(f"Expected a single selected row for {target}")

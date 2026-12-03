@@ -24,12 +24,16 @@ out = [out, k == 3, isequal(strip([" A ";" B "]),["A";"B"]), ...
     isequal(strip("000x00","left","0"),"x00"), ...
     isequal(extractAfter("a:b:c",":"),"b:c"), isequal(extractAfter('abc','z'),''), ...
     isequal(extractAfter("abc",2),"c")];
+fields = struct('z',1,'a',2,'B',3);
+out = [out, isequal(sort(string(fieldnames(fields))), ["B";"a";"z"]), ...
+    isequal(isfield(fields, {'B','missing';'z','a'}), [true,false;true,true]), ...
+    isequal(isfield(fields, ["z";"missing"]), [true;false])];
 end
 """)
     code, _ = link(["equalProbe"], [root])
     scope = {}
     exec(code, scope)
-    expected = [False, True, False, True, False, False, True, False, True, False, True] + [True] * 8
+    expected = [False, True, False, True, False, False, True, False, True, False, True] + [True] * 11
     assert scope["ENTRIES"]["equalProbe"]().tolist() == expected
 
 print("PASS compiled equality, text trimming, extraction and loop exit against MATLAB R2025a")
