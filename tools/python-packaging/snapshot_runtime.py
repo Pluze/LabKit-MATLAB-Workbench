@@ -9,7 +9,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtWidgets as W
 
 from sdk_links import list_selection
-from workbench import Unsupported
+from workbench import RangeInput, Unsupported
 
 
 def _list_of_text(value):
@@ -35,6 +35,7 @@ def prepare_snapshot(workbench, operations, renderers):
     planned = []
     seen = set()
     choices = {}
+    range_limits = {}
     file_rows = {}
     file_statuses = {}
     prepared_lists = set()
@@ -47,6 +48,8 @@ def prepare_snapshot(workbench, operations, renderers):
         if key in seen:
             raise Unsupported(f"Duplicate Snapshot operation {key}")
         seen.add(key)
+        if key[1] == "limits":
+            range_limits[key[0]] = operation["value"]
         if key[1] == "choices":
             choices[key[0]] = _list_of_text(operation["value"])
         if key[1] == "filePaths":
@@ -99,6 +102,13 @@ def prepare_snapshot(workbench, operations, renderers):
                 apply = widget.setText
             elif isinstance(widget, W.QSlider) and target in workbench.sliders and type(value) in (float, int) and isfinite(value):
                 apply = workbench.sliders[target][1]
+            elif isinstance(widget, RangeInput):
+                lower, upper = range_limits.get(target, widget.limits())
+                if (not isinstance(value, list) or len(value) != 2
+                        or not all(type(item) in (float, int) and isfinite(item) and lower <= item <= upper
+                                   for item in value)):
+                    raise Unsupported(f"Expected a finite range value within limits: {target}")
+                apply = widget.set_value
             elif isinstance(widget, W.QDoubleSpinBox) and type(value) in (float, int) and isfinite(value):
                 if not widget.minimum() <= value <= widget.maximum():
                     raise Unsupported(f"Snapshot numeric value out of range: {target}")
@@ -106,11 +116,11 @@ def prepare_snapshot(workbench, operations, renderers):
             else:
                 raise Unsupported(f"Unsupported Snapshot value for {target}")
             planned.append((1, widget, lambda apply=apply, value=value: apply(value)))
-        elif kind == "limits" and target in workbench.sliders:
+        elif kind == "limits" and (target in workbench.sliders or isinstance(widget, RangeInput)):
             if not isinstance(value, list) or len(value) != 2 or not all(
                     type(bound) in (float, int) and isfinite(bound) for bound in value) or value[0] >= value[1]:
-                raise Unsupported(f"Expected finite ordered slider limits for {target}")
-            apply = workbench.sliders[target][0]
+                raise Unsupported(f"Expected finite ordered limits for {target}")
+            apply = widget.set_limits if isinstance(widget, RangeInput) else workbench.sliders[target][0]
             planned.append((0, widget, lambda apply=apply, value=value: apply(value)))
         elif kind == "text" and isinstance(value, str):
             if node["Kind"] == "fileList":

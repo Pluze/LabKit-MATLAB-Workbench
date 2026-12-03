@@ -157,6 +157,7 @@ class WorkflowContracts(unittest.TestCase):
             ("apps/image_measurement/video_marker/+video_marker/definition.m", False),
             ("apps/electrochem/eis/+eis/definition.m", True),
             ("apps/neurophysiology/rhs_preview/+rhs_preview/definition.m", True),
+            ("apps/neurophysiology/response_review_stats/+response_review_stats/definition.m", True),
             ("tools/python-packaging/declaration_plan.py", True),
             ("+labkit/+app/Definition.m", True),
             ("docs/develop/testing.md", False),

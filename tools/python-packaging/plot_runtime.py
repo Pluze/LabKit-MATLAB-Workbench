@@ -1,6 +1,6 @@
 """Shared Qt plotting and prepared viewport updates."""
 from dataclasses import dataclass, replace
-from math import isfinite, log10
+from math import isfinite, log10, radians, sin
 from weakref import ref
 
 import numpy as np
@@ -86,6 +86,7 @@ class PlotSpec:
     grid_alpha: float = .28
     x_ticks: tuple = ()
     x_tick_labels: tuple = ()
+    x_tick_rotation: float = 0.
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
 
@@ -139,12 +140,19 @@ class PlotView:
 
     def available_area(self, rect, metrics):
         right_margin = 76 if self.spec.colorbar else 18
-        if self.spec.legend and self.spec.legend_location == "eastoutside":
+        if self.spec.legend and self.spec.legend_location in ("eastoutside", "northeastoutside"):
             right_margin += self.legend_width(rect, metrics) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
         left_margin = max(48, 26 + max((metrics.horizontalAdvance(label) for label in self.spec.y_tick_labels), default=0)) if metrics else 48
+        bottom = 56 if self.spec.x_tick_labels else 37
         return C.QRectF(rect).adjusted(left_margin, 30 + 16 * (title_lines - 1), -right_margin,
-                                      -56 if self.spec.x_tick_labels else -37)
+                                      -bottom - self.tick_rotation_space(metrics))
+
+    def tick_rotation_space(self, metrics):
+        if not metrics or not self.spec.x_tick_rotation:
+            return 0
+        width = max((metrics.horizontalAdvance(label) for label in self.spec.x_tick_labels), default=0)
+        return width * abs(sin(radians(self.spec.x_tick_rotation)))
 
     def plot_area(self, rect, metrics=None):
         area = self.available_area(rect, metrics)
@@ -170,8 +178,15 @@ class PlotView:
             for tick, label in zip(self.spec.x_ticks, self.spec.x_tick_labels):
                 if left <= tick <= right:
                     x = area.left() + (tick - left) * area.width() / (right - left)
-                    painter.drawText(C.QPointF(x - painter.fontMetrics().horizontalAdvance(label) / 2,
-                                               area.bottom() + 16), label)
+                    width = painter.fontMetrics().horizontalAdvance(label)
+                    if self.spec.x_tick_rotation:
+                        painter.save()
+                        painter.translate(x, area.bottom() + 16)
+                        painter.rotate(-self.spec.x_tick_rotation)
+                        painter.drawText(C.QPointF(-width, 0), label)
+                        painter.restore()
+                    else:
+                        painter.drawText(C.QPointF(x - width / 2, area.bottom() + 16), label)
             metrics = painter.fontMetrics()
             for tick, label in zip(self.spec.y_ticks, self.spec.y_tick_labels):
                 if bottom <= tick <= top:
@@ -180,7 +195,8 @@ class PlotView:
                          else area.bottom() - area.height() * fraction)
                     painter.drawText(C.QPointF(area.left() - 6 - metrics.horizontalAdvance(label),
                                                y + (metrics.ascent() - metrics.descent()) / 2), label)
-            painter.drawText(area.left(), area.bottom() + (36 if self.spec.x_tick_labels else 17), self.spec.x_label)
+            title_offset = (36 if self.spec.x_tick_labels else 17) + self.tick_rotation_space(metrics)
+            painter.drawText(C.QPointF(area.left(), area.bottom() + title_offset), self.spec.x_label)
             painter.save()
             painter.translate(15, area.bottom())
             painter.rotate(-90)
@@ -350,7 +366,7 @@ class PlotView:
             width = self.legend_width(rect, metrics)
             height = metrics.height()
             labels = [label.split("\n") for label in self.spec.legend]
-            outside = self.spec.legend_location == "eastoutside"
+            outside = self.spec.legend_location in ("eastoutside", "northeastoutside")
             colorbar_gap = 66 if self.spec.colorbar else 8
             x = area.right() + colorbar_gap if outside else area.right() - width - 4
             box = C.QRectF(x, area.top() + 4, width, height * sum(map(len, labels)) + 8)
@@ -485,7 +501,7 @@ def staged_plot_spec(axis):
                        raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
                        background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
-                       grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels,
+                       grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels, x_tick_rotation=axis.x_tick_rotation,
                        y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels)
 
 

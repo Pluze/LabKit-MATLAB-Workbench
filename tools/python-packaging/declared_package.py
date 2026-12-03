@@ -6,7 +6,7 @@ from link_matlab import ANCHOR_RUNTIME_ENTRIES, link_declaration
 from translate_ast import TranslationError
 
 NODE_KINDS = {"workbench", "tab", "workspace", "workspacePage", "group", "section",
-              "statusPanel", "button", "field", "slider", "fileList", "plotArea", "dataTable"}
+              "statusPanel", "button", "field", "rangeField", "slider", "fileList", "plotArea", "dataTable"}
 FIELD_KINDS = {"choice", "numeric", "logical", "text", "readonly"}
 
 
@@ -80,7 +80,7 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
             raise TranslationError(f"{app}: unsupported file panel options for {node_id}")
         for signal in node["Signals"]:
             role = f"event.{node_id}.{signal['Signal']}"
-            expected = {"button": "pressed", "field": "valueChanged", "slider": "valueChanged", "plotArea": "valueChanged",
+            expected = {"button": "pressed", "field": "valueChanged", "rangeField": "valueChanged", "slider": "valueChanged", "plotArea": "valueChanged",
                         "fileList": "listSelectionChanged", "dataTable": "cellSelectionChanged"}.get(kind)
             payload = {"fileList": "labkit.app.event.ListSelection",
                        "dataTable": "labkit.app.event.TableCellSelection"}.get(kind, "")

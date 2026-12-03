@@ -21,7 +21,7 @@ DECLARATION_FACADES = {"labkit.image.fileDialogFilter", "labkit.thermal.fileDial
 
 LAYOUT_CONSTRUCTORS = {
     "workbench", "workspace", "workspacePage", "tab", "section", "group",
-    "fileList", "field", "slider", "plotArea", "button", "statusPanel", "dataTable",
+    "fileList", "field", "rangeField", "slider", "plotArea", "button", "statusPanel", "dataTable",
 }
 
 

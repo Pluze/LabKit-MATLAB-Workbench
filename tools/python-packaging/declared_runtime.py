@@ -37,11 +37,13 @@ def presenter(entries, file_panels, renderers, base_title):
             elif kind == "statusPanel":
                 text = config["Text"]
                 base = snapshot_operation(base, "text", target, "\n".join(text) if isinstance(text, list) else text)
-            elif kind in ("field", "slider"):
+            elif kind in ("field", "rangeField", "slider"):
                 field_kind = config.get("Kind", kind)
                 if field_kind == "choice":
                     choices = config["Choices"]
                     base = snapshot_operation(base, "choices", target, choices)
+                if kind == "rangeField":
+                    base = snapshot_operation(base, "limits", target, config["Limits"])
                 if config["Bind"]:
                     parent, leaf = binding(candidate, config["Bind"])
                     base = snapshot_operation(base, "value", target, parent[leaf])

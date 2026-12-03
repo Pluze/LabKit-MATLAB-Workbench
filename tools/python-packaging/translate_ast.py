@@ -45,7 +45,7 @@ BUILTINS = {
     "dir": "_m_runtime.directory_entries", "isfile": "_m_runtime.is_file", "isfolder": "_m_runtime.is_folder",
     "imread": "_m_runtime.read_image", "imfinfo": "_m_runtime.image_dimensions",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
-    "strrep": "_m_runtime.replace_text", "replace": "_m_runtime.replace_string",
+    "strrep": "_m_runtime.replace_text", "replace": "_m_runtime.replace_string", "erase": "_m_runtime.erase_string",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
     "table2array": "_m_runtime.table_to_array", "movevars": "_m_runtime.move_table_variables",
     "struct2cell": "_m_runtime.struct_to_cell",
@@ -514,8 +514,8 @@ class Emitter:
         if isinstance(node, a.Dynamic_Selection):
             return f"{self.expression(node.n_prefix)}[_m_runtime.field({self.expression(node.n_field)})]"
         if isinstance(node, a.Cell_Reference):
-            if not 1 <= len(node.l_args) <= 2 or any(isinstance(arg, a.Reshape) for arg in node.l_args):
-                fail(node, "semantic", "brace reads require one or two explicit indices")
+            if not 1 <= len(node.l_args) <= 2 or isinstance(node.l_args[-1], a.Reshape):
+                fail(node, "semantic", "brace reads require an explicit element or table column")
             target = self.expression(node.n_ident)
             return f"_m_runtime.cell_index({target}, {self.subscripts(target, node.l_args)})"
         if isinstance(node, a.Number_Literal):
@@ -901,8 +901,7 @@ class Emitter:
             fail(node, "semantic", "fillmissing links linear vector interpolation with nearest endpoints")
         if target == "_m_runtime.read_csv_table":
             args = node.l_args
-            required = {"TextType", "VariableNamingRule"}
-            allowed = required | {"FileType", "CommentStyle"}
+            allowed = {"TextType", "VariableNamingRule", "FileType", "CommentStyle"}
             if outputs != 1 or not args or isinstance(args[0], a.Name_Value_Pair):
                 fail(node, "semantic", "readtable requires one CSV path and named options")
             options = {}
@@ -917,8 +916,6 @@ class Emitter:
                 if key not in allowed or key in options or value is None or isinstance(value, a.Name_Value_Pair):
                     fail(option, "semantic", f"Unsupported readtable option {key}")
                 options[key] = self.expression(value)
-            if not required <= options.keys():
-                fail(node, "semantic", "readtable requires TextType and VariableNamingRule")
             rendered = [self.expression(args[0]), *(f"{key}={value}" for key, value in options.items())]
             return f"_m_runtime.read_csv_table({', '.join(rendered)})"
         if target == "_m_runtime.logical_reduce":
@@ -993,6 +990,11 @@ class Emitter:
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")
             else:
                 args.append(self.expression(arg))
+        if target == "_m_runtime.table" and node.l_args and all(isinstance(arg, a.Identifier) for arg in node.l_args):
+            names = [str(arg) for arg in node.l_args]
+            if len(set(names)) != len(names):
+                fail(node, "semantic", "Implicit table variable names must be distinct")
+            args.append(f"VariableNames={names!r}")
         if target.startswith("_linked_"):
             args.append(f"_m_nargout={outputs}")
         result = f"{target}({', '.join(args)})"

@@ -38,6 +38,44 @@ def binding(state, path):
     return parent, leaf
 
 
+class RangeInput(W.QWidget):
+    def __init__(self, node_id, label, limits, value, commit):
+        super().__init__()
+        row = W.QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.fields = []
+        for name in ("Lower", "Upper"):
+            column = W.QVBoxLayout()
+            row.addLayout(column)
+            caption = W.QLabel(name)
+            field = W.QDoubleSpinBox()
+            field.setObjectName(f"{node_id}_{name.lower()}")
+            field.setAccessibleName(f"{label} · {name}")
+            field.setDecimals(12)
+            field.setKeyboardTracking(False)
+            caption.setBuddy(field)
+            column.addWidget(caption)
+            column.addWidget(field)
+            field.editingFinished.connect(lambda: commit(np.array(self.value())))
+            self.fields.append(field)
+        self.set_limits(limits)
+        self.set_value(value)
+
+    def value(self):
+        return [field.value() for field in self.fields]
+
+    def limits(self):
+        return self.fields[0].minimum(), self.fields[0].maximum()
+
+    def set_limits(self, limits):
+        for field in self.fields:
+            field.setRange(*limits)
+
+    def set_value(self, value):
+        for field, bound in zip(self.fields, np.asarray(value).ravel(), strict=True):
+            field.setValue(float(bound))
+
+
 class Axis(W.QWidget):
     def __init__(self, title):
         super().__init__()
@@ -336,7 +374,7 @@ class Workbench(W.QWidget):
                 widget = W.QPushButton(config["Label"])
                 widget.setToolTip(config["Tooltip"])
                 widget.clicked.connect(lambda: self.commit(node, "pressed", None))
-            case "field" | "slider":
+            case "field" | "rangeField" | "slider":
                 widget = self.field(node)
             case _:
                 raise Unsupported(f"Unsupported layout kind: {kind} ({node_id})")
@@ -422,6 +460,9 @@ class Workbench(W.QWidget):
                 control.setKeyboardTracking(False)
                 control.editingFinished.connect(lambda: commit(control.value()))
                 write = control.setValue
+            case "rangeField":
+                control = RangeInput(node["Id"], config["Label"], config["Limits"], config["Value"], commit)
+                write = control.set_value
             case "logical":
                 control = W.QCheckBox()
                 control.clicked.connect(lambda checked: commit(checked))

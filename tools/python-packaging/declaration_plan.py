@@ -19,6 +19,7 @@ DEFAULTS = {
     "section": {}, "tab": {},
     "group": {"Layout": "auto", "Title": "", "ColumnWidths": []},
     "field": {**CONTROLS, "Kind": "text", "Choices": []},
+    "rangeField": {"Label": "", "Value": [], "Limits": [], "Enabled": True, "Bind": "", "OnValueChanged": None},
     "slider": {**CONTROLS, "Limits": [0, 1], "LabelPosition": "left", "LiveUpdate": False, "ShowValue": True},
     "fileList": {"Label": "", "Mode": "files", "Filters": [], "SelectionMode": "multiple",
                  "MaxFiles": {"nonfinite": "positiveInfinity"}, "ShowStatus": True, "ChooseLabel": "Choose",
@@ -36,6 +37,7 @@ DEFAULTS = {
 CAPABILITIES = {
     "fileList": ["filePaths", "fileItemStatuses", "listSelection", "enabled", "text"],
     "field": ["value", "choices", "limits", "enabled", "text"],
+    "rangeField": ["value", "limits", "enabled"],
     "slider": ["value", "limits", "enabled", "text"],
     "plotArea": ["renderPlot", "value", "text"],
     "button": ["enabled", "text"],
@@ -45,7 +47,7 @@ CAPABILITIES = {
 POSITIONAL = {
     "workbench": ("children",), "workspace": ("child",), "workspacePage": ("id", "title", "children"),
     "tab": ("id", "title", "children"), "section": ("id", "title", "children"),
-    "group": ("id", "children"), "field": ("id",), "slider": ("id",),
+    "group": ("id", "children"), "field": ("id",), "rangeField": ("id",), "slider": ("id",),
     "fileList": ("id",), "plotArea": ("id", "renderer"),
     "button": ("id", "label", "callback"), "statusPanel": ("id",), "dataTable": ("id",),
 }
@@ -83,16 +85,26 @@ def layout_nodes(layout):
     config = {**deepcopy(DEFAULTS[kind]), **options}
     values = dict(zip(POSITIONAL[kind], args, strict=True))
     node_id = values.get("id", "application" if kind == "workbench" else kind)
-    if kind in ("field", "slider", "fileList") and "Label" not in options:
+    if kind in ("field", "rangeField", "slider", "fileList") and "Label" not in options:
         config["Label"] = node_id
     if kind == "fileList":
         for key, default in {"SourceRole": node_id, "SourceIdPrefix": node_id,
                              "ChooseTooltip": config["ChooseLabel"]}.items():
             if key not in options:
                 config[key] = default
+    if kind == "rangeField":
+        limits = config["Limits"] or [0, 1]
+        value = config["Value"] or limits
+        if (not all(isinstance(row, list) and len(row) == 2
+                    and all(type(item) in (int, float) and isfinite(item) for item in row)
+                    for row in (limits, value))
+                or limits[0] >= limits[1] or not all(limits[0] <= item <= limits[1] for item in value)
+                or not (config["Bind"] or config["OnValueChanged"])):
+            raise TranslationError(f"Invalid range field declaration: {node_id}")
+        config.update(Limits=limits, Value=value)
     children = list(values.get("children", []))
     axes, signals = [], []
-    if kind in ("field", "slider", "fileList", "plotArea"):
+    if kind in ("field", "rangeField", "slider", "fileList", "plotArea"):
         if kind == "plotArea" and config["ViewModes"] and not config["OnValueChanged"]:
             raise TranslationError("Plot view modes require an OnValueChanged callback")
         if kind == "fileList":

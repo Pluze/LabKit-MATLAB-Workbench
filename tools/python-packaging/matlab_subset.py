@@ -500,6 +500,11 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         valid = isinstance(value, bool)
     elif kind == "value":
         valid = isinstance(value, (str, bool, Real))
+        if not valid:
+            pair = np.asarray(value)
+            valid = pair.shape in ((2,), (1, 2)) and pair.dtype.kind in "iuf" and np.isfinite(pair).all()
+            if valid:
+                value = pair.ravel().tolist()
     elif kind in ("tableCellSelection", "listSelection"):
         expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
         valid = isinstance(value, dict) and value.get("type") == expected
@@ -638,6 +643,7 @@ class GraphicsAxis(GraphicsHandle):
     grid_alpha: float = .28
     x_ticks: tuple = ()
     x_tick_labels: tuple = ()
+    x_tick_rotation: float = 0.
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
     geometry: object = None
@@ -678,6 +684,8 @@ class GraphicsAxis(GraphicsHandle):
                 raise Unsupported("Expected finite ticks")
             setattr(self, "x_ticks" if property_name == "XTick" else "y_ticks",
                     tuple(ticks.ravel(order="F").tolist()))
+        elif property_name == "XTickLabelRotation" and isinstance(value, Real) and np.isfinite(value):
+            self.x_tick_rotation = float(value) % 360
         elif property_name in ("XTickLabel", "YTickLabel"):
             setattr(self, "x_tick_labels" if property_name == "XTickLabel" else "y_tick_labels",
                     tuple(cell_spread(cellstr(value))))
@@ -1585,9 +1593,9 @@ def graphics_legend(axis, labels=None, *options):
     if len(options) % 2 or any(not isinstance(name, str) or name not in settings for name in names) or len(set(names)) != len(names):
         raise Unsupported("Unsupported or duplicate legend option")
     settings.update(zip(names, options[1::2], strict=True))
-    if (settings["Interpreter"] != "none" or settings["Location"] not in ("best", "eastoutside")
+    if (settings["Interpreter"] != "none" or settings["Location"] not in ("best", "eastoutside", "northeastoutside")
             or settings["Box"] not in ("on", "off")):
-        raise Unsupported("Legend requires plain text, best or eastoutside placement and Box on or off")
+        raise Unsupported("Legend requires plain text, a linked placement and Box on or off")
     axis.legend = tuple(labels)
     axis.legend_handles = handles
     axis.legend_location = settings["Location"]
@@ -3374,7 +3382,11 @@ def index2(value, row, column):
         return value.evaluate(row, column)
     if isinstance(value, np.ndarray) and value.ndim == 1:
         value = value[:, None] if isinstance(value, TableColumn) else value[None, :]
-    return value[matrix_indices(value, row, column)]
+    rows, columns = matrix_indices(value, row, column)
+    result = value[rows, columns]
+    if isinstance(columns, (int, np.integer)) and not isinstance(rows, (int, np.integer)):
+        return result.reshape(-1, 1)
+    return result
 
 
 def tensor_indices(shape, *keys):
@@ -3406,8 +3418,10 @@ def assign_index3(value, row, column, page, replacement):
     data = np.asarray(replacement)
     if value.dtype.kind in "biu" and data.dtype != value.dtype:
         raise Unsupported("Three-index assignment into integer or logical tensors requires matching classes")
-    if data.size != 1 and matlab_shape(data) != matlab_shape(np.broadcast_to(0, shape)):
-        raise NumericalError("The indexed tensor and replacement must have matching dimensions.")
+    selected_shape = tuple(extent for extent in shape if extent != 1)
+    replacement_shape = tuple(extent for extent in data.shape if extent != 1)
+    if data.size != 1 and replacement_shape != selected_shape:
+        raise NumericalError("The indexed tensor and replacement must have matching nonsingleton dimensions.")
     updated = tensor.copy()
     updated[keys] = data.reshape(shape, order="F") if data.size != 1 else data.item()
     return updated[:, :, 0] if value.ndim == 2 else updated
@@ -4147,6 +4161,10 @@ def replace_text(value, old, new):
     return type(value)(value.replace(old, new))
 
 
+def erase_string(value, pattern):
+    return replace_string(value, pattern, "")
+
+
 def replace_string(value, old, new):
     if not isinstance(old, str) or not old or not isinstance(new, str):
         raise Unsupported("replace requires scalar text replacement and a nonempty scalar pattern")
@@ -4218,6 +4236,8 @@ def cell_index(value, key, column=None):
         fields = tuple(value)
         name = fields[scalar_list_offset(fields, column)]
         data = value[name]
+        if isinstance(key, slice) and key == slice(None):
+            return data.reshape(-1, 1) if isinstance(data, np.ndarray) else Cell(data, shape=(len(data), 1))
         result = data[scalar_list_offset(data, key)]
         return Text(result) if isinstance(result, np.str_) else result
     if isinstance(value, Text) or isinstance(value, np.ndarray) and value.dtype.kind == "U":
@@ -4936,11 +4956,11 @@ _CSV_REAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|"
                        r"\.[0-9]+(?:[eE][+-]?[0-9]+)?|Inf|NaN)", re.IGNORECASE)
 
 
-def read_csv_table(path, *, TextType, VariableNamingRule, FileType="text", CommentStyle=None):
+def read_csv_table(path, *, TextType="char", VariableNamingRule="modify", FileType="text", CommentStyle=None):
     if (not isinstance(path, str) or Path(path).suffix.lower() != ".csv"
-            or TextType != "string" or VariableNamingRule != "preserve"
+            or TextType not in ("char", "string") or VariableNamingRule not in ("modify", "preserve")
             or FileType != "text" or CommentStyle not in (None, "#")):
-        raise Unsupported("readtable links CSV with TextType=string and VariableNamingRule=preserve")
+        raise Unsupported("Unsupported CSV readtable path or options")
     try:
         with open(path, encoding="utf-8-sig", newline="") as stream:
             lines = stream if CommentStyle is None else dropwhile(
@@ -4954,11 +4974,16 @@ def read_csv_table(path, *, TextType, VariableNamingRule, FileType="text", Comme
     if (not all(names) or len(names) != len(set(names)) or "Properties" in names
             or any(len(row) != len(names) for row in data)):
         raise Unsupported("readtable requires unique nonempty headers and rectangular CSV records")
+    if VariableNamingRule == "modify" and not all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", name)
+                                                 for name in names):
+        raise Unsupported("Default readtable requires MATLAB identifier headers")
     result = Table()
     for index, name in enumerate(names):
         values = [row[index].strip(TRIM_WHITESPACE) for row in data]
         if all(not value or _CSV_REAL.fullmatch(value) for value in values):
             result[name] = np.array([float(value) if value else nan for value in values], dtype=float)
+        elif TextType == "char":
+            result[name] = Cell(values, shape=(len(values), 1))
         else:
             values = [value or None for value in values]
             result[name] = np.array(values, dtype=object if None in values else str)
