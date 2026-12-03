@@ -1883,6 +1883,52 @@ def load_mat(filename, *variables):
     return {name: mat_value(result[name]) for name in variables if name in result}
 
 
+def read_image(filename):
+    from PySide6.QtGui import QImage, QImageReader
+
+    if not isinstance(filename, str):
+        raise Unsupported("imread currently requires a scalar path")
+    reader = QImageReader(filename)
+    reader.setAutoTransform(False)
+    if not reader.canRead():
+        raise NumericalError("Unable to decode the selected image.")
+    kind = bytes(reader.format())
+    if kind not in (b"png", b"bmp", b"tiff", b"jpeg"):
+        raise Unsupported("Image reading currently links PNG, BMP, TIFF and JPEG")
+    image = reader.read()
+    if image.isNull():
+        raise NumericalError("Unable to decode the selected image.")
+    formats = QImage.Format
+    fmt = image.format()
+    rows, columns = image.height(), image.width()
+    if fmt in (formats.Format_Mono, formats.Format_MonoLSB) and kind == b"png":
+        try:
+            with Path(filename).open("rb") as stream:
+                header = stream.read(26)
+        except OSError as error:
+            raise NumericalError("Unable to read the selected image.") from error
+        palette = image.colorTable()
+        if header[24:26] != b"\x01\x00" or set(palette) != {0xFF000000, 0xFFFFFFFF}:
+            raise Unsupported("Only grayscale binary PNGs are linked")
+        packed = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(rows, image.bytesPerLine())
+        bits = np.unpackbits(packed, axis=1, count=columns,
+                             bitorder="big" if fmt == formats.Format_Mono else "little")
+        return bits == palette.index(0xFFFFFFFF)
+    if fmt == formats.Format_Grayscale8:
+        dtype, channels = np.uint8, 1
+    elif fmt == formats.Format_Grayscale16:
+        dtype, channels = np.uint16, 1
+    elif fmt in (formats.Format_RGB32, formats.Format_RGB888):
+        image = image.convertToFormat(formats.Format_RGB888)
+        dtype, channels = np.uint8, 3
+    else:
+        raise Unsupported("Indexed, alpha-channel and other image encodings are not linked")
+    row_stride = image.bytesPerLine() // np.dtype(dtype).itemsize
+    data = np.frombuffer(image.constBits(), dtype=dtype).reshape(rows, row_stride)
+    shape = (rows, columns) if channels == 1 else (rows, columns, channels)
+    return data[:, :columns * channels].reshape(shape).copy()
+
+
 def image_pixels(value):
     data = np.asarray(value)
     if not data.size or not (data.ndim == 2 or data.ndim == 3 and data.shape[2] == 3):
@@ -2400,6 +2446,10 @@ def exists(path, mode):
         raise Unsupported("exist requires a scalar path and file or dir mode")
     root = Path(path)
     return (7 if root.is_dir() else 0) if mode == "dir" else (2 if root.is_file() else 0)
+
+
+def is_file(path):
+    return bool(exists(path, "file"))
 
 
 def make_directory(path):

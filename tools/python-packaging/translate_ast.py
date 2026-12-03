@@ -16,6 +16,7 @@ BUILTINS = {
     "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fprintf": "_m_runtime.write_formatted",
+    "isfile": "_m_runtime.is_file", "imread": "_m_runtime.read_image",
     "load": "_m_runtime.load_mat",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
     "strrep": "_m_runtime.replace_text",
@@ -53,7 +54,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"double", "isstruct", "strlength"}
+ONE_INPUT = {"imread", "isfile", "double", "isstruct", "strlength"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",

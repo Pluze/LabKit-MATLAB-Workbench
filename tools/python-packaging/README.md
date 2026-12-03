@@ -399,7 +399,7 @@ message, and omits stack data. MATLAB R2025a and the compiled fixture in
 `coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
 messages. The compiler also links `join` for nonmissing string arrays
 with scalar delimiters and `newline` as a char scalar. The DIC Postprocess
-source-only build now reaches `isfile` in `+sourceFiles/loadProjectInputs.m`.
+source-only build now reaches `jet` in `+analysisRun/prepareOutputs.m`.
 The linker supports single-output `regexp` start offsets and token captures
 with optional `once` for scalar text in the tested regex subset. It also
 supports scalar brace reads from string arrays, which return char rows.
@@ -424,3 +424,27 @@ real numeric arrays, logical arrays and char rows. MATLAB 7.3/HDF5 and
 other unlinked MAT types require explicit support. Run
 `coverage/verify_mat_read.py SCRATCH_DIRECTORY` to generate synthetic inputs
 and verify the original DIC strain reader.
+
+The shared image reader uses Qt codecs for supported RGB, grayscale and
+binary PNG data. It preserves the tested numeric types and pixel order.
+Codec availability is target-dependent. Indexed and alpha-channel images
+remain outside the supported subset.
+
+To reproduce the image comparison, use the MAT fixtures from
+`verify_mat_read.py` and generate these files in a separate scratch directory
+`out` using MATLAB R2025a.
+
+```matlab
+rgb = reshape(uint8(1:18), 2, 3, 3);
+imwrite(rgb, fullfile(out, "rgb.png"));
+imwrite(rgb, fullfile(out, "rgb.bmp"));
+imwrite(rgb, fullfile(out, "rgb.tif"));
+imwrite(rgb, fullfile(out, "rgb.jpg"), "Quality", 100);
+imwrite(uint16([0 256 1024; 32768 65535 40000]), fullfile(out, "gray.png"));
+imwrite(logical([1 0 1; 0 1 0]), fullfile(out, "mask.png"));
+writelines(jsonencode(imread(fullfile(out, "rgb.jpg"))), ...
+    fullfile(out, "jpeg-reference.json"));
+```
+
+Run `coverage/verify_image_input.py IMAGE_FIXTURES MAT_FIXTURES` from
+the locked build environment with this tool directory on `PYTHONPATH`.
