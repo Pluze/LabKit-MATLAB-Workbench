@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       include_python:
-        description: Include verified Chrono Overlay Python assets in the draft.
+        description: Include verified Python assets for the four supported Apps in the draft.
         required: true
         default: false
         type: boolean
@@ -141,17 +141,22 @@ jobs:
           from zipfile import ZipFile
 
           tag, sha = sys.argv[1:]
+          source_payload = None
           for suffix in ('', '-macOS-arm64'):
               path = Path('artifacts/python-release') / f'LabKit-Python-{tag}{suffix}.zip'
               with ZipFile(path) as archive:
                   name, = [entry for entry in archive.namelist() if entry.count('/') == 1
                            and entry.endswith('/manifest.json')]
                   manifest = json.loads(archive.read(name))
-              if manifest['sourceCommit'] != sha or set(manifest['apps']) != {'chrono_overlay'}:
+              if manifest['sourceCommit'] != sha or set(manifest['apps']) != {'chrono_overlay', 'cic', 'csc', 'vt_resistance'}:
                   raise SystemExit(f'Invalid release provenance in {path.name}')
               target = manifest.get('embeddedRuntime', {}).get('target')
               if target != ('macos-arm64' if suffix else None):
                   raise SystemExit(f'Unexpected runtime target in {path.name}')
+              payload = manifest.get('payloadSha256')
+              if not payload or (source_payload is not None and payload != source_payload):
+                  raise SystemExit(f'Python payload differs between release archives: {path.name}')
+              source_payload = payload
           PYTHON
 
       - name: Create annotated tag and stage launcher from its blob

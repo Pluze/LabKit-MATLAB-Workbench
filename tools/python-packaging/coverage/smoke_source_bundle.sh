@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-coverage=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-tool=$(dirname "$coverage")
-root=$(cd "$tool/../.." && pwd)
+source "$(dirname "${BASH_SOURCE[0]}")/packaged_workflows.sh"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/LabKit source smoke.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
@@ -11,34 +9,24 @@ unset PYTHONPATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT
 if [ "$#" -eq 0 ]; then
     echo "Building Chrono Overlay, CIC, CSC and VT Resistance from source"
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
-        --app-root "$root/apps/electrochem/chrono_overlay" \
-        --app-root "$root/apps/electrochem/cic" \
-        --app-root "$root/apps/electrochem/csc" \
-        --app-root "$root/apps/electrochem/vt_resistance" \
-        --output-dir "$stage/build"
-    slug=CHRONO-OVERLAY-CIC-CSC-VT-RESISTANCE
-    archive="$stage/build/LabKit-Python-$slug-experiment.zip"
+        "${workflow_roots[@]}" --output-dir "$stage/build"
+    archive="$stage/build/LabKit-Python-$workflow_slug-experiment.zip"
 else
-    # Release rehearsal supplies its Chrono Overlay archive.
-    slug=CHRONO-OVERLAY
     archive=$1
 fi
 python3 -m zipfile -e "$archive" "$stage"
-bundle="$stage/LabKit Python $slug"
-cp "$coverage/synthetic-pulse.DTA" "$stage/synthetic-pulse.DTA"
+suite=all
+bundle="$stage/LabKit Python $workflow_slug"
+if [ "$#" -gt 0 ] && [ -d "$stage/LabKit Python CHRONO-OVERLAY" ]; then
+    suite=chrono
+    bundle="$stage/LabKit Python CHRONO-OVERLAY"
+fi
 listed=$(cd "$stage" && sh "$bundle/launch.sh" --list)
-printf '%s\n' "$listed"
-expected=$'chrono_overlay'
-if [ "$#" -eq 0 ]; then
-    expected=$'chrono_overlay\ncic\ncsc\nvt_resistance'
+if [ "$suite" = all ]; then
+    verify_packaged_list "$listed" "${workflow_apps[@]}"
+else
+    verify_packaged_list "$listed" chrono_overlay
 fi
-test "$(printf '%s\n' "$listed" | awk '{print $1}')" = "$expected"
 cd "$bundle"
-export PYTHONPATH=. QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1
-uv run --locked python "$coverage/probe_chrono_import.py" "$stage/synthetic-pulse.DTA"
-if [ "$#" -eq 0 ]; then
-    reference="$coverage/references"
-    cp "$reference/cvct normal.DTA" "$stage/cvct normal.DTA"
-    uv run --locked python "$coverage/verify_csc_import.py" "$stage/cvct normal.DTA" "$reference"
-    uv run --locked python "$coverage/verify_pulse_bundle.py" "$stage/synthetic-pulse.DTA" "$reference"
-fi
+export QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1
+verify_packaged_workflows "$suite" "$stage" uv run --locked python

@@ -81,17 +81,21 @@ class WorkflowContracts(unittest.TestCase):
                 with ZipFile(output / f"LabKit-Python-v1.2.3{suffix}.zip", "w") as bundle:
                     bundle.writestr("LabKit Python CHRONO-OVERLAY/manifest.json", json.dumps(manifest))
 
-            expected = {"sourceCommit": "expected", "apps": {"chrono_overlay": {}}}
+            expected = {"sourceCommit": "expected",
+                        "apps": dict.fromkeys(("chrono_overlay", "cic", "csc", "vt_resistance"), {}),
+                        "payloadSha256": {"launcher.py": "same-payload"}}
             archive("", expected)
             subprocess_options = {"cwd": folder, "capture_output": True,
                                   "env": {**os.environ, "RELEASE_TAG": "v1.2.3", "RELEASE_SHA": "expected"}}
-            for sha, target, code in (
-                ("expected", "macos-arm64", 0),
-                ("different", "macos-arm64", 1),
-                ("expected", "linux-x64", 1),
+            for sha, target, payload, code in (
+                ("expected", "macos-arm64", "same-payload", 0),
+                ("different", "macos-arm64", "same-payload", 1),
+                ("expected", "linux-x64", "same-payload", 1),
+                ("expected", "macos-arm64", "different-payload", 1),
             ):
-                with self.subTest(sha=sha, target=target):
+                with self.subTest(sha=sha, target=target, payload=payload):
                     archive("-macOS-arm64", {**expected, "sourceCommit": sha,
+                                            "payloadSha256": {"launcher.py": payload},
                                              "embeddedRuntime": {"target": target}})
                     result = subprocess.run(["bash", "-e", "-c", verify["run"]], **subprocess_options)
                     self.assertEqual(result.returncode, code, result.stderr)

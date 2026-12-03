@@ -75,7 +75,8 @@ from the public synthetic pulse fixture and the native
 `testfixtures.dta.file("cv_cyclic_voltammetry_4cycle.DTA")` fixture copied as
 `cvct normal.DTA` by `cvctLoadReference`. The source App sections below describe
 the native reference procedures. Chrono Overlay checks import and both plot
-axes. Passing an explicit Chrono Overlay archive retains the release smoke path.
+axes. The optional release build uses the same four-App checks for both
+the source-only archive and the relocated macOS ARM64 archive with its embedded runtime.
 
 The CI job runs this check on macOS for main pushes, for PRs that touch any
 of the four covered Apps or their tests, and when full validation is
