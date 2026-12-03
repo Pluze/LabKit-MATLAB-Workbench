@@ -3,7 +3,10 @@ import argparse
 from importlib.metadata import distribution
 import json
 from pathlib import Path
+import shutil
+import stat
 import subprocess
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 folder = Path(__file__).resolve().parent
@@ -17,6 +20,8 @@ parser.add_argument("--app-root", type=Path, action="append", default=[],
                     help="derive the declaration directly from one trusted App source folder")
 parser.add_argument("--declared", nargs=2, action="append", default=[],
                     metavar=("DECLARATION", "SOURCE_ROOT"))
+parser.add_argument("--with-runtime", action="store_true",
+                    help="include the macOS ARM64 Python interpreter and locked dependencies")
 parser.add_argument("--output-dir", type=Path, default=root / "artifacts" / "python-packaging" / "bundles")
 args = parser.parse_args()
 if not args.declared and not args.app_root:
@@ -54,7 +59,6 @@ entries = {name: (folder / name).read_bytes() for name in runtime}
 entries.update(compiled_entries)
 entries.update({file.name: file.read_bytes() for file in (folder / "target").iterdir()
                 if file.is_file()})
-entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
 entries["LICENSES/LabKit.txt"] = (root / "LICENSE").read_bytes()
 for name in deps:
     wheel = distribution(name)
@@ -66,11 +70,49 @@ for name in deps:
     entries[f"LICENSES/{name}/METADATA.txt"] = wheel.read_text("METADATA").encode()
 
 slug = "-".join(app.upper().replace("_", "-") for app in sorted(manifest["apps"]))
-destination = args.output_dir / f"LabKit-Python-{slug}-experiment.zip"
+suffix = ""
+if args.with_runtime:
+    from bundle_runtime import PYTHON, RUNTIME_TARGET, prepare_runtime
+
+    manifest["embeddedRuntime"] = {"target": RUNTIME_TARGET, "python": PYTHON,
+                                   "entrypoint": "runtime/bin/python3.14"}
+    suffix = f"-{RUNTIME_TARGET}"
+entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
+destination = args.output_dir / f"LabKit-Python-{slug}-experiment{suffix}.zip"
 destination.parent.mkdir(parents=True, exist_ok=True)
-with ZipFile(destination, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
-    for name, contents in sorted(entries.items()):
-        member = ZipInfo(f"LabKit Python {slug}/{name}")
-        member.external_attr = (0o100755 if name == "launch.sh" else 0o100644) << 16
-        archive.writestr(member, contents, compress_type=ZIP_DEFLATED, compresslevel=9)
-print(f"{destination.name}: {destination.stat().st_size} bytes, {len(entries)} files")
+
+
+def member(name, mode):
+    entry = ZipInfo(f"LabKit Python {slug}/{name}")
+    entry.create_system = 3
+    entry.external_attr = (stat.S_IFREG | mode) << 16
+    entry.compress_type = ZIP_DEFLATED
+    return entry
+
+
+with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as temp:
+    stage = Path(temp)
+    try:
+        embedded = prepare_runtime(folder / "target", stage) if args.with_runtime else None
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    candidate = stage / destination.name
+    with ZipFile(candidate, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+        for name, contents in sorted(entries.items()):
+            archive.writestr(member(name, 0o755 if name == "launch.sh" else 0o644), contents)
+        if embedded is not None:
+            for path in sorted(embedded.rglob("*")):
+                if not path.is_file():
+                    if path.is_symlink():
+                        parser.error(f"Unsupported bundled runtime link: {path.name}")
+                    continue
+                resolved = path.resolve()
+                if not resolved.is_relative_to(embedded):
+                    parser.error(f"Bundled runtime file points outside its root: {path.name}")
+                mode = 0o755 if resolved.stat().st_mode & stat.S_IXUSR else 0o644
+                with resolved.open("rb") as infile, archive.open(
+                        member(path.relative_to(stage).as_posix(), mode), "w") as outfile:
+                    shutil.copyfileobj(infile, outfile)
+        members = len(archive.namelist())
+    candidate.replace(destination)
+print(f"{destination.name}: {destination.stat().st_size} bytes, {members} files")

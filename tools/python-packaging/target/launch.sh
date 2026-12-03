@@ -1,6 +1,13 @@
 #!/bin/sh
 set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+if [ -d runtime ]; then
+    if [ ! -x runtime/bin/python3.14 ]; then
+        printf '%s\n' 'Bundled Python is missing or not executable. Extract the ZIP with permissions preserved.' >&2
+        exit 126
+    fi
+    exec ./runtime/bin/python3.14 -E -s -B launcher.py "$@"
+fi
 if ! command -v uv >/dev/null 2>&1; then
     printf '%s\n' 'uv is required. Install it and make it available on PATH.' >&2
     exit 127

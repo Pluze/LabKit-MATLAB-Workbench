@@ -45,6 +45,24 @@ Repeat `--app-root` or `--declared` to select multiple App roots. Archives go to
 launcher and runtime use the target lock. Developer tooling and MATLAB
 source stay on the build machine.
 
+### macOS ARM64 bundle with runtime
+
+Add `--with-runtime` to the source build command on macOS ARM64 to assemble
+a separate archive with uv-managed CPython 3.14.4 and the locked binary
+wheels. The build can download Python and dependencies and uses the macOS
+Command Line Tools to normalize the packaged Python library path. At run time,
+`launch.sh` uses the packaged interpreter. Extract using a ZIP tool that
+preserves executable permissions, such as macOS Archive Utility or
+`ditto -x -k`.
+
+Run `bash tools/python-packaging/coverage/smoke_runtime_bundle.sh ARCHIVE`
+from the repository root to validate the moved package. It starts from a
+different working directory and an empty HOME with no uv on PATH. The
+first measured archive was about 135 MiB. Two builds from the same inputs
+produced byte-identical ZIPs. The packaged interpreter passed the three
+Chrono Overlay differential cases below. Other platforms and a separate
+clean Mac remain unverified.
+
 ### Python-only CI smoke
 
 Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
