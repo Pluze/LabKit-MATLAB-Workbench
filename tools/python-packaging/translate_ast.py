@@ -56,7 +56,7 @@ BUILTINS = {
     "scatteredInterpolant": "_m_runtime.scattered_nearest",
     "meshgrid": "_m_runtime.mesh_grid", "exp": "_m_np.exp", "ceil": "_m_np.ceil",
     "linspace": "_m_runtime.linear_space",
-    "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
+    "size": "_m_runtime.size", "squeeze": "_m_runtime.squeeze_array", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
     "strcmpi": "_m_runtime.text_equal_ignore_case",
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct", "istable": "_m_runtime.is_table", "isstring": "_m_runtime.is_string", "iscell": "_m_runtime.is_cell",
@@ -80,7 +80,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -725,6 +725,8 @@ class Emitter:
             target, arity = f"_m_runtime.{name}2", 2
         elif name == "ismember" and outputs == 2:
             target, arity = "_m_runtime.member_locations", 2
+        elif name == "unique" and outputs == 2:
+            target, arity = "_m_runtime.unique_with_indices", 2
         elif name == "sort" and outputs == 2:
             target, arity = "_m_runtime.sort_vector_with_indices", 2
         elif name in self.links:
@@ -804,7 +806,7 @@ class Emitter:
             elif self.is_cell_spread(arg):
                 args.append(self.spread(arg))
             elif isinstance(arg, a.Name_Value_Pair):
-                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun", "table"):
+                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun", "table", "labkit.image.resizeToFit"):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")

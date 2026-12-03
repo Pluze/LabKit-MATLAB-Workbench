@@ -2305,6 +2305,10 @@ def sort_vector_with_indices(x, direction="ascend"):
 
 
 def unique_values(value, order="sorted"):
+    return unique_with_indices(value, order)[0]
+
+
+def unique_with_indices(value, order="sorted"):
     if not isinstance(order, str) or order not in ("sorted", "stable"):
         raise Unsupported("unique currently links sorted or stable vector results")
     data = np.asarray(value)
@@ -2315,10 +2319,11 @@ def unique_values(value, order="sorted"):
     # MATLAB treats separate NaN entries as distinct missing values.
     values, first = np.unique(flat, return_index=True, equal_nan=False)
     if order == "stable":
-        values = flat[np.sort(first)]
+        first = np.sort(first)
+        values = flat[first]
     if data.ndim == 2:
-        return values.reshape(-1, 1) if data.shape[1] == 1 else values.reshape(1, -1)
-    return values
+        values = values.reshape(-1, 1) if data.shape[1] == 1 else values.reshape(1, -1)
+    return values, (first + 1)[:, None]
 
 
 def sort_vector(x, direction="ascend"):
@@ -2654,6 +2659,14 @@ def linear_column(value):
         return np.array([char_from_units(unit) for unit in char_units(value)], dtype=str)[:, None]
     result = flatten(value)
     return result[:, None] if isinstance(result, np.ndarray) else result
+
+
+def squeeze_array(value):
+    data = np.asarray(value)
+    if data.ndim <= 2:
+        return clone(value)
+    shape = tuple(extent for extent in data.shape if extent != 1)
+    return data.reshape((*shape, *((1,) * max(0, 2 - len(shape))))).copy()
 
 
 def transpose_vector(value, *, matrix=False):

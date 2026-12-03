@@ -35,7 +35,17 @@ end
     )
     preview = "image_match.imagePreview.presentationData.beforeAfterImage"
     manifest = "image_match.resultFiles.buildManifest"
-    code, _ = link(["readProbe", "writeProbe", entry, preview, manifest],
+    (folder / "resizeProbe.m").write_text(
+        """function [fit,scale,smoothed,channels,locations] = resizeProbe(image, limit, useNearest)
+method = "bilinear";
+if useNearest, method = "nearest"; end
+[fit,scale] = labkit.image.resizeToFit(image,MaxHeight=limit,MaxWidth=limit,AllowUpscale=true,Method=method);
+smoothed = labkit.image.meanFilter2(image,2);
+channels = squeeze(reshape([4 3 4],1,1,3));
+[~,locations] = unique(channels,"stable");
+end
+""", encoding="utf-8")
+    code, _ = link(["readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
                    [folder, root / "apps/image_measurement/image_match"])
     scope = {}
     exec(code, scope)
@@ -92,4 +102,15 @@ end
     rows = scope["ENTRIES"][manifest](StructVector([result]))
     assert tuple(rows) == ("SourceImage", "OutputImage", "Status", "Width_px", "Height_px", "StepCount", "Message")
     assert rows["Status"].tolist() == ["saved"]
-print("PASS compiled Image Match input, lossless export, preview and CSV manifest schema")
+    resize = scope["ENTRIES"]["resizeProbe"]
+    source = np.array([[0, 2], [4, 6]], dtype=np.uint16)
+    fit, scale, smoothed, channels, locations = resize(source, 3, False)
+    assert scale == 1.5 and fit.dtype == source.dtype
+    np.testing.assert_array_equal(fit, [[0, 1, 2], [2, 3, 4], [4, 5, 6]])
+    np.testing.assert_array_equal(smoothed, [[3, 4], [5, 6]])
+    np.testing.assert_array_equal(channels, [[4], [3], [4]])
+    np.testing.assert_array_equal(locations, [[1], [2]])
+    fit, scale, *_ = resize(source[:1, :], 5, True)
+    assert scale == 2.5
+    np.testing.assert_array_equal(fit, [[0, 0, 2, 2, 2]] * 3)
+print("PASS compiled Image Match image I/O, resize, filtering, previews and CSV manifest schema")
