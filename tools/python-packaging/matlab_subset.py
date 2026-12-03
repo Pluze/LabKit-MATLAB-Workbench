@@ -265,6 +265,10 @@ class AxesAnnotation:
     message: str
     color: tuple
     vertical: str
+    units: str = "normalized"
+    horizontal: str = "center"
+    background: tuple | None = None
+    margin: float = 0
 
 
 @dataclass(frozen=True)
@@ -687,30 +691,47 @@ def graphics_axis_mode(axis, mode):
     axes.x_bounds = axes.y_bounds = None
 
 
-def _annotation(axis, x, y, message, color, vertical):
+def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
+                horizontal="center", background=None, margin=0):
     if not isinstance(message, str) or not all(isinstance(value, Real) and np.isfinite(value) for value in (x, y)):
         raise NumericalError("Expected scalar text and finite axes coordinates")
-    rgb = np.asarray(color)
-    if rgb.shape != (3,) or rgb.dtype.kind not in "iuf" or not np.all((rgb >= 0) & (rgb <= 1)):
-        raise NumericalError("Expected one normalized RGB color")
-    item = AxesAnnotation(float(x), float(y), str(message), tuple(rgb.tolist()), vertical)
+    item = AxesAnnotation(float(x), float(y), str(message), color, vertical,
+                          units, horizontal, background, margin)
     axis.annotations.append(item)
     return item
 
 
 def graphics_annotation(axis, x, y, message, *pairs):
     axis = graphics_axis(axis)
-    if len(pairs) % 2:
-        raise Unsupported("Axes text expects name/value pairs")
-    options = dict(zip(pairs[::2], pairs[1::2], strict=True))
-    if (len(options) != len(pairs) // 2 or options.get("Units") != "normalized"
-            or options.get("HorizontalAlignment") != "center"
-            or options.get("VerticalAlignment", "middle") not in ("middle", "baseline")
-            or options.get("Interpreter", "none") != "none"
-            or set(options) - {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color"}):
-        raise Unsupported("Axes text currently links centered normalized plain text")
-    return _annotation(axis, x, y, message, options.get("Color", (0, 0, 0)),
-                       options.get("VerticalAlignment", "middle"))
+    supported = {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter",
+                 "Color", "BackgroundColor", "Margin", "HandleVisibility"}
+    names = pairs[::2]
+    if (len(pairs) % 2 or any(not isinstance(key, str) or key not in supported for key in names)
+            or len(set(names)) != len(names)):
+        raise Unsupported("Unsupported or duplicate axes text option")
+    options = dict(zip(names, pairs[1::2], strict=True))
+    units = options.get("Units", "data")
+    horizontal = options.get("HorizontalAlignment", "left")
+    vertical = options.get("VerticalAlignment", "middle")
+    interpreter = options.get("Interpreter", "tex")
+    if (units not in ("data", "normalized") or horizontal not in ("left", "center", "right")
+            or vertical not in ("top", "middle", "bottom", "baseline")
+            or options.get("HandleVisibility", "on") not in ("on", "off")
+            or interpreter not in ("tex", "none")):
+        raise Unsupported("Unsupported axes text placement or interpreter")
+    if interpreter == "tex" and isinstance(message, str) and re.search(r"[\\_^{}]", message):
+        raise Unsupported("TeX markup in axes text is not linked")
+    margin = options.get("Margin", 3)
+    if not isinstance(margin, Real) or not np.isfinite(margin) or margin < 0:
+        raise NumericalError("Axes text margin must be finite and nonnegative")
+    background = options.get("BackgroundColor", "none")
+    if isinstance(background, str) and background in ("none", "w"):
+        background = None if background == "none" else (1., 1., 1.)
+    else:
+        background = graphics_rgb(background)
+    color = graphics_rgb(options.get("Color", (0., 0., 0.)))
+    return _annotation(axis, x, y, message, color, vertical, units=units, horizontal=horizontal,
+                       background=background, margin=float(margin))
 
 
 def graphics_show_message(axis, message, *pairs):
@@ -1149,6 +1170,15 @@ def is_append(key, length):
     return isinstance(key, Real) and key == length + 1
 
 
+def assign_scalar_field(record, key, value):
+    if record is MISSING:
+        record = {}
+    if not isinstance(record, (dict, GraphicsAxis)):
+        raise NumericalError("Dot assignment requires a scalar structure or compatible object")
+    record[key] = clone(value)
+    return record
+
+
 def assign_index(value, key, replacement):
     if type(value) is str:
         units = char_units(value)
@@ -1209,6 +1239,8 @@ def assign_index(value, key, replacement):
     if isinstance(replacement, np.ndarray) and replacement.size == 0:
         indices = subscript(value, key)
         return np.delete(value, np.arange(len(value))[indices])
+    if isinstance(key, Real) and isinstance(replacement, np.ndarray) and replacement.size == 1:
+        replacement = replacement.item()
     if is_append(key, len(value)) and np.ndim(replacement) == 0:
         return np.append(value, replacement)
     indices = subscript(value, key)

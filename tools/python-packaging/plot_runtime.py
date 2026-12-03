@@ -215,10 +215,24 @@ class PlotView:
         for note in self.spec.annotations:
             painter.setPen(G.QColor.fromRgbF(*note.color))
             metrics = painter.fontMetrics()
-            x = area.left() + area.width() * note.x - metrics.horizontalAdvance(note.message) / 2
-            y = area.bottom() - area.height() * note.y
-            offset = (metrics.ascent() - metrics.descent()) / 2 if note.vertical == "middle" else 0
-            painter.drawText(C.QPointF(x, y + offset), note.message)
+            if note.units == "data":
+                if (self.spec.log_x and note.x <= 0) or (self.spec.log_y and note.y <= 0):
+                    continue
+                point = position(log10(note.x) if self.spec.log_x else note.x,
+                                 log10(note.y) if self.spec.log_y else note.y)
+            else:
+                point = C.QPointF(area.left() + area.width() * note.x,
+                                  area.bottom() - area.height() * note.y)
+            width = metrics.horizontalAdvance(note.message)
+            x = point.x() - {"left": 0, "center": width / 2, "right": width}[note.horizontal]
+            baseline = point.y() + {"top": metrics.ascent(), "bottom": -metrics.descent(),
+                                    "middle": (metrics.ascent() - metrics.descent()) / 2,
+                                    "baseline": 0}[note.vertical]
+            if note.background is not None:
+                box = C.QRectF(x, baseline - metrics.ascent(), width, metrics.height())
+                painter.fillRect(box.adjusted(-note.margin, -note.margin, note.margin, note.margin),
+                                 G.QColor.fromRgbF(*note.background))
+            painter.drawText(C.QPointF(x, baseline), note.message)
         if self.spec.legend:
             metrics = painter.fontMetrics()
             width = max(metrics.horizontalAdvance(label) for label in self.spec.legend) + 36

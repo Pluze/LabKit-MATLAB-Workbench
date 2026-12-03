@@ -98,6 +98,10 @@ class Variables(a.AST_Visitor):
                 and isinstance(node, a.Reference) and len(node.l_args) == 2
                 and isinstance(node.n_ident, a.Identifier)):
             self.matrix_targets.add(ident(node.n_ident))
+        if (isinstance(parent, a.Simple_Assignment_Statement) and relation == "LHS"
+                and isinstance(node, (a.Selection, a.Dynamic_Selection))
+                and isinstance(node.n_prefix, a.Identifier)):
+            self.names.add(ident(node.n_prefix))
         if isinstance(parent, (a.General_For_Statement, a.Try_Statement)) and isinstance(node, a.Identifier):
             if node is parent.n_ident:
                 self.names.add(ident(node))
@@ -227,6 +231,13 @@ class Emitter:
                     left = self.expression(target.n_ident)
                     keys = self.subscripts(left, target.l_args)
                     lines.append(f"{pad}{left} = _m_runtime.assign_cell({left}, {right}, {keys})")
+                elif (isinstance(target, (a.Selection, a.Dynamic_Selection))
+                      and isinstance(target.n_prefix, a.Identifier)):
+                    root = ident(target.n_prefix)
+                    field = (repr(str(target.n_field)) if isinstance(target, a.Selection)
+                             else f"_m_runtime.field({self.expression(target.n_field)})")
+                    lines.append(f"{pad}{root} = _m_runtime.assign_scalar_field("
+                                 f"locals().get({root!r}, _m_runtime.MISSING), {field}, {right})")
                 elif isinstance(target, (a.Identifier, a.Selection, a.Dynamic_Selection)):
                     left = self.expression(target)
                     lines.append(f"{pad}{left} = _m_runtime.clone({right})")
@@ -529,7 +540,8 @@ class Emitter:
             "labkit.app.plot.clearAxes": ("graphics_clear_axes", 1, 0, ("ResetScale", "ClearLegend")),
             "labkit.app.plot.showMessage": ("graphics_show_message", 2, 1, ("Title", "Color")),
             "text": ("graphics_annotation", 4, 1,
-                     ("Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color")),
+                     ("Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color",
+                      "BackgroundColor", "Margin", "HandleVisibility")),
         }
         if (name in plot_helpers and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):

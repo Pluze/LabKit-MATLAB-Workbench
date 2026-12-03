@@ -306,9 +306,16 @@ selection priority. CIC and VT Resistance now produce source-only archives and o
 workbenches. The shared renderer supports edge-free RGB polygons with alpha
 and staged patch stacking. Run
 `PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python coverage/verify_graphics_patches.py`
-to verify the offscreen result. The synthetic DTA import still rolls back
-when CIC reaches data-coordinate text and VT Resistance assigns the first
-field of an uninitialized scalar struct.
+to verify the offscreen result. Both apps also pass a packaged synthetic
+DTA workflow with the initial project parameters, including result tables,
+data-coordinate annotations, and byte-identical native CSVs. Generate
+`cic-workflow-native.csv` and `vt_resistance-workflow-native.csv` with the
+respective `sourceFiles.loadProjectItems` and `resultFiles.writeResultsCSV`
+functions, using `initialData().parameters` and MATLAB string paths.
+Pass the CIC project `cicUnit` to its CSV writer. From the extracted
+two-App bundle run
+`PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python /path/to/coverage/verify_pulse_bundle.py /path/to/synthetic-pulse.DTA /path/to/references`.
+The Qt validation is hidden and uses the default parameter case.
 
 A source-only archive assembled with both `--app-root apps/electrochem/csc`
 and `--app-root apps/electrochem/chrono_overlay` lists both Apps through
