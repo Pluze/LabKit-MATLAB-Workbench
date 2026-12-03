@@ -32,6 +32,8 @@ BUILTINS = {
     "table2array": "_m_runtime.table_to_array", "movevars": "_m_runtime.move_table_variables",
     "struct2cell": "_m_runtime.struct_to_cell",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
+    "eye": "_m_runtime.identity_matrix", "cov": "_m_runtime.sample_covariance",
+    "sqrtm": "_m_runtime.symmetric_matrix_sqrt", "real": "_m_np.real",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
@@ -506,7 +508,7 @@ class Emitter:
             if op == "^":
                 return f"_m_runtime.power({left}, {right})"
             if op in ("*", "/"):
-                name = "times" if op == "*" else "divide"
+                name = "times" if op == "*" else "right_divide"
                 return f"_m_runtime.{name}({left}, {right})"
             if op in OPS:
                 return f"_m_runtime.pairwise({OPS[op]!r}, {left}, {right})"

@@ -2138,6 +2138,8 @@ def concatenate_dimension(dimension, *values):
 
 
 def zeros(rows, columns=None, *options):
+    if columns is None and isinstance(rows, Real):
+        columns = rows
     if options and not isinstance(rows, np.ndarray) and len(options) == 1 and isinstance(options[0], Real):
         return np.zeros(ones(rows, columns, *options).shape)
 
@@ -2362,31 +2364,78 @@ def interp1(x, y, query, mode, outside=None):
     outside_nan = isinstance(outside, Real) and np.isnan(outside)
     if mode != "linear" or (outside not in (None, "extrap") and not outside_nan):
         raise Unsupported("Only linear interpolation with NaN fill or extrapolation is linked")
-    if not isinstance(query, Real):
-        if outside == "extrap":
-            raise Unsupported("Vector extrapolation is outside the supported subset")
-        query = vector(query)
+    query = np.asarray(query)
+    if query.dtype.kind not in "fiu":
+        raise Unsupported("Interpolation requires real numeric query points")
     if len(x) != len(y) or len(x) < 2 or len(np.unique(x)) != len(x):
         raise NumericalError("Interpolation requires corresponding distinct sample points")
     order = np.argsort(x)
     x, y = x[order], y[order]
-    if outside == "extrap" and (query < x[0] or query > x[-1]):
-        i = 0 if query < x[0] else len(x) - 2
-        return y[i] + (query - x[i]) * (y[i+1] - y[i]) / (x[i+1] - x[i])
-    return np.interp(query, x, y, left=nan, right=nan)
+    values = np.interp(query, x, y, left=nan, right=nan)
+    if outside == "extrap":
+        for first, second, mask in ((0, 1, query < x[0]), (-1, -2, query > x[-1])):
+            slope = (y[second] - y[first]) / (x[second] - x[first])
+            values = np.where(mask, y[first] + (query - x[first]) * slope, values)
+    return values.item() if query.ndim == 0 and isinstance(values, np.ndarray) else values
+
+
+def identity_matrix(rows, columns=None):
+    if columns is None:
+        columns = rows
+    if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
+           for n in (rows, columns)):
+        raise Unsupported("eye requires nonnegative integer dimensions")
+    return np.eye(int(rows), int(columns))
+
+
+def real_double_matrix(value):
+    data = np.atleast_2d(value)
+    if data.ndim != 2 or data.dtype.kind not in "if" or data.dtype == np.dtype("float32"):
+        raise Unsupported("Expected a real double matrix")
+    return data.astype(float, copy=False)
+
+
+def sample_covariance(value):
+    data = real_double_matrix(value)
+    if data.size == 0:
+        raise Unsupported("Empty covariance input is not linked")
+    if 1 in data.shape:
+        samples = data.ravel()
+        return float(np.var(samples, ddof=int(samples.size > 1)))
+    centered = data - np.mean(data, axis=0)
+    return (centered.T @ centered) / (data.shape[0] - 1)
+
+
+def symmetric_matrix_sqrt(value):
+    data = real_double_matrix(value)
+    if data.shape[0] != data.shape[1] or not np.all(np.isfinite(data)) or not np.array_equal(data, data.T):
+        raise Unsupported("sqrtm requires a finite real symmetric matrix")
+    eigenvalues, basis = np.linalg.eigh(data)
+    if np.any(eigenvalues < 0):
+        raise Unsupported("sqrtm with negative eigenvalues is not linked")
+    return (basis * np.sqrt(eigenvalues)) @ basis.T
 
 
 def times(left, right):
-    if np.size(left) != 1 and np.size(right) != 1:
-        raise Unsupported("Matrix multiplication is outside the experiment")
-    return left * right
+    if np.size(left) == 1 or np.size(right) == 1:
+        return left * right
+    left, right = real_double_matrix(left), real_double_matrix(right)
+    if left.shape[1] != right.shape[0]:
+        raise NumericalError("Inner matrix dimensions must agree")
+    return left @ right
 
 
-def divide(left, right):
+def right_divide(left, right):
     divisor = np.asarray(right)
-    if divisor.size != 1:
-        raise Unsupported("Matrix right division is outside the experiment")
-    return np.divide(left, divisor.item())
+    if divisor.size == 1:
+        return np.divide(left, divisor.item())
+    left, divisor = real_double_matrix(left), real_double_matrix(divisor)
+    if divisor.shape[0] != divisor.shape[1] or left.shape[1] != divisor.shape[1]:
+        raise Unsupported("Matrix right division requires a square divisor with matching columns")
+    try:
+        return np.linalg.solve(divisor.T, left.T).T
+    except np.linalg.LinAlgError as error:
+        raise Unsupported("Singular matrix right division is not linked") from error
 
 
 def pairwise(op, left, right):
