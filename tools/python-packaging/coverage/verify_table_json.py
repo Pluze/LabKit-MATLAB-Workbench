@@ -6,11 +6,13 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from link_matlab import link
-from matlab_subset import Table
+from matlab_subset import NumericalError, StructVector, Table, Text, json_decode, matlab_shape
+from sdk_links import source_record
 
 repository = Path(__file__).resolve().parents[3]
 entry = "nerve_response_analysis.resultFiles.writeAnalysisJson"
-code, _ = link([entry], [repository / "apps/neurophysiology/nerve_response_analysis"])
+session_entry = "nerve_response_analysis.createSession"
+code, _ = link([entry, session_entry], [repository / "apps/neurophysiology/nerve_response_analysis"])
 scope = {}
 exec(code, scope)
 with TemporaryDirectory(prefix="LabKit JSON ") as directory:
@@ -22,4 +24,31 @@ with TemporaryDirectory(prefix="LabKit JSON ") as directory:
         "events": [{"sampleIndex": 1, "source": "Ω"}, {"sampleIndex": 2, "source": "β"}],
         "trains": [], "metrics": [], "issues": [], "exportedBy": "labkit_NerveResponseAnalysis_app",
     }
-print("PASS compiled Nerve Response Analysis table-to-JSON export")
+    filter_path, protocol_path = Path(directory) / "filter.json", Path(directory) / "protocol.json"
+    filter_path.write_text(json.dumps({"recordings": [{"recordingId": "one"}, {"recordingId": "two"}]}))
+    protocol_path.write_text(json.dumps({"schemaVersion": "labkit.rhs.protocol.v1", "frequencies": [1, None, 3]}))
+    sources = StructVector([source_record(Text("filter"), Text("filterRecord"), str(filter_path)),
+                            source_record(Text("protocol"), Text("protocol"), str(protocol_path))])
+    create = scope["ENTRIES"][session_entry]
+    project = {"inputs": {"sources": sources}}
+    session = create(project, None)
+    assert session["view"]["previewMode"] == "Counts"
+    folder = Path(session["workflow"]["outputFolder"])
+    assert folder == Path(directory) / "nerve_response_analysis" and folder.is_dir()
+    assert create(project, None)["workflow"]["outputFolder"] == str(folder)
+    recordings = session["cache"]["filterRecord"]["recordings"]
+    assert matlab_shape(recordings) == (2, 1) and [record["recordingId"] for record in recordings] == ["one", "two"]
+    np.testing.assert_equal(session["cache"]["protocol"]["frequencies"], [[1], [np.nan], [3]])
+    protocol_path.write_text("{")
+    try:
+        create(project, None)
+    except NumericalError:
+        pass
+    else:
+        raise AssertionError("Malformed optional JSON was accepted")
+
+matrix = json_decode("[[1,2,3],[4,5,6]]")
+np.testing.assert_array_equal(matrix, [[1, 2, 3], [4, 5, 6]])
+mixed = json_decode('[true,null,"name"]')
+assert mixed.shape == (3, 1) and mixed[0] is True and mixed[1].shape == (0, 0) and type(mixed[2]) is str
+print("PASS compiled Nerve Response Analysis Unicode JSON export and session import")

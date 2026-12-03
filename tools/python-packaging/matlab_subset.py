@@ -78,8 +78,9 @@ def cell_literal_rows(rows):
 class StructVector(list):
     """A vector of scalar records with parenthesis indexing."""
 
-    def __init__(self, values=(), *, fields=None):
+    def __init__(self, values=(), *, fields=None, column=None):
         super().__init__(values)
+        self.column = getattr(values, "column", False) if column is None else column
         self._fields = tuple(fields) if fields is not None else ()
 
     @property
@@ -1709,6 +1710,62 @@ def struct(*pairs, **named):
             for name, value in fields.items()}
 
 
+def read_text_file(path):
+    if not isinstance(path, str):
+        raise Unsupported("fileread requires a scalar path")
+    try:
+        with Path(path).open(encoding="utf-8-sig", newline="") as stream:
+            return stream.read()
+    except (OSError, UnicodeError) as error:
+        raise NumericalError(f"Unable to read text file: {error}") from error
+
+
+def json_decode(source):
+    if not isinstance(source, str):
+        raise Unsupported("jsondecode requires scalar text")
+
+    def invalid_constant(token):
+        raise ValueError(f"Invalid JSON number: {token}")
+
+    def object_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            field_name = make_valid_name(key)
+            if field_name in result:
+                raise ValueError("Conflicting JSON field names")
+            result[field_name] = value
+        return result
+
+    def convert(value):
+        if value is None:
+            return np.empty((0, 0))
+        if isinstance(value, dict):
+            return {key: convert(item) for key, item in value.items()}
+        if not isinstance(value, list):
+            return float(value) if type(value) is int else value
+        if not value:
+            return np.empty((0, 0))
+        if all(type(item) is bool for item in value):
+            return np.asarray(value, dtype=bool)[:, None]
+        if any(type(item) in (int, float) for item in value) and all(
+                item is None or type(item) in (int, float) for item in value):
+            return np.asarray(value, dtype=float)[:, None]
+        items = [convert(item) for item in value]
+        if all(isinstance(item, dict) for item in items) and all(item.keys() == items[0].keys() for item in items):
+            names = tuple(items[0])
+            return StructVector(({key: item[key] for key in names} for item in items), column=True)
+        if all(isinstance(item, np.ndarray) and item.ndim == 2 and item.shape[1] == 1
+               and item.shape == items[0].shape and item.dtype == items[0].dtype for item in items):
+            return np.stack([item[:, 0] for item in items])
+        return Cell(items, shape=(len(items), 1))
+
+    try:
+        value = json.loads(source, object_pairs_hook=object_fields, parse_constant=invalid_constant)
+        return convert(value)
+    except (ValueError, OverflowError, RecursionError) as error:
+        raise NumericalError(f"Invalid JSON: {error}") from error
+
+
 def json_encode(value, *pairs, **named):
     if len(pairs) % 2 or any(not isinstance(key, str) for key in pairs[::2]):
         raise Unsupported("jsonencode requires option name/value pairs")
@@ -1775,7 +1832,7 @@ def end_index(value, axis=None):
     if isinstance(value, Cell):
         return value.shape[axis - 1]
     if isinstance(value, StructVector):
-        return len(value) if axis == 1 else 1
+        return matlab_shape(value)[axis - 1] if axis in (1, 2) else 1
     return size(value, axis)
 
 
@@ -1910,7 +1967,8 @@ def index(value, key):
             return value[offsets]
         selected = [value[i] for i in np.arange(len(value))[np.atleast_1d(offsets).ravel(order="F")]]
         if isinstance(value, StructVector):
-            return StructVector(selected, fields=value.fields)
+            return StructVector(selected, fields=value.fields,
+                                column=value.column or isinstance(key, slice) and key == slice(None))
         return GraphicsHandles(selected, column=value.column or isinstance(key, slice) and key == slice(None))
     if isinstance(value, np.ndarray) and value.ndim in (2, 3):
         selected = index(flatten(value), flatten(key) if np.ndim(key) else key)
@@ -2004,7 +2062,7 @@ def assign_index(value, key, replacement):
                 shape = ((len(remaining), 1) if value.shape[0] > 1
                          else (1, len(remaining)))
                 return Cell(remaining, shape=shape)
-            return StructVector(remaining, fields=value.fields)
+            return StructVector(remaining, fields=value.fields, column=value.column)
         if isinstance(value, StructVector) and isinstance(replacement, dict):
             if value.fields and value.fields != tuple(replacement):
                 raise NumericalError("Cannot assign a record with different fields")
@@ -2397,6 +2455,8 @@ def matrix(rows):
 
 
 def matlab_shape(value):
+    if isinstance(value, StructVector):
+        return (len(value), 1) if value.column else (1, len(value))
     if isinstance(value, Cell):
         return value.shape
     if type(value) is str:
@@ -3701,10 +3761,23 @@ def is_file(path):
     return bool(exists(path, "file"))
 
 
-def make_directory(path):
+def make_directory(path, *, outputs=0):
     if not isinstance(path, str) or not path:
         raise Unsupported("mkdir requires a nonempty scalar path")
-    Path(path).mkdir(parents=True, exist_ok=True)
+    folder = Path(path)
+    try:
+        folder.mkdir(parents=True)
+    except FileExistsError as error:
+        if folder.is_dir():
+            return (True, "Directory already exists.", "MATLAB:MKDIR:DirectoryExists")[:outputs]
+        if outputs:
+            return (False, str(error), "MATLAB:MKDIR:ExistsAsFile")[:outputs]
+        raise
+    except OSError as error:
+        if outputs:
+            return (False, str(error), "")[:outputs]
+        raise
+    return (True, "", "")[:outputs]
 
 
 def csv_value(value):

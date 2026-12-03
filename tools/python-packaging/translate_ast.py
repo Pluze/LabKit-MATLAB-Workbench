@@ -46,7 +46,8 @@ BUILTINS = {
     "compose": "_m_runtime.compose",
     "strjoin": "_m_runtime.join_text_vector",
     "join": "_m_runtime.join_strings", "newline": "_m_runtime.newline",
-    "jsonencode": "_m_runtime.json_encode",
+    "jsonencode": "_m_runtime.json_encode", "jsondecode": "_m_runtime.json_decode",
+    "fileread": "_m_runtime.read_text_file",
     "ismatrix": "_m_runtime.is_matrix", "intmin": "_m_runtime.integer_min",
     "isa": "_m_runtime.numeric_class", "rgb2hsv": "_m_runtime.rgb_to_hsv", "hsv2rgb": "_m_runtime.hsv_to_rgb",
     "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
@@ -79,7 +80,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "isstring", "iscell", "strlength"}
+ONE_INPUT = {"flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -623,9 +624,13 @@ class Emitter:
                 and (self.resolve is None or self.resolve(name, None) is None)):
             function, count = {"writecell": ("write_csv_cells", 2), "writetable": ("write_csv_table", 2),
                                "mkdir": ("make_directory", 1)}[name]
-            if outputs or len(node.l_args) != count or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+            if (outputs > (3 if name == "mkdir" else 0) or len(node.l_args) != count
+                    or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
                 fail(node, "semantic", f"Unsupported {name} signature")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
+            if name == "mkdir" and outputs:
+                result = f"_m_runtime.{function}({args}, outputs={outputs})"
+                return result + "[0]" if outputs == 1 else result
             return f"_m_runtime.{function}({args})"
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility")
