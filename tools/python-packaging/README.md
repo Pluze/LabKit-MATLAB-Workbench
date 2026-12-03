@@ -577,3 +577,9 @@ capture the declared CallbackContext. The compiler also links explicit
 a synthetic source fixture to a supplied scratch directory and checks
 these capture and call rules. Stateful renderer factory binding into
 Qt view transactions remains a separate capability.
+
+Compiled callback logs accept structured `Attributes`. The target
+validates scalar facts, controlled text, dimension objects and retained
+size limits before emitting a record. The Qt logger retains accepted
+attributes alongside the exception identifier and safe message.
+`coverage/verify_log_attributes.py` exercises the generated path.

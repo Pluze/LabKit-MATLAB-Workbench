@@ -533,9 +533,9 @@ class Emitter:
                 fixed = node.l_args[:3]
                 options = node.l_args[3:]
                 if (outputs or len(fixed) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed)
-                        or any(not isinstance(arg, a.Name_Value_Pair) or str(arg.n_name) not in ("Category", "Audience", "Exception")
+                        or any(not isinstance(arg, a.Name_Value_Pair) or str(arg.n_name) not in ("Category", "Audience", "Exception", "Attributes")
                                for arg in options)):
-                    fail(node, "semantic", "unlinked CallbackContext operation log attributes or options")
+                    fail(node, "semantic", "unlinked CallbackContext.log option or signature")
                 names = [str(option.n_name) for option in options]
                 if len(names) != len(set(names)):
                     fail(node, "semantic", "duplicate CallbackContext.log option")

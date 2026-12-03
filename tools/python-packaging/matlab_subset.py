@@ -8,6 +8,7 @@ import os
 from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import chain
+from math import isfinite
 from numbers import Integral, Real
 from pathlib import Path
 import re
@@ -201,7 +202,78 @@ def private_log_text(message):
     return message
 
 
-def log_context(context, severity, event_name, message, *, Category="workflow", Audience="user", Exception=None):
+def private_log_attributes(attributes):
+    """Validate the retained scalar facts from SessionEventValidator."""
+    def unsafe():
+        raise NumericalError("Session event attributes contain an invalid retained value.",
+                             identifier="labkit:app:contract:UnsafeLogData")
+
+    def scalar(value):
+        if isinstance(value, np.ndarray) and value.size == 1 and value.dtype.kind in "bifu":
+            return value.item()
+        return value.item() if isinstance(value, np.generic) else value
+
+    def finite_number(value):
+        if type(value) not in (int, float, bool):
+            return False
+        try:
+            return isfinite(value)
+        except OverflowError:
+            return False
+
+    def semantic(value, limit):
+        return isinstance(value, str) and len(value) <= limit and re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]*", value)
+
+    if type(attributes) is not dict or len(attributes) > 16:
+        unsafe()
+    controlled = {"enum", "unit", "reason", "runtimeAlias", "sourceAlias"}
+    sensitive = ("subject", "device", "serial", "sample", "signal", "path", "file", "name", "value",
+                 "data", "content", "metadata", "message", "freetext", "user", "identifier")
+    projected = {}
+    for key, value in attributes.items():
+        if not semantic(key, 63):
+            unsafe()
+        value = scalar(value)
+        if key == "dimensions":
+            if type(value) is not dict or not 1 <= len(value) <= 4:
+                unsafe()
+            dimensions = {}
+            for axis, extent in value.items():
+                extent = scalar(extent)
+                if not (semantic(axis, 63) and type(extent) in (int, float)
+                        and finite_number(extent) and extent >= 1 and int(extent) == extent):
+                    unsafe()
+                dimensions[axis] = int(extent)
+            projected[key] = dict(sorted(dimensions.items()))
+            continue
+        if isinstance(value, str):
+            if key == "unit":
+                factor = r"[A-Za-zµμΩ°]+(?:\^-?[1-9][0-9]*)?"
+                valid = len(value) <= 24 and re.fullmatch(rf"(?:1|%|a\.u\.|{factor}(?:[*/.]{factor})*)", value)
+            elif key == "sourceAlias":
+                valid = len(value) <= 64 and re.fullmatch(r"source-[1-9][0-9]*", value)
+            else:
+                valid = key in controlled and semantic(value, 64)
+            if not valid:
+                unsafe()
+        elif finite_number(value):
+            fact = key in ("ordinal", "count") or key.endswith(("Count", "Index", "DurationSeconds"))
+            normalized = re.sub(r"[._-]", "", key).lower()
+            if key not in controlled and not fact and (
+                    normalized.endswith("id") or any(part in normalized for part in sensitive)):
+                unsafe()
+        else:
+            unsafe()
+        projected[key] = value
+    if len(projected) + len(projected.get("dimensions", {})) > 16:
+        unsafe()
+    encoded = json.dumps(projected, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > 1024:
+        unsafe()
+    return dict(sorted(projected.items()))
+
+
+def log_context(context, severity, event_name, message, *, Category="workflow", Audience="user", Exception=None, Attributes=MISSING):
     if not isinstance(context, CallbackContext) or not callable(context.log):
         raise NumericalError("labkit:app:runtime:InvariantFailure: Logging backend is unavailable.")
     tokens = (severity, event_name, Category, Audience)
@@ -224,7 +296,8 @@ def log_context(context, severity, event_name, message, *, Category="workflow", 
         except NumericalError:
             detail = "Exception details omitted by diagnostic policy."
         exception = {"identifier": identifier, "message": detail}
-    context.log(severity, event_name, message, Category, audience, exception)
+    attributes = {} if Attributes is MISSING else private_log_attributes(Attributes)
+    context.log(severity, event_name, message, Category, audience, exception, attributes)
 
 
 @dataclass(frozen=True)

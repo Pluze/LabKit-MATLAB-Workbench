@@ -39,8 +39,8 @@ for detail, expected in (
     callback(context, detail)
     assert events == [
         ("warning", "probe.output_failed", "Synthetic output failed.", "failure", "user",
-         {"identifier": "probe:ExpectedFailure", "message": expected}),
-        ("info", "probe.done", "Synthetic operation ended.", "workflow", "user", None),
+         {"identifier": "probe:ExpectedFailure", "message": expected}, {}),
+        ("info", "probe.done", "Synthetic operation ended.", "workflow", "user", None, {}),
     ], events
     events.clear()
 print("PASS compiled exception logging, redaction, and ordinary logging")

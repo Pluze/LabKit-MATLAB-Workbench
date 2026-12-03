@@ -1,4 +1,5 @@
 """Run a declaration whose lifecycle and event entries were compiled together."""
+import json
 import logging
 import numpy as np
 
@@ -78,15 +79,16 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
             W.QMessageBox.information(window, title, message)
 
     window = None
-    def log(severity, event, message, category, audience, exception):
+    def log(severity, event, message, category, audience, exception, attributes):
         levels = {"trace": logging.DEBUG, "debug": logging.DEBUG, "info": logging.INFO,
                   "warning": logging.WARNING, "error": logging.ERROR, "critical": logging.CRITICAL}
-        logger = logging.getLogger("labkit.app")
-        if exception is None:
-            logger.log(levels[severity], "%s [%s/%s] %s", event, category, audience, message)
-        else:
-            logger.log(levels[severity], "%s [%s/%s] %s (%s: %s)", event, category, audience,
-                       message, exception["identifier"], exception["message"])
+        diagnostic = f"{event} [{category}/{audience}] {message}"
+        if exception is not None:
+            diagnostic += f" ({exception['identifier']}: {exception['message']})"
+        if attributes:
+            diagnostic += " " + json.dumps(attributes, ensure_ascii=False, separators=(",", ":"))
+        logging.getLogger("labkit.app").log(levels[severity], "%s", diagnostic,
+                                            extra={"labkit_attributes": attributes})
 
     context = CallbackContext(log=log, dialog=dialog or (lambda *args: choose(window, *args)), alert=lambda message, title: deliver("alert", message, title),
                               inform=lambda message, title: deliver("inform", message, title))
