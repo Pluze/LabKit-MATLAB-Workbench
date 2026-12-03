@@ -1,5 +1,6 @@
 """Build a deterministic, selected-App experiment archive from generated artifacts."""
 import argparse
+import ast
 from hashlib import sha256
 from importlib.metadata import distribution
 import json
@@ -17,7 +18,26 @@ root = folder.parents[1]
 deps = ("numpy", "PySide6-Essentials", "shiboken6")
 shared = {"workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.py",
           "matlab_subset.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py"}
-chrono_runtime = {"chrono.py", "dta_link.py"}
+mat_runtime = {("_m_runtime", name) for name in
+               ("load_mat", "save_mat", "mat_inventory", "scattered_nearest")}
+mat_runtime.add(("_m_sdk", "read_biosignal_recording"))
+group_dependencies = {"mat": ("scipy",)}
+sdk_modules = {
+    **{name: ("chrono.py", "dta_link.py") for name in
+       ("load_dta_file", "get_dta_column", "get_main_dta_curve", "detect_dta_pulses")},
+    **{name: ("biosignal_link.py",) for name in
+       ("read_biosignal_recording", "list_biosignal_channels", "get_biosignal_channel")},
+    **{name: ("rhs_link.py",) for name in ("index_rhs_file", "read_rhs_window")},
+}
+
+
+def runtime_requirements(code):
+    references = {(node.value.id, node.attr) for node in ast.walk(ast.parse(code))
+                  if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)}
+    modules = {module for owner, name in references if owner == "_m_sdk"
+               for module in sdk_modules.get(name, ())}
+    groups = ["mat"] if references & mat_runtime else []
+    return modules, groups
 
 
 def app_sources(repository, commands, private_roots):
@@ -115,7 +135,7 @@ manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
             "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
 runtime = set(shared)
 compiled_entries = {}
-needs_scipy = False
+dependency_groups = set()
 from declaration_plan import source_plan
 from declared_package import compile_declared
 from translate_ast import TranslationError
@@ -146,30 +166,25 @@ for declaration_path, source_root in [*args.declared, *((None, folder) for folde
                       for path in sorted(source_files) if not path.is_relative_to(source_root)}
     if facade_sources:
         manifest["apps"][app]["sdkSourceSha256"] = facade_sources
-    needs_scipy |= any(call in code for call in ("_m_runtime.load_mat(", "_m_runtime.save_mat(", "_m_runtime.mat_inventory(",
-                                                "_m_runtime.scattered_nearest(", "_m_sdk.read_biosignal_recording("))
+    modules, groups = runtime_requirements(code)
+    runtime.update(modules)
+    dependency_groups.update(groups)
+    manifest["apps"][app]["dependencyGroups"] = groups
     compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
     compiled_entries[f"{module}.py"] = code.encode()
-dta_calls = (b"_m_sdk.load_dta_file(", b"_m_sdk.get_dta_column(",
-             b"_m_sdk.get_main_dta_curve(", b"_m_sdk.detect_dta_pulses(")
-if any(call in code for call in dta_calls for code in compiled_entries.values()):
-    runtime.update(chrono_runtime)
-biosignal_calls = (b"_m_sdk.read_biosignal_recording(", b"_m_sdk.list_biosignal_channels(",
-                   b"_m_sdk.get_biosignal_channel(")
-if any(call in code for call in biosignal_calls for code in compiled_entries.values()):
-    runtime.add("biosignal_link.py")
-rhs_calls = (b"_m_sdk.index_rhs_file(", b"_m_sdk.read_rhs_window(")
-if any(call in code for call in rhs_calls for code in compiled_entries.values()):
-    runtime.add("rhs_link.py")
 entries = {name: (folder / name).read_bytes() for name in runtime}
 entries.update(compiled_entries)
 entries.update({file.name: file.read_bytes() for file in (folder / "target").iterdir()
                 if file.is_file()})
-if needs_scipy:
-    deps = (*deps, "scipy")
-    manifest["dependencies"]["scipy"] = distribution("scipy").version
+if dependency_groups:
+    selected_groups = sorted(dependency_groups)
+    for group in selected_groups:
+        for name in group_dependencies[group]:
+            deps += (name,)
+            manifest["dependencies"][name] = distribution(name).version
+    launch = ("uv run --locked" + "".join(f" --group {group}" for group in selected_groups)).encode()
     for script in ("launch.sh", "launch.ps1"):
-        entries[script] = entries[script].replace(b"uv run --locked", b"uv run --locked --group mat")
+        entries[script] = entries[script].replace(b"uv run --locked", launch)
 entries["LICENSES/LabKit.txt"] = (root / "LICENSE").read_bytes()
 for name in deps:
     wheel = distribution(name)
@@ -211,7 +226,7 @@ def member(name, mode):
 with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as temp:
     stage = Path(temp).resolve()
     try:
-        embedded = (prepare_runtime(folder / "target", stage, groups=("mat",) if needs_scipy else ())
+        embedded = (prepare_runtime(folder / "target", stage, groups=tuple(sorted(dependency_groups)))
                     if args.with_runtime else None)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

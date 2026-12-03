@@ -76,6 +76,19 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     (hidden / "labkit_HiddenFixture_app.m").touch()
     error = build("--app", "labkit_HiddenFixture_app", output=first, env=env, valid=False)
     assert "No App entry point" in error.stderr
+    original = definition.read_text()
+    definition.write_text(original.replace(
+        "project = initialInput;", 'project = struct("message", "_m_runtime.load_mat(");'),
+        encoding="utf-8")
+    literal_output = root / "runtime name in text"
+    build("--app-root", str(app), output=literal_output)
+    literal_zip, = literal_output.glob("*.zip")
+    with ZipFile(literal_zip) as bundle:
+        manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
+        compiled_name, = (name for name in bundle.namelist() if name.endswith("/compiled_selection_fixture.py"))
+        assert b"_m_runtime.load_mat(" in bundle.read(compiled_name)
+        assert json.loads(bundle.read(manifest_name))["apps"]["selection_fixture"]["dependencyGroups"] == []
+    definition.write_text(original, encoding="utf-8")
     definition.write_text(definition.read_text().replace(
         "project = initialInput;", 'project = load(initialInput, "project");'),
         encoding="utf-8")
@@ -86,6 +99,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
         mat_manifest = json.loads(bundle.read(prefix + "manifest.json"))
         assert mat_manifest["dependencies"]["scipy"] == "1.17.1"
+        assert mat_manifest["apps"]["selection_fixture"]["dependencyGroups"] == ["mat"]
         for script in ("launch.sh", "launch.ps1"):
             assert b"uv run --locked --group mat" in bundle.read(prefix + script)
         assert prefix + "LICENSES/scipy/LICENSE.txt" in bundle.namelist()
