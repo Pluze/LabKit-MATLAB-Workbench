@@ -574,7 +574,7 @@ class Emitter:
                     value = self.expression(item)
                     if (isinstance(item, a.Reference) and len(item.l_args) == 1
                             and isinstance(item.l_args[0], a.Reshape)):
-                        value = f"_m_np.asarray({value}).reshape(-1, 1)"
+                        value = f"_m_runtime.concatenate_column_operand({value})"
                     values.append(value)
                 return f"_m_runtime.column([{', '.join(values)}])"
             values = [", ".join(self.expression(item) for item in row.l_items) for row in rows]

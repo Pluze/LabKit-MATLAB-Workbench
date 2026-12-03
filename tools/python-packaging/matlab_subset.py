@@ -3527,9 +3527,9 @@ def row(values):
         return np.array(values)
     if any(np.ndim(value) > 1 for value in values):
         arrays = [np.atleast_2d(value) for value in values]
-        if all(item.dtype.kind == "U" for item in arrays):
-            arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
-        elif any(item.dtype.kind not in "biuf" for item in arrays):
+        arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
+        if not all(item.dtype.kind == "U" for item in arrays) and any(
+                item.dtype.kind not in "biuf" for item in arrays):
             raise Unsupported("Matrix concatenation requires homogeneous text or real numeric arrays")
         if any(item.ndim != 2 for item in arrays):
             raise Unsupported("Horizontal concatenation currently links matrices")
@@ -3540,9 +3540,36 @@ def row(values):
     return np.concatenate([np.atleast_1d(value) for value in values])
 
 
+def concatenate_column_operand(value):
+    if isinstance(value, (StructVector, Cell)):
+        return value
+    return np.asarray(value).reshape(-1, 1)
+
+
 def column(values):
+    if values and all(isinstance(value, (StructVector, dict)) and not isinstance(value, Table)
+                      for value in values):
+        records = row(values)
+        return StructVector(records, fields=records.fields, column=True)
     if values and all(isinstance(value, Table) for value in values):
         return vertcat(*values)
+    if values and all(isinstance(value, Cell) for value in values):
+        nonempty = [value for value in values if value.shape != (0, 0)]
+        if not nonempty:
+            return Cell()
+        width = nonempty[0].shape[1]
+        if any(value.shape[1] != width for value in nonempty):
+            raise NumericalError("Cell row widths must match for vertical concatenation",
+                                 identifier="MATLAB:catenate:dimensionMismatch")
+        rows = []
+        for value in nonempty:
+            if isinstance(value, CellRows):
+                rows.extend(value)
+            elif width == 1:
+                rows.extend([item] for item in value)
+            elif value.shape[0]:
+                rows.append(list(value))
+        return cell_literal_rows(rows) if rows and width else Cell(shape=(sum(value.shape[0] for value in nonempty), width))
     parts = [np.atleast_2d(value) for value in values if np.shape(value) not in ((0,), (0, 0))]
     return np.concatenate(parts, axis=0) if parts else np.empty((0, 0))
 
@@ -4675,13 +4702,14 @@ def erase_string(value, pattern):
 
 
 def replace_string(value, old, new):
-    if not isinstance(old, str) or not old or not isinstance(new, str):
-        raise Unsupported("replace requires scalar text replacement and a nonempty scalar pattern")
-    if isinstance(value, str):
-        return type(value)(value.replace(old, new))
-    if isinstance(value, np.ndarray) and value.dtype.kind == "U":
-        return np.char.replace(value, old, new)
-    raise Unsupported("replace requires scalar text or a string array")
+    patterns = [old] if isinstance(old, str) else (
+        old.ravel(order="F").tolist() if isinstance(old, np.ndarray) and old.dtype.kind == "U" else [])
+    if not isinstance(new, str) or not patterns or any(not pattern for pattern in patterns):
+        raise Unsupported("replace requires nonempty text patterns and a scalar replacement")
+    if len(patterns) == 1:
+        return map_text(value, lambda item: item.replace(patterns[0], new))
+    matcher = re.compile("|".join(map(re.escape, patterns)))
+    return map_text(value, lambda item: matcher.sub(lambda _: new, item))
 
 
 def sprintf(template, *values):
@@ -4906,6 +4934,10 @@ def starts_with(value, prefix):
 
 
 def text_equal(left, right, *, ignore_case=False):
+    if any(isinstance(value, np.ndarray) and value.dtype.kind in "biuf" and not value.size
+           for value in (left, right)):
+        return False
+
     def text_operands(value):
         if isinstance(value, str):
             return np.asarray(value)
