@@ -150,3 +150,20 @@ the remaining line's `Tag` and `LineWidth` as `tag` and `width`.
 Verify with `PYTHONPATH=. uv run --locked python coverage/verify_tagged_lines.py REFERENCE_JSON`.
 The CSC declaration advances past graphics tag lookup to `islogical`
 in cycle selection.
+
+## CSC build and startup
+
+The compiler supports logical type predicates, scalar text comparison
+against string or character-cell arrays, shape-preserving `cellstr`, and
+column iteration over numeric, logical, and text arrays. Generate the
+MATLAB R2025a reference by adding `coverage` to the path and running
+`writelines(jsonencode(cycleChoiceProbe()), output)`. Verify with
+`PYTHONPATH=. uv run --locked python coverage/verify_cycle_choice.py REFERENCE_JSON`.
+
+CSC now builds from its own declaration and initializes the empty Qt
+workbench from the extracted archive on macOS ARM64. The launcher's
+`--verify-events` option accepts a JSON file containing `[]` for that smoke
+check. Importing a public synthetic CV/CT file reaches the shared loader,
+which reports that the CV/CT item contract is unavailable and leaves
+the source list empty. This is a build and startup result. CSC analysis,
+plotting on imported data and CSV export still need workflow validation.

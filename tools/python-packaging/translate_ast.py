@@ -19,7 +19,7 @@ BUILTINS = {
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_np.any", "all": "_m_np.all", "min": "_m_np.min", "max": "_m_np.max",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
-    "logical": "_m_runtime.logical_array", "strings": "_m_runtime.strings",
+    "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
     "string.empty": "_m_runtime.empty_strings",
     "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
@@ -28,6 +28,7 @@ BUILTINS = {
     "jsonencode": "_m_runtime.json_encode",
     "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_np.diff",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
+    "strcmpi": "_m_runtime.text_equal_ignore_case",
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct",
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
     "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
@@ -236,7 +237,7 @@ class Emitter:
             elif isinstance(node, a.General_For_Statement):
                 var = ident(node.n_ident)
                 values = self.expression(node.n_expr)
-                lines.append(f"{pad}for {var} in _m_runtime.vector({values}):")
+                lines.append(f"{pad}for {var} in _m_runtime.for_columns({values}):")
                 lines.extend(self.statements(node.n_body, depth + 1))
             elif isinstance(node, a.Continue_Statement):
                 lines.append(pad + "continue")

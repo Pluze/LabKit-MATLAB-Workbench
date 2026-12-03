@@ -1030,6 +1030,27 @@ def zeros(rows, columns):
     return np.zeros(int(columns))
 
 
+def for_columns(value):
+    if isinstance(value, Text):
+        yield value
+        return
+    if type(value) is str:
+        for unit in char_units(value):
+            yield char_from_units(unit)
+        return
+    if isinstance(value, (Real, np.bool_)):
+        yield value
+        return
+    if not isinstance(value, np.ndarray) or value.ndim not in (1, 2) or value.dtype.kind not in "bifuU":
+        raise Unsupported("for currently requires a real, logical, or text array")
+    rows = np.atleast_2d(value)
+    for column in rows.T:
+        if column.size == 1:
+            yield Text(column[0]) if column.dtype.kind == "U" else column[0]
+        else:
+            yield column.reshape(-1, 1).copy()
+
+
 def vector(value):
     result = np.asarray(value)
     if result.ndim != 1 or result.dtype.kind not in "bifu":
@@ -1365,7 +1386,15 @@ def atan2d(y, x):
 
 
 def scalar(value):
-    return isinstance(value, (Real, np.bool_))
+    if isinstance(value, (Real, np.bool_, Text)):
+        return True
+    if type(value) is str:
+        return strlength(value) == 1
+    return isinstance(value, (np.ndarray, StructVector, Cell, dict)) and not isinstance(value, Table) and numel(value) == 1
+
+
+def is_logical(value):
+    return isinstance(value, (bool, np.bool_)) or isinstance(value, np.ndarray) and value.dtype.kind == "b"
 
 
 def empty(value):
@@ -1597,10 +1626,32 @@ def starts_with(value, prefix):
     return value.startswith(prefix)
 
 
-def text_equal(left, right):
-    if not isinstance(left, str) or not isinstance(right, str):
-        raise Unsupported("strcmp currently requires scalar text inputs")
-    return left == right
+def text_equal(left, right, *, ignore_case=False):
+    def text_operands(value):
+        if isinstance(value, str):
+            return np.asarray(value)
+        if isinstance(value, Cell):
+            items = cell_spread(value)
+            if all(type(item) is str for item in items):
+                return np.asarray(items, dtype=str).reshape(value.shape, order="F")
+        if isinstance(value, np.ndarray) and value.ndim <= 2 and value.dtype.kind == "U":
+            return value
+        raise Unsupported("Text comparison requires character, string, or cell text operands")
+
+    a, b = text_operands(left), text_operands(right)
+    if a.ndim and b.ndim:
+        left_shape = (1, a.size) if a.ndim == 1 else a.shape
+        right_shape = (1, b.size) if b.ndim == 1 else b.shape
+        if left_shape != right_shape and a.size != 1 and b.size != 1:
+            raise NumericalError("Text comparison operands must have the same size or be scalar")
+    if ignore_case:
+        a, b = np.char.lower(a), np.char.lower(b)
+    result = np.equal(a, b)
+    return bool(result) if not result.ndim else result
+
+
+def text_equal_ignore_case(left, right):
+    return text_equal(left, right, ignore_case=True)
 
 
 eps = float(np.finfo(float).eps)
@@ -1689,9 +1740,14 @@ def num_to_cell(value):
 def cellstr(values):
     if isinstance(values, str):
         return Cell([str(values)])
-    if isinstance(values, (np.ndarray, Cell)) and all(isinstance(value, str) for value in values):
-        return Cell(str(value) for value in values)
-    raise Unsupported("cellstr requires a text row")
+    if isinstance(values, np.ndarray) and values.ndim <= 2 and values.dtype.kind == "U":
+        data = np.atleast_2d(values)
+        if not data.size or 1 in data.shape:
+            return Cell((str(item) for item in data.ravel(order="F")), shape=data.shape)
+        return CellRows(data.tolist(), shape=data.shape)
+    if isinstance(values, Cell) and all(type(value) is str for value in cell_spread(values)):
+        return clone(values)
+    raise Unsupported("cellstr requires character text or an array of text")
 
 
 def repeat_cell(values, rows, columns):
