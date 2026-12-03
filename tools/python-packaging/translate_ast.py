@@ -362,7 +362,7 @@ class Emitter:
         self.features.add(type(node).__name__)
         if isinstance(node, a.Identifier):
             name = ident(node)
-            constants = {"true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "namelengthmax": "_m_runtime.name_length_max"}
+            constants = {"true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "realmin": "_m_runtime.realmin", "namelengthmax": "_m_runtime.name_length_max"}
             if name == "end" and self.index_target is not None:
                 target, axis = self.index_target
                 return f"_m_runtime.end_index({target}, {axis})"
@@ -595,6 +595,7 @@ class Emitter:
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility")
         plot_helpers = {
+            "legend": ("graphics_legend", 2, 0, ("Interpreter", "Location")),
             "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
             "imagesc": ("graphics_scaled_image", 3, 0, ()),
             "colormap": ("graphics_colormap", 2, 0, ()),
@@ -604,7 +605,7 @@ class Emitter:
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
-                                             "MarkerEdgeColor", "MarkerSize", "HandleVisibility")),
+                                             "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName")),
             "xline": ("graphics_guide", 2, 0, guide_options),
             "yline": ("graphics_guide", 2, 0, guide_options),
             "axis": ("graphics_axis_mode", 2, 0, ()),
@@ -637,7 +638,7 @@ class Emitter:
                     "ylabel": ("graphics_text", "y_label"), "grid": ("graphics_mode", "grid"),
                     "hold": ("graphics_mode", "held"), "xlim": ("graphics_limits", "x_bounds"),
                     "ylim": ("graphics_limits", "y_bounds")}
-        if ((name in graphics or name in ("cla", "delete", "legend"))
+        if ((name in graphics or name in ("cla", "delete"))
                 and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
             if name in ("xlim", "ylim") and outputs == 1 and len(node.l_args) == 1 and not isinstance(
@@ -657,8 +658,6 @@ class Emitter:
                 return f"_m_runtime.graphics_clear({args[0]})"
             if name == "delete" and len(args) == 1:
                 return f"_m_runtime.graphics_delete({args[0]})"
-            if name == "legend" and len(args) in (2, 6):
-                return f"_m_runtime.graphics_legend({', '.join(args)})"
             fail(node, "semantic", f"Unsupported graphics call signature: {name}")
         if name in ("min", "max") and outputs == 2 and len(node.l_args) == 1:
             target, arity = f"_m_runtime.{name}2", 2

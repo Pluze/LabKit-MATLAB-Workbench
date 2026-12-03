@@ -137,6 +137,7 @@ class WorkflowContracts(unittest.TestCase):
             ("apps/electrochem/cic/+cic/definition.m", True),
             ("apps/electrochem/vt_resistance/+vt_resistance/definition.m", True),
             ("apps/dic/dic_postprocess/+dic_postprocess/definition.m", True),
+            ("apps/wearable/emg_review/+emg_review/+analysisRun/drawSpectrum.m", True),
             ("apps/dic/dic_preprocess/+dic_preprocess/definition.m", False),
             ("apps/electrochem/eis/+eis/definition.m", False),
             ("tools/python-packaging/declaration_plan.py", True),

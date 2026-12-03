@@ -26,7 +26,7 @@ def validation_scope(paths):
 
 def needs_python_packaging(paths, scope):
     apps = ("electrochem/chrono_overlay", "electrochem/cic", "electrochem/csc",
-            "dic/dic_postprocess", "electrochem/vt_resistance")
+            "dic/dic_postprocess", "electrochem/vt_resistance", "wearable/emg_review")
     prefixes = tuple(f"{root}/{app}/" for root in ("apps", "tests/specs/apps") for app in apps)
     return scope == "full" or any(path.startswith(prefixes) for path in paths)
 

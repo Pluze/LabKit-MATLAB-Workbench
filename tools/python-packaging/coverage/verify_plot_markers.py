@@ -1,12 +1,17 @@
 """Verify linked MATLAB marker and line styles through the Qt paint path."""
+from math import log10
 from pathlib import Path
+from sys import float_info
 from tempfile import TemporaryDirectory
+
+import numpy as np
 
 from PySide6 import QtGui as G, QtWidgets as W
 
 from link_matlab import link
 from matlab_subset import GraphicsAxis, graphics_find
-from plot_runtime import Line, PlotSpec, PlotView
+from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback
+from workbench import Axis
 
 with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
     Path(folder, "markerProbe.m").write_text(
@@ -56,4 +61,24 @@ finally:
 center = view.plot_area(image.rect()).center()
 assert image.pixelColor(round(center.x()), round(center.y())) == G.QColor("red")
 assert image.pixelColor(round(center.x()) + 10, round(center.y())) == G.QColor("white")
-print("PASS compiled plot styles, hidden handles and offscreen marker raster")
+repository = Path(__file__).resolve().parents[3]
+entry = "emg_review.analysisRun.drawSpectrum"
+code, _ = link([entry], [repository / "apps/wearable/emg_review"])
+exec(code, scope)
+wrapper = W.QWidget()
+spectrum = Axis("")
+spectrum.setObjectName("main")
+spectrum.setParent(wrapper)
+prepare = renderer_for_callback(scope["ENTRIES"][entry], {"Configuration": {}, "AxisIds": ["main"]})
+model = {"unit": "mV", "frequencyLimits": [10, 75],
+         "result": {"frequency": [[0], [25], [50], [100]],
+                    "density": [[9, 9], [0, 1], [.01, 100], [9, 9]]}}
+prepare(wrapper, model, 1)()
+spec = spectrum.plot_view.spec
+assert spec.legend == ("Baseline", "Activity") and spec.legend_order == (0, 1)
+assert spec.x_domain == (10, 75) and spec.y_label == "PSD (dB re 1 mV²/Hz)"
+assert [line.x for line in spec.lines] == [(25, 50), (25, 50)]
+np.testing.assert_allclose([line.y for line in spec.lines], [[10 * log10(float_info.min), -20], [0, 20]],
+                           rtol=4 * np.finfo(float).eps, atol=0)
+wrapper.close()
+print("PASS compiled plot styles, handle queries, marker paint and EMG spectrum")

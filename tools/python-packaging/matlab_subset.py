@@ -451,6 +451,7 @@ class GraphicsAxis(GraphicsHandle):
     x_bounds: tuple | None = None
     y_bounds: tuple | None = None
     legend: tuple = ()
+    legend_handles: tuple | None = None
     annotations: list = field(default_factory=list)
     guides: list = field(default_factory=list)
     equal_data_units: bool = False
@@ -559,6 +560,7 @@ class GraphicsLine(GraphicsHandle):
     owner: GraphicsAxis | None = None
     appearance: LineAppearance = LineAppearance()
     handle_visible: bool = True
+    display_name: str = ""
 
     def __getitem__(self, name):
         if name not in ("XData", "YData"):
@@ -710,14 +712,15 @@ def graphics_plot(axis, x, y, *options):
         marker = match[3] or ""
         style = match[2] or ("none" if marker else "-")
     names = options[::2]
-    valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility"}
+    valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName"}
     if any(not isinstance(name, str) or name not in valid for name in names) or len(set(names)) != len(names):
         raise Unsupported("Unsupported or duplicate plot option")
     settings = dict(zip(names, options[1::2], strict=True))
     width = settings.get("LineWidth", 1.25)
     tag = settings.get("Tag", "")
-    if not isinstance(tag, str):
-        raise NumericalError("Expected scalar line tag text")
+    display_name = settings.get("DisplayName", "")
+    if not isinstance(tag, str) or not isinstance(display_name, str):
+        raise NumericalError("Expected scalar line tag and display name text")
     color = graphics_rgb(settings.get("Color", color))
     marker_size = settings.get("MarkerSize", 6)
     width, marker_size = graphics_line_sizes(width, marker_size)
@@ -732,7 +735,7 @@ def graphics_plot(axis, x, y, *options):
     axis.line_width = width
     appearance = LineAppearance(style, marker, marker_size, face, edge)
     line = GraphicsLine(x_values, y_values, color, width, str(tag), axis,
-                        appearance, visibility == "on")
+                        appearance, visibility == "on", display_name)
     axis.vectors.append(line)
     axis.paint_order.append(line)
     return line
@@ -937,6 +940,17 @@ def graphics_legend(axis, labels, *options):
     axis = graphics_axis(axis)
     if isinstance(labels, str) and labels == "off" and not options:
         axis.legend = ()
+        axis.legend_handles = None
+        return
+    if isinstance(labels, GraphicsLine):
+        labels = GraphicsHandles([labels])
+    if isinstance(labels, GraphicsHandles):
+        if options not in (("Location", "best"), ("Interpreter", "none", "Location", "best")):
+            raise Unsupported("Only best placement is linked for a legend of handles")
+        if not all(isinstance(line, GraphicsLine) and line.owner is axis and is_graphics(line) for line in labels):
+            raise NumericalError("Expected live lines from the legend axes")
+        axis.legend = tuple(line.display_name or f"data{index}" for index, line in enumerate(labels, 1))
+        axis.legend_handles = tuple(labels)
         return
     if options != ("Interpreter", "none", "Location", "best") or not isinstance(labels, Cell):
         raise Unsupported("Only plain labels and best placement are linked for legend")
@@ -944,6 +958,7 @@ def graphics_legend(axis, labels, *options):
     if len(labels) != len(axis.vectors) or not all(isinstance(label, str) for label in labels):
         raise NumericalError("Expected one legend label per staged line")
     axis.legend = tuple(labels)
+    axis.legend_handles = None
 
 
 def graphics_text(axis, name, text):
@@ -991,6 +1006,7 @@ def graphics_clear_axes(axis, *pairs):
     axis.tight = False
     if settings["ClearLegend"]:
         axis.legend = ()
+        axis.legend_handles = None
     # The declared Qt axes model only exposes linear scales with automatic ticks.
 
 
@@ -1930,6 +1946,8 @@ def pairwise(op, left, right):
 
 
 def row(values):
+    if values and all(isinstance(item, (GraphicsHandles, GraphicsLine, GraphicsPatch)) for item in values):
+        return vertcat(*values)
     if values and all(isinstance(item, Cell) for item in values):
         parts = [item for item in values if item.shape != (0, 0)]
         if not parts:
@@ -2163,6 +2181,8 @@ def matrix_indices(value, row, column):
     def offset(key, dimension):
         if isinstance(key, slice) and key == slice(None):
             return key
+        if isinstance(key, np.ndarray) and key.ndim == 2 and 1 in key.shape:
+            key = key.ravel(order="F")
         return subscript(np.arange(value.shape[dimension]), key)
 
     rows, columns = offset(row, 0), offset(column, 1)
@@ -2927,6 +2947,7 @@ def text_equal_ignore_case(left, right):
 
 
 eps = float(np.finfo(float).eps)
+realmin = float(np.finfo(float).tiny)
 
 
 def reduction_axis(value, dim):

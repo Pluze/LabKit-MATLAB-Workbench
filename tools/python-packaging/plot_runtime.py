@@ -71,6 +71,7 @@ class PlotSpec:
     boxed: bool = True
     axes_visible: bool = True
     colorbar: tuple | None = None
+    legend_order: tuple | None = None
 
     def bars(self, line):
         for bar in line.bars:
@@ -265,8 +266,9 @@ class PlotView:
             painter.fillRect(box, G.QColor("#ffffff"))
             for index, label in enumerate(self.spec.legend):
                 y = box.top() + 4 + height * index
-                width = self.spec.lines[index].width if index < len(self.spec.lines) else None
-                painter.setPen(G.QPen(line_color(index), width or self.spec.line_width))
+                line_index = index if self.spec.legend_order is None else self.spec.legend_order[index]
+                width = self.spec.lines[line_index].width if line_index < len(self.spec.lines) else None
+                painter.setPen(G.QPen(line_color(line_index), width or self.spec.line_width))
                 painter.drawLine(C.QPointF(box.left() + 5, y + height / 2),
                                  C.QPointF(box.left() + 25, y + height / 2))
                 painter.setPen(G.QColor("#161616"))
@@ -377,10 +379,17 @@ def renderer_for_callback(callback, node, palette=None):
         specs = {}
         for name, axis in staging.items():
             raster, colorbar = raster_spec(axis)
+            labels, legend_order = axis.legend, None
+            if axis.legend_handles is not None:
+                indices = {line: index for index, line in enumerate(axis.vectors)}
+                entries = [(label, indices[line]) for label, line in zip(labels, axis.legend_handles, strict=True)
+                           if line in indices]
+                labels = tuple(label for label, _ in entries)
+                legend_order = tuple(index for _, index in entries)
             specs[name] = PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
                                tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
                                                        appearance=line.appearance) for line in axis.vectors),
-                               axis.line_width, axis.legend, x_domain=axis.x_bounds, y_domain=axis.y_bounds,
+                               axis.line_width, labels, x_domain=axis.x_bounds, y_domain=axis.y_bounds, legend_order=legend_order,
                                annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
                                guides=tuple(axis.guides), paint_order=paint_order(axis),
                                raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
