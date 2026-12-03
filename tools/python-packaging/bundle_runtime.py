@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 PYTHON = "3.14.4"
+MAT_OBJECTS_PYTHON = "3.13.18"
 HOST_TARGETS = {
     ("Darwin", "arm64"): ("macos-arm64", "macos-aarch64-none"),
     ("Linux", "aarch64"): ("linux-arm64", "linux-aarch64-gnu"),
@@ -18,19 +19,20 @@ def runtime_target():
     return HOST_TARGETS[host]
 
 
-def prepare_runtime(project, staging, *, groups=()):
+def prepare_runtime(project, staging, *, groups=(), version=PYTHON):
     target, uv_platform = runtime_target()
     uv = shutil.which("uv")
     if uv is None:
         raise ValueError("uv is required to assemble the bundled runtime")
+    executable = f"python{version.rsplit('.', 1)[0]}"
     managed = staging / "managed"
-    subprocess.run([uv, "python", "install", PYTHON, "--no-bin", "--install-dir", str(managed)], check=True)
-    interpreter = managed / f"cpython-{PYTHON}-{uv_platform}"
+    subprocess.run([uv, "python", "install", version, "--no-bin", "--install-dir", str(managed)], check=True)
+    interpreter = managed / f"cpython-{version}-{uv_platform}"
     runtime = staging / "runtime"
     interpreter.rename(runtime)
-    normalize_interpreter(runtime, interpreter, target)
-    python = runtime / "bin" / "python3.14"
-    site_packages = runtime / "lib" / "python3.14" / "site-packages"
+    normalize_interpreter(runtime, interpreter, target, executable)
+    python = runtime / "bin" / executable
+    site_packages = runtime / "lib" / executable / "site-packages"
     requirements = staging / "requirements.txt"
     group_options = [argument for group in groups for argument in ("--group", group)]
     with requirements.open("wb") as stream:
@@ -50,12 +52,12 @@ def prepare_runtime(project, staging, *, groups=()):
     return runtime
 
 
-def normalize_interpreter(runtime, original_prefix, target):
+def normalize_interpreter(runtime, original_prefix, target, executable):
     if target == "macos-arm64":
-        dylib = runtime / "lib" / "libpython3.14.dylib"
-        subprocess.run(["install_name_tool", "-id", "@rpath/libpython3.14.dylib", str(dylib)], check=True)
+        dylib = runtime / "lib" / f"lib{executable}.dylib"
+        subprocess.run(["install_name_tool", "-id", f"@rpath/lib{executable}.dylib", str(dylib)], check=True)
         subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(dylib)], check=True)
-    configs = sorted((runtime / "lib" / "python3.14").glob("_sysconfigdata_*.py"))
+    configs = sorted((runtime / "lib" / executable).glob("_sysconfigdata_*.py"))
     if not configs:
         raise ValueError("Bundled Python installation is missing sysconfig data")
     for config in configs:

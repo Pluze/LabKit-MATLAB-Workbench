@@ -2,7 +2,7 @@
 import argparse
 import ast
 from hashlib import sha256
-from importlib.metadata import distribution
+from importlib.metadata import PackageNotFoundError, distribution
 import json
 import os
 from pathlib import Path
@@ -10,6 +10,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -21,7 +22,10 @@ shared = {"workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.
 mat_runtime = {("_m_runtime", name) for name in
                ("load_mat", "save_mat", "mat_inventory", "scattered_nearest")}
 mat_runtime.add(("_m_sdk", "read_biosignal_recording"))
-group_dependencies = {"mat": ("scipy",)}
+group_dependencies = {
+    "mat": ("scipy",),
+    "mat-objects": ("mat-io", "pandas", "h5py", "python-dateutil", "tzdata"),
+}
 sdk_modules = {
     **{name: ("chrono.py", "dta_link.py") for name in
        ("load_dta_file", "get_dta_column", "get_main_dta_curve", "detect_dta_pulses")},
@@ -31,12 +35,15 @@ sdk_modules = {
 }
 
 
-def runtime_requirements(code):
+def runtime_requirements(code, *, mat_objects=False):
     references = {(node.value.id, node.attr) for node in ast.walk(ast.parse(code))
                   if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)}
     modules = {module for owner, name in references if owner == "_m_sdk"
                for module in sdk_modules.get(name, ())}
     groups = ["mat"] if references & mat_runtime else []
+    if mat_objects and ("_m_runtime", "load_mat") in references:
+        groups.append("mat-objects")
+        modules.add("mat_objects.py")
     return modules, groups
 
 
@@ -104,6 +111,8 @@ parser.add_argument("--app-root", type=Path, action="append", default=[],
                     help="derive the declaration directly from one trusted App source folder")
 parser.add_argument("--declared", nargs=2, action="append", default=[],
                     metavar=("DECLARATION", "SOURCE_ROOT"))
+parser.add_argument("--mat-objects", action="store_true",
+                    help="include MATLAB object archive reading for selected Apps that use load")
 parser.add_argument("--with-runtime", action="store_true",
                     help="include host-matched Python and dependencies (macOS or Linux ARM64)")
 parser.add_argument("--output-dir", type=Path,
@@ -166,7 +175,7 @@ for declaration_path, source_root in [*args.declared, *((None, folder) for folde
                       for path in sorted(source_files) if not path.is_relative_to(source_root)}
     if facade_sources:
         manifest["apps"][app]["sdkSourceSha256"] = facade_sources
-    modules, groups = runtime_requirements(code)
+    modules, groups = runtime_requirements(code, mat_objects=args.mat_objects)
     runtime.update(modules)
     dependency_groups.update(groups)
     manifest["apps"][app]["dependencyGroups"] = groups
@@ -176,13 +185,27 @@ entries = {name: (folder / name).read_bytes() for name in runtime}
 entries.update(compiled_entries)
 entries.update({file.name: file.read_bytes() for file in (folder / "target").iterdir()
                 if file.is_file()})
+from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, prepare_runtime, runtime_target
+
+object_reader = "mat-objects" in dependency_groups
+version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
+entrypoint = f"runtime/bin/python{version.rsplit('.', 1)[0]}"
+if object_reader:
+    if sys.version_info[:2] != (3, 13):
+        parser.error("--mat-objects requires the builder's Python 3.13 mat-objects group")
+    entries[".python-version"] = f"{version}\n".encode()
+    entries["launch.sh"] = entries["launch.sh"].replace(b"runtime/bin/python3.14", entrypoint.encode())
 if dependency_groups:
     selected_groups = sorted(dependency_groups)
     for group in selected_groups:
         for name in group_dependencies[group]:
             deps += (name,)
-            manifest["dependencies"][name] = distribution(name).version
-    launch = ("uv run --locked" + "".join(f" --group {group}" for group in selected_groups)).encode()
+            try:
+                manifest["dependencies"][name] = distribution(name).version
+            except PackageNotFoundError:
+                parser.error(f"Missing {name} in the builder environment for uv group {group}")
+    launch = ("uv run --locked" + (f" --python {version} --no-build" if object_reader else "")
+              + "".join(f" --group {group}" for group in selected_groups)).encode()
     for script in ("launch.sh", "launch.ps1"):
         entries[script] = entries[script].replace(b"uv run --locked", launch)
 entries["LICENSES/LabKit.txt"] = (root / "LICENSE").read_bytes()
@@ -196,17 +219,14 @@ for name in deps:
     entries[f"LICENSES/{name}/METADATA.txt"] = wheel.read_text("METADATA").encode()
 
 slug = "-".join(app.upper().replace("_", "-") for app in sorted(manifest["apps"]))
-suffix = ""
+suffix = "-mat-objects" if object_reader else ""
 if args.with_runtime:
-    from bundle_runtime import PYTHON, prepare_runtime, runtime_target
-
     try:
         runtime_platform, _ = runtime_target()
     except ValueError as error:
         parser.error(str(error))
-    manifest["embeddedRuntime"] = {"target": runtime_platform, "python": PYTHON,
-                                   "entrypoint": "runtime/bin/python3.14"}
-    suffix = f"-{runtime_platform}"
+    manifest["embeddedRuntime"] = {"target": runtime_platform, "python": version, "entrypoint": entrypoint}
+    suffix += f"-{runtime_platform}"
 manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
                              for name, contents in entries.items()}
 entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
@@ -226,7 +246,7 @@ def member(name, mode):
 with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as temp:
     stage = Path(temp).resolve()
     try:
-        embedded = (prepare_runtime(folder / "target", stage, groups=tuple(sorted(dependency_groups)))
+        embedded = (prepare_runtime(folder / "target", stage, groups=tuple(sorted(dependency_groups)), version=version)
                     if args.with_runtime else None)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

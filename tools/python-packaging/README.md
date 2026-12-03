@@ -68,6 +68,21 @@ set `PYTHONDONTWRITEBYTECODE=1` to keep local caches out of the checkout. The em
 launcher and runtime use the target lock. Developer tooling and MATLAB
 source stay on the build machine.
 
+### Reading MATLAB object archives
+
+Gait Analysis imports Video Marker MAT archives containing MATLAB string
+objects. Select the optional object reader when building that workflow:
+
+```sh
+uv run --project tools/python-packaging --python 3.13.18 --locked --no-build --group mat-objects \
+  python tools/python-packaging/package_probe.py --app-root apps/gait/gait_analysis --mat-objects
+```
+
+Add `--with-runtime` to include the macOS ARM64 interpreter and dependencies.
+The object-reader profile has been tested on macOS ARM64. Its launcher uses
+CPython 3.13.18 and prebuilt wheels. Archives built without the profile
+continue to use the standard CPython 3.14 runtime configuration.
+
 ### Bundles with an embedded runtime
 
 Add `--with-runtime` to the source build command on macOS ARM64 or Ubuntu

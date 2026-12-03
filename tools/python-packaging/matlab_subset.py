@@ -3165,7 +3165,17 @@ def load_mat(filename, *variables):
         raise Unsupported("Complex MAT values are not linked") from error
     except (OSError, MatReadError, ValueError, CompressionError) as error:
         raise NumericalError("Unable to read the selected MAT file.") from error
-    return {name: mat_value(result[name]) for name in variables if name in result}
+    try:
+        return {name: mat_value(result[name]) for name in variables if name in result}
+    except Unsupported:
+        try:
+            from mat_objects import read_mat_objects
+        except ModuleNotFoundError as error:
+            if error.name not in ("mat_objects", "matio"):
+                raise
+        else:
+            return read_mat_objects(path, variables)
+        raise
 
 
 def mat_write_value(value):
