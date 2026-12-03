@@ -73,3 +73,17 @@ an empty array, and structure record evaluation. Nested anonymous
 functions, multiple arrayfun outputs, and general function handles remain
 outside this check. A fresh CSC declaration build now reaches `rmfield`
 in the voltage/current export path.
+
+## Structure field removal and cell assignment
+
+The shared runtime links `rmfield` on scalar and vector structures,
+including empty vectors with a field schema. It also supports numeric
+`num2cell` and replacing a two-dimensional cell slice through parenthesis
+indexing. The regression covers a column assignment with a logical
+cell, ordered field removal, unchanged input, and the missing-field error.
+
+With `coverage` on the MATLAB R2025a path, generate the reference using
+`writelines(jsonencode(removeFieldsProbe()), output)`, then run
+`PYTHONPATH=. uv run --locked python coverage/verify_remove_fields.py REFERENCE_JSON`.
+CSC's declaration build now reaches `fileparts` while linking the voltage
+and current CSV export. The complete CSC workflow still needs validation.

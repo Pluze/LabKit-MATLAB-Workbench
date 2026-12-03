@@ -22,7 +22,7 @@ BUILTINS = {
     "string.empty": "_m_runtime.empty_strings",
     "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
-    "fieldnames": "_m_runtime.fieldnames", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
+    "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "sprintf": "_m_runtime.sprintf",
     "jsonencode": "_m_runtime.json_encode",
     "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_np.diff",
@@ -38,7 +38,7 @@ BUILTINS = {
     "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
     "NaN": "_m_runtime.nan_vector", "nan": "_m_runtime.nan_vector",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
-    "cellstr": "_m_runtime.cellstr", "cell2struct": "_m_runtime.cell2struct",
+    "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
     "repmat": "_m_runtime.repeat_cell", "vertcat": "_m_runtime.vertcat",
     "error": "_m_runtime.raise_error", "rethrow": "_m_runtime.rethrow",
 

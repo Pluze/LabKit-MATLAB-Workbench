@@ -56,6 +56,11 @@ class Cell(list):
 class CellRows(Cell):
     """Rectangular cells stored as equally sized rows."""
 
+    def __init__(self, values=(), *, shape=None):
+        super().__init__(values, shape=shape)
+        if shape is None:
+            self.shape = (len(self), len(self[0]) if self else 0)
+
 
 class StructVector(list):
     """A vector of scalar records with parenthesis indexing."""
@@ -803,8 +808,6 @@ def numel(value):
 def end_index(value, axis=None):
     if axis is None:
         return numel(value)
-    if isinstance(value, CellRows):
-        return len(value) if axis == 1 else len(value[0]) if value else 0
     if isinstance(value, Cell):
         return value.shape[axis - 1]
     if isinstance(value, StructVector):
@@ -1252,6 +1255,25 @@ def index2(value, row, column):
 
 
 def assign_index2(value, row, column, replacement):
+    if isinstance(value, Cell):
+        if not isinstance(replacement, Cell):
+            raise Unsupported("Parenthesis assignment to a cell array requires a cell array")
+        positions = []
+        for extent, key in zip(value.shape, (row, column), strict=True):
+            indices = np.arange(extent)
+            positions.append(indices if isinstance(key, slice) else np.atleast_1d(indices[subscript(indices, key)]))
+        rows, columns = positions
+        replacements = cell_spread(replacement)
+        if len(replacements) != 1 and replacement.shape != (len(rows), len(columns)):
+            raise NumericalError("The sizes of the indexed cells and replacement must match")
+        updated = clone(value)
+        for index, (r, c) in enumerate((r, c) for c in columns for r in rows):
+            item = clone(replacements[0] if len(replacements) == 1 else replacements[index])
+            if isinstance(updated, CellRows):
+                updated[r][c] = item
+            else:
+                updated[r + updated.shape[0] * c] = item
+        return updated
     if isinstance(row, Real) and isinstance(column, Real) and column == 1:
         if isinstance(value, StructVector):
             return assign_index(value, row, replacement)
@@ -1346,6 +1368,37 @@ def fieldnames(value):
     if not isinstance(value, dict):
         raise Unsupported("Expected scalar struct for fieldnames")
     return Cell(value)
+
+
+def remove_fields(value, names):
+    if isinstance(names, str):
+        names = [names]
+    elif isinstance(names, Cell):
+        names = cell_spread(names)
+        if not all(type(name) is str for name in names):
+            raise Unsupported("rmfield cell names must be character vectors")
+    elif isinstance(names, np.ndarray) and names.dtype.kind == "U" and names.ndim <= 2:
+        names = names.ravel(order="F")
+    else:
+        raise Unsupported("rmfield requires a field name or an array of field names")
+    if not all(isinstance(name, str) for name in names):
+        raise Unsupported("rmfield requires text field names")
+    if isinstance(value, StructVector):
+        fields = value.fields
+    elif isinstance(value, dict) and not isinstance(value, Table):
+        fields = tuple(value)
+    else:
+        raise Unsupported("rmfield requires a structure")
+    remove = set(names)
+    for name in names:
+        if name not in fields:
+            raise NumericalError(f"Unrecognized field name '{name}'.",
+                                 identifier="MATLAB:rmfield:InvalidFieldname")
+    remaining = tuple(name for name in fields if name not in remove)
+    if isinstance(value, StructVector):
+        return StructVector(({name: clone(record[name]) for name in remaining} for record in value),
+                            fields=remaining)
+    return {name: clone(value[name]) for name in remaining}
 
 
 def isfield(value, key):
@@ -1576,8 +1629,19 @@ def make_cell(rows, columns):
     if columns == 1:
         return Cell((np.array([], dtype=float) for _ in range(int(rows))), shape=(int(rows), 1))
     if rows == 1 and columns == 0:
-        return Cell()
-    return CellRows(Cell(np.array([], dtype=float) for _ in range(int(columns))) for _ in range(int(rows)))
+        return Cell(shape=(1, 0))
+    return CellRows((Cell(np.array([], dtype=float) for _ in range(int(columns))) for _ in range(int(rows))),
+                    shape=(int(rows), int(columns)))
+
+
+def num_to_cell(value):
+    data = np.asarray(value)
+    if data.ndim > 2 or data.dtype.kind not in "bifu":
+        raise Unsupported("num2cell requires a real numeric or logical array")
+    data = np.atleast_2d(data)
+    if not data.size or 1 in data.shape:
+        return Cell(data.ravel(order="F"), shape=data.shape)
+    return CellRows(data.tolist(), shape=data.shape)
 
 
 def cellstr(values):
