@@ -2,8 +2,10 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import numpy as np
+
 from link_matlab import link
-from matlab_subset import Unsupported
+from matlab_subset import CellRows, Unsupported
 
 with TemporaryDirectory(prefix="LabKit cell import ") as folder:
     root = Path(folder)
@@ -17,7 +19,13 @@ blank = ismissing(cells{3,2});
 number = cells{2,3};
 end
 """, encoding="utf-8")
-    code, _ = link(["readProbe"], [root])
+    (root / "sortProbe.m").write_text("""function [rows, order] = sortProbe()
+[rows, order] = sortrows([2 1 8;1 2 9;2 1 4;1 3 6],[1 -2]);
+end
+""", encoding="utf-8")
+    app = Path(__file__).resolve().parents[3] / "apps" / "statistics" / "ttest_wizard"
+    selection_entry = "ttest_wizard.sourceTable.extractNumericSelection"
+    code, _ = link(["readProbe", "sortProbe", selection_entry], [root, app])
     scope = {}
     exec(code, scope)
     read = scope["ENTRIES"]["readProbe"]
@@ -43,3 +51,15 @@ end
     else:
         raise AssertionError("Accepted an unsupported workbook as delimited text")
 print("PASS compiled CSV/TSV cell grids, distinct missing values, and workbook diagnostics")
+
+rows, order = scope["ENTRIES"]["sortProbe"]()
+np.testing.assert_array_equal(order, [[4], [2], [1], [3]])
+np.testing.assert_array_equal(rows, [[1, 3, 6], [1, 2, 9], [2, 1, 8], [2, 1, 4]])
+cells = CellRows([["Header", "X"], [None, "3.25"], [8, "skip"]])
+coordinates = np.array([[3, 1], [2, 2], [1, 1], [2, 1], [3, 1], [8, 8], [3, 2]])
+selection = scope["ENTRIES"][selection_entry](cells, coordinates)
+assert selection["ok"] and selection["selectedCount"] == 5
+np.testing.assert_array_equal(selection["values"], [[3.25], [8]])
+np.testing.assert_array_equal(selection["addresses"], [["B2"], ["A3"]])
+assert selection["blankCount"] == 1 and selection["textCount"] == 2
+print("PASS stable signed row sort and compiled selection order, addresses and cell classification")

@@ -2990,11 +2990,45 @@ def sort_vector_with_indices(x, direction="ascend"):
     return values[indices].reshape(np.shape(x)), (indices + 1).reshape(np.shape(x))
 
 
-def unique_values(value, order="sorted"):
-    return unique_with_indices(value, order)[0]
+def sort_rows(value, columns=None, *, outputs=1):
+    data = np.asarray(value)
+    if data.ndim > 2 or data.dtype.kind not in "bifu":
+        raise Unsupported("sortrows links real numeric and logical matrices")
+    matrix = np.atleast_2d(data)
+    keys = np.arange(1, matrix.shape[1] + 1) if columns is None else np.asarray(columns)
+    if (keys.ndim > 2 or keys.ndim == 2 and keys.size and 1 not in keys.shape
+            or keys.dtype.kind not in "iuf" or not np.isfinite(keys).all()
+            or np.any(keys != np.trunc(keys)) or np.any(keys == 0)
+            or np.any(np.abs(keys) > matrix.shape[1])):
+        raise NumericalError("Sort columns must be signed nonzero in-range integers")
+    order = np.arange(matrix.shape[0])
+    for key in reversed(keys.astype(np.intp).ravel()):
+        column = matrix[order, abs(key) - 1]
+        direction = "ascend" if key > 0 else "descend"
+        _, permutation = sort_vector_with_indices(column, direction)
+        order = order[permutation - 1]
+    result = matrix[order].reshape(data.shape)
+    return (result, (order + 1)[:, None]) if outputs == 2 else result
 
 
-def unique_with_indices(value, order="sorted"):
+def unique_values(value, order="sorted", *options):
+    return unique_with_indices(value, order, *options)[0]
+
+
+def unique_with_indices(value, order="sorted", *options):
+    if order == "rows" or options == ("rows",):
+        policy = (options or ("sorted",))[0] if order == "rows" else order
+        data = np.asarray(value)
+        if (len(options) > 1 or policy not in ("sorted", "stable")
+                or data.ndim > 2 or data.dtype.kind not in "bifu" or np.isnan(data).any()):
+            raise Unsupported("unique rows links real numeric or logical matrices without NaN")
+        matrix = np.atleast_2d(data)
+        _, first = np.unique(matrix, axis=0, return_index=True)
+        if policy == "stable":
+            first.sort()
+        return matrix[first], (first + 1)[:, None]
+    if options:
+        raise Unsupported("Unlinked unique options")
     if not isinstance(order, str) or order not in ("sorted", "stable"):
         raise Unsupported("unique currently links sorted or stable vector results")
     data = np.asarray(value)
@@ -3749,7 +3783,7 @@ def atan2d(y, x):
 
 
 def scalar(value):
-    if isinstance(value, (Real, np.bool_, Text)):
+    if value is None or isinstance(value, (Real, np.bool_, Text)):
         return True
     if type(value) is str:
         return strlength(value) == 1
@@ -3795,9 +3829,9 @@ def char(value):
         return str(value)
     if isinstance(value, Real) and int(value) == value and 0 <= value <= 0xffff:
         return chr(int(value))
-    if (isinstance(value, np.ndarray) and value.dtype.kind in "iu"
+    if (isinstance(value, np.ndarray) and value.dtype.kind in "iuf"
             and (value.ndim == 1 or (value.ndim == 2 and value.shape[0] == 1))
-            and np.all((value >= 0) & (value <= 0xffff))):
+            and np.all((value >= 0) & (value <= 0xffff) & (value == np.trunc(value)))):
         return value.astype("<u2").tobytes().decode("utf-16-le", errors="surrogatepass")
     raise Unsupported("Expected a row of integer code units or scalar text for char")
 

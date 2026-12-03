@@ -59,6 +59,7 @@ BUILTINS = {
     "sqrtm": "_m_runtime.symmetric_matrix_sqrt", "real": "_m_np.real",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "cumsum": "_m_runtime.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
+    "sortrows": "_m_runtime.sort_rows",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
     "string.empty": "_m_runtime.empty_strings",
@@ -883,7 +884,7 @@ class Emitter:
                 fail(node, "semantic", f"multiple CallbackContext arguments for {name}")
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot) if self.resolve else None
-            target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2}.get(name, 1))
+            target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2}.get(name, 1))
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
         self.target_references.add(target)
@@ -917,6 +918,12 @@ class Emitter:
             return f"_m_runtime.array_fun({', '.join(args)})"
         if target == "_m_runtime.fill_missing" and len(node.l_args) != 4:
             fail(node, "semantic", "fillmissing links linear vector interpolation with nearest endpoints")
+        if target == "_m_runtime.sort_rows":
+            if len(node.l_args) not in (1, 2) or outputs > 2 or any(
+                    isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                fail(node, "semantic", "sortrows links a matrix and optional signed column vector")
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.sort_rows({args}, outputs={outputs})"
         if target == "_m_runtime.read_cells" and not node.l_args:
             fail(node, "semantic", "readcell requires a file path")
         if target == "_m_runtime.read_csv_table":
