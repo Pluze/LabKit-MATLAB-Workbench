@@ -27,10 +27,8 @@ def compile_declared(document, source_root, *, source_files=None):
     references = []
     for role in ("CreateState", "RefreshState", "PresentWorkbench", "OnStart"):
         ref = definition.pop(role, None)
-        if role in ("CreateState", "PresentWorkbench", "RefreshState") and ref:
+        if ref:
             references.append({**ref, "owner": f"lifecycle.{role}"})
-        elif ref:
-            raise TranslationError(f"{app}: generic workbench requires a link for {role}")
     if not any(ref["owner"] == "lifecycle.CreateState" for ref in references):
         raise TranslationError(f"{app}: no declared CreateState entry")
     seen = set()

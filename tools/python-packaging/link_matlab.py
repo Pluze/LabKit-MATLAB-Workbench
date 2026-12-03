@@ -118,6 +118,10 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
             qualifiers = [part[1:] for part in relative.parts[:-1] if part.startswith("+")]
             owner = ".".join([*qualifiers, source.stem])
             public[entry], public_arities[entry] = schedule(owner, source, function, context_roles.get(entry))
+            if entry == "lifecycle.OnStart":
+                signature = load(source)[function].n_sig
+                if len(signature.l_inputs) != 2 or len(signature.l_outputs) != 1:
+                    raise TranslationError("OnStart requires state and context inputs and one state output")
             continue
         source = resolve_source(entry, roots)
         if source is None:

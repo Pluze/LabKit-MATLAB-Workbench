@@ -473,6 +473,22 @@ class Workbench(W.QWidget):
             "PreviousValue": previous, "NewValue": new, "Data": data,
         })
 
+    def start(self, callback, context):
+        candidate = callback(deepcopy(self.state), context)
+        if not isinstance(candidate, dict) or set(candidate) != {"project", "session"}:
+            raise Unsupported("OnStart must return project and session state")
+        view_model = self.prepare(candidate["project"]) if self.prepare else self.view_model
+        apply = self.prepare_view(self, candidate, view_model) if self.prepare_view else None
+        self.publish_state(candidate, view_model, apply)
+
+    def publish_state(self, candidate, view_model, apply):
+        self.state = candidate
+        self.view_model = view_model
+        self.sync()
+        if apply:
+            apply()
+        self.status.clear()
+
     def commit(self, node, event, value):
         candidate = deepcopy(self.state)
         try:
@@ -513,11 +529,6 @@ class Workbench(W.QWidget):
             self.status.setText(str(exc))
             return False
         else:
-            self.state = candidate
-            self.view_model = view_model
-            self.sync()
-            if apply:
-                apply()
-            self.status.clear()
+            self.publish_state(candidate, view_model, apply)
             self.committed.emit(node["Id"], value)
             return True

@@ -1,0 +1,106 @@
+"""Exercise the source-linked startup hook between initial and committed views."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PySide6 import QtWidgets as W
+
+from declaration_plan import source_plan
+from declared_package import compile_declared
+from declared_runtime import declared_window
+from matlab_subset import NumericalError
+from translate_ast import TranslationError
+
+
+SOURCE = """function app = definition()
+app = labkit.app.Definition(AppId="startup_fixture", ...
+    Entrypoint="labkit_StartupFixture_app", AppVersion="1.0.0", ...
+    Title="Startup fixture", DisplayName="Startup fixture", Family="Test", ...
+    Updated="2026-12-03", CreateState=@create, OnStart=@start, ...
+    PresentWorkbench=@present, ...
+    Workbench=labkit.app.layout.workbench({labkit.app.layout.statusPanel("status")}));
+end
+
+function state = create(~, ~)
+state = struct("project", struct("count", 0), "session", struct());
+end
+
+function state = start(state, context)
+state.project.count = state.project.count + 1;
+context.inform("Startup ran", "Startup fixture");
+end
+
+function state = failingStart(state, ~)
+state.project.count = 99;
+error("fixture:RejectedStartup", "Startup rejected");
+end
+
+function state = wrongArity(state)
+state.project.count = 1;
+end
+
+function view = present(state)
+view = labkit.app.view.Snapshot().text("status", string(state.project.count));
+end
+"""
+
+
+def compile_fixture(root):
+    _, document, code, _ = compile_declared(source_plan(root, "fixture"), root)
+    scope = {}
+    exec(code, scope)
+    return document, scope["ENTRIES"]
+
+
+app = W.QApplication([])
+with TemporaryDirectory(prefix="LabKit startup ") as folder:
+    root = Path(folder)
+    owner = root / "+startup_fixture"
+    owner.mkdir()
+    (root / "labkit_StartupFixture_app.m").touch()
+    definition = owner / "definition.m"
+    definition.write_text(SOURCE, encoding="utf-8")
+    document, entries = compile_fixture(root)
+    original = entries["lifecycle.PresentWorkbench"]
+    order = []
+
+    def present(state):
+        order.append(("present", state["project"]["count"]))
+        return original(state)
+
+    entries["lifecycle.PresentWorkbench"] = present
+    for _ in range(2):
+        window = declared_window(document, entries, notice=lambda *args: order.append(args))
+        try:
+            assert window.project["count"] == 1
+            assert window.findChild(W.QLabel, "status").text() == "1"
+        finally:
+            window.close()
+    assert order == [("present", 0), ("inform", "Startup ran", "Startup fixture"), ("present", 1)] * 2
+
+    definition.write_text(SOURCE.replace("OnStart=@start", "OnStart=@failingStart"), encoding="utf-8")
+    document, entries = compile_fixture(root)
+    failure_views = []
+    original = entries["lifecycle.PresentWorkbench"]
+
+    def before_failure(state):
+        failure_views.append(state["project"]["count"])
+        return original(state)
+
+    entries["lifecycle.PresentWorkbench"] = before_failure
+    try:
+        declared_window(document, entries)
+    except NumericalError as error:
+        assert error.identifier == "fixture:RejectedStartup"
+    else:
+        raise AssertionError("Rejected startup returned a window")
+    assert failure_views == [0]
+
+    definition.write_text(SOURCE.replace("OnStart=@start", "OnStart=@wrongArity"), encoding="utf-8")
+    try:
+        compile_fixture(root)
+    except TranslationError as error:
+        assert "OnStart requires state and context inputs" in str(error)
+    else:
+        raise AssertionError("Invalid startup callback arity linked")
+
+print("PASS compiled OnStart order, fresh sessions, failed startup and callback arity")
