@@ -16,6 +16,7 @@ BUILTINS = {
     "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fprintf": "_m_runtime.write_formatted",
+    "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
     "strrep": "_m_runtime.replace_text",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",

@@ -784,8 +784,9 @@ def argument(value):
         array = np.asarray(value)
         missing_text = array.dtype.kind == "O" and all(
             item is None or isinstance(item, str) for item in array.flat)
-        if array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text):
-            raise Unsupported("Expected a real or text vector or rectangular matrix")
+        real_tensor = array.ndim == 3 and array.dtype.kind in "bifu"
+        if not real_tensor and (array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text)):
+            raise Unsupported("Expected a real array up to three dimensions or a text vector or matrix")
         return array.copy()
     if value is MISSING or isinstance(value, (Real, str, np.bool_)):
         return value
@@ -1360,7 +1361,7 @@ def trapz(x, y):
 
 def extremum(value, other, option, mode, omit, include):
     data = np.asarray(value)
-    if data.ndim > 2 or data.dtype.kind not in "bifu":
+    if data.dtype.kind not in "bifu":
         raise Unsupported("Extrema require real numeric or logical arrays")
     if isinstance(other, str) and option is None:
         other, option = None, other
@@ -1368,6 +1369,8 @@ def extremum(value, other, option, mode, omit, include):
         if option is not None or mode is not None:
             raise Unsupported("Unsupported elementwise extrema options")
         return omit(data, other)
+    if data.ndim > 2:
+        raise Unsupported("Extrema reductions currently link up to two dimensions")
     axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
     if isinstance(option, Real) and option in (1, 2):
         if data.ndim < 2:
@@ -1796,6 +1799,49 @@ def isfield(value, key):
 
 def numeric(value):
     return isinstance(value, Real) and not isinstance(value, bool) or isinstance(value, np.ndarray) and value.dtype.kind in "ifu"
+
+
+def is_float(value):
+    if isinstance(value, (bool, np.bool_)):
+        return False
+    if isinstance(value, (int, float, complex, np.floating, np.complexfloating)):
+        return True
+    if isinstance(value, (np.ndarray, np.integer)):
+        dtype = value.dtype
+        # Integer-valued MATLAB double literals and their untyped arrays use native int.
+        return dtype.kind in "fc" or dtype == np.dtype(int)
+    return False
+
+
+def write_image(value, filename):
+    from PySide6.QtGui import QImage
+
+    if not isinstance(filename, str) or Path(filename).suffix.lower() != ".png":
+        raise Unsupported("imwrite currently accepts PNG output paths")
+    data = np.asarray(value)
+    if not data.size or not (data.ndim == 2 or data.ndim == 3 and data.shape[2] == 3):
+        raise Unsupported("imwrite requires a nonempty grayscale or RGB image")
+    if is_float(data) and data.dtype.kind != "c":
+        clamped = np.nan_to_num(np.clip(data.astype(float), 0, 1), nan=0)
+        data = np.floor(clamped * 255 + 0.5).astype(np.uint8)
+    elif data.dtype != np.uint8:
+        raise Unsupported("PNG output currently links real floating-point and uint8 images")
+    data = np.ascontiguousarray(data)
+    fmt = QImage.Format.Format_Grayscale8 if data.ndim == 2 else QImage.Format.Format_RGB888
+    image = QImage(data.data, data.shape[1], data.shape[0], data.strides[0], fmt)
+    destination = Path(filename)
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=destination.parent, delete=False) as output:
+            temporary = Path(output.name)
+        if not image.save(str(temporary), "PNG"):
+            raise NumericalError("Unable to encode PNG image.")
+        temporary.replace(destination)
+    except OSError as error:
+        raise NumericalError("Unable to write PNG image.") from error
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def str2double(value):
