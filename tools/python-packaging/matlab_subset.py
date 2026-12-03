@@ -390,6 +390,9 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         valid = isinstance(value, bool)
     elif kind == "value":
         valid = isinstance(value, (str, bool, Real))
+    elif kind in ("tableCellSelection", "listSelection"):
+        expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
+        valid = isinstance(value, dict) and value.get("type") == expected
     elif kind == "tableData":
         if not isinstance(ColumnEditable, (bool, np.bool_)) or ColumnEditable:
             raise Unsupported("Snapshot table editing is not linked")
@@ -1503,9 +1506,10 @@ def validate_argument(value, cls, shape, validators):
         value = (Text(str(array.item())) if cls == "string" else array.item()) if array.ndim == 0 else array
     elif cls:
         classes = {"struct": (dict, StructVector), "table": (Table,),
-                   "labkit.app.CallbackContext": (CallbackContext,), "labkit.app.event.ListSelection": (dict,)}
+                   "labkit.app.CallbackContext": (CallbackContext,), "labkit.app.event.ListSelection": (dict,),
+                   "labkit.app.event.TableCellSelection": (dict,)}
         if not isinstance(value, classes[cls]) or (cls == "struct" and isinstance(value, Table)) or (
-                cls == "labkit.app.event.ListSelection" and value.get("type") != "ListSelection"):
+                cls.startswith("labkit.app.event.") and value.get("type") != cls.rsplit(".", 1)[-1]):
             invalid(f"Expected {cls}")
 
     if shape:

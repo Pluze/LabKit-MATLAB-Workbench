@@ -223,7 +223,7 @@ class Emitter:
                     fail(constraint, "semantic", "only positional arguments are linked")
                 cls = str(constraint.n_class_name) if constraint.n_class_name else ""
                 validators = tuple(str(item) for item in constraint.l_fun_constraint)
-                if cls not in ("", "double", "logical", "string", "struct", "table", "labkit.app.CallbackContext", "labkit.app.event.ListSelection"):
+                if cls not in ("", "double", "logical", "string", "struct", "table", "labkit.app.CallbackContext", "labkit.app.event.ListSelection", "labkit.app.event.TableCellSelection"):
                     fail(constraint, "semantic", f"unlinked arguments class {cls}")
                 if any(item not in ("mustBeFinite", "mustBePositive", "mustBeNonnegative", "mustBeInteger", "mustBeReal", "mustBeNonempty")
                        for item in validators):
@@ -544,7 +544,7 @@ class Emitter:
         simple = {"include": "snapshot_include", "windowSubtitle": "snapshot_subtitle"}
         options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
                              "tableData": ("Columns", "RowNames", "ColumnEditable")}
-        snapshot_methods = ("text", "enabled", "value", "choices", "limits", *simple, *options_by_method)
+        snapshot_methods = ("text", "enabled", "value", "choices", "limits", "tableCellSelection", "listSelection", *simple, *options_by_method)
         if (isinstance(callee, a.Selection)
                 and (snapshot_expression(callee.n_prefix, self.snapshots)
                      or isinstance(callee.n_prefix, a.Reference)

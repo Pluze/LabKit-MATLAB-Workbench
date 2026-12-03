@@ -55,15 +55,16 @@ def compile_declared(document, source_root, *, source_files=None):
         if (kind not in NODE_KINDS or (renderer and kind != "plotArea") or has_callback(config)
                 or (kind == "field" and node["Configuration"]["Kind"] not in FIELD_KINDS)):
             raise TranslationError(f"{app}: unsupported node {node_id} ({kind})")
-        if kind == "dataTable" and (config["ColumnEditable"] is not False or node["Signals"]):
-            raise TranslationError(f"{app}: unsupported editable or interactive table {node_id}")
+        if kind == "dataTable" and config["ColumnEditable"] is not False:
+            raise TranslationError(f"{app}: unsupported editable table {node_id}")
         if kind == "fileList" and (config["Mode"] != "files" or not config["Bind"]):
             raise TranslationError(f"{app}: unsupported file panel options for {node_id}")
         for signal in node["Signals"]:
             role = f"event.{node_id}.{signal['Signal']}"
             expected = {"button": "pressed", "field": "valueChanged", "slider": "valueChanged", "plotArea": "valueChanged",
-                        "fileList": "listSelectionChanged"}.get(kind)
-            payload = "labkit.app.event.ListSelection" if kind == "fileList" else ""
+                        "fileList": "listSelectionChanged", "dataTable": "cellSelectionChanged"}.get(kind)
+            payload = {"fileList": "labkit.app.event.ListSelection",
+                       "dataTable": "labkit.app.event.TableCellSelection"}.get(kind, "")
             if signal["Signal"] != expected or signal.get("PayloadClass", "") != payload:
                 raise TranslationError(f"{app}: unsupported event contract {role}")
             references.append({**signal["Callback"], "owner": role})

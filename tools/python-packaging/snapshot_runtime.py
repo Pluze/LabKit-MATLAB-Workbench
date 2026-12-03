@@ -20,6 +20,9 @@ def prepare_snapshot(workbench, operations, renderers):
     seen = set()
     choices = {}
     file_rows = {}
+    table_shapes = {op["target"]: (len(op["value"]["Data"]),
+                                  len(op["value"]["Data"][0]) if op["value"]["Data"] else 0)
+                    for op in operations if op["kind"] == "tableData"}
     for operation in operations:
         key = (operation["target"], operation["kind"])
         if key in seen:
@@ -151,6 +154,20 @@ def prepare_snapshot(workbench, operations, renderers):
                         widget.setItem(r, c, item)
 
             planned.append((1, widget, populate))
+        elif kind == "tableCellSelection" and isinstance(widget, W.QTableWidget):
+            if not isinstance(value, dict) or value.get("type") != "TableCellSelection":
+                raise Unsupported(f"Expected TableCellSelection for {target}")
+            cells = [(int(row), int(column)) for row, column in value["CellIndices"]]
+            height, width = table_shapes.get(target, (widget.rowCount(), widget.columnCount()))
+            if any(not (1 <= row <= height and 1 <= col <= width) for row, col in cells):
+                raise Unsupported(f"Selection lies outside table: {target}")
+
+            def select_cells(widget=widget, cells=cells):
+                widget.clearSelection()
+                for row, column in cells:
+                    widget.item(row - 1, column - 1).setSelected(True)
+
+            planned.append((2, widget, select_cells))
         elif kind == "renderPlot" and wrapper is not None:
             reference = node["Renderer"]
             handler = renderers.get(reference.get("symbol")) if isinstance(reference, dict) else None

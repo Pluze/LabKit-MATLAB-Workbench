@@ -3,10 +3,11 @@ from copy import deepcopy
 from decimal import Decimal
 from functools import partial
 
+import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from matlab_subset import Unsupported as MatlabUnsupported
-from sdk_links import list_selection
+from sdk_links import list_selection, table_cell_selection
 
 class Unsupported(ValueError):
     pass
@@ -227,7 +228,7 @@ class Workbench(W.QWidget):
                     axis.setObjectName(name)
                     axes_layout.addWidget(axis)
             case "dataTable":
-                if config["ColumnEditable"] or node["Signals"]:
+                if config["ColumnEditable"]:
                     raise Unsupported(f"Editable table: {node_id}")
                 widget = W.QTableWidget()
                 columns = config["Columns"]
@@ -236,6 +237,11 @@ class Workbench(W.QWidget):
                 widget.setColumnCount(len(columns))
                 widget.setHorizontalHeaderLabels(columns)
                 widget.setEditTriggers(W.QAbstractItemView.EditTrigger.NoEditTriggers)
+                if node["Signals"]:
+                    widget.itemSelectionChanged.connect(
+                        lambda: self.commit(node, "cellSelectionChanged", table_cell_selection(
+                            np.array(sorted((i.row() + 1, i.column() + 1)
+                                            for i in widget.selectedIndexes())).reshape(-1, 2))))
             case "fileList":
                 widget = W.QWidget()
                 layout = W.QVBoxLayout(widget)

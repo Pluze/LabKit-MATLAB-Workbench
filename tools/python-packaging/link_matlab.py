@@ -30,6 +30,7 @@ LINKS = {
     "labkit.app.source.emptyRecords": ("_m_sdk.empty_records", 1),
     "labkit.app.source.paths": ("_m_sdk.source_paths", 1),
     "labkit.app.source.record": ("_m_sdk.source_record", 1),
+    "labkit.app.event.TableCellSelection": ("_m_sdk.table_cell_selection", 1),
     "labkit.app.event.ListSelection": ("_m_sdk.list_selection", 1),
 }
 

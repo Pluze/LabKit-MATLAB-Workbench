@@ -38,6 +38,15 @@ def source_paths(records):
     return np.asarray(values, dtype=str).reshape(-1, 1)
 
 
+def table_cell_selection(indices):
+    cells = np.atleast_2d(indices)
+    if (cells.ndim != 2 or cells.shape[1] != 2 or cells.dtype.kind not in "iuf"
+            or not np.all(np.isfinite(cells) & (cells >= 1) & (cells == np.floor(cells)))
+            or len(np.unique(cells, axis=0)) != len(cells)):
+        invalid("TableCellSelection requires unique positive row/column index pairs.")
+    return {"type": "TableCellSelection", "CellIndices": cells.astype(float)}
+
+
 def list_selection(*options, **named):
     if len(options) % 2:
         raise NumericalError("labkit:app:contract:UnknownArgument: Expected option pairs.")
