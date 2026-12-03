@@ -1525,6 +1525,18 @@ def graphics_find(root, *options):
                            and any(all(matches(item, *clause) for clause in group) for group in predicates))
 
 
+def delete(value):
+    if isinstance(value, str):
+        if any(character in value for character in "*?"):
+            raise Unsupported("delete links one literal file path")
+        try:
+            Path(value).unlink()
+        except OSError as error:
+            raise NumericalError("Unable to delete the requested file.") from error
+        return
+    graphics_delete(value)
+
+
 def graphics_delete(handles):
     if isinstance(handles, GraphicsChildren):
         graphics_clear(handles.axis)
@@ -2633,7 +2645,8 @@ def integer_gcd(first, second):
 
 
 def cast_numeric(value, target):
-    data = np.asarray(value)
+    data = (np.frombuffer(value.encode("utf-16-le", errors="surrogatepass"), dtype="<u2")
+            if type(value) is str else np.asarray(value))
     if not isinstance(target, str) or target not in NUMERIC_DTYPES or data.dtype.kind not in "bifu":
         raise Unsupported("cast requires real data and a supported numeric class")
     dtype = NUMERIC_DTYPES[target]
@@ -3144,8 +3157,11 @@ def row(values):
                                          identifier="MATLAB:catenate:structFieldBad")
                 records.append({name: record[name] for name in fields})
         return StructVector(records, fields=fields)
-    if values and all(type(item) is str for item in values):
-        return "".join(values)
+    if (any(type(item) is str for item in values)
+            and all(type(item) is str or (isinstance(item, Real) and isfinite(item)
+                                         and int(item) == item and 0 <= item <= 0xffff)
+                    for item in values)):
+        return "".join(item if type(item) is str else chr(int(item)) for item in values)
     if all(np.ndim(value) == 0 for value in values):
         return np.array(values)
     if any(np.ndim(value) > 1 for value in values):
@@ -3635,7 +3651,11 @@ def char(value):
         return str(value)
     if isinstance(value, Real) and int(value) == value and 0 <= value <= 0xffff:
         return chr(int(value))
-    raise Unsupported("Expected scalar code unit or string for char")
+    if (isinstance(value, np.ndarray) and value.dtype.kind in "iu"
+            and (value.ndim == 1 or (value.ndim == 2 and value.shape[0] == 1))
+            and np.all((value >= 0) & (value <= 0xffff))):
+        return value.astype("<u2").tobytes().decode("utf-16-le", errors="surrogatepass")
+    raise Unsupported("Expected a row of integer code units or scalar text for char")
 
 
 def field(value):
@@ -4157,6 +4177,23 @@ def close_file(identifier):
     except OSError:
         return -1
     return 0
+
+
+WARNING_STATES = ContextVar("warning_states", default=None)
+
+
+def warning_state(action, identifier=None):
+    if isinstance(action, dict) and identifier is None and set(action) == {"identifier", "state"}:
+        action, identifier = action["state"], action["identifier"]
+    if (not isinstance(identifier, str)
+            or not re.fullmatch(r"[A-Za-z]\w*(?::[A-Za-z]\w*)+", identifier)
+            or action not in ("on", "off", "query")):
+        raise Unsupported("warning links per-identifier state changes, queries and restoration")
+    states = WARNING_STATES.get() or {}
+    previous = {"identifier": identifier, "state": states.get(identifier, "on")}
+    if action != "query":
+        WARNING_STATES.set({**states, identifier: action})
+    return previous
 
 
 class CleanupScope(ExitStack):

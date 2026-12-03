@@ -19,6 +19,7 @@ SCIPY_BUILTINS = {
 
 BUILTINS = {
     **SCIPY_BUILTINS,
+    "warning": "_m_runtime.warning_state",
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
     "log1p": "_m_np.log1p",
     "tempname": "_m_runtime.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
@@ -829,7 +830,7 @@ class Emitter:
             if name == "cla" and len(args) == 1:
                 return f"_m_runtime.graphics_clear({args[0]})"
             if name == "delete" and len(args) == 1:
-                return f"_m_runtime.graphics_delete({args[0]})"
+                return f"_m_runtime.delete({args[0]})"
             fail(node, "semantic", f"Unsupported graphics call signature: {name}")
         if (name in ("single", "int8", "uint8", "int16", "uint16", "int32", "uint32", "uint64")
                 and name not in self.targets and name not in self.links

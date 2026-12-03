@@ -1,5 +1,7 @@
 """Verify transient region events, their thermal readings, and the scale raster."""
 import csv
+import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -122,3 +124,17 @@ with TemporaryDirectory(prefix="LabKit thermal matrix ") as directory:
     with destination.open(newline="") as stream:
         np.testing.assert_array_equal(np.array(list(csv.reader(stream)), dtype=float), values[:4, :5])
 print("PASS declared thermal region gestures, positioned RGB scale, compiled readings and numeric CSV")
+
+# Optional native oracle generated with testfixtures.thermal.writeRjpeg and
+# jsonencode(labkit.thermal.readFile(fixture_path)).
+if len(sys.argv) == 3:
+    fixture, reference = map(Path, sys.argv[1:])
+    code, _ = link(["labkit.thermal.readFile"], [Path(__file__).resolve().parents[3]])
+    scope = {}
+    exec(code, scope)
+    record = scope["ENTRIES"]["labkit.thermal.readFile"](str(fixture))
+    expected = json.loads(reference.read_text(encoding="utf-8"))
+    np.testing.assert_array_equal(record["raw"], expected["raw"])
+    np.testing.assert_allclose(record["temperatureC"], expected["temperatureC"], atol=1e-10, rtol=0)
+    assert record["units"] == expected["units"] == "C"
+    print("PASS compiled RJPEG raw pixels, temperature and units match MATLAB")
