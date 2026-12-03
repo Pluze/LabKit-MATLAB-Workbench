@@ -1296,7 +1296,10 @@ def flatten(value):
 
 
 def transpose_vector(value):
-    return vector(value)
+    data = np.asarray(value)
+    if data.dtype.kind not in "bifu" or data.ndim > 2:
+        raise Unsupported("Transpose requires a real numeric or logical array")
+    return data.T if data.ndim == 2 else value
 
 
 def matrix_indices(value, row, column):
@@ -2011,11 +2014,30 @@ def switch_matches(value, case):
         return False
     raise Unsupported("Switch requires linked scalar values")
 
-def find(values, count=1):
-    if count != 1:
-        raise Unsupported("Only the first nonzero index is linked")
-    indices = np.flatnonzero(vector(values))
-    return int(indices[0]) + 1 if indices.size else np.array([], dtype=int)
+def find(values, count=None, direction="first"):
+    data = np.asarray(values)
+    if data.dtype.kind not in "bifu" or data.ndim > 2:
+        raise Unsupported("find requires a real numeric or logical array")
+    indices = np.flatnonzero(data.ravel(order="F")) + 1
+    if count is not None:
+        if not isinstance(count, Real) or not np.isfinite(count) or count < 1 or int(count) != count:
+            raise Unsupported("find count must be a positive integer")
+        limit = int(count)
+        if direction == "first":
+            indices = indices[:limit]
+        elif direction == "last":
+            indices = indices[-limit:]
+        else:
+            raise Unsupported("find direction must be first or last")
+    if indices.size == 1:
+        return int(indices[0])
+    if data.ndim == 1:
+        return indices
+    if not indices.size and data.shape in ((), (1, 1), (0, 0)):
+        return indices.reshape(0, 0)
+    if data.ndim == 2 and data.shape[0] == 1:
+        return indices.reshape(1, -1)
+    return indices.reshape(-1, 1)
 
 
 def change_text_case(value, upper):

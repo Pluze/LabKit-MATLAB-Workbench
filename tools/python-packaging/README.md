@@ -233,7 +233,13 @@ the fixtures with `cvctLoadReference(root, outputDirectory)` after adding
 Seven reference cases exercise automatic and explicit selection, missing
 scan rate, kind mismatch, invalid content, and missing file.
 
-The standalone CSC import now passes the shared loader and reaches
-its presenter. The transaction currently rolls back when the presenter
-calls the target `find` with a two-dimensional logical vector. CSC
-scientific workflow and CSV validation remain open.
+The shared runtime now handles `find` on real numeric and logical arrays,
+including column-major indices and explicit row, column, and empty shapes.
+Run `PYTHONPATH=. uv run --locked python coverage/verify_find.py` from this
+directory to check the R2025a cases and iteration after transpose.
+
+With a MATLAB reference plan, the extracted CSC archive advances past
+curve selection and enters results-table construction. The import transaction
+still rolls back on scalar struct indexing in `collectRows`. Python-only
+declaration evaluation also reaches an unsupported `struct` call in
+`analysisChoices`. CSC workflow parity remains open.
