@@ -21,7 +21,7 @@ BUILTINS = {
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun", "cellfun": "_m_runtime.cell_fun",
-    "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_runtime.pwd",
+    "tempdir": "_m_runtime.tempdir", "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_runtime.pwd",
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fwrite": "_m_runtime.write_text_characters", "fprintf": "_m_runtime.write_formatted",
     "isfile": "_m_runtime.is_file", "imread": "_m_runtime.read_image",
@@ -136,6 +136,8 @@ class Variables(a.AST_Visitor):
             if node is parent.n_ident:
                 self.names.add(ident(node))
         if isinstance(parent, (a.Simple_Assignment_Statement, a.Compound_Assignment_Statement)):
+            if relation == "LHS" and isinstance(node, (a.Reference, a.Cell_Reference)) and isinstance(node.n_ident, a.Identifier):
+                self.names.add(ident(node.n_ident))
             if relation == "LHS" and isinstance(node, a.Identifier):
                 if str(node) != "~":
                     self.names.add(ident(node))
@@ -397,7 +399,7 @@ class Emitter:
                 if self.lambda_captures is not None:
                     self.lambda_captures.add(name)
                 return name
-            if name in ("newline", "pwd", "tic"):
+            if name in ("newline", "pwd", "tic", "tempdir"):
                 return f"_m_runtime.{name}()"
             if name in constants:
                 return constants[name]

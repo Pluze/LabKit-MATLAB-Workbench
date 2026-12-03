@@ -13,6 +13,7 @@ LINKS = {
     "labkit.biosignal.readRecording": ("_m_sdk.read_biosignal_recording", 2),
     "labkit.biosignal.listChannels": ("_m_sdk.list_biosignal_channels", 1),
     "labkit.biosignal.getChannel": ("_m_sdk.get_biosignal_channel", 1),
+    "labkit.image.readFiles": ("_m_sdk.image_read_files", 1),
     "labkit.image.displayName": ("_m_sdk.image_display_name", 1),
     "labkit.image.im2double": ("_m_sdk.image_to_double", 1),
     "labkit.image.ensureRgb": ("_m_sdk.ensure_rgb", 1),

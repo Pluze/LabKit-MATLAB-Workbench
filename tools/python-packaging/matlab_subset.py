@@ -13,7 +13,7 @@ from numbers import Integral, Real
 from pathlib import Path
 import re
 from zlib import error as CompressionError
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, gettempdir
 from time import perf_counter
 
 import numpy as np
@@ -3038,12 +3038,49 @@ def read_image(filename):
     elif fmt in (formats.Format_RGB32, formats.Format_RGB888):
         image = image.convertToFormat(formats.Format_RGB888)
         dtype, channels = np.uint8, 3
+    elif kind == b"png" and fmt in (formats.Format_ARGB32, formats.Format_RGBA8888):
+        return png_composited_pixels(filename, image)
     else:
-        raise Unsupported("Indexed, alpha-channel and other image encodings are not linked")
+        raise Unsupported("Indexed and other image encodings are not linked")
     row_stride = image.bytesPerLine() // np.dtype(dtype).itemsize
     data = np.frombuffer(image.constBits(), dtype=dtype).reshape(rows, row_stride)
     shape = (rows, columns) if channels == 1 else (rows, columns, channels)
     return data[:, :columns * channels].reshape(shape).copy()
+
+
+def png_composited_pixels(filename, image):
+    from PySide6.QtGui import QImage
+
+    try:
+        with Path(filename).open("rb") as stream:
+            header = stream.read(26)
+            if header[24:26] not in (b"\x08\x06", b"\x08\x04"):
+                raise Unsupported("Only 8-bit grayscale and true-color PNG alpha channels are linked")
+            channels = 1 if header[25] == 4 else 3
+            background = np.zeros(channels, dtype=np.uint16)
+            stream.seek(33)
+            while len(chunk := stream.read(8)) == 8:
+                length, kind = int.from_bytes(chunk[:4], "big"), chunk[4:]
+                if kind == b"IDAT":
+                    break
+                if kind == b"bKGD":
+                    if length != channels * 2:
+                        raise NumericalError("Invalid PNG background color.")
+                    background = np.frombuffer(stream.read(length), dtype=">u2").astype(np.uint16)
+                    if len(background) != channels or np.any(background > 255):
+                        raise NumericalError("Invalid PNG background color.")
+                    break
+                stream.seek(length + 4, os.SEEK_CUR)
+    except OSError as error:
+        raise NumericalError("Unable to read the selected image.") from error
+
+    image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    rows, columns = image.height(), image.width()
+    raw = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(rows, image.bytesPerLine())
+    pixels = raw[:, :columns * 4].reshape(rows, columns, 4).astype(np.uint16)
+    alpha = pixels[:, :, 3:]
+    data = ((pixels[:, :, :channels] * alpha + background * (255 - alpha) + 127) // 255).astype(np.uint8)
+    return data[:, :, 0].copy() if channels == 1 else data
 
 
 def image_pixels(value):
@@ -3672,7 +3709,7 @@ def repeat_cell(values, rows, columns=None):
             raise NumericalError("Structure repetition dimensions must be nonnegative integers")
         if rows > 1 and columns > 1:
             raise Unsupported("repmat currently links structure vectors")
-        return StructVector((clone(values) for _ in range(int(rows * columns))), fields=values)
+        return StructVector((clone(values) for _ in range(int(rows * columns))), fields=values, column=columns == 1)
     if isinstance(values, str):
         if columns != 1 or int(rows) != rows or rows < 0:
             raise Unsupported("Text repetition requires a nonnegative column length")
@@ -3824,6 +3861,10 @@ def table_height(value):
 
 def pwd():
     return str(Path.cwd())
+
+
+def tempdir():
+    return os.path.join(gettempdir(), "")
 
 
 def file_parts(path):
