@@ -609,6 +609,12 @@ class GraphicsPanel(GraphicsHandle):
         raise Unsupported(f"Unlinked plot panel property {name}")
 
 
+class NumericRuler:
+    def __setitem__(self, name, value):
+        if name != "Exponent" or not isinstance(value, Real) or value != 0:
+            raise Unsupported("Staged numeric rulers link only an explicit zero exponent")
+
+
 @dataclass
 class GraphicsAxis(GraphicsHandle):
     title: str = ""
@@ -654,8 +660,16 @@ class GraphicsAxis(GraphicsHandle):
     panel: GraphicsPanel | None = None
     figure: object = None
     y_limit_listeners: list = field(default_factory=list)
+    tick_font_name: str | None = None
+    tick_font_size: float | None = None
+    tick_length: float = 0
+    tick_direction: str = "in"
+    axes_layer: str = "bottom"
+    axis_stroke_width: float | None = None
 
     def __getitem__(self, property_name):
+        if property_name in ("XAxis", "YAxis"):
+            return NumericRuler()
         if property_name in ("XLim", "YLim"):
             return graphics_get_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds")
         if property_name in ("Position", "InnerPosition") and self.geometry is not None:
@@ -681,6 +695,24 @@ class GraphicsAxis(GraphicsHandle):
         elif property_name in ("XGrid", "YGrid", "Box", "Visible") and value in ("on", "off"):
             field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "Box": "boxed", "Visible": "axes_visible"}[property_name]
             setattr(self, field_name, value == "on")
+        elif property_name == "TickLabelInterpreter" and value == "none":
+            return
+        elif property_name == "FontName" and isinstance(value, str) and value:
+            self.tick_font_name = value
+        elif property_name == "FontSize":
+            self.tick_font_size = graphics_font_size(value)
+        elif property_name == "LineWidth":
+            self.axis_stroke_width, _ = graphics_line_sizes(value, 1)
+        elif property_name == "TickLength":
+            lengths = np.asarray(value)
+            if (lengths.shape not in ((2,), (1, 2)) or lengths.dtype.kind not in "iuf"
+                    or not np.isfinite(lengths).all() or np.any(lengths < 0)):
+                raise NumericalError("TickLength requires two finite nonnegative values")
+            self.tick_length = float(lengths.flat[0])
+        elif property_name == "TickDir" and value in ("in", "out"):
+            self.tick_direction = value
+        elif property_name == "Layer" and value in ("top", "bottom"):
+            self.axes_layer = value
         elif property_name == "Color":
             self.background = (1, 1, 1) if isinstance(value, str) and value == "white" else graphics_rgb(value)
         elif property_name == "GridAlpha" and isinstance(value, Real) and 0 <= value <= 1:
@@ -857,6 +889,7 @@ class GraphicsBar(GraphicsHandle):
     face: str | tuple
     edge: tuple | None
     alpha: float
+    edge_width: float = 1.
     colors: tuple = ()
     handle_visible: bool = True
     baseline: dict = field(default_factory=lambda: {"LineStyle": "-"})
@@ -920,15 +953,16 @@ def graphics_bar(axis, values, *options):
     face = settings.get("FaceColor", "flat")
     edge = settings.get("EdgeColor", "none")
     alpha = settings.get("FaceAlpha", 1)
-    if settings.keys() & {"LineWidth", "HitTest", "DisplayName"}:
-        raise Unsupported("Bar line width, hit testing and legend metadata are not linked")
+    if settings.get("HitTest", "off") != "off" or "DisplayName" in settings:
+        raise Unsupported("Bar hit testing and legend metadata are outside the linked subset")
+    edge_width, _ = graphics_line_sizes(settings.get("LineWidth", 1), 1)
     if not isinstance(alpha, Real) or not 0 <= alpha <= 1:
         raise NumericalError("Bar FaceAlpha must be between zero and one")
     face = "flat" if isinstance(face, str) and face == "flat" else graphics_rgb(face)
     edge = None if isinstance(edge, str) and edge == "none" else graphics_rgb(edge)
     if not axis.held:
         graphics_clear(axis)
-    bar = GraphicsBar(axis, tuple(xs), tuple(ys), float(width), face, edge, float(alpha))
+    bar = GraphicsBar(axis, tuple(xs), tuple(ys), float(width), face, edge, float(alpha), edge_width)
     axis.paint_order.append(bar)
     return bar
 

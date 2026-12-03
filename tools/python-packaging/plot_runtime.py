@@ -91,6 +91,13 @@ class PlotSpec:
     y_tick_labels: tuple = ()
     label_sizes: dict = field(default_factory=dict)
 
+    tick_font_name: str | None = None
+    tick_font_size: float | None = None
+    tick_length: float = 0
+    tick_direction: str = "in"
+    axes_layer: str = "bottom"
+    axis_stroke_width: float | None = None
+
     def bars(self, line):
         for bar in line.bars:
             if any((self.log_x and x <= 0) or (self.log_y and y <= 0) for x, y in bar):
@@ -181,6 +188,32 @@ class PlotView:
             return C.QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
         return area
 
+    def paint_axis_marks(self, painter, area):
+        painter.save()
+        if self.spec.axis_stroke_width is not None:
+            pen = painter.pen()
+            pen.setWidthF(self.spec.axis_stroke_width)
+            painter.setPen(pen)
+        if self.spec.boxed:
+            painter.drawRect(area)
+        left, right, bottom, top = self.viewport
+        extent = self.spec.tick_length * max(area.width(), area.height())
+        if extent:
+            direction = 1 if self.spec.tick_direction == "out" else -1
+            for tick in self.spec.x_ticks:
+                if left <= tick <= right:
+                    x = area.left() + (tick - left) / (right - left) * area.width()
+                    painter.drawLine(C.QPointF(x, area.bottom()),
+                                     C.QPointF(x, area.bottom() + direction * extent))
+            for tick in self.spec.y_ticks:
+                if bottom <= tick <= top:
+                    fraction = (tick - bottom) / (top - bottom)
+                    y = (area.top() + fraction * area.height() if self.spec.reverse_y
+                         else area.bottom() - fraction * area.height())
+                    painter.drawLine(C.QPointF(area.left(), y),
+                                     C.QPointF(area.left() - direction * extent, y))
+        painter.restore()
+
     def paint(self, painter, rect):
         area = self.plot_area(rect, painter.fontMetrics())
         if area.width() <= 0 or area.height() <= 0:
@@ -193,6 +226,13 @@ class PlotView:
             painter.drawText(16, 20 + self.label_extra("title") + (16 + self.label_extra("title")) * index, title)
         painter.restore()
         if self.spec.axes_visible:
+            painter.save()
+            font = painter.font()
+            if self.spec.tick_font_name is not None:
+                font.setFamily(self.spec.tick_font_name)
+            if self.spec.tick_font_size is not None:
+                font.setPointSizeF(self.spec.tick_font_size)
+            painter.setFont(font)
             left, right, bottom, top = self.viewport
             for tick, label in zip(self.spec.x_ticks, self.spec.x_tick_labels):
                 if left <= tick <= right:
@@ -215,6 +255,7 @@ class PlotView:
                     painter.drawText(C.QPointF(area.left() - 6 - metrics.horizontalAdvance(label),
                                                y + (metrics.ascent() - metrics.descent()) / 2), label)
             title_offset = (36 if self.spec.x_tick_labels else 17) + self.tick_rotation_space(metrics)
+            painter.restore()
             painter.save()
             self.label_font(painter, "x_label")
             painter.drawText(C.QPointF(area.left(), area.bottom() + title_offset + self.label_extra("x_label")),
@@ -226,8 +267,8 @@ class PlotView:
             painter.rotate(-90)
             painter.drawText(0, 0, self.spec.y_label)
             painter.restore()
-            if self.spec.boxed:
-                painter.drawRect(area)
+            if self.spec.axes_layer == "bottom":
+                self.paint_axis_marks(painter, area)
         if self.spec.colorbar:
             self.paint_colorbar(painter, area)
         painter.save()
@@ -276,7 +317,7 @@ class PlotView:
                     bounds = C.QRectF(position(lo, 0), position(hi, height)).normalized()
                     painter.fillRect(bounds, G.QColor.fromRgbF(*color, item.alpha))
                     if item.edge is not None:
-                        painter.setPen(G.QColor.fromRgbF(*item.edge))
+                        painter.setPen(G.QPen(G.QColor.fromRgbF(*item.edge), item.edge_width))
                         painter.drawRect(bounds)
                 if item.baseline["LineStyle"] == "-":
                     painter.setPen(G.QColor("#555555"))
@@ -387,6 +428,8 @@ class PlotView:
                                  G.QColor.fromRgbF(*note.background))
             painter.drawText(C.QPointF(x, baseline), note.message)
         painter.restore()
+        if self.spec.axes_visible and self.spec.axes_layer == "top":
+            self.paint_axis_marks(painter, area)
         if self.spec.legend:
             metrics = painter.fontMetrics()
             width = self.legend_width(rect, metrics)
@@ -528,7 +571,11 @@ def staged_plot_spec(axis):
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
                        background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
                        grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels, x_tick_rotation=axis.x_tick_rotation,
-                       y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels, label_sizes=axis.label_sizes.copy())
+                       y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels or tuple(format(tick, "g") for tick in axis.y_ticks),
+                       label_sizes=axis.label_sizes.copy(),
+                       tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
+                       tick_length=axis.tick_length, tick_direction=axis.tick_direction,
+                       axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width)
 
 
 def render_staged_png(axis, background, dpi):

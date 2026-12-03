@@ -1020,6 +1020,8 @@ class Emitter:
                     and isinstance(arg, a.Unary_Operation) and arg.t_op.value == ".'"):
                 # The convolution axis depends on the orientation of an implicit row.
                 args.append(f"_m_runtime.transpose_vector({self.expression(arg.n_expr)}, matrix=True)")
+            elif target == "_m_runtime.vertcat":
+                args.append(self.concatenation_item(arg))
             elif self.is_cell_spread(arg):
                 args.append(self.spread(arg))
             elif isinstance(arg, a.Name_Value_Pair):
