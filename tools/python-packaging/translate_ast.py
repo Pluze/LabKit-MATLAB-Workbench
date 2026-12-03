@@ -19,6 +19,7 @@ SCIPY_BUILTINS = {
 
 BUILTINS = {
     **SCIPY_BUILTINS,
+    "validateattributes": "_m_runtime.validate_attributes",
     "warning": "_m_runtime.warning_state",
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
     "hot": "_m_runtime.hot", "turbo": "_m_runtime.turbo",
@@ -881,6 +882,10 @@ class Emitter:
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
         self.target_references.add(target)
+        if target == "_m_runtime.validate_attributes" and (
+                outputs or len(node.l_args) != 3
+                or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", "validateattributes links three inputs and no outputs")
         if target in ("_m_runtime.minimum", "_m_runtime.maximum") and outputs == 2 and len(node.l_args) == 3:
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.dimension_extremum({args}, high={target.endswith('maximum')!r})"

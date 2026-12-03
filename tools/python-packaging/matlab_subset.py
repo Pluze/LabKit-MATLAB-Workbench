@@ -1906,6 +1906,47 @@ def named_arguments(positional, named, keys):
     return {key: supplied.get(key, MISSING) for key in keys}
 
 
+def validate_attributes(value, classes, attributes):
+    if not isinstance(classes, Cell) or not isinstance(attributes, Cell):
+        raise Unsupported("validateattributes requires cell lists of classes and attributes")
+    class_names = list(cell_spread(classes))
+    if not class_names or any(not isinstance(name, str) or name not in (
+            "numeric", "logical", *NUMERIC_DTYPES) for name in class_names):
+        raise Unsupported("validateattributes links numeric and logical classes")
+    values = np.asarray(value)
+    supported = isinstance(value, (Real, np.bool_, np.ndarray))
+    numeric = supported and values.dtype.kind in "iuf"
+    actual = ("double" if type(value) in (int, float)
+              else values.dtype.name if supported else "")
+    actual = {"float64": "double", "float32": "single", "bool": "logical"}.get(actual, actual)
+    if actual not in class_names and not (numeric and "numeric" in class_names):
+        raise NumericalError("Input does not match the requested classes.", identifier="MATLAB:invalidType")
+
+    checks = {
+        "scalar": (lambda: values.size == 1, "expectedScalar", "a scalar"),
+        "finite": (lambda: np.isfinite(values).all(), "expectedFinite", "finite"),
+        "nonnegative": (lambda: (values >= 0).all(), "expectedNonnegative", "nonnegative"),
+        "positive": (lambda: (values > 0).all(), "expectedPositive", "positive"),
+        "real": (lambda: np.isrealobj(values), "expectedReal", "real"),
+        "nonsparse": (lambda: supported, "expectedNonsparse", "nonsparse"),
+    }
+    attributes = iter(cell_spread(attributes))
+    for name in attributes:
+        if name == "<=":
+            bound = next(attributes, None)
+            if not isinstance(bound, Real) or not isfinite(bound):
+                raise Unsupported("validateattributes <= requires a finite real scalar bound")
+            if not (values <= bound).all():
+                raise NumericalError(f"Expected input to have value <= {bound}.",
+                                     identifier="MATLAB:notLessEqual")
+            continue
+        if not isinstance(name, str) or name not in checks:
+            raise Unsupported(f"Unlinked validateattributes attribute: {name!r}")
+        check, identifier, expectation = checks[name]
+        if not check():
+            raise NumericalError(f"Expected input to be {expectation}.", identifier=f"MATLAB:{identifier}")
+
+
 def validate_argument(value, cls, shape, validators):
     if value is MISSING:
         missing_argument()

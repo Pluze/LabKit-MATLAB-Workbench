@@ -60,7 +60,13 @@ palette = hot(4);
 turboColors = turbo(2);
 end
 """, encoding="utf-8")
-    code, _ = link(["imagePathProbe", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
+    (folder / "validateImageOption.m").write_text(
+        """function validateImageOption(value, window)
+validateattributes(value, {'numeric'}, {'scalar', 'finite', 'nonnegative', '<=', 1});
+validateattributes(window, {'numeric'}, {'scalar', 'finite', 'positive'});
+end
+""", encoding="utf-8")
+    code, _ = link(["imagePathProbe", "validateImageOption", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
                    [folder, root / "apps/image_measurement/image_match"])
     scope = {}
     exec(code, scope)
@@ -68,6 +74,20 @@ end
     assert accepted and not rejected
     np.testing.assert_array_equal(palette, [[1, 0, 0], [1, 1, 0], [1, 1, .5], [1, 1, 1]])
     np.testing.assert_array_equal(turbo_colors, [[.18995, .07176, .23217], [.47960, .01583, .01055]])
+    validate = scope["ENTRIES"]["validateImageOption"]
+    validate(0, 1)
+    validate(1, 1)
+    for value, window, identifier in (
+        (True, 1, "invalidType"), (np.array([1, 2]), 1, "expectedScalar"),
+        (np.nan, 1, "expectedFinite"), (-1, 1, "expectedNonnegative"),
+        (2, 1, "notLessEqual"), (0, 0, "expectedPositive"),
+    ):
+        try:
+            validate(value, window)
+        except NumericalError as error:
+            assert error.identifier == f"MATLAB:{identifier}"
+        else:
+            raise AssertionError(f"Expected validation failure {identifier}")
     probe = scope["ENTRIES"]["readProbe"]
     paths = np.array([[str(folder / "alpha.png")], [str(folder / "gray.png")]])
     records, stages = probe(paths, False, True)
