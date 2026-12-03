@@ -11,12 +11,29 @@ from chrono import Chrono, detect, phase, gap, timed_window
 from matlab_subset import Cell, NumericalError, StructVector, Text, Unsupported, vector
 
 
-def get_column(curve, name):
-    if "columns" not in curve:
-        return next((curve["data"][:, index] for index, label in enumerate(curve["headers"])
-                     if label.casefold() == name.casefold()), np.array([]))
-    return vector(next((column for label, column in curve["columns"].items()
-                        if label.casefold() == name.casefold()), []))
+def get_column(curve, name, *, matlab_shape=False):
+    if not isinstance(name, str):
+        raise Unsupported("DTA column names must be scalar text")
+    requested = name.casefold()
+    if "columns" in curve:
+        column = next((data for label, data in curve["columns"].items()
+                       if label.casefold() == requested), None)
+        if column is not None:
+            column = vector(column)
+    else:
+        try:
+            index = next((i for i, label in enumerate(curve["headers"])
+                          if label.casefold() == requested), None)
+            column = curve["data"][:, index] if index is not None else None
+        except KeyError as error:
+            raise NumericalError(f"Unrecognized field name {error}.",
+                                 identifier="MATLAB:nonExistentField") from error
+        except IndexError as error:
+            raise NumericalError("DTA column index exceeds the data dimensions.",
+                                 identifier="MATLAB:badsubscript") from error
+    if column is None:
+        return np.empty((0, 0) if matlab_shape else 0)
+    return column.reshape(-1, 1).copy() if matlab_shape else column
 
 
 def get_main_curve(tables):

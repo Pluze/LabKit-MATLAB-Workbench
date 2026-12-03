@@ -64,3 +64,9 @@ def load_dta_file(*args):
     from dta_link import load_file
 
     return load_file(*args)
+
+
+def get_dta_column(curve, name):
+    from dta_link import get_column
+
+    return get_column(curve, name, matlab_shape=True)
