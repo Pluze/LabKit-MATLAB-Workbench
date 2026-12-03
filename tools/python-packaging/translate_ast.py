@@ -34,7 +34,8 @@ BUILTINS = {
     "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
-    "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "sprintf": "_m_runtime.sprintf",
+    "extractAfter": "_m_runtime.extract_after",
+    "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "strip": "_m_runtime.strip_text", "sprintf": "_m_runtime.sprintf",
     "tic": "_m_runtime.tic", "toc": "_m_runtime.toc",
     "compose": "_m_runtime.compose",
     "strjoin": "_m_runtime.join_text_vector",
@@ -69,7 +70,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
+ONE_INPUT = {"strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -312,6 +313,8 @@ class Emitter:
                 values = self.expression(node.n_expr)
                 lines.append(f"{pad}for {var} in _m_runtime.for_columns({values}):")
                 lines.extend(self.statements(node.n_body, depth + 1))
+            elif isinstance(node, a.Break_Statement):
+                lines.append(pad + "break")
             elif isinstance(node, a.Continue_Statement):
                 lines.append(pad + "continue")
             elif isinstance(node, a.Try_Statement):

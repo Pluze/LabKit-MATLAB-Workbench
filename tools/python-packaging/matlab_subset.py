@@ -2575,10 +2575,68 @@ def str2double(value):
         return nan
 
 
+# MATLAB's default trim set leaves significant spaces and NUL untouched.
+TRIM_WHITESPACE = ("\t\n\v\f\r\x1c\x1d\x1e\x1f \u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+                   "\u2006\u2008\u2009\u200a\u2028\u2029\u205f\u3000")
+
+
+def strip_text(value, *options):
+    operations = {"left": str.lstrip, "right": str.rstrip, "both": str.strip}
+    side = "both"
+    if options and isinstance(options[0], str) and options[0] in operations:
+        side, *options = options
+    if options and (len(options) != 1 or not isinstance(options[0], str) or len(char_units(options[0])) != 1):
+        raise Unsupported("strip requires a supported side and optional single character")
+    operation = operations[side]
+    characters = options[0] if options else TRIM_WHITESPACE
+
+    return map_text(value, lambda item: operation(item, characters))
+
+
+def map_text(value, operation):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        result = operation(value)
+        return type(value)(result) if result is not None else None
+    if isinstance(value, Cell):
+        if not all(type(item) is str for item in cell_spread(value)):
+            raise Unsupported("Expected a cell array of character rows")
+        if isinstance(value, CellRows):
+            return CellRows(([operation(item) for item in row] for row in value), shape=value.shape)
+        return Cell((operation(item) for item in value), shape=value.shape)
+    if isinstance(value, np.ndarray) and (value.dtype.kind == "U" or value.dtype.kind == "O"
+            and all(item is None or isinstance(item, str) for item in value.flat)):
+        output = [operation(Text(item)) if item is not None else None for item in value.flat]
+        return np.array(output, dtype=object if any(item is None for item in output) else str).reshape(value.shape)
+    raise Unsupported("Expected character text or a string array")
+
+
+def extract_after(value, position):
+    if isinstance(position, str):
+        def extract(item):
+            if not position:
+                return item
+            _, match, suffix = item.partition(position)
+            if match:
+                return suffix
+            return None if isinstance(item, Text) else ""
+    elif isinstance(position, Real) and np.isfinite(position) and int(position) == position and position >= 0:
+        def extract(item):
+            units = char_units(item)
+            if position > len(units):
+                raise NumericalError("Position exceeds the text length.", identifier="MATLAB:string:PositionOutOfRange")
+            return char_from_units(units[int(position):])
+    elif isinstance(position, Real):
+        raise NumericalError("Position must be a nonnegative integer.",
+                             identifier="MATLAB:string:PositionMustBePositiveInteger")
+    else:
+        raise Unsupported("extractAfter requires a scalar text pattern or position")
+    return map_text(value, extract)
+
+
 def strtrim(value):
-    if not isinstance(value, str):
-        raise Unsupported("Expected scalar text for strtrim")
-    return value.strip()
+    return strip_text(value)
 
 
 class TextFileId(int):
