@@ -52,7 +52,7 @@ def compile_declared(document, source_root, *, source_files=None):
         if kind == "plotArea":
             for interaction in config.get("Interactions", []):
                 target = interaction["Id"]
-                axis = (node_id, interaction["Configuration"]["Axis"])
+                axis = (node_id, interaction["Configuration"]["Axis"], interaction["Kind"])
                 if target in seen or axis in seen_axes:
                     raise TranslationError(f"{app}: duplicate interaction or occupied axes: {target}")
                 seen.add(target)

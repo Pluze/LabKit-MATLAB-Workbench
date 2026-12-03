@@ -1,24 +1,26 @@
-"""Qt editor for a source-declared rectangle on a linear plot axis."""
+"""Qt editors for source-declared interactions on linear plot axes."""
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
 
-class Rectangle:
+class PlotEditor:
     def __init__(self, axis, configuration, commit):
         self.axis = axis
         self.commit = commit
         style = configuration["Style"]
         self.pen = G.QPen(G.QColor.fromRgbF(*style.get("color", (1, 1, 0))))
         self.pen.setWidthF(style.get("lineWidth", 1.5))
-        self.movable = style.get("movable", True)
-        self.resizable = style.get("resizable", True)
-        axis.setToolTip(configuration["Instruction"])
+        self.instruction = configuration["Instruction"]
         self.model = None
         self.gesture = None
         self.preview = None
 
     def update(self, value):
         self.model = value if value["Enabled"] else None
+        if self.model is not None:
+            self.axis.setToolTip(self.instruction)
+        elif self.axis.toolTip() == self.instruction:
+            self.axis.setToolTip("")
         self.gesture = self.preview = None
         self.axis.update()
 
@@ -41,6 +43,19 @@ class Rectangle:
         y = ((point.y() - area.top()) if view.spec.reverse_y
              else (area.bottom() - point.y())) / area.height()
         return np.array([left + x * (right - left), bottom + y * (top - bottom)])
+
+    def double_click(self, mouse):
+        return False
+
+
+class Rectangle(PlotEditor):
+    kind = "rectangle"
+
+    def __init__(self, axis, configuration, commit):
+        super().__init__(axis, configuration, commit)
+        style = configuration["Style"]
+        self.movable = style.get("movable", True)
+        self.resizable = style.get("resizable", True)
 
     def constrain(self, rect):
         shape = self.model["ImageSize"]
@@ -116,4 +131,91 @@ class Rectangle:
             self.commit("interactionChanged", preview)
         elif (mouse - start).manhattanLength() < 3:
             self.commit("backgroundPressed", point)
+        return True
+
+class ScaleReference(PlotEditor):
+    kind = "scaleReference"
+
+    def endpoints(self):
+        return np.asarray(self.model["Points"], dtype=float).reshape(-1, 2)
+
+    def location(self, mouse, *, clip=False):
+        area = self.area()
+        size = self.model["ImageSize"] if self.model else []
+        if area is None or not size or not (clip or area.contains(mouse)):
+            return None
+        point = self.map_point(area, mouse)
+        upper = np.asarray(size[::-1]) + .5
+        if clip:
+            return np.clip(point, .5, upper)
+        return point if np.all(point >= .5) and np.all(point <= upper) else None
+
+    def nearest(self, point):
+        points = self.endpoints()
+        if not len(points):
+            return None
+        distance = np.linalg.norm(points - point, axis=1)
+        left, right, bottom, top = self.axis.plot_view.viewport
+        index = int(np.argmin(distance))
+        return index if distance[index] <= .025 * max(1, right - left, top - bottom) else None
+
+    def paint(self, painter):
+        area = self.area()
+        if area is None:
+            return
+        points = self.preview if self.preview is not None else self.endpoints()
+        screen = [self.map_point(area, point, to_screen=True) for point in points]
+        painter.save()
+        painter.setClipRect(area)
+        painter.setPen(self.pen)
+        painter.setBrush(C.Qt.BrushStyle.NoBrush)
+        if len(screen) == 2:
+            painter.drawLine(*screen)
+        for point in screen:
+            painter.drawEllipse(point, 4, 4)
+        painter.restore()
+
+    def press(self, mouse):
+        point = self.location(mouse)
+        if point is None:
+            return False
+        self.gesture = self.nearest(point)
+        return self.gesture is not None
+
+    def move(self, mouse):
+        if self.gesture is None:
+            return False
+        point = self.location(mouse, clip=True)
+        if point is None:
+            return False
+        self.preview = self.endpoints()
+        self.preview[self.gesture] = point
+        self.axis.update()
+        return True
+
+    def release(self, mouse):
+        if not self.move(mouse):
+            return False
+        points = self.preview
+        self.gesture = self.preview = None
+        self.axis.update()
+        self.commit("interactionChanged", points)
+        return True
+
+    def double_click(self, mouse):
+        point = self.location(mouse)
+        if point is None:
+            return False
+        points = self.endpoints()
+        index = self.nearest(point)
+        if index is not None:
+            self.commit("interactionChanged", np.delete(points, index, axis=0))
+        elif len(points) < 2:
+            self.commit("interactionChanged", np.vstack((points, point)))
+        else:
+            nearest = np.argmin(np.linalg.norm(points - point, axis=1))
+            points[nearest] = point
+            self.commit("interactionChanged", points)
+        self.gesture = self.preview = None
+        self.axis.update()
         return True

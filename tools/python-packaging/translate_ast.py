@@ -537,7 +537,7 @@ class Emitter:
         simple = {"include": "snapshot_include", "windowSubtitle": "snapshot_subtitle"}
         options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
                              "tableData": ("Columns", "RowNames", "ColumnEditable"),
-                             "rectangle": ("ImageSize", "Enabled")}
+                             "rectangle": ("ImageSize", "Enabled"), "scaleReference": ("ImageSize", "Enabled")}
         snapshot_methods = ("text", "enabled", "value", "choices", "limits", "tableCellSelection", "listSelection", *simple, *options_by_method)
         if (isinstance(callee, a.Selection)
                 and (snapshot_expression(callee.n_prefix, self.snapshots)

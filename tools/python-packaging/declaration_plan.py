@@ -141,7 +141,7 @@ def layout_nodes(layout):
         if "Layout" not in options:
             config["Layout"] = "stack" if len(axes) > 1 else "single"
         config["ScrollZoomAxes"] = config["ScrollZoomAxes"] or ["xy"] * len(axes)
-        config["Interactions"] = [rectangle_plan(item, axes) for item in config["Interactions"]]
+        config["Interactions"] = [interaction_plan(item, axes) for item in config["Interactions"]]
     elif kind == "button":
         config["Label"] = values["label"]
         if "Tooltip" not in options:
@@ -158,32 +158,41 @@ def layout_nodes(layout):
     return [node, *(descendant for branch in branches for descendant in branch)]
 
 
-def rectangle_plan(item, axes):
-    if item["constructor"] != "labkit.app.interaction.rectangle" or len(item["arguments"]) != 2:
+def interaction_plan(item, axes):
+    kind = item["constructor"].rsplit(".", 1)[-1]
+    if kind not in ("rectangle", "scaleReference") or len(item["arguments"]) != 2:
         raise TranslationError("Unsupported plot interaction")
     target, changed = item["arguments"]
     options = item["options"]
+    allowed = {"Axis", "Style", "Instruction"}
+    if kind == "rectangle":
+        allowed.add("OnBackgroundPressed")
     if (not isinstance(target, str) or not target.isascii() or not target.isidentifier()
             or not isinstance(changed, dict)
-            or set(options) - {"Axis", "Style", "Instruction", "OnBackgroundPressed"}):
-        raise TranslationError("Invalid rectangle declaration")
+            or set(options) - allowed):
+        raise TranslationError(f"Invalid {kind} declaration")
     axis = options.get("Axis", "main")
     if axis not in axes:
-        raise TranslationError(f"Unknown rectangle axis: {axis}")
+        raise TranslationError(f"Unknown interaction axis: {axis}")
     style = options.get("Style", {})
-    if not isinstance(style, dict) or set(style) - {"color", "lineWidth", "movable", "resizable"}:
-        raise TranslationError(f"Unsupported rectangle style: {target}")
+    style_keys = {"color", "lineWidth"}
+    if kind == "rectangle":
+        style_keys.update(("movable", "resizable"))
+    if not isinstance(style, dict) or set(style) - style_keys:
+        raise TranslationError(f"Unsupported interaction style: {target}")
     color = style.get("color", [1, 1, 0])
     width = style.get("lineWidth", 1.5)
     instruction = options.get("Instruction", "")
+    if not instruction and kind == "scaleReference":
+        instruction = "Double-click two reference endpoints. Drag either endpoint to refine."
     background = options.get("OnBackgroundPressed")
     if (not isinstance(color, list) or len(color) != 3
             or not all(type(channel) in (int, float) and 0 <= channel <= 1 for channel in color)
             or type(width) not in (int, float) or not isfinite(width) or width <= 0
             or not all(isinstance(style.get(key, True), bool) for key in ("movable", "resizable"))
             or not isinstance(instruction, str) or background and not isinstance(background, dict)):
-        raise TranslationError(f"Invalid rectangle presentation: {target}")
-    return {"Id": target, "Kind": "rectangle", "Capabilities": ["rectangle"],
+        raise TranslationError(f"Invalid interaction presentation: {target}")
+    return {"Id": target, "Kind": kind, "Capabilities": [kind],
             "Configuration": {"Axis": axis, "Style": style, "Instruction": instruction},
             "Signals": [{"Signal": signal, "Callback": handle}
                         for signal, handle in (("interactionChanged", changed),

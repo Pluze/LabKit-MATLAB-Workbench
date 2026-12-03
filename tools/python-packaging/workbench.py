@@ -8,7 +8,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from matlab_subset import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
-from rectangle_runtime import Rectangle
+from interaction_runtime import Rectangle, ScaleReference
 
 class Unsupported(ValueError):
     pass
@@ -43,7 +43,7 @@ class Axis(W.QWidget):
         self.title = title
         self.series = None
         self.plot_view = None
-        self.rectangle = None
+        self.editors = []
 
         self.setMinimumSize(250, 150)
 
@@ -60,22 +60,36 @@ class Axis(W.QWidget):
                 owner.status.setText(str(exc))
             self.update()
 
+    def active_editor(self):
+        return next((editor for editor in reversed(self.editors) if editor.model is not None), None)
+
     def mousePressEvent(self, event):
-        if (event.button() == C.Qt.MouseButton.LeftButton and self.rectangle
-                and self.rectangle.press(event.position())):
+        editor = self.active_editor()
+        if (event.button() == C.Qt.MouseButton.LeftButton and editor
+                and editor.press(event.position())):
             event.accept()
         else:
             super().mousePressEvent(event)
 
+    def mouseDoubleClickEvent(self, event):
+        editor = self.active_editor()
+        if (event.button() == C.Qt.MouseButton.LeftButton and editor
+                and editor.double_click(event.position())):
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
+
     def mouseMoveEvent(self, event):
-        if self.rectangle and self.rectangle.move(event.position()):
+        editor = self.active_editor()
+        if editor and editor.move(event.position()):
             event.accept()
         else:
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
-        if (event.button() == C.Qt.MouseButton.LeftButton and self.rectangle
-                and self.rectangle.release(event.position())):
+        editor = self.active_editor()
+        if (event.button() == C.Qt.MouseButton.LeftButton and editor
+                and editor.release(event.position())):
             event.accept()
         else:
             super().mouseReleaseEvent(event)
@@ -98,8 +112,9 @@ class Axis(W.QWidget):
         painter.setPen(self.palette().text().color())
         if self.plot_view is not None:
             self.plot_view.paint(painter, self.rect())
-            if self.rectangle:
-                self.rectangle.paint(painter)
+            editor = self.active_editor()
+            if editor:
+                editor.paint(painter)
             painter.end()
             return
         painter.drawText(16, 20, self.title)
@@ -128,7 +143,7 @@ class Workbench(W.QWidget):
         if document["schema"] != 1:
             raise Unsupported("Unknown experiment declaration schema")
         self.nodes = {node["Id"]: node for node in document["nodes"]}
-        self.rectangles = {}
+        self.interactions = {}
         self.state = {"project": deepcopy(document["initialProject"]),
                       "session": deepcopy(document.get("initialSession", {}))}
         self.handlers = handlers
@@ -255,9 +270,11 @@ class Workbench(W.QWidget):
                     for interaction in config.get("Interactions", []):
                         settings = interaction["Configuration"]
                         if settings["Axis"] == name:
-                            axis.rectangle = Rectangle(axis, settings,
+                            factory = {"rectangle": Rectangle, "scaleReference": ScaleReference}[interaction["Kind"]]
+                            editor = factory(axis, settings,
                                 lambda event, value, node=interaction: self.commit_interaction(node, event, value))
-                            self.rectangles[interaction["Id"]] = axis.rectangle
+                            axis.editors.append(editor)
+                            self.interactions[interaction["Id"]] = editor
             case "dataTable":
                 widget = W.QTableWidget()
                 columns = config["Columns"]

@@ -23,6 +23,7 @@ def prepare_snapshot(workbench, operations, renderers):
     seen = set()
     choices = {}
     file_rows = {}
+    active_editors = set()
     table_shapes = {op["target"]: (len(op["value"]["Data"]),
                                   len(op["value"]["Data"][0]) if op["value"]["Data"] else 0)
                     for op in operations if op["kind"] == "tableData"}
@@ -38,10 +39,14 @@ def prepare_snapshot(workbench, operations, renderers):
 
     for op in operations:
         target, kind, value = (op[key] for key in ("target", "kind", "value"))
-        if kind == "rectangle":
-            editor = workbench.rectangles.get(target)
-            if editor is None:
-                raise Unsupported(f"Unknown rectangle target: {target}")
+        if kind in ("rectangle", "scaleReference"):
+            editor = workbench.interactions.get(target)
+            if editor is None or editor.kind != kind:
+                raise Unsupported(f"Unknown interaction target or kind: {target}/{kind}")
+            if value["Enabled"]:
+                if editor.axis in active_editors:
+                    raise Unsupported("Only one managed interaction can be active on each axes")
+                active_editors.add(editor.axis)
             planned.append((3, editor.axis, lambda editor=editor, value=value: editor.update(value)))
             continue
         node = workbench.nodes.get(target)
@@ -221,8 +226,8 @@ def prepare_snapshot(workbench, operations, renderers):
         else:
             raise Unsupported(f"Snapshot operation is outside the supported subset: {target}/{kind}")
 
-    for target, editor in workbench.rectangles.items():
-        if (target, "rectangle") not in seen:
+    for target, editor in workbench.interactions.items():
+        if (target, editor.kind) not in seen:
             planned.append((3, editor.axis, lambda editor=editor: editor.update({"Enabled": False})))
 
     def commit():

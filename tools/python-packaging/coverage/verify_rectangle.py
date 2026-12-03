@@ -1,4 +1,4 @@
-"""Exercise a source-declared rectangle through Qt gestures and Snapshot."""
+"""Exercise source-declared regions and scale references on one plot."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -14,23 +14,26 @@ from workbench import Axis
 SOURCE = """function app = definition()
 region = labkit.app.interaction.rectangle("region", @moved, ...
     Axis="preview", OnBackgroundPressed=@clicked);
+scale = labkit.app.interaction.scaleReference("scale", @scaleChanged, Axis="preview");
+mode = labkit.app.layout.button("selectScale", "Select scale", @startScale);
 plot = labkit.app.layout.plotArea("plot", @draw, AxisIds="preview", ...
-    Interactions={region});
+    Interactions={region, scale});
 app = labkit.app.Definition(AppId="rectangle_fixture", ...
     Entrypoint="labkit_RectangleFixture_app", AppVersion="1.0.0", ...
     Title="Rectangle fixture", DisplayName="Rectangle fixture", Family="Test", ...
     Updated="2026-12-03", CreateState=@initial, PresentWorkbench=@present, ...
-    Workbench=labkit.app.layout.workbench({}, Workspace=labkit.app.layout.workspace(plot)));
+    Workbench=labkit.app.layout.workbench({mode}, Workspace=labkit.app.layout.workspace(plot)));
 end
 
 function state = initial(~, ~)
 state = struct("project", struct(), ...
-    "session", struct("position", [4 4 6 5], "click", []));
+    "session", struct("position", [4 4 6 5], "click", [], "editing", false, "scale", zeros(0,2)));
 end
 
 function view = present(state)
 view = labkit.app.view.Snapshot().renderPlot("plot", state.session) ...
-    .rectangle("region", state.session.position, ImageSize=[20 20]);
+    .rectangle("region", state.session.position, ImageSize=[20 20], Enabled=~state.session.editing) ...
+    .scaleReference("scale", state.session.scale, ImageSize=[20 20], Enabled=state.session.editing);
 end
 
 function draw(axesById, model)
@@ -48,6 +51,14 @@ end
 function state = clicked(state, point, ~)
 state.session.click = point;
 end
+
+function state = startScale(state, ~)
+state.session.editing = true;
+end
+
+function state = scaleChanged(state, points, ~)
+state.session.scale = points;
+end
 """
 
 app = W.QApplication([])
@@ -64,7 +75,7 @@ with TemporaryDirectory(prefix="LabKit rectangle ") as folder:
     try:
         axis = window.findChild(Axis, "preview")
         axis.resize(620, 430)
-        editor = window.rectangles["region"]
+        editor = window.interactions["region"]
         area = editor.area()
 
         def pixel(x, y):
@@ -83,7 +94,22 @@ with TemporaryDirectory(prefix="LabKit rectangle ") as folder:
         np.testing.assert_allclose(window.state["session"]["position"], [6, 7, 9, 9], atol=.1)
         QtTest.QTest.mouseClick(axis, button, pos=pixel(2, 3))
         np.testing.assert_allclose(window.state["session"]["click"], [2, 3], atol=.1)
+        window.findChild(W.QPushButton, "selectScale").click()
+        assert editor.model is None
+        scale = window.interactions["scale"]
+        assert axis.active_editor() is scale
+        QtTest.QTest.mouseDClick(axis, button, pos=pixel(3, 4))
+        QtTest.QTest.mouseDClick(axis, button, pos=pixel(12, 10))
+        np.testing.assert_allclose(window.state["session"]["scale"], [[3, 4], [12, 10]], atol=.1)
+        QtTest.QTest.mousePress(axis, button, pos=pixel(12, 10))
+        QtTest.QTest.mouseRelease(axis, button, pos=pixel(14, 12))
+        np.testing.assert_allclose(window.state["session"]["scale"], [[3, 4], [14, 12]], atol=.1)
+        QtTest.QTest.mouseDClick(axis, button, pos=pixel(16, 15))
+        np.testing.assert_allclose(window.state["session"]["scale"], [[3, 4], [16, 15]], atol=.1)
+        QtTest.QTest.mouseDClick(axis, button, pos=pixel(3, 4))
+        np.testing.assert_allclose(window.state["session"]["scale"], [[16, 15]], atol=.1)
+        np.testing.assert_allclose(window.state["session"]["position"], [6, 7, 9, 9], atol=.1)
         assert not window.status.text(), window.status.text()
     finally:
         window.close()
-print("PASS compiled rectangle drag, resize, background click and reversed plot axes")
+print("PASS compiled rectangle and scale reference gestures on shared reversed axes")

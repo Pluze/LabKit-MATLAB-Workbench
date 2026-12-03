@@ -18,7 +18,7 @@ folder = Path(__file__).resolve().parent
 root = folder.parents[1]
 deps = ("numpy", "PySide6-Essentials", "shiboken6")
 shared = {"workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.py",
-          "matlab_subset.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py", "rectangle_runtime.py"}
+          "matlab_subset.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py", "interaction_runtime.py"}
 mat_runtime = {("_m_runtime", name) for name in
                ("load_mat", "save_mat", "mat_inventory", "scattered_nearest")}
 mat_runtime.add(("_m_sdk", "read_biosignal_recording"))

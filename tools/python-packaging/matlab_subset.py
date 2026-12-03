@@ -393,14 +393,19 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
     elif kind in ("tableCellSelection", "listSelection"):
         expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
         valid = isinstance(value, dict) and value.get("type") == expected
-    elif kind == "rectangle":
-        position, shape = np.asarray(value), np.asarray(ImageSize)
-        valid = (isinstance(Enabled, (bool, np.bool_)) and position.size == 4
-                 and position.dtype.kind in "iuf" and np.isfinite(position).all()
+    elif kind in ("rectangle", "scaleReference"):
+        data, shape = np.asarray(value), np.asarray(ImageSize)
+        valid = (isinstance(Enabled, (bool, np.bool_)) and data.dtype.kind in "iuf"
+                 and np.isfinite(data).all()
                  and (not shape.size or shape.size >= 2 and shape.dtype.kind in "iuf"
                       and np.isfinite(shape.flat[:2]).all() and np.min(shape.flat[:2]) >= 1))
-        value = {"Position": position.ravel().tolist(), "ImageSize": shape.ravel()[:2].tolist(),
-                 "Enabled": bool(Enabled)}
+        if kind == "rectangle":
+            valid = valid and data.shape in ((4,), (1, 4), (4, 1))
+            geometry = {"Position": data.ravel().tolist()}
+        else:
+            valid = valid and (not data.size or data.shape in ((1, 2), (2, 2)))
+            geometry = {"Points": data.tolist() if data.size else []}
+        value = {**geometry, "ImageSize": shape.ravel()[:2].tolist(), "Enabled": bool(Enabled)}
     elif kind == "tableData":
         flags = np.asarray(ColumnEditable)
         if flags.dtype.kind != "b" or flags.ndim > 2 or flags.ndim == 2 and 1 not in flags.shape:

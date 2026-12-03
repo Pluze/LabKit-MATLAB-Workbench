@@ -55,7 +55,7 @@ with TemporaryDirectory(prefix="LabKit enhancement export ") as folder:
         assert len(annotation()["steps"]) == 1
         choose("toolKind", "White ROI calibration")
         click("setWhiteRoi")
-        editor = window.rectangles["whiteRoi"]
+        editor = window.interactions["whiteRoi"]
         axis = window.findChild(Axis, "image")
         axis.resize(620, 450)
         area = editor.area()
