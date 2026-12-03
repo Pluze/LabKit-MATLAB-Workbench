@@ -2508,17 +2508,22 @@ def subscript(vector, key):
 
 
 def array_fun(function, *inputs, _outputs=1, **named):
-    if not isinstance(function, AnonymousFunction):
-        raise Unsupported("arrayfun currently links compiled anonymous functions")
-    arrays = inputs[:function.arity]
-    pairs = inputs[function.arity:]
+    if isinstance(function, AnonymousFunction):
+        count = function.arity
+        callback = function.function
+    elif isinstance(function, NestedFunction) and function.outputs == 1 and _outputs == 1:
+        count = getattr(function.function, "_m_inputs", 0)
+        callback = function.function
+    else:
+        raise Unsupported("arrayfun requires a linked function and compatible outputs")
+    arrays, pairs = inputs[:count], inputs[count:]
     uniform = map_uniform_option(pairs, named)
-    if not arrays or len(arrays) != function.arity:
-        raise Unsupported("arrayfun input count must match the anonymous function")
+    if not arrays or len(arrays) != count:
+        raise Unsupported("arrayfun input count must match the function")
 
     def elements(array):
         if isinstance(array, StructVector):
-            return (1, len(array)), array
+            return matlab_shape(array), array
         if isinstance(array, dict) and not isinstance(array, Table):
             return (1, 1), [array]
         if isinstance(array, str) and not isinstance(array, Text):
@@ -2535,7 +2540,7 @@ def array_fun(function, *inputs, _outputs=1, **named):
     shape = shaped[0][0]
     if any(other != shape for other, _ in shaped):
         raise NumericalError("arrayfun inputs must have the same size")
-    results = [function.function(*values) for values in zip(*(flat for _, flat in shaped), strict=True)]
+    results = [callback(*values) for values in zip(*(flat for _, flat in shaped), strict=True)]
     if _outputs == 1:
         return mapped_values(results, shape, uniform)
     return tuple(mapped_values([result[index] for result in results], shape, uniform)
@@ -2987,13 +2992,38 @@ def median(value, mode=None):
     return np.median(values) if values.size else nan
 
 
-def sample_std(value, normalization=0):
+def sample_variance(value, normalization=0):
     values = vector(value)
     if normalization not in (0, 1):
-        raise Unsupported("Vector standard deviation supports normalization 0 or 1")
+        raise Unsupported("Vector variance supports normalization 0 or 1")
     if not len(values) or not np.all(np.isfinite(values)):
         return nan
-    return np.std(values, ddof=int(normalization == 0 and len(values) > 1))
+    return np.var(values, ddof=int(normalization == 0 and len(values) > 1))
+
+
+def sample_std(value, normalization=0):
+    return np.sqrt(sample_variance(value, normalization))
+
+
+def beta_arguments(value, a, b):
+    if not all(isinstance(item, Real) and isfinite(item) for item in (value, a, b)):
+        raise Unsupported("Incomplete beta links finite real scalar inputs")
+    if not 0 <= value <= 1 or a <= 0 or b <= 0:
+        raise NumericalError("Incomplete beta requires a unit interval value and positive parameters")
+
+
+def incomplete_beta(value, a, b):
+    from scipy.special import betainc
+
+    beta_arguments(value, a, b)
+    return betainc(a, b, value)
+
+
+def inverse_incomplete_beta(probability, a, b):
+    from scipy.special import betaincinv
+
+    beta_arguments(probability, a, b)
+    return betaincinv(a, b, probability)
 
 
 def trapz(x, y):
@@ -3925,6 +3955,11 @@ def hex2dec(value):
 
 def is_char(value):
     return type(value) is str
+
+
+def is_vector(value):
+    shape = matlab_shape(value)
+    return len(shape) == 2 and 1 in shape
 
 
 def is_row(value):

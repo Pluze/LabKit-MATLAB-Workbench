@@ -9,6 +9,8 @@ from miss_hit_core import m_ast as a
 from ast_probe import parse
 
 SCIPY_BUILTINS = {
+    "betainc": "_m_runtime.incomplete_beta",
+    "betaincinv": "_m_runtime.inverse_incomplete_beta",
     "who": "_m_runtime.mat_inventory",
     "whos": "_m_runtime.mat_details",
     "load": "_m_runtime.load_mat",
@@ -64,6 +66,7 @@ BUILTINS = {
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
     "string.empty": "_m_runtime.empty_strings",
+    "isvector": "_m_runtime.is_vector",
     "ischar": "_m_runtime.is_char", "isrow": "_m_runtime.is_row", "iscolumn": "_m_runtime.is_column",
     "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
@@ -109,6 +112,7 @@ BUILTINS = {
     "sheetnames": "_m_runtime.workbook_sheet_names",
     "readcell": "_m_runtime.read_cells",
     "readtable": "_m_runtime.read_csv_table",
+    "var": "_m_runtime.sample_variance",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
     "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
@@ -117,7 +121,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "readlines", "det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "readlines", "det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -894,6 +898,9 @@ class Emitter:
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
         self.target_references.add(target)
+        if target in ("_m_runtime.incomplete_beta", "_m_runtime.inverse_incomplete_beta") and (
+                len(node.l_args) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", f"{name} links three scalar inputs")
         if target == "_m_runtime.validate_attributes" and (
                 outputs or len(node.l_args) != 3
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
