@@ -65,8 +65,10 @@ prints the archive path and defaults to a new system temporary directory.
 Use `--output-dir` to retain a selected deliverable. For ad hoc validation,
 set `UV_PROJECT_ENVIRONMENT` to a path in your temporary run directory and
 set `PYTHONDONTWRITEBYTECODE=1` to keep local caches out of the checkout. The embedded
-launcher and runtime use the target lock. Developer tooling and MATLAB
-source stay on the build machine.
+launcher, embedded runtime, and dependency manifest use the same target
+`uv.lock`. The builder checks that installed distributions match the locked
+versions before including their license material. Developer tooling and
+MATLAB source stay on the build machine.
 
 ### Reading MATLAB object archives
 

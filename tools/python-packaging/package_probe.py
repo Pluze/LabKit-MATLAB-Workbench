@@ -2,7 +2,6 @@
 import argparse
 import ast
 from hashlib import sha256
-from importlib.metadata import PackageNotFoundError, distribution
 import json
 import os
 from pathlib import Path
@@ -14,18 +13,15 @@ import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, prepare_runtime, runtime_target
+
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
-deps = ("numpy", "PySide6-Essentials", "shiboken6")
 shared = {"workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.py",
           "matlab_subset.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py", "interaction_runtime.py"}
 mat_runtime = {("_m_runtime", name) for name in
                ("load_mat", "save_mat", "mat_inventory", "scattered_nearest")}
 mat_runtime.add(("_m_sdk", "read_biosignal_recording"))
-group_dependencies = {
-    "mat": ("scipy",),
-    "mat-objects": ("mat-io", "pandas", "h5py", "python-dateutil", "tzdata"),
-}
 sdk_modules = {
     **{name: ("chrono.py", "dta_link.py") for name in
        ("load_dta_file", "get_dta_column", "get_main_dta_curve", "detect_dta_pulses")},
@@ -101,172 +97,166 @@ def load_package_request(path):
     return roots, target == "python-runtime"
 
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--request", type=Path, help="read a Python package request saved by the MATLAB Launcher")
-parser.add_argument("--app", action="append", default=[], metavar="COMMAND",
-                    help="select a MATLAB Launcher App command")
-parser.add_argument("--private-root", type=Path, action="append", default=[],
-                    help="add a trusted private app checkout or its apps folder for command selection")
-parser.add_argument("--app-root", type=Path, action="append", default=[],
-                    help="derive the declaration directly from one trusted App source folder")
-parser.add_argument("--declared", nargs=2, action="append", default=[],
-                    metavar=("DECLARATION", "SOURCE_ROOT"))
-parser.add_argument("--mat-objects", action="store_true",
-                    help="include MATLAB object archive reading for selected Apps that use load")
-parser.add_argument("--with-runtime", action="store_true",
-                    help="include host-matched Python and dependencies (macOS or Linux ARM64)")
-parser.add_argument("--output-dir", type=Path,
-                    help="archive destination directory (defaults to a new system temporary directory)")
-args = parser.parse_args()
-if args.request:
-    if args.app or args.app_root or args.declared or args.private_root or args.with_runtime:
-        parser.error("--request supplies both the App selection and target")
-    try:
-        args.app_root, args.with_runtime = load_package_request(args.request)
-    except (OSError, ValueError) as error:
-        parser.error(str(error))
-if not args.declared and not args.app_root and not args.app:
-    parser.error("Select one or more Apps via --request, --app, --app-root or --declared")
-if args.private_root and not args.app:
-    parser.error("--private-root requires --app")
-if args.app:
-    configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
-                        if path]
-    try:
-        discovered = app_sources(root, args.app, [*args.private_root, *configured_roots])
-    except ValueError as error:
-        parser.error(str(error))
-    args.app_root = list(dict.fromkeys(path.resolve() for path in [*args.app_root, *discovered]))
+def build_package(selections, *, output_dir=None, mat_objects=False, with_runtime=False):
+    """Compile the selected declarations and atomically publish one archive."""
+    if not selections:
+        raise ValueError("Select one or more Apps to build")
 
-source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
-            "dependencies": {name: distribution(name).version for name in deps},
-            "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
-runtime = set(shared)
-compiled_entries = {}
-dependency_groups = set()
-from declaration_plan import source_plan
-from declared_package import compile_declared
-from translate_ast import TranslationError
+    from declaration_plan import source_plan
+    from declared_package import compile_declared
 
-for declaration_path, source_root in [*args.declared, *((None, folder) for folder in args.app_root)]:
-    source_root = Path(source_root).resolve()
-    source_files = set()
-    try:
+    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
+                "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
+    runtime = set(shared)
+    compiled_entries = {}
+    dependency_groups = set()
+
+    for declaration_path, source_root in selections:
+        source_root = Path(source_root).resolve()
+        source_files = set()
         document = (json.loads(Path(declaration_path).read_text(encoding="utf-8"))
                     if declaration_path is not None else source_plan(source_root, source, source_files=source_files))
         if document["commit"] != source:
-            parser.error("Re-extract the declaration for this LabKit source commit")
+            raise ValueError("Re-extract the declaration for this LabKit source commit")
         app, declaration, code, closure = compile_declared(document, source_root, source_files=source_files)
-    except TranslationError as error:
-        parser.error(str(error))
-    if app in manifest["apps"]:
-        parser.error(f"Duplicate App identifier: {app}")
-    name, module = f"{app}.json", f"compiled_{app}"
-    plan_bytes = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
-    manifest["apps"][app] = {"version": declaration["definition"]["AppVersion"], "declaration": name,
-                            "module": module, "mode": "declared", "functions": len(closure),
-                            "planOrigin": "reference" if declaration_path is not None else "source",
-                            "planSha256": sha256(plan_bytes).hexdigest(),
-                            "sourceSha256": {path.relative_to(source_root).as_posix():
-                                             sha256(path.read_bytes()).hexdigest()
-                                             for path in sorted(source_files) if path.is_relative_to(source_root)}}
-    facade_sources = {path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()
-                      for path in sorted(source_files) if not path.is_relative_to(source_root)}
-    if facade_sources:
-        manifest["apps"][app]["sdkSourceSha256"] = facade_sources
-    modules, groups = runtime_requirements(code, mat_objects=args.mat_objects)
-    runtime.update(modules)
-    dependency_groups.update(groups)
-    manifest["apps"][app]["dependencyGroups"] = groups
-    compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
-    compiled_entries[f"{module}.py"] = code.encode()
-entries = {name: (folder / name).read_bytes() for name in runtime}
-entries.update(compiled_entries)
-entries.update({file.name: file.read_bytes() for file in (folder / "target").iterdir()
-                if file.is_file()})
-from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, prepare_runtime, runtime_target
+        if app in manifest["apps"]:
+            raise ValueError(f"Duplicate App identifier: {app}")
+        name, module = f"{app}.json", f"compiled_{app}"
+        plan_bytes = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
+        manifest["apps"][app] = {"version": declaration["definition"]["AppVersion"], "declaration": name,
+                                "module": module, "mode": "declared", "functions": len(closure),
+                                "planOrigin": "reference" if declaration_path is not None else "source",
+                                "planSha256": sha256(plan_bytes).hexdigest(),
+                                "sourceSha256": {path.relative_to(source_root).as_posix():
+                                                 sha256(path.read_bytes()).hexdigest()
+                                                 for path in sorted(source_files) if path.is_relative_to(source_root)}}
+        facade_sources = {path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()
+                          for path in sorted(source_files) if not path.is_relative_to(source_root)}
+        if facade_sources:
+            manifest["apps"][app]["sdkSourceSha256"] = facade_sources
+        modules, groups = runtime_requirements(code, mat_objects=mat_objects)
+        runtime.update(modules)
+        dependency_groups.update(groups)
+        manifest["apps"][app]["dependencyGroups"] = groups
+        compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
+        compiled_entries[f"{module}.py"] = code.encode()
+    entries = {name: (folder / name).read_bytes() for name in runtime}
+    entries.update(compiled_entries)
+    entries.update({file.name: file.read_bytes() for file in (folder / "target").iterdir()
+                    if file.is_file()})
 
-object_reader = "mat-objects" in dependency_groups
-version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
-entrypoint = f"runtime/bin/python{version.rsplit('.', 1)[0]}"
-if object_reader:
-    if sys.version_info[:2] != (3, 13):
-        parser.error("--mat-objects requires the builder's Python 3.13 mat-objects group")
-    entries[".python-version"] = f"{version}\n".encode()
-    entries["launch.sh"] = entries["launch.sh"].replace(b"runtime/bin/python3.14", entrypoint.encode())
-if dependency_groups:
+    object_reader = "mat-objects" in dependency_groups
+    version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
+    entrypoint = f"runtime/bin/python{version.rsplit('.', 1)[0]}"
+    if object_reader:
+        if sys.version_info[:2] != (3, 13):
+            raise ValueError("--mat-objects requires the builder's Python 3.13 mat-objects group")
+        entries[".python-version"] = f"{version}\n".encode()
+        entries["launch.sh"] = entries["launch.sh"].replace(b"runtime/bin/python3.14", entrypoint.encode())
     selected_groups = sorted(dependency_groups)
-    for group in selected_groups:
-        for name in group_dependencies[group]:
-            deps += (name,)
-            try:
-                manifest["dependencies"][name] = distribution(name).version
-            except PackageNotFoundError:
-                parser.error(f"Missing {name} in the builder environment for uv group {group}")
-    launch = ("uv run --locked" + (f" --python {version} --no-build" if object_reader else "")
-              + "".join(f" --group {group}" for group in selected_groups)).encode()
-    for script in ("launch.sh", "launch.ps1"):
-        entries[script] = entries[script].replace(b"uv run --locked", launch)
-entries["LICENSES/LabKit.txt"] = (root / "LICENSE").read_bytes()
-for name in deps:
-    wheel = distribution(name)
-    for file in wheel.files:
-        parts = file.parts
-        if ".dist-info" in parts[0] and len(parts) > 1 and (
-                parts[1].lower().startswith(("license", "notice", "copying"))):
-            entries[f"LICENSES/{name}/{'/'.join(parts[1:])}"] = wheel.locate_file(file).read_bytes()
-    entries[f"LICENSES/{name}/METADATA.txt"] = wheel.read_text("METADATA").encode()
+    wheels = locked_distributions(folder / "target", selected_groups)
+    manifest["dependencies"] = {name: wheel.version for name, wheel in wheels.items()}
+    if selected_groups:
+        launch = ("uv run --locked" + (f" --python {version} --no-build" if object_reader else "")
+                  + "".join(f" --group {group}" for group in selected_groups)).encode()
+        for script in ("launch.sh", "launch.ps1"):
+            entries[script] = entries[script].replace(b"uv run --locked", launch)
+    entries["LICENSES/LabKit.txt"] = (root / "LICENSE").read_bytes()
+    for name, wheel in wheels.items():
+        for file in wheel.files:
+            parts = file.parts
+            if ".dist-info" in parts[0] and len(parts) > 1 and (
+                    parts[1].lower().startswith(("license", "notice", "copying"))):
+                entries[f"LICENSES/{name}/{'/'.join(parts[1:])}"] = wheel.locate_file(file).read_bytes()
+        entries[f"LICENSES/{name}/METADATA.txt"] = wheel.read_text("METADATA").encode()
 
-slug = "-".join(app.upper().replace("_", "-") for app in sorted(manifest["apps"]))
-suffix = "-mat-objects" if object_reader else ""
-if args.with_runtime:
-    try:
+    slug = "-".join(app.upper().replace("_", "-") for app in sorted(manifest["apps"]))
+    suffix = "-mat-objects" if object_reader else ""
+    if with_runtime:
         runtime_platform, _ = runtime_target()
-    except ValueError as error:
-        parser.error(str(error))
-    manifest["embeddedRuntime"] = {"target": runtime_platform, "python": version, "entrypoint": entrypoint}
-    suffix += f"-{runtime_platform}"
-manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
-                             for name, contents in entries.items()}
-entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
-output_dir = args.output_dir or Path(mkdtemp(prefix="labkit-python-bundle-"))
-destination = output_dir.resolve() / f"LabKit-Python-{slug}-experiment{suffix}.zip"
-destination.parent.mkdir(parents=True, exist_ok=True)
+        manifest["embeddedRuntime"] = {"target": runtime_platform, "python": version, "entrypoint": entrypoint}
+        suffix += f"-{runtime_platform}"
+    manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
+                                 for name, contents in entries.items()}
+    entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
+    output_dir = output_dir or Path(mkdtemp(prefix="labkit-python-bundle-"))
+    destination = output_dir.resolve() / f"LabKit-Python-{slug}-experiment{suffix}.zip"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    def member(name, mode):
+        entry = ZipInfo(f"LabKit Python {slug}/{name}")
+        entry.create_system = 3
+        entry.external_attr = (stat.S_IFREG | mode) << 16
+        entry.compress_type = ZIP_DEFLATED
+        return entry
+
+    with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as temp:
+        stage = Path(temp).resolve()
+        embedded = (prepare_runtime(folder / "target", stage, groups=selected_groups, version=version)
+                    if with_runtime else None)
+        candidate = stage / destination.name
+        with ZipFile(candidate, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+            for name, contents in sorted(entries.items()):
+                archive.writestr(member(name, 0o755 if name == "launch.sh" else 0o644), contents)
+            if embedded is not None:
+                for path in sorted(embedded.rglob("*")):
+                    if not path.is_file():
+                        if path.is_symlink():
+                            raise ValueError(f"Unsupported bundled runtime link: {path.name}")
+                        continue
+                    resolved = path.resolve()
+                    if not resolved.is_relative_to(embedded):
+                        raise ValueError(f"Bundled runtime file points outside its root: {path.name}")
+                    mode = 0o755 if resolved.stat().st_mode & stat.S_IXUSR else 0o644
+                    with resolved.open("rb") as infile, archive.open(
+                            member(path.relative_to(stage).as_posix(), mode), "w") as outfile:
+                        shutil.copyfileobj(infile, outfile)
+            members = len(archive.namelist())
+        candidate.replace(destination)
+    return destination, members
 
 
-def member(name, mode):
-    entry = ZipInfo(f"LabKit Python {slug}/{name}")
-    entry.create_system = 3
-    entry.external_attr = (stat.S_IFREG | mode) << 16
-    entry.compress_type = ZIP_DEFLATED
-    return entry
-
-
-with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as temp:
-    stage = Path(temp).resolve()
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--request", type=Path, help="read a Python package request saved by the MATLAB Launcher")
+    parser.add_argument("--app", action="append", default=[], metavar="COMMAND",
+                        help="select a MATLAB Launcher App command")
+    parser.add_argument("--private-root", type=Path, action="append", default=[],
+                        help="add a trusted private app checkout or its apps folder for command selection")
+    parser.add_argument("--app-root", type=Path, action="append", default=[],
+                        help="derive the declaration directly from one trusted App source folder")
+    parser.add_argument("--declared", nargs=2, action="append", default=[],
+                        metavar=("DECLARATION", "SOURCE_ROOT"))
+    parser.add_argument("--mat-objects", action="store_true",
+                        help="include MATLAB object archive reading for selected Apps that use load")
+    parser.add_argument("--with-runtime", action="store_true",
+                        help="include host-matched Python and dependencies (macOS or Linux ARM64)")
+    parser.add_argument("--output-dir", type=Path,
+                        help="archive destination directory (defaults to a new system temporary directory)")
+    args = parser.parse_args(argv)
     try:
-        embedded = (prepare_runtime(folder / "target", stage, groups=tuple(sorted(dependency_groups)), version=version)
-                    if args.with_runtime else None)
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        if args.request:
+            if args.app or args.app_root or args.declared or args.private_root or args.with_runtime:
+                parser.error("--request supplies both the App selection and target")
+            args.app_root, args.with_runtime = load_package_request(args.request)
+        if not args.declared and not args.app_root and not args.app:
+            parser.error("Select one or more Apps via --request, --app, --app-root or --declared")
+        if args.private_root and not args.app:
+            parser.error("--private-root requires --app")
+        if args.app:
+            configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
+                                if path]
+            discovered = app_sources(root, args.app, [*args.private_root, *configured_roots])
+            args.app_root = list(dict.fromkeys(path.resolve() for path in [*args.app_root, *discovered]))
+
+        selections = [*args.declared, *((None, path) for path in args.app_root)]
+        destination, members = build_package(selections, output_dir=args.output_dir,
+                                             mat_objects=args.mat_objects, with_runtime=args.with_runtime)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
-    candidate = stage / destination.name
-    with ZipFile(candidate, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
-        for name, contents in sorted(entries.items()):
-            archive.writestr(member(name, 0o755 if name == "launch.sh" else 0o644), contents)
-        if embedded is not None:
-            for path in sorted(embedded.rglob("*")):
-                if not path.is_file():
-                    if path.is_symlink():
-                        parser.error(f"Unsupported bundled runtime link: {path.name}")
-                    continue
-                resolved = path.resolve()
-                if not resolved.is_relative_to(embedded):
-                    parser.error(f"Bundled runtime file points outside its root: {path.name}")
-                mode = 0o755 if resolved.stat().st_mode & stat.S_IXUSR else 0o644
-                with resolved.open("rb") as infile, archive.open(
-                        member(path.relative_to(stage).as_posix(), mode), "w") as outfile:
-                    shutil.copyfileobj(infile, outfile)
-        members = len(archive.namelist())
-    candidate.replace(destination)
-print(f"{destination}: {destination.stat().st_size} bytes, {members} files")
+    print(f"{destination}: {destination.stat().st_size} bytes, {members} files")
+
+
+if __name__ == "__main__":
+    main()

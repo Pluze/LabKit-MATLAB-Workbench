@@ -7,7 +7,12 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 from zipfile import ZipFile
+
+from bundle_runtime import locked_distributions
+from package_probe import build_package
 
 tool = Path(__file__).resolve().parents[1]
 repository = tool.parents[1]
@@ -24,6 +29,14 @@ def build(*options, output, env=environment, valid=True):
         assert result.returncode == 2, result.stderr
     return result
 
+
+with patch("bundle_runtime.distribution", return_value=SimpleNamespace(version="0.0.0")):
+    try:
+        locked_distributions(tool / "target", [])
+    except ValueError as error:
+        assert "Builder has numpy==0.0.0; target uv.lock requires" in str(error)
+    else:
+        raise AssertionError("Accepted a builder distribution outside the target lock")
 
 with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     root = Path(folder)
@@ -47,7 +60,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         manifest = bundle.read(manifest_name)
         decoded = json.loads(manifest)
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
-        assert "scipy" not in decoded["dependencies"]
+        assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
         assert not any(name.endswith("/biosignal_link.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
     second = root / "second"
@@ -65,6 +78,9 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     build("--request", str(request), output=third)
     requested_zip, = third.glob("*.zip")
     assert first_zip.read_bytes() == requested_zip.read_bytes()
+    direct_zip, _ = build_package([(None, repository / "apps/electrochem/cic"), (None, app)],
+                                  output_dir=root / "direct build")
+    assert direct_zip.read_bytes() == requested_zip.read_bytes()
     error = build("--request", str(request), "--app", public_command, output=third, valid=False)
     assert "supplies both the App selection and target" in error.stderr
     request_data["apps"][1]["command"] = "labkit_MovedFixture_app"
@@ -132,4 +148,4 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     shutil.copytree(public, independent / "apps" / "duplicate")
     error = build("--app", "labkit_ChronoOverlay_app", output=first, env=env, valid=False)
     assert "Multiple App entry points" in error.stderr
-print("PASS Launcher requests, command selection, independent roots and invalid selections")
+print("PASS Launcher requests, command selection, independent roots, direct builds and locked dependencies")

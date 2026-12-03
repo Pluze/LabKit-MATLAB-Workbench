@@ -1,8 +1,10 @@
 """Assemble a host-matched runtime using uv's Python and lock."""
 import csv
+from importlib.metadata import PackageNotFoundError, distribution
 import platform
 import shutil
 import subprocess
+import tomllib
 
 PYTHON = "3.14.4"
 MAT_OBJECTS_PYTHON = "3.13.18"
@@ -10,6 +12,51 @@ HOST_TARGETS = {
     ("Darwin", "arm64"): ("macos-arm64", "macos-aarch64-none"),
     ("Linux", "aarch64"): ("linux-arm64", "linux-aarch64-gnu"),
 }
+
+
+def locked_distributions(project, groups):
+    """Resolve the selected lock closure and locate matching license material."""
+    lock = tomllib.loads((project / "uv.lock").read_text(encoding="utf-8"))
+    packages = {}
+    for package in lock["package"]:
+        packages.setdefault(package["name"], []).append(package)
+    roots = [package for candidates in packages.values() for package in candidates
+             if package["source"] == {"virtual": "."}]
+    if len(roots) != 1:
+        raise ValueError("The target lock must describe exactly one local project")
+    root, = roots
+    group_entries = root.get("dev-dependencies", {})
+    pending = list(root.get("dependencies", ()))
+    for group in groups:
+        if group not in group_entries:
+            raise ValueError(f"Target uv.lock is missing dependency group {group}")
+        pending.extend(group_entries[group])
+
+    selected = {}
+    while pending:
+        dependency = pending.pop()
+        name = dependency["name"]
+        if name in selected:
+            continue
+        candidates = packages.get(name, ())
+        if len(candidates) != 1:
+            raise ValueError(f"Expected one locked version for target package {name}")
+        package, = candidates
+        selected[name] = package["version"]
+        # A source archive can run on any supported host. Retain the union of
+        # locked license material while uv applies platform markers at install.
+        pending.extend(package.get("dependencies", ()))
+
+    wheels = {}
+    for name, version in sorted(selected.items()):
+        try:
+            wheel = distribution(name)
+        except PackageNotFoundError as error:
+            raise ValueError(f"Builder is missing locked target package {name}=={version}") from error
+        if wheel.version != version:
+            raise ValueError(f"Builder has {name}=={wheel.version}; target uv.lock requires {version}")
+        wheels["PySide6-Essentials" if name == "pyside6-essentials" else name] = wheel
+    return wheels
 
 
 def runtime_target():
