@@ -47,14 +47,32 @@ def get_main_curve(tables):
     return {}, False, "Main transient table not found."
 
 
-def detect_pulses(time, current, metadata, mode):
+def detect_pulses(time, current, metadata=None, mode=None):
+    arrays = [np.asarray(value) for value in (time, current)]
+    if any(array.dtype.kind not in "bifu" or array.ndim > 2
+           or (array.ndim == 2 and array.size and 1 not in array.shape) for array in arrays):
+        raise Unsupported("Pulse detection requires real numeric time and current vectors")
+    time, current = (array.ravel(order="F") for array in arrays)
+    if len(time) != len(current):
+        raise NumericalError("Time and current vectors must have identical lengths.")
+    metadata = {} if metadata is None else metadata
+    if not isinstance(metadata, dict):
+        raise Unsupported("Pulse metadata must be a scalar struct")
     step_records = metadata.get("steps", {})
-    # Nested struct field names are text on the Python bridge.
-    if isinstance(step_records, StructVector):
-        steps = {row["idx"]: {key: row[key] for key in "IVT" if np.isfinite(row[key])}
-                 for row in step_records}
+    if isinstance(step_records, dict) and "idx" in step_records:
+        step_records = (step_records,)
+    if isinstance(step_records, (StructVector, tuple)):
+        steps = {i: {key: row[key] for key in "IVT"} for i, row in enumerate(step_records, 1)}
     else:
         steps = {int(key.removeprefix("s")): value for key, value in step_records.items()}
+    if isinstance(mode, dict):
+        mode = mode.get("mode", "metadata_first")
+    if mode is None or (isinstance(mode, np.ndarray) and not mode.size):
+        mode = "metadata_first"
+    if not isinstance(mode, str):
+        raise Unsupported("Pulse mode must be scalar text or an options struct")
+    mode = {"metadata_first": "Metadata first, then auto", "metadata_only": "Metadata only",
+            "current_only": "Auto from Im only"}.get(mode, mode)
     trace = Chrono("", (), time, (), current, steps, metadata.get("area_cm2", nan))
     try:
         pulse, method, message = detect(trace, mode)
@@ -126,10 +144,6 @@ def _chrono_item(filepath, opts):
     keep = valid[np.sort(first)]
     time, voltage, current, point = (values[keep] for values in (time, voltage, current, point))
     mode = opts.get("pulseOptions", opts.get("pulseMode", "Metadata first, then auto"))
-    if isinstance(mode, dict):
-        mode = mode.get("mode", "Metadata first, then auto")
-    mode = {"metadata_first": "Metadata first, then auto", "metadata_only": "Metadata only",
-            "current_only": "Auto from Im only"}.get(mode, mode)
     pulse, pulse_message = detect_pulses(time, current, metadata, mode)
     return dict(type=Text("chrono"), filepath=filepath, name=Path(filepath).name, meta=metadata,
                 tables=tables, logmsg=logs, controlMode=Text(control), curve=curve, t_s=time,

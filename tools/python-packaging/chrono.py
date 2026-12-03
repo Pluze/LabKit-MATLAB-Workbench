@@ -1,7 +1,7 @@
 """Native Python reader and detector for the tabular chrono experiment."""
 from dataclasses import dataclass
 from itertools import accumulate, groupby
-from math import isfinite, nan
+from math import isfinite, isnan, nan
 from pathlib import Path
 import re
 from statistics import median
@@ -67,19 +67,21 @@ def metadata_pulses(trace):
     if not trace.steps:
         raise ValueError("Metadata pulse detection: no ISTEP/TSTEP or VSTEP/TSTEP steps found.")
     steps = [trace.steps[index] for index in sorted(trace.steps)]
-    kind, mode = ("I", "current") if any("I" in step for step in steps) else ("V", "voltage")
-    if any("T" not in step for step in steps):
-        raise ValueError("Experiment requires complete step timing")
-    values = [(i, step[kind]) for i, step in enumerate(steps) if kind in step]
-    if not values:
+    durations = [step.get("T", nan) for step in steps]
+    if not any(map(isfinite, durations)):
+        raise ValueError("Metadata pulse detection: invalid step values.")
+    kind, mode = ("I", "current") if any(isfinite(step.get("I", nan)) for step in steps) else ("V", "voltage")
+    if not any(isfinite(step.get(kind, nan)) for step in steps):
         raise ValueError("Metadata pulse detection: neither current nor voltage step values were found.")
+    values = [(i, step[kind]) for i, step in enumerate(steps)
+              if not isnan(step.get(kind, nan))]
     cath, low = min(values, key=lambda pair: pair[1])
     anod, high = max(values, key=lambda pair: pair[1])
-    if low >= 0 or high <= 0:
+    if not isfinite(low) or not isfinite(high) or low >= 0 or high <= 0:
         raise ValueError(f"Metadata pulse detection: could not find both negative and positive {mode} steps.")
     if anod < cath:
         raise ValueError(f"Metadata pulse detection: positive {mode} step appears before negative step.")
-    bounds = (0, *accumulate(step["T"] for step in steps))
+    bounds = (0, *accumulate(durations))
     pulse = {"pre": timed_window(bounds[cath - 1] if cath else trace.time[0], bounds[cath]),
              "cath": phase(bounds[cath], bounds[cath + 1], low if kind == "I" else nan),
              "gap": gap(bounds[cath + 1], bounds[anod]),
@@ -100,7 +102,8 @@ def segments(mask):
 def current_pulses(trace):
     current_floor_a = 1e-12
     dominant_fraction = 0.25
-    threshold = max(current_floor_a, dominant_fraction * max(map(abs, trace.current)))
+    peak = max((abs(value) for value in trace.current if not isnan(value)), default=nan)
+    threshold = max(current_floor_a, dominant_fraction * peak)
     negative = list(segments(value <= -threshold for value in trace.current))
     positive = list(segments(value >= threshold for value in trace.current))
     if not negative or not positive:

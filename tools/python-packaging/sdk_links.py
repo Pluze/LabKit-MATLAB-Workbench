@@ -70,3 +70,9 @@ def get_dta_column(curve, name):
     from dta_link import get_column
 
     return get_column(curve, name, matlab_shape=True)
+
+
+def detect_dta_pulses(*args):
+    from dta_link import detect_pulses
+
+    return detect_pulses(*args)
