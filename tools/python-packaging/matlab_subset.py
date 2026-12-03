@@ -929,20 +929,46 @@ def index(value, key):
         if isinstance(indices, int):
             return value
         return np.asarray([str(value)])[indices]
-    if isinstance(value, (Cell, StructVector, GraphicsHandles)) and not isinstance(value, CellRows):
+    if isinstance(value, Cell):
+        return index_cell(value, key)
+    if isinstance(value, (StructVector, GraphicsHandles)):
         offsets = subscript(np.arange(len(value)), key)
-        if isinstance(value, (StructVector, GraphicsHandles)) and isinstance(offsets, int):
+        if isinstance(offsets, int):
             return value[offsets]
         selected = [value[i] for i in np.arange(len(value))[np.atleast_1d(offsets)]]
-        if isinstance(value, Cell):
-            shape = (len(selected), 1) if value.shape[0] != 1 and value.shape[1] == 1 else (1, len(selected))
-            return Cell(selected, shape=shape)
         if isinstance(value, StructVector):
             return StructVector(selected, fields=value.fields)
         return type(value)(selected)
     if isinstance(value, np.ndarray) and value.ndim == 2:
         return index(flatten(value), flatten(key) if np.ndim(key) else key)
     return value[subscript(value, key)]
+
+
+def index_cell(value, key):
+    positions = np.arange(numel(value))
+    array_key = np.asarray(key)
+    logical_key = array_key.dtype.kind == "b"
+    if logical_key:
+        offsets = np.flatnonzero(array_key.ravel(order="F"))
+        if offsets.size and offsets[-1] >= positions.size:
+            raise NumericalError("Logical index outside the available range")
+    else:
+        validated = subscript(positions, array_key.ravel(order="F") if array_key.ndim else key)
+        offsets = np.atleast_1d(validated)
+    selected = [cell_index(value, int(offset) + 1) for offset in offsets]
+    length = len(selected)
+    rows, columns = value.shape
+    if rows == 1 and columns != 1 and (array_key.ndim < 2 or 1 in array_key.shape):
+        shape = (1, length)
+    elif columns == 1 and rows != 1 and (array_key.ndim < 2 or 1 in array_key.shape):
+        shape = (length, 1)
+    elif logical_key:
+        shape = (0, 0) if not length and value.shape == (1, 1) else (length, 1)
+    else:
+        shape = array_key.shape if array_key.ndim == 2 else (1, length)
+    if not length or 1 in shape:
+        return Cell(selected, shape=shape)
+    return CellRows([selected[r::shape[0]] for r in range(shape[0])], shape=shape)
 
 
 def is_append(key, length):

@@ -240,10 +240,13 @@ directory to check the R2025a cases and iteration after transpose.
 
 With a MATLAB reference plan, the extracted CSC archive advances past
 curve selection and enters results-table construction. The import transaction
-still rolls back in `collectRows` when slicing a cell array with parentheses.
-The runtime now shares struct vector indexing with scalar structs. Run
+now passes results-table cell slicing. It still rolls back when the
+summary calls MATLAB's `max(A, [], "omitnan")` through a NumPy mapping
+with an incompatible argument contract.
+The runtime shares struct vector indexing with scalar structs. Run
 `PYTHONPATH=. uv run --locked python coverage/verify_struct_index.py` to
 check scalar and logical selection, retained empty fields, and bounds.
-Python-only
-declaration evaluation also reaches an unsupported `struct` call in
+Run `PYTHONPATH=. uv run --locked python coverage/verify_cell_index.py`
+to check cell parenthesis selection and MATLAB result orientation.
+Python-only declaration evaluation also reaches an unsupported `struct` call in
 `analysisChoices`. CSC workflow parity remains open.
