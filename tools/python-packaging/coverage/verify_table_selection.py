@@ -15,9 +15,10 @@ root_path = Path(__file__).resolve().parents[3]
 plan = source_plan(root_path / "apps/gait/gait_analysis", "synthetic")
 root = deepcopy(plan['nodes'][0])
 table = next(node for node in plan['nodes'] if node['Id'] == 'stepTable')
-root['ChildIds'] = ['stepTable']
+file_panel = next(node for node in plan['nodes'] if node['Id'] == 'poseFile')
+root['ChildIds'] = ['stepTable', 'poseFile']
 root['Configuration']['HeaderAction'] = ''
-plan.update(nodes=[root, table], initialProject={}, initialSession={'cells': []})
+plan.update(nodes=[root, table, file_panel], initialProject={}, initialSession={'cells': []})
 callback = table['Signals'][0]['Callback']['symbol']
 assert table['Signals'][0]['PayloadClass'] == 'labkit.app.event.TableCellSelection'
 app = W.QApplication([])
@@ -34,12 +35,14 @@ def present(window, state, _):
     view = snapshot_operation(Snapshot(), 'tableData', 'stepTable', np.arange(8).reshape(2, 4))
     view = snapshot_operation(view, 'tableCellSelection', 'stepTable',
         table_cell_selection(np.array(state['session']['cells']).reshape(-1, 2)))
+    view = snapshot_operation(view, "text", "poseFile", "No pose file loaded")
     return prepare_snapshot(window, view.operations, {})
 
 window = Workbench(plan, {callback: handler}, prepare_view=present)
 try:
     widget = window.findChild(W.QTableWidget, 'stepTable')
     assert widget.rowCount() == 2 and not observed
+    assert window.findChild(W.QLabel, 'poseFile_status').text() == 'No pose file loaded'
     widget.item(1, 2).setSelected(True)
     assert observed == [[[2.0, 3.0]]]
     assert window.state['session']['cells'] == [[2.0, 3.0]]

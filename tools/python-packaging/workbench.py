@@ -245,7 +245,11 @@ class Workbench(W.QWidget):
             case "fileList":
                 widget = W.QWidget()
                 layout = W.QVBoxLayout(widget)
-                layout.addWidget(W.QLabel(config["EmptyText"]))
+                label = W.QLabel(config["EmptyText"])
+                label.setObjectName(f"{node_id}_status")
+                label.setTextFormat(C.Qt.TextFormat.PlainText)
+                label.setWordWrap(True)
+                layout.addWidget(label)
                 listing = W.QListWidget()
                 listing.setObjectName(node_id + "_list")
                 mode = W.QAbstractItemView.SelectionMode

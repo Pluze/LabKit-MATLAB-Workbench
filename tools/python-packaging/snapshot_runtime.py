@@ -81,7 +81,12 @@ def prepare_snapshot(workbench, operations, renderers):
             apply = workbench.sliders[target][0]
             planned.append((0, widget, lambda apply=apply, value=value: apply(value)))
         elif kind == "text" and isinstance(value, str):
-            label = wrapper.findChild(W.QLabel, target + "_label") if isinstance(widget, W.QSlider) else widget
+            if node["Kind"] == "fileList":
+                label = wrapper.findChild(W.QLabel, target + "_status")
+            elif isinstance(widget, W.QSlider):
+                label = wrapper.findChild(W.QLabel, target + "_label")
+            else:
+                label = widget
             if not isinstance(label, (W.QLabel, W.QPushButton)):
                 raise Unsupported(f"Unsupported Snapshot text target: {target}")
             planned.append((1, label, lambda label=label, value=value: label.setText(value)))

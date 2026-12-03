@@ -68,3 +68,11 @@ ordered, peaks, index = scope["ENTRIES"]["orderProbe"](table)
 assert tuple(ordered) == ("D", "A") and ordered["D"].tolist() == [4] and ordered["A"].tolist() == [1]
 assert peaks.tolist() == [[0], [4]] and index == 2 and tuple(table) == tuple("ABCD")
 print("PASS compiled JSON workflows, table selection and indexed multi-output assignment")
+
+entry = "gait_analysis.analysisRun.emptyResult"
+code, _ = link([entry], [repository / "apps/gait/gait_analysis"])
+exec(code, scope)
+summary = scope["ENTRIES"][entry]()["summaryTable"]
+assert tuple(summary) == ("Metric", "Value")
+assert all(column.shape == (0,) and column.dtype.kind == "U"
+           for column in summary.values())

@@ -3911,7 +3911,24 @@ def cell2struct(values, names, dimension):
     return dict(zip(names, values, strict=True))
 
 
-def table(*values, VariableNames=None):
+def table(*values, VariableNames=None, Size=None, VariableTypes=None):
+    if len(values) == 6 and all(isinstance(key, str) for key in values[::2]):
+        options = dict(zip(values[::2], values[1::2], strict=True))
+        if set(options) == {"Size", "VariableTypes", "VariableNames"} and all(
+                item is None for item in (Size, VariableTypes, VariableNames)):
+            return table(**options)
+    if Size is not None or VariableTypes is not None:
+        shape = np.asarray(Size)
+        types = cell_spread(VariableTypes) if isinstance(VariableTypes, Cell) else VariableTypes
+        if isinstance(types, np.ndarray) and types.dtype.kind == "U" and (types.ndim == 1 or 1 in types.shape):
+            types = types.ravel(order="F").tolist()
+        dtypes = {**NUMERIC_DTYPES, "string": np.dtype("U1"), "logical": np.dtype("bool")}
+        if (values or VariableNames is None or shape.shape not in ((2,), (1, 2))
+                or shape.dtype.kind not in "iuf" or shape.flat[0] != 0
+                or not isinstance(types, list) or shape.flat[1] != len(types)
+                or not all(isinstance(name, str) and name in dtypes for name in types)):
+            raise Unsupported("Typed table allocation requires zero rows and supported named columns")
+        return table(*(np.empty(0, dtype=dtypes[name]) for name in types), VariableNames=VariableNames)
     if not values and VariableNames is None:
         return Table()
     if VariableNames is None:
@@ -3928,7 +3945,7 @@ def table(*values, VariableNames=None):
         raise Unsupported("Table column names must be distinct and match data")
     if any(not isinstance(column, (np.ndarray, Cell)) or np.ndim(column) != 1 for column in columns):
         raise Unsupported("Table columns must be supported vectors")
-    if len({len(column) for column in columns}) != 1:
+    if len({len(column) for column in columns}) > 1:
         raise Unsupported("All table columns must have the same row count")
     return Table(zip(names, columns, strict=True))
 
