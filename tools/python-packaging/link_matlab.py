@@ -35,6 +35,16 @@ LINKS = {
 }
 
 
+SDK_ROOT = Path(__file__).resolve().parents[2]
+SDK_SOURCE_SYMBOLS = frozenset({
+    "labkit.image.adjustBrightnessContrast",
+    "labkit.image.adjustHueSaturation",
+    "labkit.image.grayWorldWhiteBalance",
+    "labkit.image.localContrast",
+    "labkit.image.sharpen",
+})
+
+
 def qualified_parts(symbol):
     parts = symbol.split(".")
     if not all(part.isascii() and part.isidentifier() for part in parts):
@@ -140,6 +150,11 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 target = facade_links[name]
                 imported_sdk |= target[0].startswith("_m_sdk.")
                 return target
+            if name in SDK_SOURCE_SYMBOLS:
+                dependency = resolve_source(name, (SDK_ROOT,))
+                if dependency is None:
+                    raise TranslationError(f"Missing linked SDK source: {name}")
+                return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
             if "." not in name:
                 parts = qualified_parts(name)
                 parent = source.parent.parent if source.parent.name == "private" else source.parent

@@ -1,0 +1,95 @@
+"""Verify a packaged Image Enhance workflow against a MATLAB PNG fixture."""
+import csv
+import json
+import sys
+from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from PySide6 import QtCore as C, QtTest, QtWidgets as W
+
+from compiled_image_enhance import ENTRIES
+from declared_runtime import declared_window
+from matlab_subset import Choice, read_image, write_image
+from workbench import Axis
+
+fixture = Path(sys.argv[1]).resolve()
+app = W.QApplication([])
+notices = []
+
+with TemporaryDirectory(prefix="LabKit enhancement export ") as folder:
+    folder = Path(folder)
+    source = folder / "paper.png"
+    copyfile(fixture / "paper.png", source)
+    window = declared_window(
+        json.loads(Path("image_enhance.json").read_text()), ENTRIES,
+        picker=lambda _: [str(source)], dialog=lambda *_: Choice(str(folder)),
+        notice=lambda *args: notices.append(args),
+    )
+    def click(control):
+        widget = window.findChild(W.QPushButton, control)
+        assert widget is not None, control
+        widget.click()
+        assert not window.status.text(), (control, window.status.text(), notices)
+
+    def choose(control, text):
+        widget = window.controls[control]
+        widget.setCurrentText(text)
+        widget.textActivated.emit(text)
+        assert not window.status.text(), (control, window.status.text(), notices)
+
+    def annotation():
+        return window.state["project"]["annotations"]["items"][0]
+
+    try:
+        click("sourceImages_ChooseLabel")
+        assert window.state["session"]["cache"]["item"]["image"].shape == (54, 72, 3)
+        checkbox = window.controls["batchMode"]
+        if checkbox.isChecked():
+            checkbox.click()
+        choose("toolKind", "Brightness/contrast")
+        window.sliders["toolAmount"][1](18)
+        window.sliders["toolSecondary"][1](24)
+        click("applyTool")
+        assert len(annotation()["steps"]) == 1
+        choose("toolKind", "White ROI calibration")
+        click("setWhiteRoi")
+        editor = window.rectangles["whiteRoi"]
+        axis = window.findChild(Axis, "image")
+        axis.resize(620, 450)
+        area = editor.area()
+        original = np.asarray(annotation()["whiteRoi"]).reshape(-1)
+        x, y, width, height = original
+        start = editor.map_point(area, (x + width / 2, y + height / 2), to_screen=True).toPoint()
+        stop = editor.map_point(area, (x + width / 2 + 3, y + height / 2 + 4), to_screen=True).toPoint()
+        QtTest.QTest.mousePress(axis, C.Qt.MouseButton.LeftButton, pos=start)
+        QtTest.QTest.mouseRelease(axis, C.Qt.MouseButton.LeftButton, pos=stop)
+        assert not window.status.text(), window.status.text()
+        np.testing.assert_allclose(np.asarray(annotation()["whiteRoi"]).reshape(-1),
+                                   original + [3, 4, 0, 0], atol=.25)
+        click("applyTool")
+        assert len(annotation()["steps"]) == 2
+        click("undoHistory")
+        assert len(annotation()["steps"]) == 1
+        choose("preview", "Before | After")
+        choose("exportFormat", "PNG")
+        click("chooseOutputFolder")
+        click("exportImages")
+        output = folder / "paper_enhanced.png"
+        np.testing.assert_array_equal(read_image(str(output)), read_image(str(fixture / "native_brightness.png")))
+        with (folder / "image_enhance_manifest.csv").open(newline="", encoding="utf-8") as stream:
+            row, = csv.DictReader(stream)
+        assert row["Status"] == "saved" and row["StepCount"] == "1"
+        black = np.zeros((54, 72, 3), dtype=np.uint8)
+        write_image(black, str(source))
+        click("exportImages")
+        second = folder / "paper_enhanced_001.png"
+        assert np.any(read_image(str(second)) != read_image(str(output)))
+        second.unlink()
+        click("exportImages")
+        assert second.is_file()
+        assert not notices, notices
+    finally:
+        window.close()
+print("PASS packaged Image Enhance import, ROI gesture, undo and native PNG parity")
