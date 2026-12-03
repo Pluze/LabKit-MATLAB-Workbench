@@ -12,6 +12,8 @@ BUILTINS = {
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
     "drawnow": "_m_runtime.drawnow",
+    "isappdata": "_m_runtime.has_graphics_appdata", "getappdata": "_m_runtime.get_graphics_appdata",
+    "setappdata": "_m_runtime.set_graphics_appdata",
     "jet": "_m_runtime.jet",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
@@ -178,7 +180,7 @@ class Emitter:
         self.output = ", ".join(outputs) or "None"
         self.switch_count = 0
         self.catch_count = 0
-        self.scoped_cleanup = False
+        self.scoped_cleanup = set()
         variadic = bool(inputs and inputs[-1] == "varargin")
         fixed = inputs[:-1] if variadic else inputs
         body = [f"def {generated_name or name}(*_m_args, _m_nargout={len(outputs)}):"]
@@ -232,7 +234,7 @@ class Emitter:
             body.extend("    " + line for line in code.splitlines())
         statements = self.statements(node.n_body, 1) + [f"    return {self.output}"]
         if self.scoped_cleanup:
-            statements = ["    with _m_runtime.ExitStack() as _m_cleanup:",
+            statements = ["    with _m_runtime.CleanupScope() as _m_cleanup:",
                           *("    " + line for line in statements)]
         return "\n".join(body + statements)
 
@@ -252,8 +254,9 @@ class Emitter:
                             or ident(target) not in self.cleanup_slots or len(args) != 1
                             or not isinstance(args[0], a.Lambda_Function) or args[0].l_parameters):
                         fail(node, "semantic", "onCleanup requires an unused function-local cleanup variable")
-                    self.scoped_cleanup = True
-                    lines.append(f"{pad}_m_runtime.register_cleanup(_m_cleanup, {self.expression(args[0])})")
+                    slot = str(target)
+                    self.scoped_cleanup.add(slot)
+                    lines.append(f"{pad}_m_cleanup.register({slot!r}, {self.expression(args[0])})")
                     continue
                 right = self.expression(node.n_rhs)
                 if (isinstance(target, a.Identifier) and ident(target) in self.matrix_targets
@@ -501,6 +504,14 @@ class Emitter:
     def call(self, node, outputs=1):
         callee = node.n_name if isinstance(node, a.Function_Call) else node.n_ident
         name = str(callee)
+        if (name == "clear" and isinstance(node, a.Function_Call) and node.variant == "command"
+                and name not in self.locals and name not in self.targets and name not in self.links
+                and (self.resolve is None or self.resolve(name, None) is None)):
+            args = node.l_args
+            if (outputs or len(args) != 1 or not isinstance(args[0], a.Char_Array_Literal)
+                    or args[0].t_string.value not in self.scoped_cleanup):
+                fail(node, "semantic", "clear requires a known function-local cleanup variable")
+            return f"_m_cleanup.run({args[0].t_string.value!r})"
         if name == "labkit.app.view.Snapshot" and node.l_args:
             fail(node, "semantic", "Snapshot constructor takes no inputs")
         simple = {"include": "snapshot_include", "windowSubtitle": "snapshot_subtitle"}

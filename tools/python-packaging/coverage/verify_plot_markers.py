@@ -9,7 +9,7 @@ import numpy as np
 from PySide6 import QtGui as G, QtWidgets as W
 
 from link_matlab import link
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, Text, graphics_find
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, NumericalError, Text, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback
 from workbench import Axis
 
@@ -84,12 +84,41 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "end\n",
         encoding="utf-8",
     )
-    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe", "errorProbe", "legendProbe"], [Path(folder)])
+    Path(folder, "cleanupProbe.m").write_text(
+        "function busy = cleanupProbe(ax, mode)\n"
+        "key = 'syntheticBusy';\n"
+        "busy = false;\n"
+        "if isappdata(ax,key) && getappdata(ax,key), return; end\n"
+        "setappdata(ax,key,true);\n"
+        "guard = onCleanup(@() setappdata(ax,key,false));\n"
+        "if mode == 1, busy = getappdata(ax,key); return; end\n"
+        "if mode == 2, error('probe:ResizeFailure','Synthetic resize failure'); end\n"
+        "clear guard\n"
+        "busy = getappdata(ax,key);\n"
+        "setappdata(ax,key,true);\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe", "errorProbe", "legendProbe", "cleanupProbe"],
+                   [Path(folder)])
 scope = {}
 exec(code, scope)
 scale_probe = scope["ENTRIES"]["scaleProbe"]
 error_probe = scope["ENTRIES"]["errorProbe"]
 legend_probe = scope["ENTRIES"]["legendProbe"]
+cleanup_probe = scope["ENTRIES"]["cleanupProbe"]
+axis = GraphicsAxis()
+key = "syntheticBusy"
+assert cleanup_probe(axis, 1) and not get_graphics_appdata(axis, key)
+try:
+    cleanup_probe(axis, 2)
+except NumericalError as error:
+    assert error.identifier == "probe:ResizeFailure"
+else:
+    raise AssertionError("Expected the synthetic resize failure")
+assert not get_graphics_appdata(axis, key)
+assert not cleanup_probe(axis, 0) and get_graphics_appdata(axis, key)
+assert not cleanup_probe(axis, 1) and get_graphics_appdata(axis, key)
 axis = GraphicsAxis()
 found, combined = scope["ENTRIES"]["markerProbe"](axis)
 marker, dashed, black = axis.vectors
@@ -211,4 +240,4 @@ finally:
 assert axis.legend == ("Synthetic dual axis \nimpedance trace",)
 assert axis.legend_handles == tuple(axis.vectors) and axis.legend_location == "eastoutside" and not axis.legend_box
 wrapper.close()
-print("PASS compiled plot styles, logarithmic limits, capped error bars, outside legend, marker paint, EMG spectrum and EMG spectrogram")
+print("PASS compiled plot styles, logarithmic limits, capped error bars, outside legend, scoped graphics cleanup, marker paint, EMG spectrum and EMG spectrogram")

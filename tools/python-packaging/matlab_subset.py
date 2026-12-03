@@ -972,6 +972,26 @@ def is_graphics(handles, kind=None):
     return isinstance(handles, GraphicsAxis)
 
 
+def graphics_appdata(handle, key):
+    if not isinstance(handle, GraphicsHandle) or not is_graphics(handle):
+        raise NumericalError("App data requires a valid staged graphics handle")
+    if not isinstance(key, str) or not key:
+        raise NumericalError("App data requires a nonempty scalar text key")
+    return vars(handle).setdefault("appdata", {})
+
+
+def has_graphics_appdata(handle, key):
+    return key in graphics_appdata(handle, key)
+
+
+def get_graphics_appdata(handle, key):
+    return clone(graphics_appdata(handle, key).get(key, np.array([])))
+
+
+def set_graphics_appdata(handle, key, value):
+    graphics_appdata(handle, key)[key] = clone(value)
+
+
 def graphics_children(axis):
     return GraphicsChildren(graphics_axis(axis))
 
@@ -2915,10 +2935,21 @@ def close_text_file(identifier):
     return 0
 
 
-def register_cleanup(stack, action):
-    if not isinstance(action, AnonymousFunction) or action.arity != 0:
-        raise Unsupported("Cleanup requires a zero-input anonymous callback")
-    stack.callback(action.function)
+class CleanupScope(ExitStack):
+    def __init__(self):
+        super().__init__()
+        self.actions = {}
+
+    def register(self, slot, action):
+        if slot in self.actions or not isinstance(action, AnonymousFunction) or action.arity != 0:
+            raise Unsupported("Cleanup requires a new local slot and a zero-input anonymous callback")
+        self.actions[slot] = action.function
+        self.callback(self.run, slot)
+
+    def run(self, slot):
+        action = self.actions.pop(slot, None)
+        if action is not None:
+            action()
 
 
 def write_formatted(identifier, template, *values):
