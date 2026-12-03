@@ -399,7 +399,7 @@ message, and omits stack data. MATLAB R2025a and the compiled fixture in
 `coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
 messages. The compiler also links `join` for nonmissing string arrays
 with scalar delimiters and `newline` as a char scalar. The DIC Postprocess
-source-only build now reaches `ndims` in `+analysisRun/imageMask.m`.
+source-only build now reaches `ismatrix` in `+analysisRun/enhanceReferenceImage.m`.
 The linker supports single-output `regexp` start offsets and token captures
 with optional `once` for scalar text in the tested regex subset. It also
 supports scalar brace reads from string arrays, which return char rows.
@@ -453,3 +453,8 @@ The target links explicit-size `jet` and the shared `labkit.image`
 `im2double`, `ensureRgb` and `rgb2gray` operations for supported real
 image arrays. `coverage/verify_image_colors.py` compares generated calls
 with MATLAB palette, luma, channel and normalization results.
+
+The compiler links MATLAB dimension queries, multi-output `size`,
+Cartesian image reads, real array rounding and real scalar `linspace`.
+`coverage/verify_mask_resize.py` exercises the unchanged DIC mask and
+nearest-neighbor resize code against synthetic MATLAB references.

@@ -34,6 +34,8 @@ BUILTINS = {
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "sprintf": "_m_runtime.sprintf",
     "join": "_m_runtime.join_strings", "newline": "_m_runtime.newline",
     "jsonencode": "_m_runtime.json_encode",
+    "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
+    "linspace": "_m_runtime.linear_space",
     "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_np.diff",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
     "strcmpi": "_m_runtime.text_equal_ignore_case",
@@ -55,7 +57,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"jet", "imread", "isfile", "double", "isstruct", "strlength"}
+ONE_INPUT = {"ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -508,7 +510,7 @@ class Emitter:
         while isinstance(head, (a.Selection, a.Dynamic_Selection, a.Reference)):
             head = head.n_ident if isinstance(head, a.Reference) else head.n_prefix
         if isinstance(head, a.Identifier) and ident(head) in self.locals:
-            if outputs != 1 or not 1 <= len(node.l_args) <= 2:
+            if outputs != 1 or not 1 <= len(node.l_args) <= 3:
                 fail(node, "semantic", f"unsupported subscript for local {name}")
             target = self.expression(node.n_ident)
             if len(node.l_args) == 1:
@@ -516,7 +518,7 @@ class Emitter:
                     self.features.add("Reshape")
                     return f"_m_runtime.flatten({target})"
                 return f"_m_runtime.index({target}, {self.subscripts(target, node.l_args)})"
-            return f"_m_runtime.index2({target}, {self.subscripts(target, node.l_args)})"
+            return f"_m_runtime.index{len(node.l_args)}({target}, {self.subscripts(target, node.l_args)})"
         if (name in ("true", "false") and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
             if outputs != 1 or len(node.l_args) > 2:
@@ -616,6 +618,10 @@ class Emitter:
             target, arity = resolved or (BUILTINS.get(name), 3 if name == "fileparts" else 1)
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
+        if target == "_m_runtime.size" and outputs > 1:
+            if len(node.l_args) != 1:
+                fail(node, "semantic", "multiple size outputs require one input")
+            return f"_m_runtime.size({self.expression(node.l_args[0])}, outputs={outputs})"
         if target == "_m_runtime.load_mat" and (outputs != 1 or len(node.l_args) < 2):
             fail(node, "semantic", "load currently requires a returned struct and named variables")
         if name in ONE_INPUT and len(node.l_args) != 1:

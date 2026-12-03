@@ -1588,22 +1588,50 @@ def matrix(rows):
     return np.stack(rows)
 
 
-def size(value, dimension=None):
+def matlab_shape(value):
     if isinstance(value, Cell):
-        shape = value.shape
-    elif type(value) is str:
-        shape = (1, strlength(value)) if value else (0, 0)
-    else:
-        shape = np.shape(value)
-    if dimension is None:
-        return np.asarray(shape if len(shape) == 2 else (1, shape[0]) if shape else (1, 1))
-    if dimension not in (1, 2):
-        raise Unsupported("Only row and column dimensions are linked")
-    if len(shape) == 2:
-        return shape[dimension - 1]
+        return value.shape
+    if type(value) is str:
+        return (1, strlength(value)) if value else (0, 0)
+    shape = np.shape(value)
+    if not shape:
+        return (1, 1)
     if len(shape) == 1:
-        return 1 if dimension == 1 else shape[0]
-    return 1
+        return (1, shape[0])
+    while len(shape) > 2 and shape[-1] == 1:
+        shape = shape[:-1]
+    return shape
+
+
+def num_dimensions(value):
+    return len(matlab_shape(value))
+
+
+def size(value, dimension=None, *, outputs=1):
+    shape = matlab_shape(value)
+    if outputs > 1:
+        prefix = (*shape[:outputs - 1], *((1,) * max(0, outputs - 1 - len(shape))))
+        return (*prefix, int(np.prod(shape[outputs - 1:], dtype=np.intp)))
+    if dimension is None:
+        return np.asarray(shape)
+    if not isinstance(dimension, Real) or not np.isfinite(dimension) or dimension < 1 or int(dimension) != dimension:
+        raise NumericalError("Array dimension must be a positive integer.")
+    return shape[int(dimension) - 1] if dimension <= len(shape) else 1
+
+
+def linear_space(first, last, count=100):
+    if not all(isinstance(value, Real) for value in (first, last, count)) or not np.isfinite(count):
+        raise Unsupported("linspace requires real scalar endpoints and a finite count")
+    count = max(0, int(count))
+    return np.array([last], dtype=float) if count == 1 else np.linspace(first, last, count)
+
+
+def integer_max(name):
+    if not isinstance(name, str) or name not in ("int8", "int16", "int32", "int64",
+                                                  "uint8", "uint16", "uint32", "uint64"):
+        raise Unsupported("intmax requires an explicit integer class name")
+    dtype = np.dtype(name)
+    return dtype.type(np.iinfo(dtype).max)
 
 
 def reshape(value, *dimensions):
@@ -1669,12 +1697,24 @@ def matrix_indices(value, row, column):
 
     rows, columns = offset(row, 0), offset(column, 1)
     if isinstance(rows, np.ndarray) and isinstance(columns, np.ndarray):
-        raise Unsupported("Cartesian indexing with two index arrays is not linked")
+        return np.ix_(rows, columns)
     return rows, columns
 
 
 def index2(value, row, column):
     return value[matrix_indices(value, row, column)]
+
+
+def index3(value, row, column, page):
+    if not isinstance(value, np.ndarray) or value.ndim not in (2, 3):
+        raise Unsupported("Three indices require a rectangular matrix or tensor")
+    data = value[:, :, None] if value.ndim == 2 else value
+    positions = []
+    for extent, key in zip(data.shape, (row, column, page), strict=True):
+        axis = np.arange(extent)
+        positions.append(np.atleast_1d(axis[key if isinstance(key, slice) else subscript(axis, key)]))
+    result = data[np.ix_(*positions)]
+    return result[:, :, 0] if result.shape[2] == 1 else result
 
 
 def assign_index2(value, row, column, replacement):
@@ -2163,6 +2203,14 @@ def strlength(value):
 
 
 def round_scalar(value, digits=None):
+    if isinstance(value, np.ndarray) and value.dtype.kind in "fiu" and digits is None:
+        if value.dtype.kind != "f":
+            return value.copy()
+        result = value.copy()
+        mask = np.isfinite(value)
+        integral = np.trunc(value[mask])
+        result[mask] = integral + np.copysign(np.abs(value[mask] - integral) >= 0.5, value[mask])
+        return result
     if not isinstance(value, Real):
         raise Unsupported("round currently links one real scalar")
     if not np.isfinite(value):
