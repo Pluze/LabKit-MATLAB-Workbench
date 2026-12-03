@@ -154,6 +154,10 @@ dta_calls = (b"_m_sdk.load_dta_file(", b"_m_sdk.get_dta_column(",
              b"_m_sdk.get_main_dta_curve(", b"_m_sdk.detect_dta_pulses(")
 if any(call in code for call in dta_calls for code in compiled_entries.values()):
     runtime.update(chrono_runtime)
+biosignal_calls = (b"_m_sdk.read_biosignal_recording(", b"_m_sdk.list_biosignal_channels(",
+                   b"_m_sdk.get_biosignal_channel(")
+if any(call in code for call in biosignal_calls for code in compiled_entries.values()):
+    runtime.add("biosignal_link.py")
 entries = {name: (folder / name).read_bytes() for name in runtime}
 entries.update(compiled_entries)
 entries.update({file.name: file.read_bytes() for file in (folder / "target").iterdir()

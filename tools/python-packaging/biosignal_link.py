@@ -1,0 +1,286 @@
+"""Target implementation of the biosignal recording contract for numeric text."""
+import csv
+from decimal import Decimal, InvalidOperation
+from numbers import Real
+from pathlib import Path
+import re
+
+import numpy as np
+
+from matlab_subset import (Cell, NumericalError, StructVector, Text, clone, make_unique_strings,
+                           make_valid_name, name_length_max, nan, str2double)
+
+
+OPTIONS = {"headerLine", "hasHeader", "timeColumn", "timeUnit", "signalColumns", "fallbackFs",
+           "timeRepair", "gapFactor", "useFirstNumericColumnAsTime", "resampleUniform"}
+ATTEMPT_FIELDS = ("format", "ok", "message")
+UNITS = (("milliseconds", "ms", "msec", "millisecond", 1e-3),
+         ("microseconds", "us", "usec", "microsecond", 1e-6),
+         ("nanoseconds", "ns", "nsec", "nanosecond", 1e-9))
+
+
+def channel_records(recording):
+    if not isinstance(recording, dict) or "signals" not in recording:
+        raise NumericalError("Recording must be a biosignal recording struct.",
+                             identifier="labkit:biosignal:InvalidRecording")
+    signals = recording["signals"]
+    return [signals] if isinstance(signals, dict) else signals
+
+
+def list_channels(recording):
+    return Cell(str(signal["displayName"]) for signal in channel_records(recording))
+
+
+def get_channel(recording, channel):
+    signals = channel_records(recording)
+    if not signals:
+        raise NumericalError("Recording does not contain numeric biosignal channels.",
+                             identifier="labkit:biosignal:NoChannels")
+    if isinstance(channel, Real) and not isinstance(channel, (bool, np.bool_)):
+        if not 1 <= channel <= len(signals) or int(channel) != channel:
+            raise NumericalError("Channel index is out of range.", identifier="labkit:biosignal:InvalidChannelIndex")
+        return clone(signals[int(channel) - 1])
+    if not isinstance(channel, str):
+        raise NumericalError("Channel must be an index, character vector, or scalar string.",
+                             identifier="labkit:biosignal:InvalidChannel")
+    for field in ("displayName", "name"):
+        for signal in signals:
+            if signal[field] == channel:
+                return clone(signal)
+    raise NumericalError(f"Unknown biosignal channel: {channel}.", identifier="labkit:biosignal:UnknownChannel")
+
+
+def read_recording(filepath, options=None):
+    if options is None:
+        options = {}
+    if not isinstance(options, dict) or options.keys() - OPTIONS:
+        raise NumericalError("Expected supported recording options.", identifier="labkit:biosignal:InvalidOptions")
+    if not isinstance(filepath, str):
+        raise NumericalError("Filepath must be a character vector or scalar string.",
+                             identifier="labkit:biosignal:InvalidFilepath")
+    filepath = str(filepath)
+    path = Path(filepath)
+    extension = path.suffix.lower()
+    recording = dict(type=Text("biosignalRecording"), version=1, sourcePath=filepath,
+                     name=Text(path.name), signals=StructVector(), metadata={})
+    info = dict(extension=Text(extension), bytes=nan, detectedFormat=Text("unknown"), resolvedFormat=Text("unknown"))
+    status = dict(ok=False, message=Text(""), kind=Text("unknown"), filepath=filepath, format=Text("unknown"),
+                  fallbackUsed=False, attempts=StructVector(fields=ATTEMPT_FIELDS), fileInfo=info)
+    if not path.is_file():
+        status["message"] = Text("File not found.")
+        return recording, status
+    status["kind"] = Text(extension)
+    try:
+        info["bytes"] = path.stat().st_size
+        if extension not in {".csv", ".tsv", ".txt"}:
+            raise ValueError(f"The Python biosignal reader does not support {extension or 'extensionless'} files.")
+        info["detectedFormat"] = status["format"] = Text("delimited_text")
+        signals, metadata = read_numeric_text(path, options)
+    except (OSError, ValueError, csv.Error, InvalidOperation) as error:
+        status["message"] = Text(str(error))
+        if status["format"] != "unknown":
+            status["attempts"].append(dict(format=status["format"], ok=False, message=status["message"]))
+        return recording, status
+    info["resolvedFormat"] = status["format"]
+    status.update(ok=True, kind=Text("table"))
+    status["attempts"].append(dict(format=status["format"], ok=True, message=Text("")))
+    metadata.update(detectedFormat=status["format"], importFallbackUsed=False,
+                    importAttempts=status["attempts"], fileInfo=info)
+    recording.update(signals=signals, metadata=metadata)
+    return recording, status
+
+
+def read_numeric_text(path, options):
+    opts = {key: value for key, value in options.items() if not isinstance(value, np.ndarray) or value.size}
+    header = opts.get("headerLine", 1)
+    if (not isinstance(header, Real) or not np.isfinite(header) or header < 1 or int(header) != header
+            or not isinstance(opts.get("hasHeader", True), (bool, np.bool_)) or not opts.get("hasHeader", True)):
+        raise ValueError("The Python biosignal reader requires a positive header line and a named numeric table.")
+    header = int(header)
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        if any(next(stream, "").strip() for _ in range(header - 1)):
+            raise ValueError("Recording preambles are not supported by the Python numeric text reader.")
+        header_text = next(stream, "")
+        delimiter = "\t" if path.suffix.lower() == ".tsv" or "\t" in header_text else ","
+        names = next(csv.reader([header_text], delimiter=delimiter, strict=True), [])
+        if not names or not all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_ ,()./\-]*", name.strip()) for name in names):
+            raise ValueError("Expected a named numeric table with an ASCII column header.")
+        names = make_unique_strings(Cell(make_valid_name(name) for name in names), Cell(), name_length_max)
+        rows = [row for row in csv.reader(stream, delimiter=delimiter, strict=True) if any(token.strip() for token in row)]
+    if not rows:
+        raise ValueError("The input table is empty.")
+    if any(len(row) != len(names) for row in rows):
+        raise ValueError("The Python biosignal reader requires equally sized delimited rows.")
+    values = np.asarray([[str2double(token) for token in row] for row in rows])
+    numeric = np.isfinite(values).sum(axis=0) >= max(2, (len(rows) + 1) // 2)
+    time_column, source = time_column_for(names, values, numeric, opts)
+    time, unit, repair = read_time(rows, values, names, time_column, opts)
+    choice = opts.get("signalColumns")
+    selected = (set(range(len(names))) if choice is None else
+                {column_index(names, item) for item in np.asarray(choice, dtype=object).ravel()})
+    columns = [index for index in range(len(names)) if index in selected and index != time_column and numeric[index]]
+    if not columns:
+        raise ValueError("No numeric signal columns were found in table file.")
+    samples = np.stack([fill_samples(values[:, index]) for index in columns], axis=1)
+    time, samples, fs, sampling = normalize_samples(time, samples, opts)
+    timing = dict(sourceKind=Text("table"), timeColumn=Text(names[time_column] if time_column is not None else ""),
+                  timeUnit=Text(unit), timeSource=Text(source), timeRepair=repair)
+    channels = StructVector(dict(type=Text("biosignalSignal"), sourceName=Text("table"), name=Text(names[index]),
+                                 displayName=Text(names[index]), time=time[:, None].copy(), values=samples[:, col:col+1].copy(),
+                                 fs=fs, unit=Text(""), metadata={**timing, "samplingNormalization": sampling.copy()})
+                            for col, index in enumerate(columns))
+    total = dict(enabled=sampling["enabled"], uniform=is_uniform(np.diff(time)), channelCount=len(channels),
+                 resampledChannelCount=len(channels) * sampling["resampled"])
+    for key in ("compressedGapCount", "removedNonfiniteTimeCount", "removedDuplicateTimeCount"):
+        total[key] = len(channels) * sampling[key]
+    return channels, {**timing, "importHeaderLine": header, "importHasHeader": True, "samplingNormalization": total}
+
+
+def column_index(names, value):
+    if isinstance(value, Real) and not isinstance(value, bool) and 1 <= value <= len(names) and int(value) == value:
+        return int(value) - 1
+    if isinstance(value, str):
+        if value in names:
+            return names.index(value)
+        folded = [name.casefold() for name in names]
+        if value.casefold() in folded:
+            return folded.index(value.casefold())
+    raise ValueError("Requested recording column was not found.")
+
+
+def time_column_for(names, values, numeric, options):
+    if "timeColumn" in options:
+        return column_index(names, options["timeColumn"]), "explicit"
+    for index, (name, valid) in enumerate(zip(names, numeric, strict=True)):
+        token = name.lower().replace("_", "")
+        if valid and (any(term in token for term in ("time", "seconds", "millisecond", "microsecond", "nanosecond"))
+                      or token in {"t", "sec", "secs", "ms", "msec", "us", "usec", "ns"}):
+            return index, "name_inference"
+    if len(names) > 1 and names[0].casefold() == "i0":
+        return 0, "i0_first_column"
+    if (len(names) > 1 and len(values) > 1 and names[0].lower().startswith("var") and numeric[0]
+            and np.isfinite(values[:, 0]).all() and np.all(np.diff(values[:, 0]) > 0)):
+        return 0, "implicit_first_column"
+    if options.get("useFirstNumericColumnAsTime", False):
+        for index, valid in enumerate(numeric):
+            if valid and np.isfinite(values[:, index]).all():
+                return index, "explicit_first_numeric_column"
+    return None, "synthetic_sample_index"
+
+
+def read_time(rows, values, names, time_column, options):
+    repair = dict(originalNonmonotonicCount=0, repairedBackwardCount=0, largeGapCount=0, nominalDt=nan)
+    fallback = options.get("fallbackFs")
+    fallback_valid = isinstance(fallback, Real) and np.isfinite(fallback) and fallback > 0
+    if time_column is None:
+        if fallback_valid:
+            return np.arange(len(values), dtype=float) / fallback, "sample_index_at_fallback_fs", repair
+        return np.arange(len(values), dtype=float), "sample_index", repair
+    raw = values[:, time_column].copy()
+    finite = np.flatnonzero(np.isfinite(raw))
+    if len(finite) < 2:
+        raise ValueError("Time column must contain at least two finite values.")
+    if len(finite) == len(raw):
+        ticks = [Decimal(row[time_column].strip()) for row in rows]
+        raw = np.array([float(value - ticks[0]) for value in ticks])
+    else:
+        raw -= raw[finite[0]]
+    name = names[time_column].lower().replace("_", "")
+    explicit = str(options.get("timeUnit", "")).lower()
+    unit, scale = "seconds", 1.0
+    for label, short, alternative, long, factor in UNITS:
+        if (explicit in {label, short, alternative, long} or not explicit
+                and (name.endswith(short) or long in name or name == "i0" and short == "ms")):
+            unit, scale = label, factor
+            break
+    time = raw * scale
+    if str(options.get("timeRepair", "auto")).lower() in {"off", "none"}:
+        return time, unit, repair
+    fallback_dt = 1 / fallback if fallback_valid else 1.0
+    nominal = nominal_dt(time, fallback_dt)
+    dt = np.diff(time[finite])
+    original = np.diff(time)
+    repair.update(originalNonmonotonicCount=int(np.count_nonzero(original <= 0)),
+                  repairedBackwardCount=int(np.count_nonzero(dt <= 0)),
+                  largeGapCount=int(np.count_nonzero(original > gap_factor(options) * nominal)), nominalDt=nominal)
+    time[finite] = np.r_[0, np.cumsum(np.where(dt > 0, dt, nominal))]
+    return time, unit, repair
+
+
+def fill_samples(values):
+    ids = np.arange(len(values))
+    finite = np.isfinite(values)
+    x, y = ids[finite], values[finite]
+    result = np.interp(ids, x, y)
+    left, right = ids < x[0], ids > x[-1]
+    for edge, endpoint, neighbor in ((left, 0, 1), (right, -1, -2)):
+        result[edge] = y[endpoint] + (ids[edge] - x[endpoint]) * (y[neighbor] - y[endpoint]) / (x[neighbor] - x[endpoint])
+    return result
+
+
+def nominal_dt(time, fallback=nan):
+    steps = np.diff(time)
+    good = steps[np.isfinite(steps) & (steps > 0)]
+    return float(np.median(good)) if good.size else fallback
+
+
+def gap_factor(options):
+    factor = options.get("gapFactor", 20)
+    if not isinstance(factor, Real) or not np.isfinite(factor) or factor <= 0:
+        raise ValueError("gapFactor must be a finite positive scalar.")
+    return factor
+
+
+def is_uniform(steps):
+    if len(steps) < 2:
+        return True
+    dt = np.median(steps)
+    return bool(dt > 0 and np.all(np.abs(steps - dt) <= max(1e-12, dt * 1e-6)))
+
+
+def normalize_samples(time, samples, options):
+    enabled = options.get("resampleUniform", True)
+    if not isinstance(enabled, (bool, np.bool_)):
+        raise ValueError("resampleUniform must be a logical scalar.")
+    factor = gap_factor(options)
+    dt = nominal_dt(time)
+    fallback = options.get("fallbackFs")
+    fs = 1 / dt if np.isfinite(dt) else fallback if isinstance(fallback, Real) and fallback > 0 else nan
+    count = len(time)
+    info = dict(enabled=bool(enabled), applied=False, resampled=False, method=Text("none"),
+                nominalIntervalSeconds=nan, inputSampleCount=count, outputSampleCount=count, compressedGapCount=0,
+                removedNonfiniteTimeCount=0, removedDuplicateTimeCount=0, reordered=False, maxTimingDeviationSeconds=nan)
+    if not enabled:
+        return time, samples, fs, info
+    finite = np.flatnonzero(np.isfinite(time))
+    order = np.argsort(time[finite], kind="stable")
+    sorted_rows = finite[order]
+    _, first = np.unique(time[sorted_rows], return_index=True)
+    chosen = sorted_rows[first]
+    time, samples = time[chosen], samples[chosen]
+    info.update(applied=bool(len(time)), outputSampleCount=len(time), removedNonfiniteTimeCount=count - len(finite),
+                removedDuplicateTimeCount=len(finite) - len(time), reordered=not np.array_equal(order, np.arange(len(order))))
+    cleaned = len(time) != count or info["reordered"]
+    info["resampled"] = cleaned
+    if len(time) < 2:
+        return np.zeros_like(time), samples, fs, info
+    dt = nominal_dt(time)
+    steps = np.diff(time)
+    deviation = np.abs(steps - dt)
+    gaps = np.flatnonzero(steps > factor * dt) + 1
+    if gaps.size or np.any(deviation > max(1e-12, dt * 1e-6)):
+        chunks = []
+        for group in np.split(np.arange(len(time)), gaps):
+            segment = time[group] - time[group[0]]
+            if len(group) == 1:
+                chunks.append(samples[group])
+                continue
+            count = int(np.floor(segment[-1] / dt + 1e-9)) + 1
+            target = np.arange(count) * dt if count >= 2 else [0, segment[-1]]
+            chunks.append(np.stack([np.interp(target, segment, channel, left=nan, right=nan)
+                                    for channel in samples[group].T], axis=1))
+        samples = np.concatenate(chunks, axis=0)
+        info["resampled"] = True
+    info.update(method=Text("linear_segmented"), nominalIntervalSeconds=dt, outputSampleCount=len(samples),
+                compressedGapCount=len(gaps), maxTimingDeviationSeconds=float(deviation.max()))
+    return np.arange(len(samples)) * dt, samples, 1 / dt, info

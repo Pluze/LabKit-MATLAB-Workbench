@@ -48,6 +48,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         decoded = json.loads(manifest)
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
         assert "scipy" not in decoded["dependencies"]
+        assert not any(name.endswith("/biosignal_link.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
     second = root / "second"
     env = {**environment, "LABKIT_PRIVATE_APP_ROOTS": str(independent / "apps")}
@@ -104,6 +105,16 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         declaration = json.loads(bundle.read(prefix + "selection_fixture.json"))
         panel, = (node for node in declaration["nodes"] if node["Kind"] == "fileList")
         assert panel["Configuration"]["Filters"][1] == ["*.*", "All files (*.*)"]
+    definition.write_text(definition.read_text().replace(
+        'project = load(initialInput, "project");',
+        'project = labkit.biosignal.readRecording(initialInput);'), encoding="utf-8")
+    signal_output = root / "with biosignal"
+    build("--app-root", str(app), output=signal_output)
+    signal_zip, = signal_output.glob("*.zip")
+    with ZipFile(signal_zip) as bundle:
+        prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
+        assert prefix + "biosignal_link.py" in bundle.namelist()
+        assert "scipy" not in json.loads(bundle.read(prefix + "manifest.json"))["dependencies"]
     shutil.copytree(public, independent / "apps" / "duplicate")
     error = build("--app", "labkit_ChronoOverlay_app", output=first, env=env, valid=False)
     assert "Multiple App entry points" in error.stderr
