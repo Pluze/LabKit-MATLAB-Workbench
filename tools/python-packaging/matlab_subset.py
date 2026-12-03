@@ -2087,6 +2087,31 @@ def join_strings(value, delimiter=" ", dimension=None):
     return np.expand_dims(joined, axis)
 
 
+def is_missing(value):
+    if value is None:
+        return True
+    if type(value) is str:
+        return char_units(value) == ord(" ")
+    if not isinstance(value, (Text, Real, np.bool_, np.ndarray)):
+        raise Unsupported("ismissing links numeric, logical and text values")
+    data = np.asarray(value)
+    if data.dtype.kind in "fc":
+        result = np.isnan(data)
+    elif data.dtype.kind in "biuU":
+        result = np.zeros(data.shape, dtype=bool)
+    elif data.dtype.kind == "O" and all(item is None or isinstance(item, str) for item in data.flat):
+        result = np.fromiter((item is None for item in data.flat), dtype=bool).reshape(data.shape)
+    else:
+        raise Unsupported("ismissing links numeric, logical and text values")
+    return result.item() if result.ndim == 0 else result
+
+
+def split_text(value, delimiter):
+    if not isinstance(value, Text) or not isinstance(delimiter, str) or not delimiter:
+        raise Unsupported("split links a scalar string and a nonempty scalar delimiter")
+    return np.asarray(value.split(delimiter), dtype=str).reshape(-1, 1)
+
+
 def join_text_vector(value, delimiter=" "):
     if not isinstance(delimiter, str):
         raise Unsupported("strjoin currently requires a scalar text delimiter")
@@ -2322,6 +2347,10 @@ def subscript(vector, key):
         raise Unsupported("Expected vector for indexing")
     if isinstance(key, slice) and key == slice(None):
         return key
+    if isinstance(key, (bool, np.bool_)):
+        if key and not vector.size:
+            raise NumericalError("Logical index outside the available range")
+        return slice(0, int(key))
     if isinstance(key, np.ndarray) and key.dtype.kind == "b":
         if key.shape != vector.shape:
             raise Unsupported("Mask size must match vector size")
@@ -2477,8 +2506,8 @@ def index(value, key):
         return selected
     if isinstance(value, (Real, np.bool_)):
         value = np.asarray([value])
-    if isinstance(key, (bool, np.bool_)):
-        return value[:int(key)]
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value.reshape(1)
     return value[subscript(value, key)]
 
 
@@ -2529,7 +2558,8 @@ def assign_index(value, key, replacement):
         updated = assign_index(StructVector([value]), key, replacement)
         return updated[0] if len(updated) == 1 else updated
     if isinstance(value, Text):
-        return assign_index(np.asarray([value], dtype=str), key, replacement)
+        updated = assign_index(np.asarray([value], dtype=str), key, replacement)
+        return Text(updated.item()) if updated.size == 1 else updated
     if type(value) is str:
         units = char_units(value)
         if isinstance(replacement, np.ndarray) and not replacement.size:
