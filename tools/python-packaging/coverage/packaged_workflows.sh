@@ -3,11 +3,13 @@ coverage=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tool=$(dirname "$coverage")
 root=$(cd "$tool/../.." && pwd)
 
-workflow_apps=(chrono_overlay cic csc vt_resistance)
-workflow_slug=CHRONO-OVERLAY-CIC-CSC-VT-RESISTANCE
+workflow_apps=(chrono_overlay cic csc dic_postprocess vt_resistance)
+workflow_slug=CHRONO-OVERLAY-CIC-CSC-DIC-POSTPROCESS-VT-RESISTANCE
 workflow_roots=()
 for app in "${workflow_apps[@]}"; do
-    workflow_roots+=(--app-root "$root/apps/electrochem/$app")
+    family=electrochem
+    if [ "$app" = dic_postprocess ]; then family=dic; fi
+    workflow_roots+=(--app-root "$root/apps/$family/$app")
 done
 
 verify_packaged_list() {
@@ -16,6 +18,13 @@ verify_packaged_list() {
     printf '%s\n' "$listed"
     expected=$(printf '%s\n' "$@")
     test "$(printf '%s\n' "$listed" | awk '{print $1}')" = "$expected"
+}
+
+verify_dic_workflow() {
+    local fixtures=$1
+    shift
+    "$@" -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' \
+        "$coverage/verify_dic_bundle.py" "$fixtures"
 }
 
 verify_packaged_workflows() {
@@ -37,4 +46,7 @@ verify_packaged_workflows() {
         "$@" -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' \
             "$coverage/$script" "$fixture" "$reference"
     done
+    if [ "$suite" = all ]; then
+        verify_dic_workflow "$reference/dic" "$@"
+    fi
 }

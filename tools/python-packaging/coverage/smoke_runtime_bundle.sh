@@ -23,7 +23,7 @@ elif [ -d "$stage/extracted/LabKit Python DIC-POSTPROCESS" ]; then
     suite=dic
     expected_apps=(dic_postprocess)
     extracted="$stage/extracted/LabKit Python DIC-POSTPROCESS"
-    fixtures=$(cd "${2:?Supply the DIC workflow reference directory}" && pwd)
+    fixtures=$(cd "${2:-$coverage/references/dic}" && pwd)
 fi
 bundle="$stage/moved/Relocated LabKit"
 mv "$extracted" "$bundle"
@@ -45,9 +45,7 @@ clean=(env -i PATH=/usr/bin:/bin HOME="$stage/empty home" QT_QPA_PLATFORM=offscr
 (
     cd "$bundle"
     if [ "$suite" = dic ]; then
-        "${clean[@]}" ./runtime/bin/python3.14 -E -s -B \
-            -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' \
-            "$coverage/verify_dic_bundle.py" "$fixtures"
+        verify_dic_workflow "$fixtures" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
     else
         verify_packaged_workflows "$suite" "$stage" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
     fi

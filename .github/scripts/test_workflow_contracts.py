@@ -80,7 +80,7 @@ class WorkflowContracts(unittest.TestCase):
             output = Path(folder) / "artifacts/python-release"
             output.mkdir(parents=True)
 
-            apps = dict.fromkeys(("chrono_overlay", "cic", "csc", "vt_resistance"), {})
+            apps = dict.fromkeys(("chrono_overlay", "cic", "csc", "dic_postprocess", "vt_resistance"), {})
 
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
@@ -136,6 +136,8 @@ class WorkflowContracts(unittest.TestCase):
             ("apps/electrochem/csc/+csc/definition.m", True),
             ("apps/electrochem/cic/+cic/definition.m", True),
             ("apps/electrochem/vt_resistance/+vt_resistance/definition.m", True),
+            ("apps/dic/dic_postprocess/+dic_postprocess/definition.m", True),
+            ("apps/dic/dic_preprocess/+dic_preprocess/definition.m", False),
             ("apps/electrochem/eis/+eis/definition.m", False),
             ("tools/python-packaging/declaration_plan.py", True),
             ("+labkit/+app/Definition.m", True),

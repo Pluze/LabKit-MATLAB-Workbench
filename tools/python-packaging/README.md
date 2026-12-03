@@ -101,12 +101,13 @@ from the public synthetic pulse fixture and the native
 `testfixtures.dta.file("cv_cyclic_voltammetry_4cycle.DTA")` fixture copied as
 `cvct normal.DTA` by `cvctLoadReference`. The source App sections below describe
 the native reference procedures. Chrono Overlay checks import and both plot
-axes. The optional release build uses the same four-App checks for both
-the source-only archive and the relocated macOS ARM64 archive with its embedded runtime.
+axes. DIC Postprocess checks source selection, overlays and exports. The optional
+release build runs the five-App checks on the source-only archive and on
+relocated macOS ARM64 and Linux ARM64 embedded archives.
 
 The CI job runs this check on macOS ARM64 and Ubuntu 24.04 ARM64 for main
 pushes, for PRs that touch any
-of the four covered Apps or their tests, and when full validation is
+of the five covered Apps or their tests, and when full validation is
 required. When scheduled, the existing CI Gate requires it to pass.
 
 The four-App source package also passed a cold build and first launch on
@@ -478,9 +479,9 @@ error. `coverage/verify_nearest_fill.py` compares the original fill and
 complete overlay calculation with native synthetic references. The macOS source-only ZIP also passed hidden Qt import, generation, a
 brightness edit, invalid-range clearing and PNG/CSV export.
 
-To repeat the DIC package workflow, place the following synthetic native
-reference files in a scratch directory `out` with DIC Postprocess on the
-MATLAB R2025a path.
+The shared smoke tests use the synthetic DIC files in
+`coverage/references/dic`. To regenerate them, create a scratch directory
+`out` and put DIC Postprocess on the MATLAB R2025a path.
 
 ```matlab
 exx = reshape(linspace(-.12, .12, 25), 5, 5);
@@ -509,6 +510,7 @@ for i = 1:2
 end
 ```
 
+The tracked copy uses a generic MAT header and removes PNG time chunks.
 Build and extract the DIC source ZIP. From the extracted bundle, run the
 verifier with the absolute script and fixture directory paths.
 

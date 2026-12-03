@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       include_python:
-        description: Include verified Python assets for the four supported Apps in the draft.
+        description: Include verified Python assets for the five verified Apps in the draft.
         required: true
         default: false
         type: boolean
@@ -170,7 +170,7 @@ jobs:
                   for entry, digest in payload.items():
                       if sha256(archive.read(prefix + entry)).hexdigest() != digest:
                           raise SystemExit(f'Invalid payload fingerprint in {path.name}: {entry}')
-              if manifest['sourceCommit'] != sha or set(manifest['apps']) != {'chrono_overlay', 'cic', 'csc', 'vt_resistance'}:
+              if manifest['sourceCommit'] != sha or set(manifest['apps']) != {'chrono_overlay', 'cic', 'csc', 'dic_postprocess', 'vt_resistance'}:
                   raise SystemExit(f'Invalid release provenance in {path.name}')
               target = manifest.get('embeddedRuntime', {}).get('target')
               if target != expected_target:

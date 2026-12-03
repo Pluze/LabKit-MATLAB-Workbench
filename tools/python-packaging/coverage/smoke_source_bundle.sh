@@ -7,7 +7,7 @@ trap 'rm -rf "$stage"' EXIT
 
 unset PYTHONPATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT
 if [ "$#" -eq 0 ]; then
-    echo "Building Chrono Overlay, CIC, CSC and VT Resistance from source"
+    echo "Building five verified Apps from source"
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
         "${workflow_roots[@]}" --output-dir "$stage/build"
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$coverage/verify_app_selection.py"
@@ -30,4 +30,8 @@ else
 fi
 cd "$bundle"
 export QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1
-verify_packaged_workflows "$suite" "$stage" uv run --locked python
+if [ "$suite" = all ]; then
+    verify_packaged_workflows "$suite" "$stage" uv run --locked --group mat python
+else
+    verify_packaged_workflows "$suite" "$stage" uv run --locked python
+fi
