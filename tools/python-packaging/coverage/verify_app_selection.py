@@ -114,7 +114,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     with ZipFile(signal_zip) as bundle:
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
         assert prefix + "biosignal_link.py" in bundle.namelist()
-        assert "scipy" not in json.loads(bundle.read(prefix + "manifest.json"))["dependencies"]
+        assert json.loads(bundle.read(prefix + "manifest.json"))["dependencies"]["scipy"] == "1.17.1"
     shutil.copytree(public, independent / "apps" / "duplicate")
     error = build("--app", "labkit_ChronoOverlay_app", output=first, env=env, valid=False)
     assert "Multiple App entry points" in error.stderr

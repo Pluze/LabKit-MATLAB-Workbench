@@ -14,13 +14,13 @@ if [ "$#" -eq 0 ]; then
         QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
             uv run --project "$tool" --locked python "$coverage/verify_$check.py"
     done
-    echo "Verifying EMG numeric CSV and synthetic ACQ workflows"
+    echo "Verifying EMG numeric CSV, MAT and synthetic ACQ workflows"
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
         --app-root "$root/apps/wearable/emg_review" --output-dir "$stage/build"
     python3 -m zipfile -e "$stage/build/LabKit-Python-EMG-REVIEW-experiment.zip" "$stage"
     emg="$stage/LabKit Python EMG-REVIEW"
     verify_packaged_list "$(cd "$stage" && sh "$emg/launch.sh" --list)" emg_review
-    (cd "$emg" && QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 uv run --locked python \
+    (cd "$emg" && QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 uv run --locked --group mat python \
         -c 'import os,runpy,sys; sys.path.append(os.path.dirname(sys.argv[1])); runpy.run_path(sys.argv[1], run_name="__main__")' "$coverage/verify_emg_bundle.py")
     archive="$stage/build/LabKit-Python-$workflow_slug-experiment.zip"
 else

@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from PySide6 import QtWidgets as W
+from scipy.io import savemat
 
 from acq_fixture import write_acq
 from compiled_emg_review import ENTRIES
@@ -100,6 +101,23 @@ with TemporaryDirectory() as folder:
         click("autoMark")
         assert notices and "No unused sustained activity" in notices[-1][1]
         np.testing.assert_allclose(window.state["session"]["pairs"], [[0, 1], [2, 3], [0, 0]], rtol=0, atol=1e-12)
+        notices.clear()
+        source = Path(folder) / "synthetic bursts.mat"
+        savemat(source, {"data": (.25 - .125 * bursts)[:, None], "isi": .5, "isi_units": "ms",
+                         "labels": np.array(["MAT Wave"], dtype=object), "units": "mV"})
+        click("recording_ChooseLabel")
+        session = window.state["session"]
+        assert session["sourceStatus"] == "Format biopac_mat", session["sourceStatus"]
+        np.testing.assert_allclose(session["signal"]["fs"], fs, rtol=64 * np.finfo(float).eps, atol=0)
+        click("autoMark")
+        click("analyze")
+        np.testing.assert_allclose(window.state["session"]["result"]["metrics"]["SNR_dB"],
+                                   [10 * np.log10(15)], rtol=0, atol=1e-12)
+        click("exportMetrics")
+        with output.open(newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        assert len(rows) == 1 and rows[0]["Channel"] == "MAT Wave" and rows[0]["Unit"] == "mV"
+        assert not notices
     finally:
         window.close()
-print("PASS packaged EMG CSV export and ACQ automatic pair selection")
+print("PASS packaged EMG CSV, ACQ and BIOPAC MAT workflows")

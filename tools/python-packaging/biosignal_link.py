@@ -1,4 +1,4 @@
-"""Target implementation of the biosignal recording contract for numeric text and ACQ."""
+"""Target implementation of the biosignal recording contract for numeric text, ACQ and supported MAT data."""
 from collections import Counter
 import csv
 from decimal import Decimal, InvalidOperation
@@ -77,18 +77,22 @@ def read_recording(filepath, options=None):
         if extension == ".acq":
             info["detectedFormat"] = status["format"] = Text("biopac_acq")
             signals, metadata = read_acq(path, info["bytes"], options)
+        elif extension == ".mat":
+            signals, metadata = read_mat_recording(path, options, info)
+            status["format"] = metadata["sourceKind"]
         elif extension in {".csv", ".tsv", ".txt"}:
             info["detectedFormat"] = status["format"] = Text("delimited_text")
             signals, metadata = read_numeric_text(path, options)
         else:
             raise ValueError(f"The Python biosignal reader does not support {extension or 'extensionless'} files.")
     except (OSError, ValueError, csv.Error, InvalidOperation) as error:
+        status["format"] = info["detectedFormat"]
         status["message"] = Text(str(error))
         if status["format"] != "unknown":
             status["attempts"].append(dict(format=status["format"], ok=False, message=status["message"]))
         return recording, status
     info["resolvedFormat"] = status["format"]
-    status.update(ok=True, kind=Text("acq" if extension == ".acq" else "table"))
+    status.update(ok=True, kind=Text(extension[1:] if extension in {".acq", ".mat"} else "table"))
     status["attempts"].append(dict(format=status["format"], ok=True, message=Text("")))
     metadata.update(detectedFormat=status["format"], importFallbackUsed=False,
                     importAttempts=status["attempts"], fileInfo=info)
@@ -192,6 +196,112 @@ def read_acq(path, file_bytes, options):
                             unit=unit, metadata=fields))
     return signals, dict(sourceKind=Text("biopac_acq"), revision=revision,
                          samplingNormalization=recording_sampling(timing, channel_count, True))
+
+
+def read_mat_recording(path, options, info):
+    from scipy.io import loadmat, whosmat
+    from scipy.io.matlab import MatReadError
+    from zlib import error as CompressionError
+
+    numeric_types = {"double", "single", "logical", "int8", "uint8", "int16", "uint16",
+                     "int32", "uint32", "int64", "uint64"}
+    required = {"data", "isi", "isi_units", "labels", "units"}
+    info["detectedFormat"] = Text("unknown_mat")
+    try:
+        with path.open("rb") as stream:
+            try:
+                entries = whosmat(stream)
+            except TypeError as error:
+                raise ValueError("Unable to inspect MAT variables. MATLAB objects need an object-capable reader.") from error
+            names = {name for name, _, _ in entries}
+            if any(kind in {"opaque", "object", "unknown"} for _, _, kind in entries):
+                raise ValueError("MAT recordings containing MATLAB objects need an object-capable reader.")
+            candidates = [name for name, shape, kind in entries
+                          if kind in numeric_types and len(shape) == 2 and np.prod(shape) > 1]
+            biopac = required <= names
+            if biopac:
+                info["detectedFormat"] = Text("biopac_mat")
+                selected = required | ({"start_sample"} & names)
+            elif len(candidates) == 1:
+                selected = candidates
+            else:
+                raise ValueError("Numeric MAT fallback requires exactly one nonscalar numeric array.")
+            stream.seek(0)
+            contents = loadmat(stream, variable_names=tuple(selected), chars_as_strings=False)
+            if not set(selected) <= contents.keys():
+                raise ValueError("MAT recording is missing a selected variable.")
+    except NotImplementedError as error:
+        raise ValueError("MAT v7.3 (HDF5) requires a separate reader.") from error
+    except (MatReadError, CompressionError) as error:
+        raise ValueError("Unable to read the selected biosignal MAT file.") from error
+
+    variable = Text("data" if biopac else candidates[0])
+    values = contents[variable]
+    if values.ndim != 2 or not values.size or values.dtype.kind not in "biuf":
+        raise ValueError("MAT waveform data must be a nonempty real numeric matrix.")
+    if not biopac and 1 in values.shape:
+        values = values.reshape(-1, 1, order="F")
+    count = values.shape[1]
+    kind = Text("biopac_mat" if biopac else "numeric_mat")
+    common = dict(sourceKind=kind, sourceVariable=variable)
+    if biopac:
+        labels, units = mat_text_rows(contents["labels"]), mat_text_rows(contents["units"])
+        if len(labels) != count or len(units) != count:
+            raise ValueError("BIOPAC labels and units must contain one row per data channel.")
+        isi = contents["isi"]
+        if isi.size != 1 or isi.dtype.kind not in "iuf" or not np.isfinite(isi.item()) or isi.item() <= 0:
+            raise ValueError("BIOPAC isi must be a finite positive scalar.")
+        unit = mat_text_rows(contents["isi_units"])
+        if len(unit) != 1:
+            raise ValueError("BIOPAC isi_units must contain one time unit.")
+        token = re.sub("[^a-z]", "", unit[0].lower())
+        scales = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1}
+        for full, short, alternative, singular, factor in UNITS:
+            scales.update(dict.fromkeys((full, short, alternative, alternative + "s", singular), factor))
+        if token not in scales:
+            raise ValueError(f"Unsupported BIOPAC sample-interval unit: {unit[0]}.")
+        interval = float(isi.item()) * scales[token]
+        if interval <= 0 or not np.isfinite((len(values) - 1) * interval):
+            raise ValueError("BIOPAC sample interval cannot produce a finite recording clock.")
+        start = contents.get("start_sample", np.array(0))
+        common.update(sampleIntervalSeconds=interval, startSample=start.item() if start.size == 1
+                      and start.dtype.kind in "iuf" and np.isfinite(start.item()) else 0)
+        labels = [label or f"Channel {index}" for index, label in enumerate(labels, 1)]
+        source = Text("")
+    else:
+        rate = options.get("fallbackFs")
+        interval = 1 / rate if isinstance(rate, Real) and np.isfinite(rate) and rate > 0 else 1
+        common["timeSource"] = Text("synthetic_sample_index")
+        labels = [variable] if count == 1 else [f"Column {index}" for index in range(1, count + 1)]
+        units = [""] * count
+        source = variable if count > 1 else Text("")
+
+    raw_clock = np.arange(len(values), dtype=float) * interval
+    data = np.column_stack([fill_samples(values[:, index].astype(float)) for index in range(count)])
+    time, data, fs, timing = normalize_samples(raw_clock, data, options)
+    repeated = Counter(labels)
+    signals = StructVector()
+    for index, (name, unit) in enumerate(zip(labels, units, strict=True)):
+        base = f"{source} / {name}" if source else name
+        display = f"{base} #{index + 1}" if repeated[name] > 1 else base
+        signals.append(dict(type=Text("biosignalSignal"), name=Text(name), displayName=Text(display),
+                            sourceName=source, unit=Text(unit), time=time[:, None].copy(),
+                            values=data[:, index:index + 1].copy(), fs=fs,
+                            metadata={**common, "sourceColumn": index + 1, "samplingNormalization": timing.copy()}))
+    return signals, dict(sourceKind=kind, samplingNormalization=recording_sampling(timing, count, is_uniform(np.diff(time))))
+
+
+def mat_text_rows(data):
+    if data.dtype.kind == "U" and data.ndim == 2:
+        return [strip_text("".join(row)) for row in data]
+    if data.dtype.kind == "O":
+        labels = []
+        for item in data.ravel(order="F"):
+            if not isinstance(item, np.ndarray) or item.dtype.kind != "U" or item.ndim != 2 or item.shape[0] > 1:
+                raise ValueError("BIOPAC labels and units must be text rows.")
+            labels.append(strip_text("".join(item.flat)))
+        return labels
+    raise ValueError("BIOPAC labels and units must be text rows.")
 
 
 def read_numeric_text(path, options):

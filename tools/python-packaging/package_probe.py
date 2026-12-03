@@ -147,7 +147,7 @@ for declaration_path, source_root in [*args.declared, *((None, folder) for folde
     if facade_sources:
         manifest["apps"][app]["sdkSourceSha256"] = facade_sources
     needs_scipy |= any(call in code for call in ("_m_runtime.load_mat(", "_m_runtime.save_mat(",
-                                                "_m_runtime.scattered_nearest("))
+                                                "_m_runtime.scattered_nearest(", "_m_sdk.read_biosignal_recording("))
     compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
     compiled_entries[f"{module}.py"] = code.encode()
 dta_calls = (b"_m_sdk.load_dta_file(", b"_m_sdk.get_dta_column(",

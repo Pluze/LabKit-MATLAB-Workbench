@@ -4,6 +4,7 @@ import struct
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from scipy.io import savemat
 
 from acq_fixture import write_acq
 from link_matlab import link
@@ -85,4 +86,27 @@ end
     _, status, _, _ = read(str(acq), {})
     assert not status["ok"] and "waveform is truncated" in status["message"]
 
-print("PASS compiled numeric text and mixed-type ACQ import, channel selection, time repair, resampling and failure status")
+    numeric = root / "numeric.mat"
+    savemat(numeric, {"waveform": [[1, 4], [2, np.nan], [3, 6]], "irrelevant": 5}, do_compression=True)
+    recorded, status, names, signal = read(str(numeric), {"fallbackFs": 250})
+    assert status["ok"] and status["kind"] == "mat" and status["format"] == "numeric_mat"
+    assert names == ["waveform / Column 1", "waveform / Column 2"]
+    assert signal["fs"] == 250 and signal["metadata"]["sourceVariable"] == "waveform"
+    np.testing.assert_array_equal(recorded["signals"][1]["values"].ravel(), [4, 5, 6])
+
+    biopac = root / "biopac.mat"
+    payload = {"data": [[1, 4], [2, 5], [3, 6]], "isi": 2, "isi_units": "msec",
+               "labels": np.array(["Surface", "Surface"], dtype=object), "units": ["mV", "V "],
+               "start_sample": 13}
+    savemat(biopac, payload)
+    recorded, status, names, signal = read(str(biopac), {"fallbackFs": 250})
+    assert status["ok"] and status["format"] == "biopac_mat" and names == ["Surface #1", "Surface #2"]
+    assert signal["fs"] == 500 and signal["metadata"]["startSample"] == 13
+    assert [item["unit"] for item in recorded["signals"]] == ["mV", "V"]
+    np.testing.assert_array_equal(signal["time"].ravel(), [0, .002, .004])
+    savemat(biopac, {**payload, "isi": -2})
+    _, status, names, _ = read(str(biopac), {})
+    assert not status["ok"] and not names and status["format"] == "biopac_mat"
+    assert not status["fallbackUsed"] and "finite positive scalar" in status["message"]
+
+print("PASS compiled numeric text and mixed-type ACQ and supported MAT import, channel selection, time repair, resampling and failure status")
