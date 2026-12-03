@@ -104,6 +104,7 @@ BUILTINS = {
     "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
     "Inf": "_m_runtime.inf_array", "inf": "_m_runtime.inf_array",
     "NaN": "_m_runtime.nan_array", "nan": "_m_runtime.nan_array",
+    "readcell": "_m_runtime.read_cells",
     "readtable": "_m_runtime.read_csv_table",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
@@ -916,6 +917,8 @@ class Emitter:
             return f"_m_runtime.array_fun({', '.join(args)})"
         if target == "_m_runtime.fill_missing" and len(node.l_args) != 4:
             fail(node, "semantic", "fillmissing links linear vector interpolation with nearest endpoints")
+        if target == "_m_runtime.read_cells" and not node.l_args:
+            fail(node, "semantic", "readcell requires a file path")
         if target == "_m_runtime.read_csv_table":
             args = node.l_args
             allowed = {"TextType", "VariableNamingRule", "FileType", "CommentStyle"}
@@ -1001,7 +1004,8 @@ class Emitter:
             elif isinstance(arg, a.Name_Value_Pair):
                 if (str(arg.n_name) not in self.named_targets.get(target, ()) and name not in
                         ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun",
-                         "table", "labkit.image.resizeToFit")):
+                         "table", "labkit.image.resizeToFit") and not (target == "_m_runtime.read_cells"
+                                     and str(arg.n_name) in ("FileType", "Delimiter", "Sheet"))):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")

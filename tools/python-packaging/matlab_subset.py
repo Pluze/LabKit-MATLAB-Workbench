@@ -1920,7 +1920,7 @@ def argument(value):
         if not real_tensor and (array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text)):
             raise Unsupported("Expected a real array or a text vector or matrix")
         return array.copy()
-    if value is MISSING or isinstance(value, (Real, str, np.bool_)):
+    if value is None or value is MISSING or isinstance(value, (Real, str, np.bool_)):
         return value
     raise Unsupported(f"Unsupported MATLAB argument {type(value).__name__}")
 
@@ -5228,18 +5228,50 @@ _CSV_REAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|"
                        r"\.[0-9]+(?:[eE][+-]?[0-9]+)?|Inf|NaN)", re.IGNORECASE)
 
 
+def read_delimited_rows(path, delimiter, comment_style=None):
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as stream:
+            lines = stream if comment_style is None else dropwhile(
+                lambda line: not line.strip() or line.lstrip().startswith(comment_style), stream)
+            return [row for row in csv.reader(lines, delimiter=delimiter, strict=True) if row]
+    except (OSError, UnicodeError, csv.Error) as error:
+        raise NumericalError(str(error)) from error
+
+
+def read_cells(path, *pairs, **options):
+    settings = named_arguments(pairs, options, ("FileType", "Delimiter", "Sheet"))
+    if not isinstance(path, str):
+        raise Unsupported("readcell requires a scalar file path")
+    extension = Path(path).suffix.lower()
+    if (extension not in (".csv", ".tsv") or settings["Sheet"] is not MISSING
+            or settings["FileType"] not in (MISSING, "text")):
+        raise Unsupported("readcell currently links CSV and TSV text cells")
+    delimiter = settings["Delimiter"]
+    if delimiter is MISSING:
+        delimiter = "," if extension == ".csv" else "\t"
+    if not isinstance(delimiter, str) or delimiter not in (",", "\t"):
+        raise Unsupported("readcell links literal comma and tab delimiters")
+    rows = read_delimited_rows(path, delimiter)
+    if not rows:
+        return Cell()
+    width = max(map(len, rows))
+
+    def convert(field):
+        value = field.strip(TRIM_WHITESPACE)
+        if not value:
+            return None
+        return float(value) if _CSV_REAL.fullmatch(value) else value
+
+    return cell_literal_rows([[convert(field) for field in row + [""] * (width - len(row))]
+                              for row in rows])
+
+
 def read_csv_table(path, *, TextType="char", VariableNamingRule="modify", FileType="text", CommentStyle=None):
     if (not isinstance(path, str) or Path(path).suffix.lower() != ".csv"
             or TextType not in ("char", "string") or VariableNamingRule not in ("modify", "preserve")
             or FileType != "text" or CommentStyle not in (None, "#")):
         raise Unsupported("Unsupported CSV readtable path or options")
-    try:
-        with open(path, encoding="utf-8-sig", newline="") as stream:
-            lines = stream if CommentStyle is None else dropwhile(
-                lambda line: not line.strip() or line.lstrip().startswith(CommentStyle), stream)
-            rows = [row for row in csv.reader(lines, strict=True) if row]
-    except (OSError, UnicodeError, csv.Error) as error:
-        raise NumericalError(str(error)) from error
+    rows = read_delimited_rows(path, ",", CommentStyle)
     if not rows:
         return Table()
     names, *data = rows
