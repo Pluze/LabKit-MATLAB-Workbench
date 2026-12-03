@@ -25,8 +25,21 @@ with TemporaryDirectory(prefix="LabKit declaration rows ") as folder:
         "function out = cellProbe()\na = {'first','second'};\nout = [a(2),{'extra'}];\nend\n",
         encoding="utf-8",
     )
+    arrays = root / "arrayProbe.m"
+    arrays.write_text("""function value = arrayProbe()
+labels = string(2 .^ (3:-1:1));
+before = labels;
+labels(1) = "changed";
+value = struct("row",reshape(labels,1,[]),"original",before, ...
+    "flattened",reshape([1 2;3 4],1,[]),"flags",true(1,3));
+end
+""")
     evaluator = DeclarationEvaluator(root)
     result = evaluator.function(source, "rowProbe")
     result["indexed"] = evaluator.function(cell_source, "cellProbe")
+    assert evaluator.function(arrays, "arrayProbe") == {
+        "row": ["changed", "4", "2"], "original": ["8", "4", "2"],
+        "flattened": [1, 3, 2, 4], "flags": [True, True, True],
+    }
 assert result == json.loads(reference.read_text(encoding="utf-8")), result
 print("PASS MATLAB scalar field selection, cell indexing and concatenation, string rows and numeric constants")

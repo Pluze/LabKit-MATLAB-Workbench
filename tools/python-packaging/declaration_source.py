@@ -2,15 +2,18 @@
 import argparse
 from dataclasses import dataclass
 import json
+from math import isfinite
 from pathlib import Path
 import re
 from sys import float_info
+
+import numpy as np
 
 from miss_hit_core import m_ast as a
 
 from ast_probe import parse_functions
 from link_matlab import resolve_source
-from matlab_subset import Unsupported, char, hex2dec, string_array
+from matlab_subset import Unsupported, char, colon, hex2dec, reshape, string_array
 from translate_ast import TranslationError, fail
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
@@ -142,6 +145,17 @@ class DeclarationEvaluator:
                 if isinstance(target, a.Identifier):
                     scope[str(target)] = value
                     continue
+                if (isinstance(target, a.Reference) and isinstance(target.n_ident, a.Identifier)
+                        and len(target.l_args) == 1):
+                    name = str(target.n_ident)
+                    row = scope.get(name)
+                    if isinstance(row, DeclarationStringRow) and isinstance(value, str):
+                        key = self.expression(source, scope, target.l_args[0])
+                        index = self.row_index(target, key, row, name)
+                        updated = DeclarationStringRow(row)
+                        updated[index] = DeclarationString(value)
+                        scope[name] = updated
+                        continue
                 if isinstance(target, a.Selection):
                     receiver = self.expression(source, scope, target.n_prefix)
                     name = str(target.n_field)
@@ -164,6 +178,12 @@ class DeclarationEvaluator:
                         self.parse_option_call(source, scope, call, receiver)
                         continue
             fail(node, "declaration", "expected a supported declaration statement")
+
+    @staticmethod
+    def row_index(node, key, row, symbol):
+        if type(key) not in (int, float) or not 1 <= key <= len(row) or int(key) != key:
+            fail(node, "declaration", f"invalid scalar index for {symbol}")
+        return int(key) - 1
 
     def condition(self, source, scope, expression):
         value = self.expression(source, scope, expression)
@@ -296,6 +316,14 @@ class DeclarationEvaluator:
             if name in ("eps", "realmax"):
                 return float_info.epsilon if name == "eps" else float_info.max
             fail(node, "declaration", f"unresolved name {name}")
+        if isinstance(node, a.Range_Expression):
+            first = self.expression(source, scope, node.n_first)
+            last = self.expression(source, scope, node.n_last)
+            stride = self.expression(source, scope, node.n_stride) if node.n_stride else 1
+            try:
+                return colon(first, last, stride).tolist()
+            except (ValueError, Unsupported) as error:
+                fail(node, "declaration", str(error))
         if isinstance(node, a.Unary_Operation) and node.t_op.value in ("+", "-"):
             value = self.expression(source, scope, node.n_expr)
             if type(value) not in (int, float):
@@ -310,6 +338,18 @@ class DeclarationEvaluator:
             if not isinstance(record, dict) or not isinstance(key, str) or key not in record:
                 fail(node, "declaration", f"unresolved field {key}")
             return record[key]
+        if isinstance(node, a.Binary_Operation) and node.t_op.value == ".^":
+            left = self.expression(source, scope, node.n_lhs)
+            right = self.expression(source, scope, node.n_rhs)
+            for value in (left, right):
+                if not (type(value) in (int, float) or type(value) is list
+                        and all(type(item) in (int, float) for item in value)):
+                    fail(node, "declaration", "elementwise power requires real scalars or rows")
+            try:
+                with np.errstate(invalid="raise", over="raise", divide="raise"):
+                    return np.float_power(left, right).tolist()
+            except (ValueError, FloatingPointError) as error:
+                fail(node, "declaration", str(error))
         if isinstance(node, a.Binary_Operation) and node.t_op.value in ("&&", "||"):
             left = self.condition(source, scope, node.n_lhs)
             if node.t_op.value == "&&":
@@ -416,10 +456,7 @@ class DeclarationEvaluator:
                             or not isinstance(helper, DeclarationCell) and any(
                                 isinstance(item, list) for item in helper)):
                         fail(node, "declaration", f"only scalar indexing of declaration rows is supported: {symbol}")
-                    key = args[0]
-                    if type(key) not in (int, float) or not 1 <= key <= len(helper) or int(key) != key:
-                        fail(node, "declaration", f"invalid scalar index for {symbol}")
-                    item = helper[int(key) - 1]
+                    item = helper[self.row_index(node, args[0], helper, symbol)]
                     return DeclarationCell([item]) if isinstance(helper, DeclarationCell) else item
                 fail(node, "declaration", f"unsupported local call {symbol}")
             if symbol in DECLARATION_FACADES:
@@ -461,6 +498,29 @@ class DeclarationEvaluator:
                 if factory is not None:
                     return factory
                 return self.function(target, symbol.rsplit(".", 1)[-1], args)
+            if symbol in ("true", "false") and not options:
+                if not args:
+                    return symbol == "true"
+                if (len(args) == 2 and type(args[0]) in (int, float) and args[0] == 1
+                        and type(args[1]) in (int, float) and isfinite(args[1]) and 0 <= args[1] == int(args[1])):
+                    return [symbol == "true"] * int(args[1])
+                fail(node, "declaration", f"{symbol} requires scalar or row dimensions")
+            if symbol == "reshape" and not options and len(args) == 3 and args[1] == 1:
+                value, _, columns = args
+                if isinstance(value, DeclarationString):
+                    value = DeclarationStringRow([value])
+                if not isinstance(value, DeclarationCell) and isinstance(value, list):
+                    is_string = isinstance(value, DeclarationStringRow)
+                    try:
+                        data = np.asarray(value, dtype=str if is_string else None)
+                        if data.dtype.kind not in ("U" if is_string else "biuf"):
+                            raise Unsupported("reshape requires a real, logical or string array")
+                        result = reshape(data, 1, np.array([]) if columns == [] else columns)
+                    except (ValueError, Unsupported) as error:
+                        fail(node, "declaration", str(error))
+                    row = result[0].tolist()
+                    return DeclarationStringRow(map(DeclarationString, row)) if is_string else row
+                fail(node, "declaration", "reshape requires a real, logical or string array")
             if symbol == "struct" and not options and len(args) % 2 == 0:
                 fields, values = args[::2], args[1::2]
                 if not all(isinstance(key, str) for key in fields):
@@ -479,6 +539,8 @@ class DeclarationEvaluator:
                     if not value.is_row or not all(isinstance(item, str) for item in value):
                         fail(node, "declaration", "string requires a cell row of scalar text")
                     return DeclarationStringRow(DeclarationString(item) for item in value)
+                if symbol == "string" and isinstance(value, list) and all(type(item) in (int, float, bool) for item in value):
+                    return DeclarationStringRow(DeclarationString(string_array(item)) for item in value)
                 operation = {"hex2dec": hex2dec, "char": char, "string": string_array}[symbol]
                 try:
                     converted = operation(value)
