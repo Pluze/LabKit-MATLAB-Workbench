@@ -2319,6 +2319,8 @@ def ones(*dimensions):
     if len(dimensions) not in (2, 3) or any(
             not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0 for n in dimensions):
         raise Unsupported("ones requires two or three nonnegative integer dimensions")
+    if len(dimensions) == 3 and dimensions[-1] == 1:
+        dimensions = dimensions[:2]
     return np.ones(tuple(map(int, dimensions)))
 
 

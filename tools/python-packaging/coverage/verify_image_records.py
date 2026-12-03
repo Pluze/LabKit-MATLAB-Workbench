@@ -31,7 +31,14 @@ records = labkit.image.readFiles(paths,struct("Normalize",normalize,"AllowEmpty"
 end
 """, encoding="utf-8")
     (folder / "writeProbe.m").write_text(
-        "function writeProbe(image,path)\nlabkit.image.writeFile(image,path);\nend\n", encoding="utf-8"
+        """function writeProbe(image,path)
+buffer = zeros([size(image,1),size(image,2),size(image,3)], 'like', image);
+for channel = 1:size(image,3)
+    buffer(:,:,channel) = image(:,:,channel);
+end
+labkit.image.writeFile(buffer,path);
+end
+""", encoding="utf-8"
     )
     preview = "image_match.imagePreview.presentationData.beforeAfterImage"
     manifest = "image_match.resultFiles.buildManifest"
