@@ -3,8 +3,7 @@
 This development checkpoint contains the declaration-driven MATLAB-to-Python
 compiler, shared Qt runtime, extraction and generic packaging CLI. Its scope
 is experimental. Chrono Overlay is the first public App to build and run
-through this pipeline. Current evidence covers hidden startup and a
-single-file import with two populated axes on macOS ARM64. A prior inventory
+through this pipeline. Current evidence covers the hidden macOS ARM64 workflow below. A prior inventory
 covered 25 public source roots, of which 16 extracted and one built. Other
 public App workflows and private App compatibility remain open.
 
@@ -34,9 +33,33 @@ Repeat `--declared` to select multiple App roots. Archives go to the ignored
 launcher and runtime use the target lock. Developer tooling and MATLAB
 source stay on the build machine.
 
-A passing link establishes a build result only. The hidden Qt import probe can be copied into an extracted Chrono Overlay
-bundle and run with `QT_QPA_PLATFORM=offscreen uv run --locked python
-probe_chrono_import.py /absolute/path/to/synthetic.DTA`.
+### Chrono Overlay standalone verification
+
+In MATLAB R2025a, add `tools/python-packaging/coverage` to the path and
+call `chronoOverlayReference(root, outputDirectory)` with an existing
+ignored output directory. The reference uses public test fixtures and
+the original App renderer and CSV writer. It generates three cases
+including a pair of traces on different aligned time grids.
+
+Build and extract the Chrono Overlay archive using the generic command
+above. Copy `coverage/verify_chrono_bundle.py` into the extracted bundle
+and, from there, run:
+
+```sh
+QT_QPA_PLATFORM=offscreen uv run --locked python verify_chrono_bundle.py REFERENCE_DIRECTORY
+```
+
+The comparison covers both axes, line colors and coordinates, legends,
+display settings, viewports, and numeric CSV values. The same probe
+checks selection, deduplication, removal, clearing, rejected inputs,
+canceled exports, export failure recovery, and close followed by a fresh
+window. Workflow evidence is scoped to the locked macOS ARM64 environment.
+Persistent-session reopen and native dialogs are outside this verification.
+Two builds from the same declaration and locked environment produced identical
+104,917-byte ZIPs. The two build commands took 0.27 s and 0.17 s with a
+prepared build environment. The first offline runtime installation used a
+populated uv cache and took 20.31 s. The subsequent validation command took
+2.80 s. These are observations from one machine and run.
 
 The previously measured hand-adapted App comparison paths remain separate
 from this compiler checkpoint.
