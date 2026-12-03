@@ -13,11 +13,12 @@ BUILTINS = {
     "allchild": "_m_runtime.graphics_children", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun",
     "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
+    "fileparts": "_m_runtime.file_parts",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_np.any", "all": "_m_np.all", "min": "_m_np.min", "max": "_m_np.max",
-    "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_np.unique",
+    "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "strings": "_m_runtime.strings",
     "string.empty": "_m_runtime.empty_strings",
     "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
@@ -268,6 +269,16 @@ class Emitter:
         self.features.add("CellSpread")
         return f"*_m_runtime.cell_spread({self.expression(node.n_ident)})"
 
+    def concatenation_item(self, item):
+        if isinstance(item, a.Selection):
+            return f"*_m_runtime.field_values({self.expression(item.n_prefix)}, {str(item.n_field)!r})"
+        if isinstance(item, a.Dynamic_Selection):
+            key = self.expression(item.n_field)
+            return f"*_m_runtime.field_values({self.expression(item.n_prefix)}, _m_runtime.field({key}))"
+        if self.is_cell_spread(item):
+            return self.spread(item)
+        return self.expression(item)
+
     def expression(self, node):
         self.features.add(type(node).__name__)
         if isinstance(node, a.Identifier):
@@ -328,23 +339,14 @@ class Emitter:
             rows = node.n_content.l_items
             if len(rows) > 1:
                 fail(node, "semantic", "only one-dimensional cell vectors are supported")
-            args = []
-            for item in rows[0].l_items if rows else ():
-                if isinstance(item, a.Selection):
-                    args.append(f"*_m_runtime.field_values({self.expression(item.n_prefix)}, {str(item.n_field)!r})")
-                elif isinstance(item, a.Dynamic_Selection):
-                    key = self.expression(item.n_field)
-                    args.append(f"*_m_runtime.field_values({self.expression(item.n_prefix)}, _m_runtime.field({key}))")
-                else:
-                    args.append(self.expression(item))
+            args = [self.concatenation_item(item) for item in rows[0].l_items] if rows else []
             return f"_m_runtime.Cell([{', '.join(args)}])"
         if isinstance(node, a.Matrix_Expression):
             rows = node.n_content.l_items
             if not rows:
                 return "_m_np.array([], dtype=float)"
             if len(rows) == 1:
-                values = ", ".join(self.spread(item) if self.is_cell_spread(item)
-                                   else self.expression(item) for item in rows[0].l_items)
+                values = ", ".join(self.concatenation_item(item) for item in rows[0].l_items)
                 return f"_m_runtime.row([{values}])"
             if all(len(row.l_items) == 1 for row in rows):
                 values = ", ".join(self.expression(row.l_items[0]) for row in rows)
@@ -555,7 +557,7 @@ class Emitter:
                 fail(node, "semantic", f"multiple CallbackContext arguments for {name}")
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot) if self.resolve else None
-            target, arity = resolved or (BUILTINS.get(name), 1)
+            target, arity = resolved or (BUILTINS.get(name), 3 if name == "fileparts" else 1)
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
         if name in ONE_INPUT and len(node.l_args) != 1:

@@ -87,3 +87,18 @@ With `coverage` on the MATLAB R2025a path, generate the reference using
 `PYTHONPATH=. uv run --locked python coverage/verify_remove_fields.py REFERENCE_JSON`.
 CSC's declaration build now reaches `fileparts` while linking the voltage
 and current CSV export. The complete CSC workflow still needs validation.
+
+## Path parts and record keys
+
+The shared compiler supports one, two or three `fileparts` outputs for
+scalar character and string paths, horizontal concatenation of structure
+field lists, and one-output `unique` for sorted or stable vectors. The
+macOS R2025a comparison covers ten path forms, repeated numeric record
+keys, distinct NaN entries, and column orientation. Windows drive and
+UNC behavior remain unverified.
+
+The reference is a JSON object with `paths` containing the output of
+`pathPartsProbe` for each input in `coverage/verify_path_parts.py`, and
+`unique` containing the output of `uniqueFieldsProbe()`.
+Run `PYTHONPATH=. uv run --locked python coverage/verify_path_parts.py REFERENCE_JSON`.
+CSC now reaches the unlinked `labkit.dta.getCurveXY` plotting call.

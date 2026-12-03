@@ -1064,6 +1064,23 @@ def sort_vector_with_indices(x, direction="ascend"):
     return values[indices], indices + 1
 
 
+def unique_values(value, order="sorted"):
+    if not isinstance(order, str) or order not in ("sorted", "stable"):
+        raise Unsupported("unique currently links sorted or stable vector results")
+    data = np.asarray(value)
+    if (data.ndim > 2 or (data.ndim == 2 and data.size and 1 not in data.shape)
+            or data.dtype.kind not in "bifuU"):
+        raise Unsupported("unique requires a numeric, logical, or string vector")
+    flat = data.ravel(order="F")
+    # MATLAB treats separate NaN entries as distinct missing values.
+    values, first = np.unique(flat, return_index=True, equal_nan=False)
+    if order == "stable":
+        values = flat[np.sort(first)]
+    if data.ndim == 2:
+        return values.reshape(-1, 1) if data.shape[1] == 1 else values.reshape(1, -1)
+    return values
+
+
 def sort_vector(x, direction="ascend"):
     return sort_vector_with_indices(x, direction)[0]
 
@@ -1739,6 +1756,22 @@ def table_height(value):
 
 def pwd():
     return str(Path.cwd())
+
+
+def file_parts(path):
+    if not isinstance(path, str):
+        raise Unsupported("fileparts requires a scalar text path")
+    drive, tail = os.path.splitdrive(path)
+    split = max(tail.rfind(separator) for separator in (os.sep, os.altsep) if separator)
+    if split < 0:
+        folder, leaf = drive, tail
+    else:
+        folder = drive + tail[:max(split, 1)]
+        leaf = tail[split + 1:]
+    dot = leaf.rfind(".")
+    stem, extension = (leaf[:dot], leaf[dot:]) if dot >= 0 else (leaf, "")
+    convert = Text if isinstance(path, Text) else str
+    return convert(folder), convert(stem), convert(extension)
 
 
 def fullfile(*parts):
