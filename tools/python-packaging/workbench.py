@@ -47,7 +47,7 @@ class Axis(W.QWidget):
     def wheelEvent(self, event):
         if self.plot_view is None:
             return super().wheelEvent(event)
-        area = self.plot_view.plot_area(self.rect())
+        area = self.plot_view.plot_area(self.rect(), self.fontMetrics())
         if area.contains(event.position()) and event.angleDelta().y():
             x = (event.position().x() - area.left()) / area.width()
             y = (area.bottom() - event.position().y()) / area.height()

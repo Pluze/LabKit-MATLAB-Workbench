@@ -9,7 +9,7 @@ import numpy as np
 from PySide6 import QtGui as G, QtWidgets as W
 
 from link_matlab import link
-from matlab_subset import GraphicsAxis, graphics_find
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, Text, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback
 from workbench import Axis
 
@@ -65,11 +65,31 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "end\n",
         encoding="utf-8",
     )
-    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe", "errorProbe"], [Path(folder)])
+    Path(folder, "legendProbe.m").write_text(
+        "function legendProbe(axes,~)\n"
+        "ax = axes.main; hold(ax,'on');\n"
+        "first = plot(ax,[0 1],[1 0],Color=[0 0 1]);\n"
+        "second = plot(ax,[0 1],[0 1],Color=[1 0 0]);\n"
+        "assertLabels = [\"Series\", \"Blue\"];\n"
+        "i = 0;\n"
+        "while i < numel(assertLabels)\n"
+        "    i = i + 1;\n"
+        "    if i == 2, continue; end\n"
+        "    assertLabels(i) = \"Red\" + newline + assertLabels(i);\n"
+        "end\n"
+        "legend(ax,[second first],assertLabels,Interpreter=\"none\",Location=\"eastoutside\",Box=\"off\");\n"
+        "if isempty(ax.Legend) || ~isequal(ax.Legend.String,assertLabels)\n"
+        "    error('probe:Legend','Legend labels not preserved');\n"
+        "end\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe", "errorProbe", "legendProbe"], [Path(folder)])
 scope = {}
 exec(code, scope)
 scale_probe = scope["ENTRIES"]["scaleProbe"]
 error_probe = scope["ENTRIES"]["errorProbe"]
+legend_probe = scope["ENTRIES"]["legendProbe"]
 axis = GraphicsAxis()
 found, combined = scope["ENTRIES"]["markerProbe"](axis)
 marker, dashed, black = axis.vectors
@@ -161,5 +181,34 @@ area = view.plot_area(image.rect())
 x = round(area.left() + area.width() / log10(20))
 y = round(area.bottom() - area.height() * 22 / 29)
 assert any(image.pixelColor(x + 2, row) == G.QColor("red") for row in range(y - 1, y + 2))
+prepare = renderer_for_callback(legend_probe, {"Configuration": {}, "AxisIds": ["main"]})
+prepare(wrapper, False, 5)()
+view = spectrum.plot_view
+assert view.spec.legend == ("Red\nSeries", "Blue") and view.spec.legend_order == (1, 0)
+assert view.spec.legend_location == "eastoutside" and not view.spec.legend_box
+image.fill(G.QColor("white"))
+painter = G.QPainter(image)
+try:
+    area = view.plot_area(image.rect(), painter.fontMetrics())
+    view.paint(painter, image.rect())
+finally:
+    painter.end()
+column = round(area.right() + 20)
+pixels = [image.pixelColor(column, row) for row in range(round(area.top()), round(area.bottom()))]
+assert G.QColor("red") in pixels and G.QColor("blue") in pixels
+assert pixels.index(G.QColor("red")) < pixels.index(G.QColor("blue"))
+entry = "eis.overlayPlot.plotOverlay"
+code, _ = link([entry], [repository / "apps/electrochem/eis"])
+exec(code, scope)
+axis = GraphicsAxis()
+item = dict(name=Text("Synthetic dual axis impedance trace"), freq_Hz=np.array([[10.], [100.]]),
+            Zreal_ohm=np.array([[1.], [10.]]), negZimag_ohm=np.array([[2.], [5.]]))
+token = GRAPHICS_PALETTE.set(np.array([[1., 0., 0.]]))
+try:
+    scope["ENTRIES"][entry](axis, item, dict(overviewTitle=Text("Nyquist")))
+finally:
+    GRAPHICS_PALETTE.reset(token)
+assert axis.legend == ("Synthetic dual axis \nimpedance trace",)
+assert axis.legend_handles == tuple(axis.vectors) and axis.legend_location == "eastoutside" and not axis.legend_box
 wrapper.close()
-print("PASS compiled plot styles, logarithmic limits, capped error bars, marker paint, EMG spectrum and EMG spectrogram")
+print("PASS compiled plot styles, logarithmic limits, capped error bars, outside legend, marker paint, EMG spectrum and EMG spectrogram")

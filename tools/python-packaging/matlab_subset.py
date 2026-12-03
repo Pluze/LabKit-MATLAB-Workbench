@@ -452,6 +452,8 @@ class GraphicsAxis(GraphicsHandle):
     y_bounds: tuple | None = None
     legend: tuple = ()
     legend_handles: tuple | None = None
+    legend_location: str = "best"
+    legend_box: bool = True
     annotations: list = field(default_factory=list)
     guides: list = field(default_factory=list)
     equal_data_units: bool = False
@@ -470,6 +472,11 @@ class GraphicsAxis(GraphicsHandle):
     def __getitem__(self, property_name):
         if property_name in ("XScale", "YScale"):
             return Text(self.x_scale if property_name == "XScale" else self.y_scale)
+        if property_name in ("XLabel", "YLabel", "Title"):
+            attribute = {"XLabel": self.x_label, "YLabel": self.y_label, "Title": self.title}
+            return {"String": Text(attribute[property_name])}
+        if property_name == "Legend":
+            return {"String": np.asarray(self.legend, dtype=str)[None, :]} if self.legend else np.array([])
         if property_name == "Children":
             return GraphicsHandles(item for item in reversed(self.paint_order) if item.handle_visible)
         raise Unsupported(f"Unlinked axes property: {property_name}")
@@ -1065,23 +1072,38 @@ def graphics_legend(axis, labels, *options):
         axis.legend = ()
         axis.legend_handles = None
         return
+    handles = None
     if isinstance(labels, GraphicsLine):
         labels = GraphicsHandles([labels])
     if isinstance(labels, GraphicsHandles):
-        if options not in (("Location", "best"), ("Interpreter", "none", "Location", "best")):
-            raise Unsupported("Only best placement is linked for a legend of handles")
-        if not all(isinstance(line, GraphicsLine) and line.owner is axis and is_graphics(line) for line in labels):
+        handles = tuple(labels)
+        if not handles or not all(isinstance(line, GraphicsLine) and line.owner is axis and is_graphics(line)
+                                  for line in handles):
             raise NumericalError("Expected live lines from the legend axes")
-        axis.legend = tuple(line.display_name or f"data{index}" for index, line in enumerate(labels, 1))
-        axis.legend_handles = tuple(labels)
-        return
-    if options != ("Interpreter", "none", "Location", "best") or not isinstance(labels, Cell):
-        raise Unsupported("Only plain labels and best placement are linked for legend")
-    labels = cell_spread(labels)
-    if len(labels) != len(axis.vectors) or not all(isinstance(label, str) for label in labels):
+        labels = tuple(line.display_name or f"data{index}" for index, line in enumerate(handles, 1))
+        if options and isinstance(options[0], (Cell, np.ndarray)):
+            labels, *options = options
+    if isinstance(labels, Cell):
+        labels = cell_spread(labels)
+    elif isinstance(labels, np.ndarray) and labels.dtype.kind == "U" and (labels.ndim == 1 or 1 in labels.shape):
+        labels = labels.ravel(order="F").tolist()
+    if not isinstance(labels, (tuple, list)) or not all(isinstance(label, str) for label in labels):
+        raise Unsupported("Legend labels must be a text vector")
+    if len(labels) != len(handles if handles is not None else axis.vectors):
         raise NumericalError("Expected one legend label per staged line")
+
+    settings = {"Interpreter": "none", "Location": "best", "Box": "on"}
+    names = options[::2]
+    if len(options) % 2 or any(not isinstance(name, str) or name not in settings for name in names) or len(set(names)) != len(names):
+        raise Unsupported("Unsupported or duplicate legend option")
+    settings.update(zip(names, options[1::2], strict=True))
+    if (settings["Interpreter"] != "none" or settings["Location"] not in ("best", "eastoutside")
+            or settings["Box"] not in ("on", "off")):
+        raise Unsupported("Legend requires plain text, best or eastoutside placement and Box on or off")
     axis.legend = tuple(labels)
-    axis.legend_handles = None
+    axis.legend_handles = handles
+    axis.legend_location = settings["Location"]
+    axis.legend_box = settings["Box"] == "on"
 
 
 def graphics_text(axis, name, text):
@@ -2475,6 +2497,8 @@ def assign_index2(value, row, column, replacement):
 
 
 def member_locations(query, reference):
+    if type(query) is str and type(reference) is str:
+        query, reference = char_units(query), char_units(reference)
     query, reference = np.asarray(query), np.asarray(reference)
     if query.ndim > 2 or reference.ndim > 2 or any(data.dtype.kind not in "biufcU" for data in (query, reference)):
         raise Unsupported("ismember currently requires numeric, logical or string arrays up to two dimensions")

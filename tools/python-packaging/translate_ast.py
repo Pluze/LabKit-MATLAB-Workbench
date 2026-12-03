@@ -317,6 +317,9 @@ class Emitter:
                 values = self.expression(node.n_expr)
                 lines.append(f"{pad}for {var} in _m_runtime.for_columns({values}):")
                 lines.extend(self.statements(node.n_body, depth + 1))
+            elif isinstance(node, a.While_Statement):
+                lines.append(f"{pad}while _m_runtime.logical({self.expression(node.n_guard)}):")
+                lines.extend(self.statements(node.n_body, depth + 1))
             elif isinstance(node, a.Break_Statement):
                 lines.append(pad + "break")
             elif isinstance(node, a.Continue_Statement):
@@ -607,7 +610,7 @@ class Emitter:
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility")
         plot_helpers = {
-            "legend": ("graphics_legend", 2, 0, ("Interpreter", "Location")),
+            "legend": ("graphics_legend", 2, 0, ("Interpreter", "Location", "Box")),
             "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
             "imagesc": ("graphics_scaled_image", 2, 0, ()),
             "clim": ("graphics_set_color_limits", 2, 0, ()),

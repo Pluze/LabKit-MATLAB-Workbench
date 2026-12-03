@@ -76,6 +76,8 @@ class PlotSpec:
     axes_visible: bool = True
     colorbar: tuple | None = None
     legend_order: tuple | None = None
+    legend_location: str = "best"
+    legend_box: bool = True
     raster_domain: tuple | None = None
 
     def bars(self, line):
@@ -120,8 +122,15 @@ class PlotView:
         self.viewport = (x + (left - x) * factor, x + (right - x) * factor,
                          y + (bottom - y) * factor, y + (top - y) * factor)
 
-    def plot_area(self, rect):
+    def legend_width(self, rect, metrics):
+        width = max(metrics.horizontalAdvance(part)
+                    for label in self.spec.legend for part in label.split("\n")) + 36
+        return min(width, rect.width() * 0.45)
+
+    def plot_area(self, rect, metrics=None):
         right_margin = 76 if self.spec.colorbar else 18
+        if self.spec.legend and self.spec.legend_location == "eastoutside":
+            right_margin += self.legend_width(rect, metrics) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
         area = C.QRectF(rect).adjusted(48, 30 + 16 * (title_lines - 1), -right_margin, -37)
         if self.spec.equal_data_units and area.width() > 0 and area.height() > 0:
@@ -134,7 +143,7 @@ class PlotView:
         return area
 
     def paint(self, painter, rect):
-        area = self.plot_area(rect)
+        area = self.plot_area(rect, painter.fontMetrics())
         if area.width() <= 0 or area.height() <= 0:
             return
         for index, title in enumerate(self.spec.title.splitlines()):
@@ -282,23 +291,34 @@ class PlotView:
                 painter.fillRect(box.adjusted(-note.margin, -note.margin, note.margin, note.margin),
                                  G.QColor.fromRgbF(*note.background))
             painter.drawText(C.QPointF(x, baseline), note.message)
+        painter.restore()
         if self.spec.legend:
             metrics = painter.fontMetrics()
-            width = max(metrics.horizontalAdvance(label) for label in self.spec.legend) + 36
+            width = self.legend_width(rect, metrics)
             height = metrics.height()
-            box = C.QRectF(area.right() - width - 4, area.top() + 4,
-                           width, height * len(self.spec.legend) + 8)
+            labels = [label.split("\n") for label in self.spec.legend]
+            outside = self.spec.legend_location == "eastoutside"
+            colorbar_gap = 66 if self.spec.colorbar else 8
+            x = area.right() + colorbar_gap if outside else area.right() - width - 4
+            box = C.QRectF(x, area.top() + 4, width, height * sum(map(len, labels)) + 8)
+            painter.save()
+            painter.setClipRect(box)
             painter.fillRect(box, G.QColor("#ffffff"))
-            for index, label in enumerate(self.spec.legend):
-                y = box.top() + 4 + height * index
+            painter.setPen(G.QColor("#161616"))
+            if self.spec.legend_box:
+                painter.drawRect(box.adjusted(0, 0, -1, -1))
+            y = box.top() + 4
+            for index, label_lines in enumerate(labels):
                 line_index = index if self.spec.legend_order is None else self.spec.legend_order[index]
-                width = self.spec.lines[line_index].width if line_index < len(self.spec.lines) else None
-                painter.setPen(G.QPen(line_color(line_index), width or self.spec.line_width))
+                line_width = self.spec.lines[line_index].width if line_index < len(self.spec.lines) else None
+                painter.setPen(G.QPen(line_color(line_index), line_width or self.spec.line_width))
                 painter.drawLine(C.QPointF(box.left() + 5, y + height / 2),
                                  C.QPointF(box.left() + 25, y + height / 2))
                 painter.setPen(G.QColor("#161616"))
-                painter.drawText(C.QPointF(box.left() + 30, y + metrics.ascent()), label)
-        painter.restore()
+                for label in label_lines:
+                    painter.drawText(C.QPointF(box.left() + 30, y + metrics.ascent()), label)
+                    y += height
+            painter.restore()
 
 
     def paint_colorbar(self, painter, area):
@@ -430,6 +450,7 @@ def renderer_for_callback(callback, node, palette=None):
                                axis.line_width, labels, log_x=log_x, log_y=log_y,
                                x_domain=transformed_domain(axis.x_bounds, log_x),
                                y_domain=transformed_domain(axis.y_bounds, log_y), legend_order=legend_order,
+                               legend_location=axis.legend_location, legend_box=axis.legend_box,
                                annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
                                guides=tuple(axis.guides), paint_order=paint_order(axis),
                                raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
