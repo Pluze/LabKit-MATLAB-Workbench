@@ -3704,6 +3704,14 @@ def matrix_indices(value, row, column):
 
 
 def index2(value, row, column):
+    if isinstance(value, Cell):
+        rows, columns = tensor_indices(value.shape, row, column)
+        flat = cell_spread(value)
+        height = value.shape[0]
+        cells = [[flat[r + height * c] for c in columns.flat] for r in rows.flat]
+        if not rows.size or not columns.size:
+            return Cell(shape=(rows.size, columns.size))
+        return cell_literal_rows(cells)
     if isinstance(value, AnonymousFunction):
         return invoke_anonymous(value, row, column)
     if isinstance(value, Table):
@@ -5379,11 +5387,49 @@ def read_delimited_rows(path, delimiter, comment_style=None):
         raise NumericalError(str(error)) from error
 
 
+WORKBOOK_EXTENSIONS = (".xlsx", ".xls")
+
+
+def workbook_sheet_names(path):
+    from python_calamine import CalamineError, CalamineWorkbook
+
+    if not isinstance(path, str) or Path(path).suffix.lower() not in WORKBOOK_EXTENSIONS:
+        raise Unsupported("sheetnames links XLS and XLSX workbooks")
+    try:
+        with CalamineWorkbook.from_path(path) as workbook:
+            return np.asarray(workbook.sheet_names, dtype=str).reshape(-1, 1)
+    except (OSError, CalamineError) as error:
+        raise NumericalError("Unable to read workbook sheet names.") from error
+
+
+def read_workbook_cells(path, sheet):
+    from python_calamine import CalamineError, CalamineWorkbook
+
+    if sheet is not MISSING and not isinstance(sheet, str):
+        raise Unsupported("Workbook Sheet must be a scalar worksheet name")
+    try:
+        with CalamineWorkbook.from_path(path) as workbook:
+            worksheet = (workbook.get_sheet_by_index(0) if sheet is MISSING
+                         else workbook.get_sheet_by_name(sheet))
+            rows = worksheet.to_python()
+    except (OSError, CalamineError) as error:
+        raise NumericalError("Unable to read the requested workbook worksheet.") from error
+    if not rows:
+        return Cell()
+    if any(not isinstance(value, (str, bool, int, float)) for row in rows for value in row):
+        raise Unsupported("Workbook cells currently link text, logical and real numeric values")
+    return cell_literal_rows([[None if value == "" else value for value in row] for row in rows])
+
+
 def read_cells(path, *pairs, **options):
     settings = named_arguments(pairs, options, ("FileType", "Delimiter", "Sheet"))
     if not isinstance(path, str):
         raise Unsupported("readcell requires a scalar file path")
     extension = Path(path).suffix.lower()
+    if extension in WORKBOOK_EXTENSIONS:
+        if settings["FileType"] not in (MISSING, "spreadsheet") or settings["Delimiter"] is not MISSING:
+            raise Unsupported("Workbook readcell does not accept text input options")
+        return read_workbook_cells(path, settings["Sheet"])
     if (extension not in (".csv", ".tsv") or settings["Sheet"] is not MISSING
             or settings["FileType"] not in (MISSING, "text")):
         raise Unsupported("readcell currently links CSV and TSV text cells")

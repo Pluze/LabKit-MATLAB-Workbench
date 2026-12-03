@@ -1,10 +1,11 @@
 """Verify compiled CSV and TSV cell-grid ingestion without header inference."""
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from link_matlab import link
+from link_matlab import link, runtime_requirements
 from matlab_subset import CellRows, Unsupported
 
 with TemporaryDirectory(prefix="LabKit cell import ") as folder:
@@ -45,11 +46,11 @@ end
         assert cells[2][:2] == ["Beta", None] and cells[2][2] != cells[2][2]
         assert cells[3] == ["Gamma", -2, "text"]
     try:
-        read(str(root / "table.xlsx"), ",")
+        read(str(root / "unsupported.ods"), ",")
     except Unsupported as error:
         assert "CSV and TSV" in str(error)
     else:
-        raise AssertionError("Accepted an unsupported workbook as delimited text")
+        raise AssertionError("Accepted an unsupported input as delimited text")
 print("PASS compiled CSV/TSV cell grids, distinct missing values, and workbook diagnostics")
 
 rows, order = scope["ENTRIES"]["sortProbe"]()
@@ -63,3 +64,24 @@ np.testing.assert_array_equal(selection["values"], [[3.25], [8]])
 np.testing.assert_array_equal(selection["addresses"], [["B2"], ["A3"]])
 assert selection["blankCount"] == 1 and selection["textCount"] == 2
 print("PASS stable signed row sort and compiled selection order, addresses and cell classification")
+
+# Optional fixtures are the synthetic XLS and XLSX used for the native comparison.
+if len(sys.argv) == 3:
+    entry = "ttest_wizard.sourceTable.readSourceTable"
+    targets = set()
+    code, _ = link([entry], [app], target_references=targets)
+    _, groups = runtime_requirements(targets)
+    assert groups == ["workbooks"]
+    scope = {}
+    exec(code, scope)
+    for path, header, number, checked in (
+        (sys.argv[1], "Header", 3.25, True),
+        (sys.argv[2], "Second", 9.5, False),
+    ):
+        record = scope["ENTRIES"][entry](path, "Second")
+        assert record["sheetNames"].tolist() == [["First"], ["Second"]]
+        assert record["sheet"] == "Second"
+        assert record["cells"] == [[header, None, None], [number, None, checked]]
+        assert record["cells"][1][2] is checked
+        assert (record["rowCount"], record["columnCount"]) == (2, 3)
+    print("PASS compiled XLS and XLSX import, sheet selection and worksheet grid")

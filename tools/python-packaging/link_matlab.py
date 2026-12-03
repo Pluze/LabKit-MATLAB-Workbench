@@ -52,6 +52,8 @@ LINKS = {
 def runtime_requirements(target_references, *, mat_objects=False):
     modules = {"turbo_colors.py"} if "_m_runtime.turbo" in target_references else set()
     groups = {"mat"} if target_references.intersection(SCIPY_BUILTINS.values()) else set()
+    if target_references.intersection({"_m_runtime.read_cells", "_m_runtime.workbook_sheet_names"}):
+        groups.add("workbooks")
     for link in LINKS.values():
         if link.target in target_references:
             modules.update(link.modules)
