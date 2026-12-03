@@ -822,18 +822,17 @@ class Emitter:
             args = []
             for arg in node.l_args:
                 if isinstance(arg, a.Name_Value_Pair):
-                    if name not in ("title", "xlabel", "ylabel") or ident(arg.n_name) != "Interpreter":
+                    if name not in ("title", "xlabel", "ylabel") or ident(arg.n_name) not in ("Interpreter", "FontSize"):
                         fail(arg, "semantic", f"Unsupported graphics option for {name}")
-                    args.extend((repr("Interpreter"), self.expression(arg.n_value)))
+                    args.extend((repr(ident(arg.n_name)), self.expression(arg.n_value)))
                 else:
                     args.append(self.expression(arg))
             if outputs:
                 fail(node, "semantic", f"Unsupported graphics call signature: {name}")
-            plain_label = (name in ("title", "xlabel", "ylabel") and len(args) == 4 and args[2] in (repr("Interpreter"), "_m_runtime.text('Interpreter')")
-                           and args[3] in (repr("none"), "_m_runtime.text('none')"))
-            if name in graphics and (len(args) == 2 or plain_label):
+            label_options = name in ("title", "xlabel", "ylabel") and len(args) >= 2 and len(args) % 2 == 0
+            if name in graphics and (len(args) == 2 or label_options):
                 function, attribute = graphics[name]
-                return f"_m_runtime.{function}({args[0]}, {attribute!r}, {args[1]})"
+                return f"_m_runtime.{function}({args[0]}, {attribute!r}, {', '.join(args[1:])})"
             if name == "cla" and len(args) == 1:
                 return f"_m_runtime.graphics_clear({args[0]})"
             if name == "delete" and len(args) == 1:

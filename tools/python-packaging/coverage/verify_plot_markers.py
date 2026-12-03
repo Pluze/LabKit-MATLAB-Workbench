@@ -10,7 +10,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from link_matlab import link
 from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, NumericalError, Table, Text, get_graphics_appdata, graphics_find
-from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback
+from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback, staged_plot_spec
 from workbench import Axis
 
 with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
@@ -352,3 +352,33 @@ end
     center = image.pixelColor(round(area.left() + .25 * area.width()), round(area.center().y()))
     assert center.red() == 255 and 126 <= center.green() == center.blue() <= 129
 print("PASS compiled scatter coordinates, marker alpha, paint and draw order")
+
+with TemporaryDirectory(prefix="LabKit axis labels ") as folder:
+    source = Path(folder, "labelProbe.m")
+    source.write_text("""function labelProbe(ax, size)
+ylabel(ax,'Response','FontSize',size);
+xlabel(ax,'Time',Interpreter='none',FontSize=size);
+title(ax,'Measurement',FontSize=size);
+end
+""", encoding="utf-8")
+    code, _ = link(["labelProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    axes = [GraphicsAxis(), GraphicsAxis()]
+    for axis, size in zip(axes, (12, 24), strict=True):
+        scope["ENTRIES"]["labelProbe"](axis, size)
+    ink_counts = []
+    areas = []
+    for axis in axes:
+        spec = staged_plot_spec(axis)
+        view = PlotView(spec, None, (0, 1, 0, 1))
+        image.fill(G.QColor("white"))
+        with G.QPainter(image) as painter:
+            areas.append(view.plot_area(image.rect(), painter.fontMetrics()))
+            view.paint(painter, image.rect())
+        ink_counts.append(sum(image.pixelColor(x, y) != G.QColor("white")
+                              for x in range(5, 45) for y in range(60, 180)))
+    assert areas[1].left() > areas[0].left() and areas[1].bottom() < areas[0].bottom()
+    assert areas[1].top() > areas[0].top()
+    assert ink_counts[1] > ink_counts[0] > 0
+print("PASS compiled axes label FontSize changes rendered label ink and plot margins")

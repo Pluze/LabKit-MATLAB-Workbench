@@ -1,5 +1,5 @@
 """Shared Qt plotting and prepared viewport updates."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from math import isfinite, log10, radians, sin
 from weakref import ref
 
@@ -89,6 +89,7 @@ class PlotSpec:
     x_tick_rotation: float = 0.
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
+    label_sizes: dict = field(default_factory=dict)
 
     def bars(self, line):
         for bar in line.bars:
@@ -138,6 +139,16 @@ class PlotView:
                     for label in self.spec.legend for part in label.split("\n")) + 36
         return min(width, rect.width() * 0.45)
 
+    def label_extra(self, name):
+        return max(0, round(self.spec.label_sizes.get(name, 0) * 4 / 3) - 16)
+
+    def label_font(self, painter, name):
+        size = self.spec.label_sizes.get(name)
+        if size is not None:
+            font = painter.font()
+            font.setPointSizeF(size)
+            painter.setFont(font)
+
     def available_area(self, rect, metrics):
         right_margin = 76 if self.spec.colorbar else 18
         if self.spec.legend and self.spec.legend_location in ("eastoutside", "northeastoutside"):
@@ -145,8 +156,10 @@ class PlotView:
         title_lines = max(1, len(self.spec.title.splitlines()))
         left_margin = max(48, 26 + max((metrics.horizontalAdvance(label) for label in self.spec.y_tick_labels), default=0)) if metrics else 48
         bottom = 56 if self.spec.x_tick_labels else 37
-        return C.QRectF(rect).adjusted(left_margin, 30 + 16 * (title_lines - 1), -right_margin,
-                                      -bottom - self.tick_rotation_space(metrics))
+        return C.QRectF(rect).adjusted(left_margin + self.label_extra("y_label"),
+                                      30 + 16 * (title_lines - 1) + title_lines * self.label_extra("title"),
+                                      -right_margin, -bottom - self.label_extra("x_label")
+                                      - self.tick_rotation_space(metrics))
 
     def tick_rotation_space(self, metrics):
         if not metrics or not self.spec.x_tick_rotation:
@@ -171,8 +184,11 @@ class PlotView:
             return
         if self.spec.background is not None:
             painter.fillRect(area, G.QColor.fromRgbF(*self.spec.background))
+        painter.save()
+        self.label_font(painter, "title")
         for index, title in enumerate(self.spec.title.splitlines()):
-            painter.drawText(16, 20 + 16 * index, title)
+            painter.drawText(16, 20 + self.label_extra("title") + (16 + self.label_extra("title")) * index, title)
+        painter.restore()
         if self.spec.axes_visible:
             left, right, bottom, top = self.viewport
             for tick, label in zip(self.spec.x_ticks, self.spec.x_tick_labels):
@@ -196,9 +212,14 @@ class PlotView:
                     painter.drawText(C.QPointF(area.left() - 6 - metrics.horizontalAdvance(label),
                                                y + (metrics.ascent() - metrics.descent()) / 2), label)
             title_offset = (36 if self.spec.x_tick_labels else 17) + self.tick_rotation_space(metrics)
-            painter.drawText(C.QPointF(area.left(), area.bottom() + title_offset), self.spec.x_label)
             painter.save()
-            painter.translate(15, area.bottom())
+            self.label_font(painter, "x_label")
+            painter.drawText(C.QPointF(area.left(), area.bottom() + title_offset + self.label_extra("x_label")),
+                             self.spec.x_label)
+            painter.restore()
+            painter.save()
+            self.label_font(painter, "y_label")
+            painter.translate(15 + self.label_extra("y_label"), area.bottom())
             painter.rotate(-90)
             painter.drawText(0, 0, self.spec.y_label)
             painter.restore()
@@ -502,7 +523,7 @@ def staged_plot_spec(axis):
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
                        background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
                        grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels, x_tick_rotation=axis.x_tick_rotation,
-                       y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels)
+                       y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels, label_sizes=axis.label_sizes.copy())
 
 
 def render_staged_png(axis, background, dpi):

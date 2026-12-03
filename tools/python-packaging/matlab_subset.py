@@ -613,6 +613,7 @@ class GraphicsAxis(GraphicsHandle):
     title: str = ""
     x_label: str = ""
     y_label: str = ""
+    label_sizes: dict = field(default_factory=dict)
     grid: bool = False
     held: bool = False
     line_width: float = 1.25
@@ -1688,13 +1689,22 @@ def graphics_legend(axis, labels=None, *options):
     axis.legend_box = settings["Box"] == "on"
 
 
-def graphics_text(axis, name, text):
+def graphics_text(axis, name, text, *options):
     if (name == "title" and isinstance(text, np.ndarray) and text.dtype.kind == "U"
             and (text.ndim == 1 or text.ndim == 2 and 1 in text.shape)):
         text = "\n".join(text.flat)
     if not isinstance(text, str):
         raise NumericalError("Axes labels must be scalar text")
-    setattr(graphics_axis(axis), name, text)
+    settings = named_arguments(options, {}, ("Interpreter", "FontSize"))
+    if settings["Interpreter"] not in (MISSING, "none"):
+        raise Unsupported("Linked axes labels support literal text")
+    size = settings["FontSize"]
+    axis = graphics_axis(axis)
+    if size is not MISSING:
+        if not isinstance(size, Real) or not isfinite(size) or size <= 0:
+            raise NumericalError("Label FontSize must be positive and finite")
+        axis.label_sizes[name] = float(size)
+    setattr(axis, name, text)
 
 
 def graphics_mode(axis, name, mode):
