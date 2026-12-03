@@ -65,12 +65,13 @@ BUILTINS = {
     "size": "_m_runtime.size", "squeeze": "_m_runtime.squeeze_array", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
     "strcmpi": "_m_runtime.text_equal_ignore_case",
-    "cast": "_m_runtime.cast_numeric",
+    "cast": "_m_runtime.cast_numeric", "class": "_m_runtime.class_of_numeric",
+    "isinteger": "_m_runtime.is_integer", "gcd": "_m_runtime.integer_gcd",
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct", "istable": "_m_runtime.is_table", "isstring": "_m_runtime.is_string", "iscell": "_m_runtime.is_cell",
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
     "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows",
-    "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
+    "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
     "fft": "_m_runtime.fft_values",
     "acosd": "_m_runtime.acosd",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
@@ -89,7 +90,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",

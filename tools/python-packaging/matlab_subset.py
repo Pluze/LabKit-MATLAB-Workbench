@@ -8,7 +8,7 @@ import os
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import chain
-from math import isfinite
+from math import gcd, isfinite
 from numbers import Integral, Real
 from pathlib import Path
 import re
@@ -2239,6 +2239,31 @@ NUMERIC_DTYPES = {
 }
 
 
+def is_integer(value):
+    return isinstance(value, (np.ndarray, np.integer)) and value.dtype.kind in "iu"
+
+
+def class_of_numeric(value):
+    if isinstance(value, (bool, np.bool_)):
+        return "logical"
+    if type(value) in (int, float):
+        return "double"
+    if isinstance(value, (np.ndarray, np.generic)):
+        if value.dtype.kind == "b":
+            return "logical"
+        for name, dtype in NUMERIC_DTYPES.items():
+            if value.dtype == dtype:
+                return name
+    raise Unsupported("class currently links supported real numeric and logical classes")
+
+
+def integer_gcd(first, second):
+    if not all(isinstance(value, Real) and isfinite(value) and value == int(value)
+               and abs(value) <= 2**53 for value in (first, second)):
+        raise Unsupported("gcd requires two exactly representable real integer scalars")
+    return float(gcd(int(first), int(second)))
+
+
 def cast_numeric(value, target):
     data = np.asarray(value)
     if not isinstance(target, str) or target not in NUMERIC_DTYPES or data.dtype.kind not in "bifu":
@@ -2913,11 +2938,13 @@ def index3(value, row, column, page):
 
 
 def assign_index3(value, row, column, page, replacement):
-    if not isinstance(value, np.ndarray) or value.ndim != 3 or value.dtype.kind != "f":
-        raise Unsupported("Three-index assignment requires an existing floating-point tensor")
+    if not isinstance(value, np.ndarray) or value.ndim != 3 or value.dtype.kind not in "bifu":
+        raise Unsupported("Three-index assignment requires an existing real numeric or logical tensor")
     keys = tensor_indices(value.shape, row, column, page)
     shape = tuple(key.size for key in keys)
     data = np.asarray(replacement)
+    if value.dtype.kind in "biu" and data.dtype != value.dtype:
+        raise Unsupported("Three-index assignment into integer or logical tensors requires matching classes")
     if data.size != 1 and matlab_shape(data) != matlab_shape(np.broadcast_to(0, shape)):
         raise NumericalError("The indexed tensor and replacement must have matching dimensions.")
     updated = value.copy()
@@ -4593,7 +4620,19 @@ def mesh_grid(x, y):
     return tuple(np.meshgrid(*axes))
 
 
-def interpolate_grid(x, y, values, x_query, y_query, method, outside):
+def interpolate_grid(*args):
+    if len(args) in (4, 5):
+        values, x_query, y_query, method, *fill = args
+        grid = np.asarray(values)
+        if grid.ndim != 2:
+            raise NumericalError("Interpolation requires a matrix.")
+        rows, columns = grid.shape
+        x, y = np.arange(1, columns + 1), np.arange(1, rows + 1)
+        outside = fill[0] if fill else nan
+    elif len(args) == 7:
+        x, y, values, x_query, y_query, method, outside = args
+    else:
+        raise Unsupported("interp2 requires linear interpolation on an explicit or unit grid")
     if method != "linear" or not isinstance(outside, Real):
         raise Unsupported("interp2 currently links bilinear coordinates with scalar extrapolation")
     x, y = (np.asarray(axis, dtype=float).ravel(order="F") for axis in (x, y))
