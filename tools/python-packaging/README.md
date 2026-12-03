@@ -336,3 +336,10 @@ payload and target dependency lock. A supplied reference plan records that
 plan and the linked source inputs. Its prior extraction may have read
 additional MATLAB source. The framework checkout commit remains recorded
 separately from App file contents.
+
+EIS declaration evaluation now handles its Unicode impedance unit catalog,
+the default choice derived from an empty named struct, and local anonymous
+layout helpers. Compare those values with
+`PYTHONPATH=. uv run --locked python coverage/verify_declaration_values.py EIS_SOURCE_ROOT REFERENCE_JSON`.
+The EIS source-only build currently reports the nested renderer closure in
+`styleAwareRenderer` as unsupported.

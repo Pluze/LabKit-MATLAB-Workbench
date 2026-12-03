@@ -1,5 +1,6 @@
 """Evaluate the side-effect-free declaration subset using the compiler's AST."""
 import argparse
+from dataclasses import dataclass
 import json
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import parse_functions
 from link_matlab import resolve_source
+from matlab_subset import Unsupported, char, hex2dec, string_array
 from translate_ast import TranslationError, fail
 
 LAYOUT_CONSTRUCTORS = {
@@ -21,6 +23,23 @@ class DeclarationString(str):
 
 class DeclarationCell(list):
     """Distinguish cell literals from ordinary declaration arrays."""
+
+
+class DeclarationStringRow(list):
+    """A string row that participates in horizontal concatenation."""
+
+
+@dataclass(frozen=True)
+class DeclarationLambda:
+    source: Path
+    parameters: tuple
+    expression: object
+    captures: dict
+
+
+class DeclarationEmptyStruct:
+    def __init__(self, fields):
+        self.fields = frozenset(fields)
 
 
 def evaluate_declaration(source_root, *, source_files=None):
@@ -39,6 +58,10 @@ def evaluate_declaration(source_root, *, source_files=None):
         raise TranslationError(f"{source}: Definition requires named options")
     if app["options"].get("Entrypoint") != entries[0].stem:
         raise TranslationError(f"{source}: declaration entrypoint does not match {entries[0].name}")
+    try:
+        json.dumps(app["options"])
+    except TypeError as error:
+        raise TranslationError(f"{source}: declaration contains an unevaluated value: {error}") from error
     if source_files is not None:
         source_files.update(evaluator.files)
     return app["options"]
@@ -61,7 +84,9 @@ class DeclarationEvaluator:
             raise TranslationError(f"{source}: missing declaration helper {name}")
         params = function.n_sig.l_inputs
         outputs = function.n_sig.l_outputs
-        if len(arguments) > len(params) or len(outputs) != 1 or function.l_nested:
+        if function.l_nested:
+            fail(function, "declaration", "nested function closures in declaration helpers are unsupported")
+        if len(arguments) > len(params) or len(outputs) != 1:
             fail(function, "declaration", "expected one output and positional inputs")
         defaults = self.positional_defaults(function, params)
         if not function.l_validation and len(arguments) != len(params):
@@ -141,15 +166,38 @@ class DeclarationEvaluator:
                 return DeclarationString(left + right)
             fail(node, "declaration", "expected scalar string concatenation")
         if isinstance(node, (a.Cell_Expression, a.Matrix_Expression)):
-            rows = [[self.expression(source, scope, item) for item in row.l_items]
-                    for row in node.n_content.l_items]
+            rows = []
+            for row in node.n_content.l_items:
+                values = []
+                for item in row.l_items:
+                    if isinstance(node, a.Cell_Expression) and isinstance(item, a.Selection):
+                        record = self.expression(source, scope, item.n_prefix)
+                        if isinstance(record, DeclarationEmptyStruct):
+                            if str(item.n_field) not in record.fields:
+                                fail(item, "declaration", f"unresolved field {item.n_field}")
+                            continue
+                    value = self.expression(source, scope, item)
+                    if isinstance(node, a.Matrix_Expression) and isinstance(value, DeclarationStringRow):
+                        values.extend(value)
+                    else:
+                        values.append(value)
+                rows.append(values)
             if len(rows) <= 1:
                 values = rows[0] if rows else []
             elif all(len(row) == 1 for row in rows):
                 values = [row[0] for row in rows]
             else:
                 values = rows
-            return DeclarationCell(values) if isinstance(node, a.Cell_Expression) else values
+            if isinstance(node, a.Cell_Expression):
+                return DeclarationCell(values)
+            if len(rows) == 1 and all(isinstance(value, DeclarationString) for value in values):
+                return values[0] if len(values) == 1 else DeclarationStringRow(values)
+            return values
+        if isinstance(node, a.Lambda_Function):
+            parameters = tuple(map(str, node.l_parameters))
+            if not all(name.isidentifier() for name in parameters) or len(set(parameters)) != len(parameters):
+                fail(node, "declaration", "anonymous helpers require distinct named parameters")
+            return DeclarationLambda(source, parameters, node.n_body, scope.copy())
         if isinstance(node, a.Function_Pointer):
             symbol = str(node.n_name)
             local = "." not in symbol and symbol in self.functions(source)
@@ -171,6 +219,12 @@ class DeclarationEvaluator:
                     fail(arg, "declaration", "positional argument after named options")
                 else:
                     args.append(self.expression(source, scope, arg))
+            if symbol in scope:
+                helper = scope[symbol]
+                if not isinstance(helper, DeclarationLambda) or options or len(args) != len(helper.parameters):
+                    fail(node, "declaration", f"unsupported local call {symbol}")
+                bindings = dict(zip(helper.parameters, args, strict=True))
+                return self.expression(helper.source, helper.captures | bindings, helper.expression)
             if symbol == "labkit.contract.requirements":
                 if options or len(args) % 2 or not all(isinstance(arg, str) for arg in args):
                     fail(node, "declaration", "requirements need text name/version pairs")
@@ -184,10 +238,26 @@ class DeclarationEvaluator:
                 return self.function(target, symbol.rsplit(".", 1)[-1], args)
             if symbol == "struct" and not options and len(args) % 2 == 0:
                 fields, values = args[::2], args[1::2]
-                if not all(isinstance(key, str) for key in fields) or any(
-                        isinstance(value, DeclarationCell) for value in values):
-                    fail(node, "declaration", "struct requires text keys and non-cell scalar-record fields")
+                if not all(isinstance(key, str) for key in fields):
+                    fail(node, "declaration", "struct requires text keys")
+                cells = [value for value in values if isinstance(value, DeclarationCell)]
+                if cells:
+                    if all(not value for value in cells):
+                        return DeclarationEmptyStruct(fields)
+                    fail(node, "declaration", "nonempty struct cell expansion is unsupported")
                 return dict(zip(fields, values, strict=True))
+            if symbol in ("hex2dec", "char", "string") and not options and len(args) == 1:
+                value = args[0]
+                if symbol == "string" and isinstance(value, DeclarationCell):
+                    if not all(isinstance(item, str) for item in value):
+                        fail(node, "declaration", "string requires a cell row of scalar text")
+                    return DeclarationStringRow(DeclarationString(item) for item in value)
+                operation = {"hex2dec": hex2dec, "char": char, "string": string_array}[symbol]
+                try:
+                    converted = operation(value)
+                except (ValueError, Unsupported) as error:
+                    fail(node, "declaration", str(error))
+                return DeclarationString(converted) if symbol == "string" else converted
             fail(node, "declaration", f"unsupported declaration call {symbol}")
         fail(node, "declaration", f"unsupported expression {type(node).__name__}")
 
