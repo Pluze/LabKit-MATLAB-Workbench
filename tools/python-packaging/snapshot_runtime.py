@@ -56,15 +56,16 @@ def prepare_snapshot(workbench, operations, renderers):
 
     for op in operations:
         target, kind, value = (op[key] for key in ("target", "kind", "value"))
-        if kind in ("rectangle", "scaleReference", "interval", "anchorPath"):
+        if kind in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors"):
             editor = workbench.interactions.get(target)
             if editor is None or editor.kind != kind:
                 raise Unsupported(f"Unknown interaction target or kind: {target}/{kind}")
-            if value["Enabled"]:
-                if editor.axis in active_editors:
-                    raise Unsupported("Only one managed interaction can be active on each axes")
-                active_editors.add(editor.axis)
-            planned.append((3, editor.axis, lambda editor=editor, value=value: editor.update(value)))
+            for item, model in editor.updates(value):
+                if model["Enabled"]:
+                    if item.axis in active_editors:
+                        raise Unsupported("Only one managed interaction can be active on each axes")
+                    active_editors.add(item.axis)
+                planned.append((3, item.axis, lambda item=item, model=model: item.update(model)))
             continue
         node = workbench.nodes.get(target)
         if not node or kind not in node["Capabilities"]:
@@ -260,7 +261,8 @@ def prepare_snapshot(workbench, operations, renderers):
 
     for target, editor in workbench.interactions.items():
         if (target, editor.kind) not in seen:
-            planned.append((3, editor.axis, lambda editor=editor: editor.update({"Enabled": False})))
+            for item, model in editor.updates({"Enabled": False}):
+                planned.append((3, item.axis, lambda item=item, model=model: item.update(model)))
 
     def commit():
         with ExitStack() as stack:

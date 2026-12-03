@@ -418,6 +418,12 @@ def snapshot_include(snapshot, fragment):
     return Snapshot(snapshot.operations + fragment.operations, snapshot.subtitle)
 
 
+def valid_anchor_points(value):
+    data = np.asarray(value)
+    return (data.dtype.kind in "iuf" and np.isfinite(data).all()
+            and (not data.size or data.ndim == 2 and data.shape[1] == 2))
+
+
 def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowRequest=0,
                        Columns=(), RowNames=(), ColumnEditable=False, ImageSize=(), Enabled=True):
     if not isinstance(snapshot, Snapshot):
@@ -446,21 +452,31 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
     elif kind in ("tableCellSelection", "listSelection"):
         expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
         valid = isinstance(value, dict) and value.get("type") == expected
-    elif kind in ("rectangle", "scaleReference", "interval", "anchorPath"):
-        data, shape = np.asarray(value), np.asarray(ImageSize)
-        valid = (isinstance(Enabled, (bool, np.bool_)) and data.dtype.kind in "iuf"
-                 and (kind == "interval" or np.isfinite(data).all())
+    elif kind in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors"):
+        shape = np.asarray(ImageSize)
+        valid = (isinstance(Enabled, (bool, np.bool_))
                  and (not shape.size or shape.size >= 2 and shape.dtype.kind in "iuf"
                       and np.isfinite(shape.flat[:2]).all() and np.min(shape.flat[:2]) >= 1))
-        if kind == "rectangle":
-            valid = valid and data.shape in ((4,), (1, 4), (4, 1))
-            geometry = {"Position": data.ravel().tolist()}
-        elif kind == "interval":
-            geometry = {"Range": sorted(data.flat) if data.size == 2 and np.isfinite(data).all() else []}
+        if kind == "pairedAnchors":
+            if isinstance(value, Cell):
+                value = list(cell_spread(value))
+            if not isinstance(value, (list, dict)):
+                raise Unsupported("Paired anchors require a cell or struct of point arrays")
+            arrays = value.values() if isinstance(value, dict) else value
+            valid = valid and all(valid_anchor_points(points) for points in arrays)
+            geometry = {"PointSets": clone(value)}
         else:
-            valid = valid and (not data.size or data.ndim == 2 and data.shape[1] == 2
-                               and (kind == "anchorPath" or data.shape[0] <= 2))
-            geometry = {"Points": data.tolist() if data.size else []}
+            data = np.asarray(value)
+            valid = valid and data.dtype.kind in "iuf" and (kind == "interval" or np.isfinite(data).all())
+            if kind == "rectangle":
+                valid = valid and data.shape in ((4,), (1, 4), (4, 1))
+                geometry = {"Position": data.ravel().tolist()}
+            elif kind == "interval":
+                geometry = {"Range": sorted(data.flat) if data.size == 2 and np.isfinite(data).all() else []}
+            else:
+                valid = valid and (not data.size or data.ndim == 2 and data.shape[1] == 2
+                                   and (kind == "anchorPath" or data.shape[0] <= 2))
+                geometry = {"Points": data.tolist() if data.size else []}
         value = {**geometry, "ImageSize": shape.ravel()[:2].tolist(), "Enabled": bool(Enabled)}
     elif kind == "tableData":
         flags = np.asarray(ColumnEditable)

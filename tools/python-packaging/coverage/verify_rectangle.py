@@ -18,31 +18,38 @@ region = labkit.app.interaction.rectangle("region", @moved, ...
 scale = labkit.app.interaction.scaleReference("scale", @scaleChanged, Axis="preview");
 range = labkit.app.interaction.interval("range", @changedRange, Axis="preview", OnScrolled=@scrolled);
 anchor = labkit.app.interaction.anchorPath("anchor", @editedAnchor, Axis="preview");
+pairs = labkit.app.interaction.pairedAnchors("pairs", @editedPairs, Axes=["peer", "preview"]);
+selectPairs = labkit.app.layout.button("selectPairs", "Select pairs", @startPairs);
+invalidPairs = labkit.app.layout.button("invalidPairs", "Reject incomplete snapshot", @invalidPairValue);
 selectAnchor = labkit.app.layout.button("selectAnchor", "Select path", @startAnchor);
 mode = labkit.app.layout.button("selectScale", "Select scale", @startScale);
 selectRange = labkit.app.layout.button("selectRange", "Select range", @startRange);
-plot = labkit.app.layout.plotArea("plot", @draw, AxisIds="preview", ...
-    Interactions={region, scale, range, anchor});
+plot = labkit.app.layout.plotArea("plot", @draw, AxisIds=["preview", "peer"], ...
+    Interactions={region, scale, range, anchor, pairs});
 app = labkit.app.Definition(AppId="rectangle_fixture", ...
     Entrypoint="labkit_RectangleFixture_app", AppVersion="1.0.0", ...
     Title="Rectangle fixture", DisplayName="Rectangle fixture", Family="Test", ...
     Updated="2026-12-03", CreateState=@initial, PresentWorkbench=@present, ...
-    Workbench=labkit.app.layout.workbench({mode, selectRange, selectAnchor}, Workspace=labkit.app.layout.workspace(plot)));
+    Workbench=labkit.app.layout.workbench({mode, selectRange, selectAnchor, selectPairs, invalidPairs}, Workspace=labkit.app.layout.workspace(plot)));
 end
 
 function state = initial(~, ~)
 state = struct("project", struct(), ...
     "session", struct("position", [4 4 6 5], "click", [], "editing", false, "scale", zeros(0,2), ...
         "rangeMode", false, "range", [NaN NaN], "scroll", [], ...
-        "anchorMode", false, "anchors", zeros(0,2)));
+        "anchorMode", false, "anchors", zeros(0,2), "pairMode", false));
+state.session.pairs = {zeros(0,2), zeros(0,2)};
 end
 
 function view = present(state)
 view = labkit.app.view.Snapshot().renderPlot("plot", state.session) ...
-    .rectangle("region", state.session.position, ImageSize=[20 20], Enabled=~state.session.editing && ~state.session.rangeMode && ~state.session.anchorMode) ...
+    .rectangle("region", state.session.position, ImageSize=[20 20], Enabled=~state.session.editing && ~state.session.rangeMode && ~state.session.anchorMode && ~state.session.pairMode) ...
     .scaleReference("scale", state.session.scale, ImageSize=[20 20], Enabled=state.session.editing) ...
     .interval("range", state.session.range, Enabled=state.session.rangeMode) ...
     .anchorPath("anchor", state.session.anchors, ImageSize=[20 20], Enabled=state.session.anchorMode);
+if state.session.pairMode
+    view = view.pairedAnchors("pairs", state.session.pairs, ImageSize=[20 20]);
+end
 end
 
 function draw(axesById, model)
@@ -51,6 +58,11 @@ plot(ax, [1 20], [1 20]);
 xlim(ax, [1 20]);
 ylim(ax, [1 20]);
 ax.YDir = "reverse";
+peer = axesById.peer;
+plot(peer, [1 20], [1 20]);
+xlim(peer, [1 20]);
+ylim(peer, [1 20]);
+peer.YDir = "reverse";
 end
 
 function state = moved(state, position, ~)
@@ -73,6 +85,19 @@ end
 function state = startAnchor(state, ~)
 state.session.rangeMode = false;
 state.session.anchorMode = true;
+end
+
+function state = startPairs(state, ~)
+state.session.anchorMode = false;
+state.session.pairMode = ~state.session.pairMode;
+end
+
+function state = invalidPairValue(state, ~)
+state.session.pairs = {zeros(0,2)};
+end
+
+function state = editedPairs(state, points, ~)
+state.session.pairs = points;
 end
 
 function state = editedAnchor(state, points, ~)
@@ -198,7 +223,35 @@ end
         QtTest.QTest.mouseDClick(axis, button, pos=anchor_pixel(5, 7))
         np.testing.assert_allclose(window.state["session"]["anchors"],
                                    [[2, 7], [9, 10], [15, 7]], atol=.1)
+        window.findChild(W.QPushButton, "selectPairs").click()
+        peer = window.findChild(Axis, "peer")
+        peer.resize(610, 410)
+        assert anchor.model is None, window.status.text()
+        first, second = window.interactions["pairs"].editors
+        assert first.axis is peer and second.axis is axis
+        assert peer.active_editor() is first and axis.active_editor() is second
+
+        def pair_pixel(editor, point):
+            return editor.map_point(editor.area(), point, to_screen=True).toPoint()
+
+        QtTest.QTest.mouseClick(axis, button, pos=pair_pixel(second, (6, 8)))
+        QtTest.QTest.mouseClick(peer, button, pos=pair_pixel(first, (10, 12)))
+        left, right = window.state["session"]["pairs"]
+        np.testing.assert_allclose(left, [[10, 12]], atol=.1)
+        np.testing.assert_allclose(right, [[6, 8]], atol=.1)
+        QtTest.QTest.mousePress(peer, button, pos=pair_pixel(first, (10, 12)))
+        QtTest.QTest.mouseRelease(peer, button, pos=pair_pixel(first, (11, 14)))
+        QtTest.QTest.mouseDClick(axis, button, pos=pair_pixel(second, (6, 8)))
+        left, right = window.state["session"]["pairs"]
+        np.testing.assert_allclose(left, [[11, 14]], atol=.1)
+        np.testing.assert_allclose(right, [[6, 8]], atol=.1)
+        window.findChild(W.QPushButton, "invalidPairs").click()
+        assert "one point set per axis" in window.status.text()
+        np.testing.assert_array_equal(first.endpoints(), left)
+        np.testing.assert_array_equal(second.endpoints(), right)
+        window.findChild(W.QPushButton, "selectPairs").click()
+        assert first.model is None and second.model is None
         assert not window.status.text(), window.status.text()
     finally:
         window.close()
-print("PASS compiled rectangle, scale reference, interval and anchor path gestures on shared reversed axes")
+print("PASS compiled rectangle, scale reference, interval, anchor path and paired point gestures on shared reversed axes")

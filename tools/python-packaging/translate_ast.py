@@ -615,7 +615,8 @@ class Emitter:
         options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
                              "tableData": ("Columns", "RowNames", "ColumnEditable"),
                              "rectangle": ("ImageSize", "Enabled"), "scaleReference": ("ImageSize", "Enabled"),
-                             "interval": ("ImageSize", "Enabled"), "anchorPath": ("ImageSize", "Enabled")}
+                             "interval": ("ImageSize", "Enabled"), "anchorPath": ("ImageSize", "Enabled"),
+                             "pairedAnchors": ("ImageSize", "Enabled")}
         snapshot_methods = ("text", "enabled", "value", "choices", "limits", "tableCellSelection", "listSelection", "filePaths", "fileItemStatuses", *simple, *options_by_method)
         if (isinstance(callee, a.Selection)
                 and (snapshot_expression(callee.n_prefix, self.snapshots)

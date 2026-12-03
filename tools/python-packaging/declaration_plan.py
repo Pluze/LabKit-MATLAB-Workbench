@@ -160,11 +160,12 @@ def layout_nodes(layout):
 
 def interaction_plan(item, axes):
     kind = item["constructor"].rsplit(".", 1)[-1]
-    if kind not in ("rectangle", "scaleReference", "interval", "anchorPath") or len(item["arguments"]) != 2:
+    if kind not in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors") or len(item["arguments"]) != 2:
         raise TranslationError("Unsupported plot interaction")
     target, changed = item["arguments"]
     options = item["options"]
-    allowed = {"Axis", "Style", "Instruction"}
+    axis_key = "Axes" if kind == "pairedAnchors" else "Axis"
+    allowed = {axis_key, "Style", "Instruction"}
     if kind == "rectangle":
         allowed.add("OnBackgroundPressed")
     elif kind == "interval":
@@ -173,9 +174,18 @@ def interaction_plan(item, axes):
             or not isinstance(changed, dict)
             or set(options) - allowed):
         raise TranslationError(f"Invalid {kind} declaration")
-    axis = options.get("Axis", "main")
-    if axis not in axes:
-        raise TranslationError(f"Unknown interaction axis: {axis}")
+    if kind == "pairedAnchors":
+        targets = options.get("Axes")
+        if (not isinstance(targets, list) or len(targets) < 2
+                or not all(isinstance(axis, str) and axis in axes for axis in targets)
+                or len(set(targets)) != len(targets)):
+            raise TranslationError(f"Invalid paired interaction axes: {target}")
+        axis_config = {"Axes": targets}
+    else:
+        axis = options.get("Axis", "main")
+        if axis not in axes:
+            raise TranslationError(f"Unknown interaction axis: {axis}")
+        axis_config = {"Axis": axis}
     style = options.get("Style", {})
     style_keys = {"color", "lineWidth"}
     if kind == "rectangle":
@@ -184,6 +194,8 @@ def interaction_plan(item, axes):
         style_keys.update(("faceColor", "faceAlpha"))
     elif kind == "anchorPath":
         style_keys.update(("closed", "style", "maxPoints"))
+    elif kind == "pairedAnchors":
+        style_keys.add("maxPoints")
     if not isinstance(style, dict) or set(style) - style_keys:
         raise TranslationError(f"Unsupported interaction style: {target}")
     color = style.get("color", [1, 1, 0])
@@ -201,11 +213,12 @@ def interaction_plan(item, axes):
                 or type(alpha) not in (int, float) or not 0 <= alpha <= 1
                 or scroll and not isinstance(scroll, dict)):
             raise TranslationError(f"Invalid interval presentation: {target}")
-    if kind == "anchorPath":
+    if kind in ("anchorPath", "pairedAnchors"):
         capacity = style.get("maxPoints")
+        minimum_capacity = 1 if kind == "pairedAnchors" else 2
         if (not isinstance(style.get("closed", False), bool)
                 or style.get("style", "Curve") not in ("Curve", "Straight lines")
-                or capacity is not None and (type(capacity) is not int or capacity < 2)):
+                or capacity is not None and (type(capacity) is not int or capacity < minimum_capacity)):
             raise TranslationError(f"Invalid anchor path style: {target}")
     if (not isinstance(color, list) or len(color) != 3
             or not all(type(channel) in (int, float) and 0 <= channel <= 1 for channel in color)
@@ -214,7 +227,7 @@ def interaction_plan(item, axes):
             or not isinstance(instruction, str) or background and not isinstance(background, dict)):
         raise TranslationError(f"Invalid interaction presentation: {target}")
     return {"Id": target, "Kind": kind, "Capabilities": [kind],
-            "Configuration": {"Axis": axis, "Style": style, "Instruction": instruction},
+            "Configuration": {**axis_config, "Style": style, "Instruction": instruction},
             "Signals": [{"Signal": signal, "Callback": handle}
                         for signal, handle in (("interactionChanged", changed),
                                                ("backgroundPressed", background),

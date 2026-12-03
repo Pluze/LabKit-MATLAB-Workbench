@@ -54,11 +54,13 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
             for interaction in config.get("Interactions", []):
                 target = interaction["Id"]
                 use_anchor_runtime |= interaction["Kind"] == "anchorPath"
-                axis = (node_id, interaction["Configuration"]["Axis"], interaction["Kind"])
-                if target in seen or axis in seen_axes:
+                settings = interaction["Configuration"]
+                axes = settings["Axes"] if interaction["Kind"] == "pairedAnchors" else [settings["Axis"]]
+                occupations = {(node_id, axis, interaction["Kind"]) for axis in axes}
+                if target in seen or seen_axes.intersection(occupations):
                     raise TranslationError(f"{app}: duplicate interaction or occupied axes: {target}")
                 seen.add(target)
-                seen_axes.add(axis)
+                seen_axes.update(occupations)
                 for signal in interaction["Signals"]:
                     role = f"interaction.{target}.{signal['Signal']}"
                     references.append({**signal["Callback"], "owner": role})

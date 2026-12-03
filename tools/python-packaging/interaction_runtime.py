@@ -2,6 +2,8 @@
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
+from matlab_subset import Cell, Unsupported
+
 
 class PlotEditor:
     def __init__(self, axis, configuration, commit):
@@ -14,6 +16,9 @@ class PlotEditor:
         self.model = None
         self.gesture = None
         self.preview = None
+
+    def updates(self, value):
+        return [(self, value)]
 
     def update(self, value):
         self.model = value if value["Enabled"] else None
@@ -184,6 +189,74 @@ class ImagePointEditor(PlotEditor):
         self.commit("interactionChanged", points)
         return True
 
+
+
+class PairedPointEditor(ImagePointEditor):
+    def __init__(self, axis, configuration, commit):
+        super().__init__(axis, configuration, commit)
+        self.capacity = configuration["Style"].get("maxPoints", np.inf)
+
+    def paint(self, painter):
+        area = self.area()
+        if area is None:
+            return
+        points = self.preview if self.preview is not None else self.endpoints()
+        painter.save()
+        painter.setClipRect(area)
+        painter.setPen(self.pen)
+        painter.setBrush(G.QColor.fromRgbF(0, .45, .95))
+        for point in points:
+            painter.drawEllipse(self.map_point(area, point, to_screen=True), 4, 4)
+        painter.restore()
+
+    def append(self, point):
+        points = self.endpoints()
+        if len(points) < self.capacity:
+            self.commit("interactionChanged", np.vstack((points, point)))
+
+    def press(self, mouse):
+        point = self.location(mouse)
+        if point is None:
+            return False
+        self.gesture = self.nearest(point)
+        if self.gesture is None:
+            self.append(point)
+        return True
+
+
+class PairedAnchors:
+    kind = "pairedAnchors"
+
+    def __init__(self, axes, configuration, commit):
+        self.axis_ids = configuration["Axes"]
+        self.editors = []
+        for axis_id in self.axis_ids:
+            axis = axes[axis_id]
+            editor = PairedPointEditor(
+                axis, configuration,
+                lambda event, points, i=len(self.editors): self.edit(commit, i, event, points))
+            axis.editors.append(editor)
+            self.editors.append(editor)
+
+    def edit(self, commit, index, event, points):
+        values = Cell(editor.endpoints() for editor in self.editors)
+        values[index] = points
+        commit(event, values)
+
+    def updates(self, value):
+        if not value["Enabled"]:
+            return [(editor, value) for editor in self.editors]
+        point_sets = value["PointSets"]
+        if isinstance(point_sets, dict):
+            if any(key not in point_sets for key in self.axis_ids):
+                raise Unsupported("Paired anchor values must provide points for each axis")
+            point_sets = [point_sets[key] for key in self.axis_ids]
+        if len(point_sets) != len(self.editors):
+            raise Unsupported("Paired anchor values must provide one point set per axis")
+        return [(editor, {
+            "Points": np.asarray(points).reshape(-1, 2).tolist(),
+            "ImageSize": value["ImageSize"], "Enabled": value["Enabled"],
+        }) for editor, points in zip(self.editors, point_sets, strict=True)]
 
 
 class ScaleReference(ImagePointEditor):
