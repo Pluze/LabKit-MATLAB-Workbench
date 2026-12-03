@@ -9,7 +9,7 @@ import re
 import shutil
 import stat
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 folder = Path(__file__).resolve().parent
@@ -86,7 +86,8 @@ parser.add_argument("--declared", nargs=2, action="append", default=[],
                     metavar=("DECLARATION", "SOURCE_ROOT"))
 parser.add_argument("--with-runtime", action="store_true",
                     help="include host-matched Python and dependencies (macOS or Linux ARM64)")
-parser.add_argument("--output-dir", type=Path, default=root / "artifacts" / "python-packaging" / "bundles")
+parser.add_argument("--output-dir", type=Path,
+                    help="archive destination directory (defaults to a new system temporary directory)")
 args = parser.parse_args()
 if args.request:
     if args.app or args.app_root or args.declared or args.private_root or args.with_runtime:
@@ -175,7 +176,8 @@ if args.with_runtime:
 manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
                              for name, contents in entries.items()}
 entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
-destination = args.output_dir / f"LabKit-Python-{slug}-experiment{suffix}.zip"
+output_dir = args.output_dir or Path(mkdtemp(prefix="labkit-python-bundle-"))
+destination = output_dir.resolve() / f"LabKit-Python-{slug}-experiment{suffix}.zip"
 destination.parent.mkdir(parents=True, exist_ok=True)
 
 
@@ -212,4 +214,4 @@ with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as tem
                     shutil.copyfileobj(infile, outfile)
         members = len(archive.namelist())
     candidate.replace(destination)
-print(f"{destination.name}: {destination.stat().st_size} bytes, {members} files")
+print(f"{destination}: {destination.stat().st_size} bytes, {members} files")

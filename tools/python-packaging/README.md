@@ -42,14 +42,14 @@ SDK constructors, then uses the same linker and packager as the
 MATLAB-reference path. Unsupported constructors or options report an error.
 The R2025a reference below remains available for differential verification.
 
-To generate that reference, create `artifacts/python-packaging`, start
-MATLAB R2025a at the repository root, and use the trusted App Definition.
+To generate that reference, start MATLAB R2025a at the repository root
+and use the trusted App Definition.
 The variable `commit` contains the checkout's Git SHA.
 
 ```matlab
 source = fullfile(pwd, "apps", "electrochem", "chrono_overlay");
 addpath(source, fullfile(pwd, "tools", "python-packaging"));
-output = fullfile(pwd, "artifacts", "python-packaging", "chrono.json");
+output = string(tempname) + ".json";
 extract_plan(chrono_overlay.definition(), source, output, commit);
 ```
 
@@ -60,8 +60,11 @@ Substitute the absolute paths to the extracted declaration and App root.
 uv run --locked python package_probe.py --declared DECLARATION SOURCE_ROOT
 ```
 
-Repeat `--app-root` or `--declared` to select multiple App roots. Archives go to the ignored
-`artifacts/python-packaging/bundles` directory by default. The embedded
+Repeat `--app-root` or `--declared` to select multiple App roots. The CLI
+prints the archive path and defaults to a new system temporary directory.
+Use `--output-dir` to retain a selected deliverable. For ad hoc validation,
+set `UV_PROJECT_ENVIRONMENT` to a path in your temporary run directory and
+set `PYTHONDONTWRITEBYTECODE=1` to keep local caches out of the checkout. The embedded
 launcher and runtime use the target lock. Developer tooling and MATLAB
 source stay on the build machine.
 
