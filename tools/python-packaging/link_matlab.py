@@ -4,7 +4,7 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-from ast_probe import parse_functions
+from ast_probe import ParsedSources
 from translate_ast import MAT_BUILTINS, Emitter, TranslationError
 
 
@@ -99,13 +99,15 @@ def resolve_source(symbol, roots):
     return next(iter(matches), None)
 
 
-def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None, target_references=None):
+def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None,
+         target_references=None, parsed_sources=None):
     roots = tuple(Path(root).resolve() for root in roots)
     facade_links = {name: (link.target, link.outputs) for name, link in LINKS.items()} | (facade_links or {})
     declared_sources = declared_sources or {}
     context_roles = context_roles or {}
     context_slots = {}
-    declarations = {}
+    parsed_sources = parsed_sources if parsed_sources is not None else ParsedSources()
+    used_sources = set()
     pending = deque()
     seen = set()
     emitted = {}
@@ -113,9 +115,8 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     owners = {}
 
     def load(source):
-        if source not in declarations:
-            declarations[source] = parse_functions(source)
-        return declarations[source]
+        used_sources.add(source)
+        return parsed_sources.functions(source)
 
     def schedule(symbol, source, function, context_slot=None):
         prior = owners.setdefault(symbol, source)
@@ -171,10 +172,11 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
 
     while pending:
         owner, source, function = pending.popleft()
-        node = load(source)[function]
+        functions = load(source)
+        node = functions[function]
 
         def resolve(name, slot):
-            if name in declarations[source]:
+            if name in functions:
                 return schedule(owner, source, name, slot)
             if name in facade_links:
                 return facade_links[name]
@@ -221,13 +223,14 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     output = "\n\n".join(lines) + "\n"
     compile(output, "<linked MATLAB closure>", "exec")
     if source_files is not None:
-        source_files.update(declarations)
+        source_files.update(used_sources)
     if target_references is not None:
         target_references.update(used_targets)
     return output, tuple(emitted)
 
 
-def link_declaration(references, repository, roots, facade_links=None, *, source_files=None, target_references=None):
+def link_declaration(references, repository, roots, facade_links=None, *, source_files=None, target_references=None,
+                     parsed_sources=None):
     """Compile extracted roles using the exact source identified by MATLAB."""
     sources = {}
     renderer_factories = {}
@@ -269,7 +272,8 @@ def link_declaration(references, repository, roots, facade_links=None, *, source
         elif role in ("lifecycle.RefreshState", "lifecycle.OnStart") or role.startswith(("event.", "interaction.")):
             roles[role] = -1
     return link(sources, roots, facade_links, declared_sources=sources, context_roles=roles,
-                source_files=source_files, renderer_factories=renderer_factories, target_references=target_references)
+                source_files=source_files, renderer_factories=renderer_factories,
+                target_references=target_references, parsed_sources=parsed_sources)
 
 
 if __name__ == "__main__":

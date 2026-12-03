@@ -11,7 +11,7 @@ import numpy as np
 
 from miss_hit_core import m_ast as a
 
-from ast_probe import parse_functions
+from ast_probe import ParsedSources
 from link_matlab import resolve_source
 from matlab_subset import Unsupported, char, colon, hex2dec, reshape, string_array
 from translate_ast import TranslationError, fail
@@ -61,13 +61,13 @@ class DeclarationParser:
 
 
 
-def evaluate_declaration(source_root, *, source_files=None):
+def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None):
     root = Path(source_root).resolve()
     entries = sorted(root.glob("labkit_*_app.m"))
     definitions = sorted(root.glob("+*/definition.m"))
     if len(entries) != 1 or len(definitions) != 1:
         raise TranslationError("An App root must have one entrypoint and one owning definition")
-    evaluator = DeclarationEvaluator(root)
+    evaluator = DeclarationEvaluator(root, parsed_sources)
     symbol = definitions[0].parent.name[1:] + ".definition"
     source = resolve_source(symbol, (root,))
     app = evaluator.function(source, "definition")
@@ -88,16 +88,16 @@ def evaluate_declaration(source_root, *, source_files=None):
 
 
 class DeclarationEvaluator:
-    def __init__(self, root):
+    def __init__(self, root, parsed_sources=None):
         self.sdk_files = set()
         self.root = root
-        self.files = {}
+        self.parsed_sources = parsed_sources if parsed_sources is not None else ParsedSources()
+        self.files = set()
         self.active = set()
 
     def functions(self, source):
-        if source not in self.files:
-            self.files[source] = parse_functions(source)
-        return self.files[source]
+        self.files.add(source)
+        return self.parsed_sources.functions(source)
 
     def function(self, source, name, arguments=(), *, requested=1):
         function = self.functions(source).get(name)
@@ -494,7 +494,7 @@ class DeclarationEvaluator:
                     return DeclarationCell([item]) if isinstance(helper, DeclarationCell) else item
                 fail(node, "declaration", f"unsupported local call {symbol}")
             if symbol in DECLARATION_FACADES:
-                evaluator = self if self.root == SDK_ROOT else DeclarationEvaluator(SDK_ROOT)
+                evaluator = self if self.root == SDK_ROOT else DeclarationEvaluator(SDK_ROOT, self.parsed_sources)
                 target = resolve_source(symbol, (SDK_ROOT,))
                 if target is None:
                     fail(node, "declaration", f"missing SDK declaration facade {symbol}")

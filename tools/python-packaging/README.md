@@ -69,7 +69,9 @@ launcher, embedded runtime, and dependency manifest use the same target
 `uv.lock`. The linker records the runtime capabilities used by each App. The builder
 uses those capabilities to select optional modules and lock groups, and
 checks installed distributions before copying their license material.
-Developer tooling and MATLAB source stay on the build machine.
+Declaration evaluation and callback linking share parsed MATLAB files within
+a build. Manifest hashes use the exact bytes that were parsed. Developer
+tooling and MATLAB source stay on the build machine.
 
 ### Reading MATLAB object archives
 

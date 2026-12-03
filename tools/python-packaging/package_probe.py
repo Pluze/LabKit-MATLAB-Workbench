@@ -79,6 +79,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
     if not selections:
         raise ValueError("Select one or more Apps to build")
 
+    from ast_probe import ParsedSources
     from declaration_plan import source_plan
     from declared_package import compile_declared
     from link_matlab import runtime_requirements
@@ -89,17 +90,20 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
     runtime = set(shared)
     compiled_entries = {}
     dependency_groups = set()
+    parsed_sources = ParsedSources()
 
     for declaration_path, source_root in selections:
         source_root = Path(source_root).resolve()
         source_files = set()
         document = (json.loads(Path(declaration_path).read_text(encoding="utf-8"))
-                    if declaration_path is not None else source_plan(source_root, source, source_files=source_files))
+                    if declaration_path is not None else source_plan(
+                        source_root, source, source_files=source_files, parsed_sources=parsed_sources))
         if document["commit"] != source:
             raise ValueError("Re-extract the declaration for this LabKit source commit")
         target_references = set()
         app, declaration, code, closure = compile_declared(
-            document, source_root, source_files=source_files, target_references=target_references)
+            document, source_root, source_files=source_files, target_references=target_references,
+            parsed_sources=parsed_sources)
         if app in manifest["apps"]:
             raise ValueError(f"Duplicate App identifier: {app}")
         name, module = f"{app}.json", f"compiled_{app}"
@@ -109,9 +113,9 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
                                 "planOrigin": "reference" if declaration_path is not None else "source",
                                 "planSha256": sha256(plan_bytes).hexdigest(),
                                 "sourceSha256": {path.relative_to(source_root).as_posix():
-                                                 sha256(path.read_bytes()).hexdigest()
+                                                 parsed_sources.digest(path)
                                                  for path in sorted(source_files) if path.is_relative_to(source_root)}}
-        facade_sources = {path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()
+        facade_sources = {path.relative_to(root).as_posix(): parsed_sources.digest(path)
                           for path in sorted(source_files) if not path.is_relative_to(source_root)}
         if facade_sources:
             manifest["apps"][app]["sdkSourceSha256"] = facade_sources

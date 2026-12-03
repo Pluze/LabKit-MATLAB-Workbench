@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from ast_probe import ParsedSources
 from bundle_runtime import locked_distributions
 from package_probe import build_package
 
@@ -40,6 +41,17 @@ with patch("bundle_runtime.distribution", return_value=SimpleNamespace(version="
 
 with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     root = Path(folder)
+    source = root / "snapshotProbe.m"
+    original_bytes = b"function out = snapshotProbe()\r\nout = 1;\r\nend\r\n"
+    source.write_bytes(original_bytes)
+    parsed = ParsedSources()
+    first_parse = parsed.functions(source)
+    revised_bytes = original_bytes.replace(b"out = 1", b"out = 2")
+    source.write_bytes(revised_bytes)
+    assert parsed.functions(source) is first_parse
+    assert parsed.digest(source) == sha256(original_bytes).hexdigest()
+    assert ParsedSources().digest(source) == sha256(revised_bytes).hexdigest()
+
     independent = root / "Independent checkout"
     app = independent / "apps" / "electrochem" / "selection"
     shutil.copytree(public, app)
@@ -97,8 +109,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         "project = initialInput;", 'project = struct("message", "_m_runtime.load_mat(");'),
         encoding="utf-8")
     literal_output = root / "runtime name in text"
-    build("--app-root", str(app), output=literal_output)
-    literal_zip, = literal_output.glob("*.zip")
+    literal_zip, _ = build_package([(None, app)], output_dir=literal_output)
     with ZipFile(literal_zip) as bundle:
         manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
         compiled_name, = (name for name in bundle.namelist() if name.endswith("/compiled_selection_fixture.py"))

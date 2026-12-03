@@ -16,7 +16,7 @@ def has_callback(value):
     return isinstance(value, list) and any(has_callback(item) for item in value)
 
 
-def compile_declared(document, source_root, *, source_files=None, target_references=None):
+def compile_declared(document, source_root, *, source_files=None, target_references=None, parsed_sources=None):
     if document.get("schema") != 1:
         raise TranslationError("Unknown App declaration schema")
     runtime = deepcopy(document)
@@ -87,7 +87,8 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
             references.append({**signal["Callback"], "owner": role})
             signal["Callback"] = {"symbol": role, "file": "compiled declaration"}
     generated, closure = link_declaration(
-        references, source_root, [source_root], source_files=source_files, target_references=target_references)
+        references, source_root, [source_root], source_files=source_files,
+        target_references=target_references, parsed_sources=parsed_sources)
     runtime.pop("initialProject", None)
     runtime.pop("initialSession", None)
     return app, runtime, generated, closure
