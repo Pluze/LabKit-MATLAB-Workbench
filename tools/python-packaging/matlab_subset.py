@@ -1108,6 +1108,40 @@ def trapz(x, y):
     return np.trapezoid(vector(y), vector(x))
 
 
+def extremum(value, other, option, mode, omit, include):
+    data = np.asarray(value)
+    if data.ndim > 2 or data.dtype.kind not in "bifu":
+        raise Unsupported("Extrema require real numeric or logical arrays")
+    if isinstance(other, str) and option is None:
+        other, option = None, other
+    if other is not None and np.size(other):
+        if option is not None or mode is not None:
+            raise Unsupported("Unsupported elementwise extrema options")
+        return omit(data, other)
+    axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
+    if isinstance(option, Real) and option in (1, 2):
+        if data.ndim < 2:
+            data = np.atleast_2d(data)
+        axis, option = int(option) - 1, mode
+    elif mode is not None:
+        raise Unsupported("Extrema mode requires an explicit dimension")
+    if option not in (None, "omitnan", "omitmissing", "includenan", "includemissing"):
+        raise Unsupported("Unsupported extrema reduction option")
+    if data.ndim == 0 or data.shape[axis] == 0:
+        return data.item() if data.ndim == 0 else data
+    reducer = include if option in ("includenan", "includemissing") else omit
+    result = reducer.reduce(data, axis=axis, keepdims=data.ndim == 2)
+    return result.item() if result.size == 1 else result
+
+
+def minimum(value, other=None, option=None, mode=None):
+    return extremum(value, other, option, mode, np.fmin, np.minimum)
+
+
+def maximum(value, other=None, option=None, mode=None):
+    return extremum(value, other, option, mode, np.fmax, np.maximum)
+
+
 def min2(x):
     values = vector(x)
     valid = ~np.isnan(values)

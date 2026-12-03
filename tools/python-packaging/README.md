@@ -240,9 +240,11 @@ directory to check the R2025a cases and iteration after transpose.
 
 With a MATLAB reference plan, the extracted CSC archive advances past
 curve selection and enters results-table construction. The import transaction
-now passes results-table cell slicing. It still rolls back when the
-summary calls MATLAB's `max(A, [], "omitnan")` through a NumPy mapping
-with an incompatible argument contract.
+now passes results-table cell slicing and summary extrema. The compiler links
+single-output `min` and `max` to MATLAB-compatible numeric reduction and
+comparison. Run `PYTHONPATH=. uv run --locked python coverage/verify_extrema.py`
+to check default dimensions, NaN options, and empty results. The import now
+reaches plot preparation and rolls back at the logical argument to `grid`.
 The runtime shares struct vector indexing with scalar structs. Run
 `PYTHONPATH=. uv run --locked python coverage/verify_struct_index.py` to
 check scalar and logical selection, retained empty fields, and bounds.

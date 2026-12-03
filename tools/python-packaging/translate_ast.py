@@ -17,7 +17,7 @@ BUILTINS = {
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
-    "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_np.any", "all": "_m_np.all", "min": "_m_np.min", "max": "_m_np.max",
+    "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_np.any", "all": "_m_np.all", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
     "string.empty": "_m_runtime.empty_strings",
@@ -564,8 +564,6 @@ class Emitter:
             fail(node, "semantic", f"{name} currently links one input")
         if outputs > arity:
             fail(node, "semantic", f"output contract for {name} has {arity}, requested {outputs}")
-        if name in ("min", "max") and len(node.l_args) == 2:
-            target = "_m_np.minimum" if name == "min" else "_m_np.maximum"
         args = []
         for arg in node.l_args:
             if self.is_cell_spread(arg):
