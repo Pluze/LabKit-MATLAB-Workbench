@@ -63,7 +63,8 @@ assert image.pixelColor(round(center.x()), round(center.y())) == G.QColor("red")
 assert image.pixelColor(round(center.x()) + 10, round(center.y())) == G.QColor("white")
 repository = Path(__file__).resolve().parents[3]
 entry = "emg_review.analysisRun.drawSpectrum"
-code, _ = link([entry], [repository / "apps/wearable/emg_review"])
+spectrogram = "emg_review.analysisRun.drawTimeFrequency"
+code, _ = link([entry, spectrogram], [repository / "apps/wearable/emg_review"])
 exec(code, scope)
 wrapper = W.QWidget()
 spectrum = Axis("")
@@ -80,5 +81,21 @@ assert spec.x_domain == (10, 75) and spec.y_label == "PSD (dB re 1 mV²/Hz)"
 assert [line.x for line in spec.lines] == [(25, 50), (25, 50)]
 np.testing.assert_allclose([line.y for line in spec.lines], [[10 * log10(float_info.min), -20], [0, 20]],
                            rtol=4 * np.finfo(float).eps, atol=0)
+prepare = renderer_for_callback(scope["ENTRIES"][spectrogram], {"Configuration": {}, "AxisIds": ["main"]})
+model["frequencyLimits"] = [0, 30]
+for times, density, bounds in (
+        ([2, 4], [[1, 2], [0, 100], [1e8, .001]], (1, 5)),
+        (4, [[1], [100], [1e8]], (2, 6))):
+    model["result"] = {"spectrogram": {"density": density, "time": times,
+                                       "frequency": [[0], [25], [50]], "windowSeconds": 2}}
+    prepare(wrapper, model, 2)()
+    spec = spectrum.plot_view.spec
+    assert spec.x_domain == bounds and spec.y_domain == (0, 30)
+    assert spec.raster_domain == (*bounds, -12.5, 62.5) and not spec.reverse_y
+    assert spec.colorbar[1] == (-40, 20) and (spec.raster.width(), spec.raster.height()) == (2, 3)
+    assert spec.title.splitlines() == ["EMG spectrogram · 2 s Hann window", "Color shows PSD (dB re 1 mV²/Hz)"]
+    assert spec.raster.pixelColor(1, 1) == G.QColor("white")
+    if isinstance(times, int):
+        assert all(spec.raster.pixelColor(0, row) == spec.raster.pixelColor(1, row) for row in range(3))
 wrapper.close()
-print("PASS compiled plot styles, handle queries, marker paint and EMG spectrum")
+print("PASS compiled plot styles, marker paint, EMG spectrum and EMG spectrogram")

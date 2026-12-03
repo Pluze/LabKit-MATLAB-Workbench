@@ -458,6 +458,7 @@ class GraphicsAxis(GraphicsHandle):
     tight: bool = False
     raster: np.ndarray | None = None
     indexed_raster: tuple | None = None
+    raster_domain: tuple | None = None
     colormap: np.ndarray | None = None
     colorbar: GraphicsColorbar | None = None
     axes_visible: bool = True
@@ -655,16 +656,65 @@ def prepare_raster(axis, shape):
     axis.x_bounds, axis.y_bounds = (0.5, width + 0.5), (0.5, height + 0.5)
 
 
-def graphics_scaled_image(axis, value, limits):
+def graphics_color_limits(values):
+    limits = np.asarray(values)
+    if (limits.shape != (2,) or limits.dtype.kind not in "iuf"
+            or not np.isfinite(limits).all() or limits[0] >= limits[1]):
+        raise NumericalError("Color limits must be finite and increasing.")
+    return tuple(map(float, limits))
+
+
+def graphics_scaled_image(axis, *args):
     axis = graphics_axis(axis)
+    coordinates = len(args) == 3
+    if coordinates:
+        x, y, value = args
+    else:
+        value = args[0]
     data = np.asarray(value)
-    limits = np.asarray(limits)
     if data.ndim != 2 or not data.size or data.dtype.kind not in "iuf" or not np.isfinite(data).all():
         raise Unsupported("imagesc currently links nonempty finite real matrices")
-    if limits.shape != (2,) or limits.dtype.kind not in "iuf" or not np.isfinite(limits).all() or limits[0] >= limits[1]:
-        raise NumericalError("Color limits must be finite and increasing.")
-    prepare_raster(axis, data.shape)
-    axis.indexed_raster = (data.copy(), tuple(map(float, limits)))
+    if len(args) == 2:
+        limits = graphics_color_limits(args[1])
+    else:
+        low, high = float(data.min()), float(data.max())
+        limits = (low, high) if low < high else graphics_color_limits([low - 1, high + 1])
+    if coordinates:
+        def edges(values, count):
+            centers = np.asarray(values)
+            if (centers.shape != (2,) and centers.shape != (2, 1) or centers.dtype.kind not in "iuf"
+                    or not np.isfinite(centers).all() or count < 2):
+                raise Unsupported("Positioned images require increasing coordinate endpoints and at least two samples")
+            low, high = map(float, centers.flat)
+            if low >= high:
+                raise Unsupported("Positioned image endpoints must be increasing")
+            half_step = (high - low) / (2 * (count - 1))
+            return low - half_step, high + half_step
+
+        x_bounds, y_bounds = edges(x, data.shape[1]), edges(y, data.shape[0])
+    if axis.held and coordinates:
+        if axis.paint_order or axis.raster is not None or axis.indexed_raster is not None:
+            raise Unsupported("Held image layers are not linked")
+    else:
+        prepare_raster(axis, data.shape)
+    if coordinates:
+        axis.raster_domain = (*x_bounds, *y_bounds)
+        if axis.x_bounds is None or not axis.held:
+            axis.x_bounds = x_bounds
+        if axis.y_bounds is None or not axis.held:
+            axis.y_bounds = y_bounds
+    axis.indexed_raster = (data.copy(), limits)
+    if axis.colormap is None:
+        # The Python target supplies a neutral default ramp. Explicit App maps
+        # take precedence and are used unchanged.
+        axis.colormap = np.broadcast_to(np.linspace(0, 1, 256)[:, None], (256, 3))
+
+
+def graphics_set_color_limits(axis, limits):
+    axis = graphics_axis(axis)
+    if axis.indexed_raster is None:
+        raise Unsupported("clim requires a staged scalar raster")
+    axis.indexed_raster = (axis.indexed_raster[0], graphics_color_limits(limits))
 
 
 def graphics_colormap(axis, colors):
@@ -962,6 +1012,9 @@ def graphics_legend(axis, labels, *options):
 
 
 def graphics_text(axis, name, text):
+    if (name == "title" and isinstance(text, np.ndarray) and text.dtype.kind == "U"
+            and (text.ndim == 1 or text.ndim == 2 and 1 in text.shape)):
+        text = "\n".join(text.flat)
     if not isinstance(text, str):
         raise NumericalError("Axes labels must be scalar text")
     setattr(graphics_axis(axis), name, text)
@@ -985,6 +1038,7 @@ def graphics_clear(axis):
     axis.guides.clear()
     axis.raster = None
     axis.indexed_raster = None
+    axis.raster_domain = None
 
 
 def graphics_clear_axes(axis, *pairs):
@@ -1792,6 +1846,9 @@ def extremum(value, other, option, mode, omit, include):
         return omit(data, other)
     if data.ndim > 2:
         raise Unsupported("Extrema reductions currently link up to two dimensions")
+    if option == "all" and mode in (None, "omitnan", "omitmissing", "includenan", "includemissing"):
+        reducer = include if mode in ("includenan", "includemissing") else omit
+        return reducer.reduce(data, axis=None).item() if data.size else data
     axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
     if isinstance(option, Real) and option in (1, 2):
         if data.ndim < 2:
@@ -1993,7 +2050,13 @@ def row(values):
     if all(np.ndim(value) == 0 for value in values):
         return np.array(values)
     if any(np.ndim(value) > 1 for value in values):
-        raise Unsupported("Expected scalar and row-vector components")
+        arrays = [np.atleast_2d(value) for value in values]
+        if any(item.ndim != 2 or item.dtype.kind not in "biuf" for item in arrays):
+            raise Unsupported("Matrix concatenation requires real numeric or logical arrays")
+        if len({item.shape[0] for item in arrays}) != 1:
+            raise NumericalError("Matrices must have the same row count for horizontal concatenation.",
+                                 identifier="MATLAB:catenate:dimensionMismatch")
+        return np.concatenate(arrays, axis=1)
     return np.concatenate([np.atleast_1d(value) for value in values])
 
 

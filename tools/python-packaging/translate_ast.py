@@ -597,7 +597,8 @@ class Emitter:
         plot_helpers = {
             "legend": ("graphics_legend", 2, 0, ("Interpreter", "Location")),
             "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
-            "imagesc": ("graphics_scaled_image", 3, 0, ()),
+            "imagesc": ("graphics_scaled_image", 2, 0, ()),
+            "clim": ("graphics_set_color_limits", 2, 0, ()),
             "colormap": ("graphics_colormap", 2, 0, ()),
             "colorbar": ("graphics_colorbar", 1, 1, ()),
             "image": ("graphics_image", 2, 0, ()),
@@ -622,6 +623,10 @@ class Emitter:
             if outputs > arity or len(node.l_args) < fixed or any(
                     isinstance(arg, a.Name_Value_Pair) for arg in node.l_args[:fixed]):
                 fail(node, "semantic", f"Unsupported {name} signature")
+            if name == "imagesc" and len(node.l_args) not in (2, 3, 4):
+                fail(node, "semantic", "imagesc requires raster data, optional color limits, or coordinate endpoints")
+            if name == "clim" and len(node.l_args) != 2:
+                fail(node, "semantic", "clim requires axes and a color-limit pair")
             args = []
             for arg in node.l_args:
                 if isinstance(arg, a.Name_Value_Pair):

@@ -72,6 +72,7 @@ class PlotSpec:
     axes_visible: bool = True
     colorbar: tuple | None = None
     legend_order: tuple | None = None
+    raster_domain: tuple | None = None
 
     def bars(self, line):
         for bar in line.bars:
@@ -107,7 +108,8 @@ class PlotView:
 
     def plot_area(self, rect):
         right_margin = 76 if self.spec.colorbar else 18
-        area = C.QRectF(rect).adjusted(48, 30, -right_margin, -37)
+        title_lines = max(1, len(self.spec.title.splitlines()))
+        area = C.QRectF(rect).adjusted(48, 30 + 16 * (title_lines - 1), -right_margin, -37)
         if self.spec.equal_data_units and area.width() > 0 and area.height() > 0:
             left, right, bottom, top = self.viewport
             x_span, y_span = right - left, top - bottom
@@ -121,7 +123,8 @@ class PlotView:
         area = self.plot_area(rect)
         if area.width() <= 0 or area.height() <= 0:
             return
-        painter.drawText(16, 20, self.spec.title)
+        for index, title in enumerate(self.spec.title.splitlines()):
+            painter.drawText(16, 20 + 16 * index, title)
         if self.spec.axes_visible:
             painter.drawText(area.left(), area.bottom() + 17, self.spec.x_label)
             painter.save()
@@ -162,8 +165,9 @@ class PlotView:
 
         if self.spec.raster is not None:
             image = self.spec.raster
-            first = position(0.5, 0.5)
-            last = position(image.width() + 0.5, image.height() + 0.5)
+            xmin, xmax, ymin, ymax = self.spec.raster_domain or (0.5, image.width() + 0.5, 0.5, image.height() + 0.5)
+            first = position(xmin, ymin)
+            last = position(xmax, ymax)
             if not self.spec.reverse_y:
                 image = image.flipped(C.Qt.Orientation.Vertical)
             painter.drawImage(C.QRectF(first, last).normalized(), image)
@@ -393,6 +397,6 @@ def renderer_for_callback(callback, node, palette=None):
                                annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
                                guides=tuple(axis.guides), paint_order=paint_order(axis),
                                raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
-                               axes_visible=axis.axes_visible, colorbar=colorbar)
+                               axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain)
         return prepare_axes(axes, specs, revision)
     return prepare
