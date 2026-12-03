@@ -776,6 +776,7 @@ class Emitter:
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
                                              "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle", "HitTest", "PickableParts")),
+            "line": ("graphics_line", 3, 1, ("Color", "LineWidth", "LineStyle", "HandleVisibility", "HitTest")),
             "boxchart": ("graphics_boxchart", 3, 0,
                          ("BoxWidth", "BoxFaceColor", "BoxFaceAlpha", "BoxEdgeColor", "BoxMedianLineColor",
                           "WhiskerLineColor", "MarkerStyle", "MarkerColor", "LineWidth", "HitTest")),
@@ -790,7 +791,7 @@ class Emitter:
             "labkit.app.plot.showMessage": ("graphics_show_message", 2, 1, ("Title", "Color")),
             "text": ("graphics_annotation", 4, 1,
                      ("Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color",
-                      "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "Tag")),
+                      "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "Tag")),
         }
         if (name in plot_helpers and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):

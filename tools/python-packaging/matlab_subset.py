@@ -677,8 +677,8 @@ class GraphicsAxis(GraphicsHandle):
             graphics_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds", value)
         elif property_name in ("XLimMode", "YLimMode") and value == "auto":
             setattr(self, "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
-        elif property_name in ("XGrid", "YGrid", "Box") and value in ("on", "off"):
-            field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "Box": "boxed"}[property_name]
+        elif property_name in ("XGrid", "YGrid", "Box", "Visible") and value in ("on", "off"):
+            field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "Box": "boxed", "Visible": "axes_visible"}[property_name]
             setattr(self, field_name, value == "on")
         elif property_name == "Color":
             self.background = (1, 1, 1) if isinstance(value, str) and value == "white" else graphics_rgb(value)
@@ -753,6 +753,7 @@ class AxesAnnotation(GraphicsHandle):
     bold: bool = False
     owner: GraphicsAxis | None = None
     tag: str = ""
+    font_size: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1272,6 +1273,16 @@ def graphics_plot(axis, x, y, *options):
     return line
 
 
+def graphics_line(axis, x, y, *options):
+    axis = graphics_axis(axis)
+    held, width = axis.held, axis.line_width
+    axis.held = True
+    try:
+        return graphics_plot(axis, x, y, *options)
+    finally:
+        axis.held, axis.line_width = held, width
+
+
 def graphics_scatter(axis, x, y, area, color, fill, *options):
     axis = graphics_axis(axis)
     if not isinstance(area, Real) or not np.isfinite(area) or area <= 0 or fill != "filled":
@@ -1448,8 +1459,9 @@ def graphics_rgb(value):
         return None
     if isinstance(value, str):
         colors = {"k": (0., 0., 0.), "r": (1., 0., 0.), "w": (1., 1., 1.)}
-        if value in colors:
-            return colors[value]
+        name = {"black": "k", "red": "r", "white": "w"}.get(value, value)
+        if name in colors:
+            return colors[name]
     color = np.asarray(value)
     if color.shape != (3,) or color.dtype.kind not in "iuf" or not np.all((color >= 0) & (color <= 1)):
         raise NumericalError("Expected one normalized RGB color")
@@ -1776,6 +1788,12 @@ def graphics_legend(axis, labels=None, *options):
     axis.legend_box = settings["Box"] == "on"
 
 
+def graphics_font_size(size):
+    if not isinstance(size, Real) or not isfinite(size) or size <= 0:
+        raise NumericalError("FontSize must be positive and finite")
+    return float(size)
+
+
 def graphics_text(axis, name, text, *options):
     if (name == "title" and isinstance(text, np.ndarray) and text.dtype.kind == "U"
             and (text.ndim == 1 or text.ndim == 2 and 1 in text.shape)):
@@ -1788,9 +1806,7 @@ def graphics_text(axis, name, text, *options):
     size = settings["FontSize"]
     axis = graphics_axis(axis)
     if size is not MISSING:
-        if not isinstance(size, Real) or not isfinite(size) or size <= 0:
-            raise NumericalError("Label FontSize must be positive and finite")
-        axis.label_sizes[name] = float(size)
+        axis.label_sizes[name] = graphics_font_size(size)
     setattr(axis, name, text)
 
 
@@ -1919,12 +1935,12 @@ def graphics_axis_mode(axis, mode):
 
 
 def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
-                horizontal="center", background=None, margin=0, handle_visible=True, bold=False, tag=""):
+                horizontal="center", background=None, margin=0, handle_visible=True, bold=False, tag="", font_size=None):
     x, y = (item.item() if isinstance(item, np.ndarray) and item.size == 1 else item for item in (x, y))
     if not isinstance(message, str) or not all(isinstance(value, Real) and np.isfinite(value) for value in (x, y)):
         raise NumericalError("Expected scalar text and finite axes coordinates")
     item = AxesAnnotation(float(x), float(y), str(message), color, vertical,
-                          units, horizontal, background, margin, handle_visible, bold, axis, tag)
+                          units, horizontal, background, margin, handle_visible, bold, axis, tag, font_size)
     axis.annotations.append(item)
     axis.paint_order.append(item)
     return item
@@ -1933,7 +1949,7 @@ def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
 def graphics_annotation(axis, x, y, message, *pairs):
     axis = graphics_axis(axis)
     supported = {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter",
-                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "Tag"}
+                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "Tag"}
     names = pairs[::2]
     if (len(pairs) % 2 or any(not isinstance(key, str) or key not in supported for key in names)
             or len(set(names)) != len(names)):
@@ -1954,6 +1970,9 @@ def graphics_annotation(axis, x, y, message, *pairs):
         raise Unsupported("Unsupported axes text placement or interpreter")
     if interpreter == "tex" and isinstance(message, str) and re.search(r"[\\_^{}]", message):
         raise Unsupported("TeX markup in axes text is not linked")
+    size = options.get("FontSize")
+    if "FontSize" in options:
+        size = graphics_font_size(size)
     margin = options.get("Margin", 3)
     if not isinstance(margin, Real) or not np.isfinite(margin) or margin < 0:
         raise NumericalError("Axes text margin must be finite and nonnegative")
@@ -1965,7 +1984,8 @@ def graphics_annotation(axis, x, y, message, *pairs):
     color = graphics_rgb(options.get("Color", (0., 0., 0.)))
     return _annotation(axis, x, y, message, color, vertical, units=units, horizontal=horizontal,
                        background=background, margin=float(margin),
-                       handle_visible=options.get("HandleVisibility", "on") == "on", bold=weight == "bold", tag=tag)
+                       handle_visible=options.get("HandleVisibility", "on") == "on", bold=weight == "bold", tag=tag,
+                       font_size=size)
 
 
 def graphics_show_message(axis, message, *pairs):

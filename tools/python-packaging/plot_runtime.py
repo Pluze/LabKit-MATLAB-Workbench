@@ -371,6 +371,8 @@ class PlotView:
                                   area.bottom() - area.height() * note.y)
             font = G.QFont(annotation_font)
             font.setBold(note.bold)
+            if note.font_size is not None:
+                font.setPointSizeF(note.font_size)
             painter.setFont(font)
             painter.setPen(G.QColor.fromRgbF(*note.color))
             metrics = painter.fontMetrics()
