@@ -117,7 +117,10 @@ class WorkflowContracts(unittest.TestCase):
 
         for path, expected in (
             ("apps/electrochem/chrono_overlay/+chrono_overlay/definition.m", True),
-            ("apps/electrochem/csc/+csc/definition.m", False),
+            ("apps/electrochem/csc/+csc/definition.m", True),
+            ("apps/electrochem/cic/+cic/definition.m", True),
+            ("apps/electrochem/vt_resistance/+vt_resistance/definition.m", True),
+            ("apps/electrochem/eis/+eis/definition.m", False),
             ("tools/python-packaging/declaration_plan.py", True),
             ("+labkit/+app/Definition.m", True),
             ("docs/develop/testing.md", False),

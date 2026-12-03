@@ -66,11 +66,20 @@ clean Mac remain unverified.
 ### Python-only CI smoke
 
 Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
-repository root to build from source, extract into a path with spaces,
-launch the bundle, and import the synthetic pulse into both plot axes.
-The CI job runs this smoke check on macOS for main pushes and for PRs
-that touch Chrono Overlay or require full validation. When scheduled, the
-existing CI Gate requires it to pass.
+repository root. It builds a single source-only archive containing Chrono
+Overlay, CIC, CSC, and VT Resistance, checks their Launcher entries, and
+runs their hidden workflows from an extracted path with spaces. CIC and
+VT Resistance cover initial and edited settings, and CSC covers both CSV
+exports. The comparison CSVs under `coverage/references` were generated
+from the public synthetic pulse fixture and the native
+`testfixtures.dta.file("cv_cyclic_voltammetry_4cycle.DTA")` fixture copied as
+`cvct normal.DTA` by `cvctLoadReference`. The source App sections below describe
+the native reference procedures. Chrono Overlay checks import and both plot
+axes. Passing an explicit Chrono Overlay archive retains the release smoke path.
+
+The CI job runs this check on macOS for main pushes, for PRs that touch any
+of the four covered Apps or their tests, and when full validation is
+required. When scheduled, the existing CI Gate requires it to pass.
 
 ### Chrono Overlay standalone verification
 

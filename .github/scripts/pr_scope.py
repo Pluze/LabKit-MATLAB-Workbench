@@ -25,10 +25,9 @@ def validation_scope(paths):
 
 
 def needs_python_packaging(paths, scope):
-    return scope == "full" or any(
-        path.startswith(("apps/electrochem/chrono_overlay/", "tests/specs/apps/electrochem/chrono_overlay/"))
-        for path in paths
-    )
+    apps = ("chrono_overlay", "cic", "csc", "vt_resistance")
+    prefixes = tuple(f"{root}/electrochem/{app}/" for root in ("apps", "tests/specs/apps") for app in apps)
+    return scope == "full" or any(path.startswith(prefixes) for path in paths)
 
 
 def merge_paths():
