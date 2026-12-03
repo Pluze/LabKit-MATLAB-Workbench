@@ -423,8 +423,13 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
                     snapshot.subtitle)
 
 
+class GraphicsHandle:
+    def __deepcopy__(self, memo):
+        return self
+
+
 @dataclass
-class GraphicsColorbar:
+class GraphicsColorbar(GraphicsHandle):
     label: dict = field(default_factory=lambda: {"String": ""})
 
     def __getitem__(self, key):
@@ -434,7 +439,7 @@ class GraphicsColorbar:
 
 
 @dataclass
-class GraphicsAxis:
+class GraphicsAxis(GraphicsHandle):
     title: str = ""
     x_label: str = ""
     y_label: str = ""
@@ -457,6 +462,11 @@ class GraphicsAxis:
     axes_visible: bool = True
     reverse_y: bool = False
     boxed: bool = True
+
+    def __getitem__(self, property_name):
+        if property_name == "Children":
+            return GraphicsHandles(item for item in reversed(self.paint_order) if item.handle_visible)
+        raise Unsupported(f"Unlinked axes property: {property_name}")
 
     def __setitem__(self, property_name, value):
         if property_name in ("XLimMode", "YLimMode") and value == "auto":
@@ -540,7 +550,7 @@ class LineAppearance:
 
 
 @dataclass(eq=False)
-class GraphicsLine:
+class GraphicsLine(GraphicsHandle):
     x: list
     y: list
     color: tuple | None
@@ -557,7 +567,7 @@ class GraphicsLine:
 
 
 @dataclass(frozen=True, eq=False)
-class GraphicsPatch:
+class GraphicsPatch(GraphicsHandle):
     owner: GraphicsAxis
     x: tuple
     y: tuple
@@ -833,17 +843,44 @@ def graphics_children(axis):
     return GraphicsChildren(graphics_axis(axis))
 
 
-def graphics_find(axis, property_name, expected):
-    axis = graphics_axis(axis)
-    visible = (line for line in reversed(axis.vectors) if line.handle_visible)
-    if property_name == "Tag" and isinstance(expected, str):
-        return GraphicsHandles(line for line in visible if line.tag == expected)
-    if property_name == "Type" and expected == "line":
-        return GraphicsHandles(visible)
-    if property_name == "Type" and expected == "patch":
-        return GraphicsHandles(item for item in reversed(axis.paint_order)
-                               if isinstance(item, GraphicsPatch) and item.handle_visible)
-    raise Unsupported("findobj currently links axes line or patch queries")
+def graphics_find(root, *options):
+    direct = (len(options) >= 2 and isinstance(options[0], str) and options[0] == "-depth"
+              and isinstance(options[1], Real) and options[1] == 0)
+    if direct:
+        options = options[2:]
+    predicates = [[]]
+    index = 0
+    while index < len(options):
+        key = options[index]
+        if isinstance(key, str) and key == "-or" and predicates[-1]:
+            predicates.append([])
+            index += 1
+            continue
+        if (index + 1 >= len(options) or not isinstance(key, str) or key.lower() not in ("tag", "type")
+                or not isinstance(options[index + 1], str)):
+            raise Unsupported("findobj requires supported Type or Tag clauses")
+        expected = options[index + 1]
+        if key.lower() == "type" and expected.lower() not in ("line", "patch", "errorbar"):
+            raise Unsupported(f"Unlinked findobj graphics type {expected!r}")
+        predicates[-1].append((key.lower(), expected))
+        index += 2
+    if not predicates[-1]:
+        raise Unsupported("findobj requires at least one complete query")
+    if isinstance(root, GraphicsAxis):
+        candidates = () if direct else root["Children"]
+    elif isinstance(root, GraphicsHandles):
+        candidates = root
+    else:
+        raise Unsupported("findobj requires an axes or a vector of graphics handles")
+
+    def matches(item, key, expected):
+        if key == "type":
+            return expected.lower() == ("line" if isinstance(item, GraphicsLine) else "patch")
+        return isinstance(item, GraphicsLine) and item.tag == expected
+
+    return GraphicsHandles(item for item in candidates
+                           if isinstance(item, (GraphicsLine, GraphicsPatch)) and item.handle_visible
+                           and any(all(matches(item, *clause) for clause in group) for group in predicates))
 
 
 def graphics_delete(handles):
@@ -1272,7 +1309,7 @@ def join_text_vector(value, delimiter=" "):
 def clone(value):
     if isinstance(value, GraphicsHandles):
         return GraphicsHandles(value)
-    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsChildren, GraphicsColorbar, NestedFunction, TextFileId)):
+    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsHandle, GraphicsChildren, NestedFunction, TextFileId)):
         return value
     return deepcopy(value)
 
@@ -2108,6 +2145,8 @@ def reshape(value, *dimensions):
 
 
 def flatten(value):
+    if isinstance(value, GraphicsHandles):
+        return GraphicsHandles(value)
     return np.asarray(value).ravel(order="F")
 
 
@@ -2288,6 +2327,12 @@ def field_values(value, key):
             raise NumericalError(f"Unrecognized field name {key!r}")
         return [record[key] for record in value]
     return [value[key]]
+
+
+def struct_to_cell(value):
+    if not isinstance(value, dict) or isinstance(value, Table):
+        raise Unsupported("struct2cell requires a scalar structure")
+    return Cell((clone(item) for item in value.values()), shape=(len(value), 1))
 
 
 def fieldnames(value):
@@ -3146,6 +3191,9 @@ def cell_spread(value):
 
 
 def vertcat(*values):
+    if values and all(isinstance(value, (GraphicsHandles, GraphicsLine, GraphicsPatch)) for value in values):
+        return GraphicsHandles(chain.from_iterable(value if isinstance(value, GraphicsHandles) else (value,)
+                                                  for value in values))
     if any(isinstance(value, (StructVector, dict)) and not isinstance(value, Table) for value in values):
         return row(values)
     if values and all(isinstance(value, Table) for value in values):

@@ -24,6 +24,7 @@ BUILTINS = {
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
     "strrep": "_m_runtime.replace_text",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
+    "struct2cell": "_m_runtime.struct_to_cell",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_np.any", "all": "_m_np.all", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
@@ -68,7 +69,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
+ONE_INPUT = {"struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",

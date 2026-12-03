@@ -10,7 +10,7 @@ from plot_runtime import Line, PlotSpec, PlotView
 
 with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
     Path(folder, "markerProbe.m").write_text(
-        "function markerProbe(ax)\n"
+        "function [found,combined] = markerProbe(ax)\n"
         "hold(ax,'on');\n"
         "plot(ax,.5,.5,'o',MarkerFaceColor=[1 0 0],MarkerEdgeColor='k',"
         " MarkerSize=6,HandleVisibility='off');\n"
@@ -20,6 +20,9 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "handles = gobjects(1,2);\n"
         "handles(1) = dashed; handles(2) = black;\n"
         "set(handles,'LineWidth',2,'MarkerSize',4);\n"
+        "targets = struct2cell(struct('first',ax,'second',black));\n"
+        "found = findobj(targets{1}.Children,'-depth',0,'Type','line','-or','Type','errorbar');\n"
+        "combined = vertcat(found(:),targets{2});\n"
         "end\n",
         encoding="utf-8",
     )
@@ -27,13 +30,15 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
 scope = {}
 exec(code, scope)
 axis = GraphicsAxis()
-scope["ENTRIES"]["markerProbe"](axis)
+found, combined = scope["ENTRIES"]["markerProbe"](axis)
 marker, dashed, black = axis.vectors
 assert marker.appearance.style == "none" and marker.appearance.marker == "o"
 assert marker.appearance.marker_size == 6
 assert marker.appearance.marker_face == (1, 0, 0) and marker.appearance.marker_edge == (0, 0, 0)
 assert dashed.appearance.style == "--" and black.color == (0, 0, 0)
-assert graphics_find(axis, "Type", "line") == [black, dashed]
+assert found == graphics_find(axis, "Type", "line") == [black, dashed]
+assert combined == [black, dashed, black]
+assert graphics_find(axis, "Type", "line", "Tag", "missing") == []
 assert dashed.x == [0, .8] and dashed.y == [.3, .3] and dashed.color == (0, 1, 0)
 assert all(line.width == 2 and line.appearance.marker_size == 4 for line in (dashed, black))
 
