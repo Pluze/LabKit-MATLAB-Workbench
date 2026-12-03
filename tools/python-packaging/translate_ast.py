@@ -25,7 +25,7 @@ BUILTINS = {
     "tempdir": "_m_runtime.tempdir", "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_runtime.pwd", "getenv": "_m_runtime.get_environment",
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fwrite": "_m_runtime.write_text_characters", "fprintf": "_m_runtime.write_formatted",
-    "isfile": "_m_runtime.is_file", "isfolder": "_m_runtime.is_folder",
+    "dir": "_m_runtime.directory_entries", "isfile": "_m_runtime.is_file", "isfolder": "_m_runtime.is_folder",
     "imread": "_m_runtime.read_image", "imfinfo": "_m_runtime.image_dimensions",
     "who": "_m_runtime.mat_inventory",
     "load": "_m_runtime.load_mat", "save": "_m_runtime.save_mat",
@@ -90,7 +90,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -412,7 +412,7 @@ class Emitter:
             return self.spread(item)
         return self.expression(item)
 
-    def expression(self, node):
+    def expression(self, node, *, lambda_outputs=1):
         self.features.add(type(node).__name__)
         if isinstance(node, a.Identifier):
             name = ident(node)
@@ -448,7 +448,12 @@ class Emitter:
             self.locals = enclosing | set(parameters)
             self.lambda_captures = set()
             try:
-                body = self.expression(node.n_body)
+                if lambda_outputs > 1:
+                    if not isinstance(node.n_body, (a.Reference, a.Function_Call)):
+                        fail(node, "semantic", "Multiple anonymous outputs require a function call body")
+                    body = self.call(node.n_body, outputs=lambda_outputs)
+                else:
+                    body = self.expression(node.n_body)
                 captures = sorted(self.lambda_captures - set(parameters))
             finally:
                 self.locals, self.lambda_captures = enclosing, None
@@ -792,6 +797,20 @@ class Emitter:
             if len(node.l_args) != 1:
                 fail(node, "semantic", "multiple size outputs require one input")
             return f"_m_runtime.size({self.expression(node.l_args[0])}, outputs={outputs})"
+        if target == "_m_runtime.array_fun" and outputs > 1:
+            if not node.l_args or not isinstance(node.l_args[0], a.Lambda_Function):
+                fail(node, "semantic", "Multiple arrayfun outputs require an inline anonymous function")
+            callback = self.expression(node.l_args[0], lambda_outputs=outputs)
+            args = [callback]
+            for arg in node.l_args[1:]:
+                if isinstance(arg, a.Name_Value_Pair):
+                    if str(arg.n_name) != "UniformOutput":
+                        fail(arg, "semantic", "Unsupported arrayfun option")
+                    args.append(f"UniformOutput={self.expression(arg.n_value)}")
+                else:
+                    args.append(self.expression(arg))
+            args.append(f"_outputs={outputs}")
+            return f"_m_runtime.array_fun({', '.join(args)})"
         if target == "_m_runtime.fill_missing" and len(node.l_args) != 4:
             fail(node, "semantic", "fillmissing links linear vector interpolation with nearest endpoints")
         if target == "_m_runtime.read_csv_table":

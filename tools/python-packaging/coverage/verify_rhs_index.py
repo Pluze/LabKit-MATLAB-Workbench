@@ -45,10 +45,27 @@ with TemporaryDirectory(prefix="LabKit RHS index ") as directory:
     (folder / "windowProbe.m").write_text(
         "function [window,status] = windowProbe(path,opts)\n[window,status] = labkit.rhs.readWindow(path,opts);\nend\n"
     )
-    code, _ = link(["indexProbe", "windowProbe"], [folder])
+    (folder / "discoveryProbe.m").write_text(
+        """function [paths, extensions] = discoveryProbe(folder)
+paths = labkit.rhs.findFiles(folder);
+[~, ~, extensions] = arrayfun(@(path) fileparts(char(path)), string(paths), ...
+    "UniformOutput", false);
+end
+""", encoding="utf-8")
+    code, _ = link(["indexProbe", "windowProbe", "discoveryProbe"], [folder])
     scope = {}
     exec(code, scope)
     index_file = scope["ENTRIES"]["indexProbe"]
+    signals = folder / "channel files"
+    (signals / "nested").mkdir(parents=True)
+    files = [signals / ".hidden.rhs", signals / "nested" / "Synthetic Ω.rhs"]
+    for item in files:
+        item.touch()
+    (signals / "other.csv").touch()
+    matches, extensions = scope["ENTRIES"]["discoveryProbe"](str(signals))
+    assert list(matches) == [str(item.resolve()) for item in files]
+    assert matches.shape == (2, 1) and extensions.shape == (2, 1)
+    assert list(extensions) == [".rhs", ".rhs"]
     path = folder / "synthetic.rhs"
     header = synthetic_header()
     block_bytes = 128 * (4 + 6 + 2 + 2 + 2 + 2)
@@ -90,4 +107,4 @@ with TemporaryDirectory(prefix="LabKit RHS index ") as directory:
         np.testing.assert_allclose(window["values"], expected, rtol=tolerance, atol=0)
     window, status = read(str(path), {"timeRangeSec": [4., 7.]})
     assert status["ok"] and window["values"].shape == (0, 1)
-print("PASS compiled RHS index and all seven waveform families across block boundaries")
+print("PASS compiled RHS discovery, index and all seven waveform families across block boundaries")

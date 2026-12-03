@@ -566,6 +566,8 @@ class GraphicsAxis(GraphicsHandle):
     grid_alpha: float = .28
     x_ticks: tuple = ()
     x_tick_labels: tuple = ()
+    y_ticks: tuple = ()
+    y_tick_labels: tuple = ()
     geometry: object = None
     panel: GraphicsPanel | None = None
 
@@ -586,7 +588,9 @@ class GraphicsAxis(GraphicsHandle):
         raise Unsupported(f"Unlinked axes property: {property_name}")
 
     def __setitem__(self, property_name, value):
-        if property_name in ("XLimMode", "YLimMode") and value == "auto":
+        if property_name in ("XLim", "YLim"):
+            graphics_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds", value)
+        elif property_name in ("XLimMode", "YLimMode") and value == "auto":
             setattr(self, "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
         elif property_name in ("XGrid", "YGrid", "Box") and value in ("on", "off"):
             field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "Box": "boxed"}[property_name]
@@ -595,13 +599,15 @@ class GraphicsAxis(GraphicsHandle):
             self.background = (1, 1, 1) if isinstance(value, str) and value == "white" else graphics_rgb(value)
         elif property_name == "GridAlpha" and isinstance(value, Real) and 0 <= value <= 1:
             self.grid_alpha = float(value)
-        elif property_name == "XTick":
+        elif property_name in ("XTick", "YTick"):
             ticks = np.asarray(value)
             if ticks.dtype.kind not in "iuf" or not np.all(np.isfinite(ticks)):
                 raise Unsupported("Expected finite ticks")
-            self.x_ticks = tuple(ticks.ravel(order="F").tolist())
-        elif property_name == "XTickLabel":
-            self.x_tick_labels = tuple(cell_spread(cellstr(value)))
+            setattr(self, "x_ticks" if property_name == "XTick" else "y_ticks",
+                    tuple(ticks.ravel(order="F").tolist()))
+        elif property_name in ("XTickLabel", "YTickLabel"):
+            setattr(self, "x_tick_labels" if property_name == "XTickLabel" else "y_tick_labels",
+                    tuple(cell_spread(cellstr(value))))
         elif property_name == "YDir" and value in ("normal", "reverse"):
             self.reverse_y = value == "reverse"
         elif property_name in ("XScale", "YScale") and isinstance(value, str) and value in ("linear", "log"):
@@ -1609,6 +1615,8 @@ def argument(value):
         array = np.asarray(value)
         missing_text = array.dtype.kind == "O" and all(
             item is None or isinstance(item, str) for item in array.flat)
+        if array.ndim == 0 and array.dtype.kind in "bifu":
+            return array[()]
         real_tensor = array.ndim == 3 and array.dtype.kind in "bifu"
         if not real_tensor and (array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text)):
             raise Unsupported("Expected a real array up to three dimensions or a text vector or matrix")
@@ -2004,7 +2012,7 @@ def subscript(vector, key):
     raise NumericalError("Index must be a positive in-range integer or a matching mask")
 
 
-def array_fun(function, *inputs, **named):
+def array_fun(function, *inputs, _outputs=1, **named):
     if not isinstance(function, AnonymousFunction):
         raise Unsupported("arrayfun currently links compiled anonymous functions")
     arrays = inputs[:function.arity]
@@ -2033,7 +2041,10 @@ def array_fun(function, *inputs, **named):
     if any(other != shape for other, _ in shaped):
         raise NumericalError("arrayfun inputs must have the same size")
     results = [function.function(*values) for values in zip(*(flat for _, flat in shaped), strict=True)]
-    return mapped_values(results, shape, uniform)
+    if _outputs == 1:
+        return mapped_values(results, shape, uniform)
+    return tuple(mapped_values([result[index] for result in results], shape, uniform)
+                 for index in range(_outputs))
 
 
 def cell_fun(function, *inputs, **named):
@@ -2173,6 +2184,8 @@ def is_append(key, length):
 def assign_scalar_field(record, key, value):
     if record is MISSING:
         record = {}
+    if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
+        return record
     if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
@@ -2503,8 +2516,12 @@ def max2(x):
 
 
 def sort_vector_with_indices(x, direction="ascend"):
-    data = np.asarray(x)
-    if isinstance(x, Text) or isinstance(x, np.ndarray) and x.dtype.kind == "U":
+    if isinstance(x, Cell):
+        if isinstance(x, CellRows) or not all(type(value) is str for value in x):
+            raise Unsupported("Cell sorting requires a vector of character rows")
+        values = np.asarray(x, dtype=str)
+    elif isinstance(x, Text) or isinstance(x, np.ndarray) and x.dtype.kind == "U":
+        data = np.asarray(x)
         if data.ndim > 2 or data.ndim == 2 and data.size and 1 not in data.shape:
             raise Unsupported("String sort requires a vector")
         values = data.ravel(order="F")
@@ -2516,6 +2533,8 @@ def sort_vector_with_indices(x, direction="ascend"):
         indices = np.argsort(values, stable=True)
     else:
         indices = len(values) - 1 - np.argsort(values[::-1], stable=True)[::-1]
+    if isinstance(x, Cell):
+        return Cell(values[indices].tolist(), shape=x.shape), (indices + 1).reshape(x.shape)
     return values[indices].reshape(np.shape(x)), (indices + 1).reshape(np.shape(x))
 
 
@@ -2655,7 +2674,9 @@ def pairwise(op, left, right):
     if op == "add" and (isinstance(left, Text) or isinstance(right, Text)):
         if isinstance(left, (str, Real, np.bool_)) and isinstance(right, (str, Real, np.bool_)):
             return Text(string_array(left) + string_array(right))
-        raise Unsupported("Scalar string addition requires scalar text or numbers")
+        if any(isinstance(value, np.ndarray) and value.dtype.kind == "U" for value in (left, right)):
+            return np.char.add(string_array(left), string_array(right))
+        raise Unsupported("String addition requires scalar text, numbers, or text arrays")
     if op == "add" and isinstance(left, str) and isinstance(right, str):
         raise Unsupported("Numeric addition of char rows is outside the experiment")
     if (op in ("add", "subtract") and isinstance(left, np.integer)
@@ -4371,9 +4392,54 @@ def fullfile(*parts):
     return convert(str(Path(*parts)) if any(parts) else "")
 
 
+def directory_entries(pattern):
+    if not isinstance(pattern, str) or not pattern:
+        raise Unsupported("dir requires a nonempty directory path or recursive extension pattern")
+    fields = ("name", "folder", "isdir")
+    target = Path(pattern)
+    suffix = None
+    if target.parent.name == "**" and re.fullmatch(r"\*\.[A-Za-z0-9]+", target.name):
+        suffix = target.name[1:]
+        root = target.parent.parent.resolve()
+    elif not any(char in pattern for char in "*?[]"):
+        root = target.resolve()
+    else:
+        raise Unsupported("dir links a directory path or a recursive single-extension pattern")
+    if not root.is_dir():
+        return StructVector(fields=fields, column=True)
+
+    def matches(entry):
+        if entry.name.endswith(suffix):
+            return True
+        if entry.suffix.lower() != suffix.lower():
+            return False
+        try:
+            return entry.samefile(entry.with_suffix(suffix))
+        except FileNotFoundError:
+            return False
+
+    def record(entry):
+        return {"name": entry.name, "folder": str(entry.parent), "isdir": entry.is_dir()}
+
+    try:
+        if suffix is None:
+            records = [{"name": name, "folder": str(root), "isdir": True} for name in (".", "..")]
+            records.extend(record(entry) for entry in sorted(root.iterdir()))
+        else:
+            records = [record(Path(folder) / name)
+                       for folder, directories, files in os.walk(root)
+                       for name in sorted((*directories, *files))
+                       if matches(Path(folder) / name)]
+    except OSError as error:
+        raise NumericalError(str(error)) from error
+    return StructVector(records, fields=fields, column=True)
+
+
 def exists(path, mode):
     if not isinstance(path, str) or mode not in ("dir", "file"):
         raise Unsupported("exist requires a scalar path and file or dir mode")
+    if not path:
+        return 0
     root = Path(path)
     return (7 if root.is_dir() else 0) if mode == "dir" else (2 if root.is_file() else 0)
 

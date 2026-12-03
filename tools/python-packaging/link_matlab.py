@@ -37,6 +37,7 @@ LINKS = {
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
 SDK_SOURCE_SYMBOLS = frozenset({
+    "labkit.rhs.findFiles",
     "labkit.app.interaction.scaleBarGeometry",
     "labkit.app.interaction.scaleCalibration",
     "labkit.image.previewBudget",

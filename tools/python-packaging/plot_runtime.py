@@ -86,6 +86,8 @@ class PlotSpec:
     grid_alpha: float = .28
     x_ticks: tuple = ()
     x_tick_labels: tuple = ()
+    y_ticks: tuple = ()
+    y_tick_labels: tuple = ()
 
     def bars(self, line):
         for bar in line.bars:
@@ -140,7 +142,8 @@ class PlotView:
         if self.spec.legend and self.spec.legend_location == "eastoutside":
             right_margin += self.legend_width(rect, metrics) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
-        return C.QRectF(rect).adjusted(48, 30 + 16 * (title_lines - 1), -right_margin,
+        left_margin = max(48, 26 + max((metrics.horizontalAdvance(label) for label in self.spec.y_tick_labels), default=0)) if metrics else 48
+        return C.QRectF(rect).adjusted(left_margin, 30 + 16 * (title_lines - 1), -right_margin,
                                       -56 if self.spec.x_tick_labels else -37)
 
     def plot_area(self, rect, metrics=None):
@@ -163,12 +166,20 @@ class PlotView:
         for index, title in enumerate(self.spec.title.splitlines()):
             painter.drawText(16, 20 + 16 * index, title)
         if self.spec.axes_visible:
-            left, right, _, _ = self.viewport
+            left, right, bottom, top = self.viewport
             for tick, label in zip(self.spec.x_ticks, self.spec.x_tick_labels):
                 if left <= tick <= right:
                     x = area.left() + (tick - left) * area.width() / (right - left)
                     painter.drawText(C.QPointF(x - painter.fontMetrics().horizontalAdvance(label) / 2,
                                                area.bottom() + 16), label)
+            metrics = painter.fontMetrics()
+            for tick, label in zip(self.spec.y_ticks, self.spec.y_tick_labels):
+                if bottom <= tick <= top:
+                    fraction = (tick - bottom) / (top - bottom)
+                    y = (area.top() + area.height() * fraction if self.spec.reverse_y
+                         else area.bottom() - area.height() * fraction)
+                    painter.drawText(C.QPointF(area.left() - 6 - metrics.horizontalAdvance(label),
+                                               y + (metrics.ascent() - metrics.descent()) / 2), label)
             painter.drawText(area.left(), area.bottom() + (36 if self.spec.x_tick_labels else 17), self.spec.x_label)
             painter.save()
             painter.translate(15, area.bottom())
@@ -450,7 +461,7 @@ def staged_plot_spec(axis):
     bars = [item for item in axis.paint_order if isinstance(item, GraphicsBar)]
     if bars and ((log_x or log_y) or any(item.baseline["LineStyle"] not in ("-", "none") for item in bars)):
         raise Unsupported("Bar plots require linear axes and a solid or hidden baseline")
-    if log_x and axis.x_tick_labels:
+    if (log_x and axis.x_tick_labels) or (log_y and axis.y_tick_labels):
         raise Unsupported("Custom logarithmic tick labels are not linked")
     labels, legend_order = axis.legend, None
     if axis.legend_handles is not None:
@@ -473,7 +484,8 @@ def staged_plot_spec(axis):
                        raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
                        background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
-                       grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels)
+                       grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels,
+                       y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels)
 
 
 def plot_geometry(widget_ref):
