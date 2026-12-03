@@ -45,6 +45,15 @@ Repeat `--app-root` or `--declared` to select multiple App roots. Archives go to
 launcher and runtime use the target lock. Developer tooling and MATLAB
 source stay on the build machine.
 
+### Python-only CI smoke
+
+Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
+repository root to build from source, extract into a path with spaces,
+launch the bundle, and import the synthetic pulse into both plot axes.
+The CI job runs this smoke check on macOS for main pushes and for PRs
+that touch Chrono Overlay or require full validation. When scheduled, the
+existing CI Gate requires it to pass.
+
 ### Chrono Overlay standalone verification
 
 In MATLAB R2025a, add `tools/python-packaging/coverage` to the path and

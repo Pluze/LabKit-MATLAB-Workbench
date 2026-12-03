@@ -27,22 +27,27 @@ class WorkflowContracts(unittest.TestCase):
         gate = jobs["ci-gate"]
         self.assertEqual(gate["name"], "CI Gate")
         self.assertEqual(gate["if"], "always()")
-        self.assertEqual(set(gate["needs"]), {"policy", "platform-matrix", "docs-check", "affected-apps"})
-        for event, scope, required in (
-            ("push", "", []),
-            ("pull_request", "policy", []),
-            ("pull_request", "docs", ["docs-check"]),
-            ("pull_request", "apps", ["docs-check", "affected-apps"]),
-            ("pull_request", "full", ["docs-check", "platform-matrix"]),
-            ("pull_request", "", []),
+        self.assertEqual(set(gate["needs"]), {"policy", "platform-matrix", "docs-check", "affected-apps", "python-packaging"})
+        for event, scope, required, python_packaging in (
+            ("push", "", [], False),
+            ("pull_request", "policy", [], False),
+            ("pull_request", "docs", ["docs-check"], False),
+            ("pull_request", "apps", ["docs-check", "affected-apps"], False),
+            ("pull_request", "apps", ["docs-check", "affected-apps"], True),
+            ("pull_request", "full", ["docs-check", "platform-matrix"], True),
+            ("pull_request", "", [], False),
         ):
             required = {"policy", *required}
+            if event == "push" or python_packaging:
+                required.add("python-packaging")
             cases = [(None, "success")] + [(job, outcome) for job in required
                                            for outcome in ("failure", "skipped", "cancelled")]
             for failed_job, outcome in cases:
                 with self.subTest(event=event, scope=scope, job=failed_job, outcome=outcome):
                     script = gate["steps"][0]["run"].replace("${{ github.event_name }}", event)
                     script = script.replace("${{ needs.policy.outputs.scope }}", scope)
+                    script = script.replace("${{ needs.policy.outputs.python-packaging }}",
+                                            "true" if python_packaging else "false")
                     for job in gate["needs"]:
                         value = "success" if job in required else "skipped"
                         if job == failed_job:
@@ -67,6 +72,20 @@ class WorkflowContracts(unittest.TestCase):
         ):
             with self.subTest(paths=paths):
                 self.assertEqual(validation_scope(paths), expected)
+
+    def test_python_packaging_selection(self):
+        from pr_scope import needs_python_packaging, validation_scope
+
+        for path, expected in (
+            ("apps/electrochem/chrono_overlay/+chrono_overlay/definition.m", True),
+            ("apps/electrochem/csc/+csc/definition.m", False),
+            ("tools/python-packaging/declaration_plan.py", True),
+            ("+labkit/+app/Definition.m", True),
+            ("docs/develop/testing.md", False),
+        ):
+            with self.subTest(path=path):
+                paths = [path]
+                self.assertEqual(needs_python_packaging(paths, validation_scope(paths)), expected)
 
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):
         selector = ROOT / ".github/scripts/pr_scope.py"
@@ -94,7 +113,8 @@ class WorkflowContracts(unittest.TestCase):
             git("switch", "main")
             commit("+labkit/shared.m")
             git("merge", "--no-ff", "topic", "-m", "merge fixture")
-            for options, expected in (([], "apps"), (["--app-paths"], app)):
+            for options, expected in (([], "apps"), (["--app-paths"], app),
+                                      (["--python-packaging"], "false")):
                 actual = subprocess.check_output([sys.executable, selector, *options], cwd=root, text=True)
                 self.assertEqual(actual.strip(), expected)
 
