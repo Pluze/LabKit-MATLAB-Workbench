@@ -554,6 +554,10 @@ class Emitter:
         if ((name in graphics or name in ("cla", "delete", "legend"))
                 and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
+            if name in ("xlim", "ylim") and outputs == 1 and len(node.l_args) == 1 and not isinstance(
+                    node.l_args[0], a.Name_Value_Pair):
+                axis = self.expression(node.l_args[0])
+                return f"_m_runtime.graphics_get_limits({axis}, {graphics[name][1]!r})"
             if (outputs > 0
                     or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
                 fail(node, "semantic", f"Unsupported graphics call signature: {name}")

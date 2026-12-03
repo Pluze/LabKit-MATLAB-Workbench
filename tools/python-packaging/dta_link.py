@@ -37,13 +37,21 @@ def get_column(curve, name, *, matlab_shape=False):
 
 
 def get_main_curve(tables):
-    for preferred in (True, False):
+    if isinstance(tables, dict):
+        tables = (tables,)
+    elif isinstance(tables, np.ndarray) and not tables.size:
+        tables = ()
+    try:
         for table in tables:
-            if preferred and table["name"].strip().casefold() in ("curve", "curve1"):
+            if table["name"].strip().casefold() in ("curve", "curve1"):
                 return table, True, f"Using table: {table['name']}"
-            labels = {label.casefold() for label in (table["columns"] if "columns" in table else table["headers"])}
-            if not preferred and {"t", "vf", "im"} <= labels:
+        for table in tables:
+            headers = table["columns"] if "columns" in table else table["headers"]
+            if {"t", "vf", "im"} <= {label.casefold() for label in headers}:
                 return table, True, f"Using table: {table['name']}"
+    except KeyError as error:
+        raise NumericalError(f"Unrecognized field name {error}.",
+                             identifier="MATLAB:nonExistentField") from error
     return {}, False, "Main transient table not found."
 
 

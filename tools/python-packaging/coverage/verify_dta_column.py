@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from link_matlab import link
-from matlab_subset import Cell, NumericalError
+from matlab_subset import Cell, NumericalError, StructVector
 
 with TemporaryDirectory(prefix="LabKit DTA column ") as folder:
     Path(folder, "getColumnProbe.m").write_text(
@@ -14,7 +14,13 @@ with TemporaryDirectory(prefix="LabKit DTA column ") as folder:
         "end\n",
         encoding="utf-8",
     )
-    code, _ = link(["getColumnProbe"], [Path(folder)])
+    Path(folder, "mainCurveProbe.m").write_text(
+        "function [curve, ok, message] = mainCurveProbe(tables)\n"
+        "[curve, ok, message] = labkit.dta.getMainCurve(tables);\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    code, _ = link(["getColumnProbe", "mainCurveProbe"], [Path(folder)])
 scope = {}
 exec(code, scope)
 get_column = scope["ENTRIES"]["getColumnProbe"]
@@ -33,3 +39,14 @@ except NumericalError as error:
 else:
     raise AssertionError("Malformed table unexpectedly returned a column")
 print("PASS linked DTA getColumn matching, shape, NaN, value isolation and layout error")
+
+main_curve = scope["ENTRIES"]["mainCurveProbe"]
+fallback = {"name": "fallback", "headers": Cell(["t", "vf", "IM"]), "data": np.array([[0, 1, 2]])}
+preferred = {"name": " Curve1 ", "headers": Cell(["Pt"]), "data": np.array([[0]])}
+for tables, expected in ((StructVector([fallback, preferred]), preferred), (fallback, fallback)):
+    curve, ok, message = main_curve(tables, _m_nargout=3)
+    assert ok and message == f"Using table: {expected['name']}"
+    assert (curve["name"], curve["headers"]) == (expected["name"], expected["headers"])
+    np.testing.assert_array_equal(curve["data"], expected["data"])
+assert main_curve(np.empty(0), _m_nargout=3) == ({}, False, "Main transient table not found.")
+print("PASS linked DTA getMainCurve named priority, scalar fallback and empty selection")

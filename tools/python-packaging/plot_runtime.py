@@ -5,7 +5,7 @@ from math import isfinite, log10
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, LineAppearance, graphics_tight_bounds
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, LineAppearance, graphics_tight_bounds, padded_plot_bounds
 from workbench import Axis, Unsupported
 
 
@@ -231,13 +231,8 @@ def fit(spec):
     if not points:
         return (*(spec.x_domain or (0, 1)), *(spec.y_domain or (0, 1)))
 
-    def limits(values):
-        low, high = min(values), max(values)
-        pad = (high - low) * 0.05 if low != high else max(abs(low) * 0.05, 0.5)
-        return low - pad, high + pad
-
     xs, ys = zip(*points, strict=True)
-    return (*(spec.x_domain or limits(xs)), *(spec.y_domain or limits(ys)))
+    return (*(spec.x_domain or padded_plot_bounds(xs)), *(spec.y_domain or padded_plot_bounds(ys)))
 
 
 def prepare_axes(axes, specs, revision):

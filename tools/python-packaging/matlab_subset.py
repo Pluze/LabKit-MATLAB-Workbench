@@ -464,6 +464,27 @@ def graphics_delete(handles):
         line.owner.vectors.remove(line)
 
 
+def padded_plot_bounds(values):
+    low, high = min(values), max(values)
+    padding = (high - low) * .05 if low != high else max(abs(low) * .05, .5)
+    return low - padding, high + padding
+
+
+def graphics_get_limits(axis, name):
+    axis = graphics_axis(axis)
+    limits = getattr(axis, name)
+    if limits is None:
+        dimension = 0 if name == "x_bounds" else 1
+        if axis.tight:
+            limits = graphics_tight_bounds(axis.vectors)[dimension]
+        else:
+            points = [point for line in axis.vectors for point in zip(line.x, line.y, strict=True)
+                      if all(np.isfinite(coordinate) for coordinate in point)]
+            if points:
+                limits = padded_plot_bounds([point[dimension] for point in points])
+    return np.asarray(limits if limits is not None else (0., 1.))
+
+
 def graphics_limits(axis, name, value):
     if isinstance(value, str) and value == "auto":
         limits = None

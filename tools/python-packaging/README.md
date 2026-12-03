@@ -297,8 +297,13 @@ metadata modes, measured-current fallback, unavailable steps and NaNs.
 The shared plot adapter supports the marker-only, dashed and black solid
 line forms used by the resistance and charge annotations. Run
 `PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python coverage/verify_plot_markers.py`
-from the tool directory. Full packaging currently reaches the `ylim` query
-for both CIC and VT Resistance.
+from the tool directory. Linked `xlim` and `ylim` queries read staged
+axis bounds. Explicit and tight bounds are checked against MATLAB.
+Automatic bounds follow the target Qt viewport padding.
+Run `PYTHONPATH=. uv run --locked python coverage/verify_axis_limits.py`
+to verify the getter. The DTA column verifier also checks `getMainCurve`
+selection priority. Full source-only packaging for CIC and VT Resistance
+currently reaches their `patch` rendering calls.
 
 A source-only archive assembled with both `--app-root apps/electrochem/csc`
 and `--app-root apps/electrochem/chrono_overlay` lists both Apps through
