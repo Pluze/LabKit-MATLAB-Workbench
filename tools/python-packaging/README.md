@@ -399,7 +399,7 @@ message, and omits stack data. MATLAB R2025a and the compiled fixture in
 `coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
 messages. The compiler also links `join` for nonmissing string arrays
 with scalar delimiters and `newline` as a char scalar. The DIC Postprocess
-source-only build now reaches `load` in `+sourceFiles/loadNcorrStrain.m`.
+source-only build now reaches `isfile` in `+sourceFiles/loadProjectInputs.m`.
 The linker supports single-output `regexp` start offsets and token captures
 with optional `once` for scalar text in the tested regex subset. It also
 supports scalar brace reads from string arrays, which return char rows.
@@ -416,3 +416,11 @@ The shared renderer links one truecolor RGB image per axis with default
 pixel-centered coordinates, reversed Y, and equal data units through
 `axis image`. `coverage/verify_image_renderer.py` exercises the original
 DIC renderer with populated and empty axes and offscreen Qt painting.
+
+The compiler links returned-struct `load` with explicit MAT variable names.
+The target selects the locked SciPy dependency only for a generated closure
+that calls the reader. The tested subset includes scalar nested structs,
+real numeric arrays, logical arrays and char rows. MATLAB 7.3/HDF5 and
+other unlinked MAT types require explicit support. Run
+`coverage/verify_mat_read.py SCRATCH_DIRECTORY` to generate synthetic inputs
+and verify the original DIC strain reader.

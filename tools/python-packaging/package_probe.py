@@ -115,6 +115,7 @@ manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
             "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
 runtime = set(shared)
 compiled_entries = {}
+needs_mat = False
 from declaration_plan import source_plan
 from declared_package import compile_declared
 from translate_ast import TranslationError
@@ -141,6 +142,7 @@ for declaration_path, source_root in [*args.declared, *((None, folder) for folde
                             "sourceSha256": {path.relative_to(source_root).as_posix():
                                              sha256(path.read_bytes()).hexdigest()
                                              for path in sorted(source_files)}}
+    needs_mat |= "_m_runtime.load_mat(" in code
     compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
     compiled_entries[f"{module}.py"] = code.encode()
 dta_calls = (b"_m_sdk.load_dta_file(", b"_m_sdk.get_dta_column(",
@@ -151,6 +153,11 @@ entries = {name: (folder / name).read_bytes() for name in runtime}
 entries.update(compiled_entries)
 entries.update({file.name: file.read_bytes() for file in (folder / "target").iterdir()
                 if file.is_file()})
+if needs_mat:
+    deps = (*deps, "scipy")
+    manifest["dependencies"]["scipy"] = distribution("scipy").version
+    for script in ("launch.sh", "launch.ps1"):
+        entries[script] = entries[script].replace(b"uv run --locked", b"uv run --locked --group mat")
 entries["LICENSES/LabKit.txt"] = (root / "LICENSE").read_bytes()
 for name in deps:
     wheel = distribution(name)
@@ -192,7 +199,8 @@ def member(name, mode):
 with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as temp:
     stage = Path(temp).resolve()
     try:
-        embedded = prepare_runtime(folder / "target", stage) if args.with_runtime else None
+        embedded = (prepare_runtime(folder / "target", stage, groups=("mat",) if needs_mat else ())
+                    if args.with_runtime else None)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     candidate = stage / destination.name

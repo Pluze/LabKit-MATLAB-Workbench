@@ -11,6 +11,7 @@ from itertools import chain
 from numbers import Integral, Real
 from pathlib import Path
 import re
+from zlib import error as CompressionError
 from tempfile import NamedTemporaryFile
 
 import numpy as np
@@ -1839,6 +1840,47 @@ def is_float(value):
         # Integer-valued MATLAB double literals and their untyped arrays use native int.
         return dtype.kind in "fc" or dtype == np.dtype(int)
     return False
+
+
+def mat_value(value):
+    if type(value) is not np.ndarray:
+        raise Unsupported("MAT variable type is outside the linked value subset")
+    if value.dtype.names is not None:
+        if value.size != 1:
+            raise Unsupported("MAT loading currently links scalar structures")
+        record = value.flat[0]
+        return {key: mat_value(record[key]) for key in value.dtype.names}
+    if value.dtype.kind in "bifu":
+        return value[0, 0] if value.shape == (1, 1) else value
+    if value.dtype.kind == "U" and value.ndim == 2 and value.shape[0] <= 1:
+        return "".join(value.flat)
+    raise Unsupported("MAT variable type is outside the linked value subset")
+
+
+def load_mat(filename, *variables):
+    import warnings
+
+    from scipy.io import loadmat
+    from scipy.io.matlab import MatReadError
+
+    if not isinstance(filename, str) or not variables or not all(
+            isinstance(name, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name)
+            for name in variables):
+        raise Unsupported("load currently requires a MAT path and explicit variable names")
+    path = Path(filename)
+    if not path.suffix:
+        path = path.with_suffix(".mat")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", np.exceptions.ComplexWarning)
+            result = loadmat(path, variable_names=variables, matlab_compatible=True, appendmat=False)
+    except NotImplementedError as error:
+        raise NumericalError("This MAT file format is unsupported by the Python reader.") from error
+    except np.exceptions.ComplexWarning as error:
+        raise Unsupported("Complex MAT values are not linked") from error
+    except (OSError, MatReadError, ValueError, CompressionError) as error:
+        raise NumericalError("Unable to read the selected MAT file.") from error
+    return {name: mat_value(result[name]) for name in variables if name in result}
 
 
 def image_pixels(value):

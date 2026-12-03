@@ -16,6 +16,7 @@ BUILTINS = {
     "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fprintf": "_m_runtime.write_formatted",
+    "load": "_m_runtime.load_mat",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
     "strrep": "_m_runtime.replace_text",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
@@ -613,6 +614,8 @@ class Emitter:
             target, arity = resolved or (BUILTINS.get(name), 3 if name == "fileparts" else 1)
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
+        if target == "_m_runtime.load_mat" and (outputs != 1 or len(node.l_args) < 2):
+            fail(node, "semantic", "load currently requires a returned struct and named variables")
         if name in ONE_INPUT and len(node.l_args) != 1:
             fail(node, "semantic", f"{name} currently links one input")
         if outputs > arity:

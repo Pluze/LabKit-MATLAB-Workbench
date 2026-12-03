@@ -44,7 +44,9 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     with ZipFile(first_zip) as bundle:
         manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
         manifest = bundle.read(manifest_name)
-        assert set(json.loads(manifest)["apps"]) == {"cic", "selection_fixture"}
+        decoded = json.loads(manifest)
+        assert set(decoded["apps"]) == {"cic", "selection_fixture"}
+        assert "scipy" not in decoded["dependencies"]
         assert str(independent).encode() not in manifest
     second = root / "second"
     env = {**environment, "LABKIT_PRIVATE_APP_ROOTS": str(independent / "apps")}
@@ -72,6 +74,19 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     (hidden / "labkit_HiddenFixture_app.m").touch()
     error = build("--app", "labkit_HiddenFixture_app", output=first, env=env, valid=False)
     assert "No App entry point" in error.stderr
+    definition.write_text(definition.read_text().replace(
+        "project = initialInput;", 'project = load(initialInput, "project");'),
+        encoding="utf-8")
+    mat_output = root / "with mat"
+    build("--app-root", str(app), output=mat_output)
+    mat_zip, = mat_output.glob("*.zip")
+    with ZipFile(mat_zip) as bundle:
+        prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
+        mat_manifest = json.loads(bundle.read(prefix + "manifest.json"))
+        assert mat_manifest["dependencies"]["scipy"] == "1.17.1"
+        for script in ("launch.sh", "launch.ps1"):
+            assert b"uv run --locked --group mat" in bundle.read(prefix + script)
+        assert prefix + "LICENSES/scipy/LICENSE.txt" in bundle.namelist()
     shutil.copytree(public, independent / "apps" / "duplicate")
     error = build("--app", "labkit_ChronoOverlay_app", output=first, env=env, valid=False)
     assert "Multiple App entry points" in error.stderr

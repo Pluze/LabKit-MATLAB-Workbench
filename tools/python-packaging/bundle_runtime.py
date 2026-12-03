@@ -18,7 +18,7 @@ def runtime_target():
     return HOST_TARGETS[host]
 
 
-def prepare_runtime(project, staging):
+def prepare_runtime(project, staging, *, groups=()):
     target, uv_platform = runtime_target()
     uv = shutil.which("uv")
     if uv is None:
@@ -32,8 +32,9 @@ def prepare_runtime(project, staging):
     python = runtime / "bin" / "python3.14"
     site_packages = runtime / "lib" / "python3.14" / "site-packages"
     requirements = staging / "requirements.txt"
+    group_options = [argument for group in groups for argument in ("--group", group)]
     with requirements.open("wb") as stream:
-        subprocess.run([uv, "export", "--locked", "--no-dev", "--no-emit-project"],
+        subprocess.run([uv, "export", "--locked", "--no-dev", "--no-emit-project", *group_options],
                        cwd=project, stdout=stream, check=True)
     subprocess.run([uv, "pip", "install", "--python", str(python), "--target", str(site_packages),
                     "--require-hashes", "--only-binary", ":all:", "-r", str(requirements)], check=True)
