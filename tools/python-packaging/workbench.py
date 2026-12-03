@@ -1,0 +1,417 @@
+"""Experimental Qt consumer of the extracted workbench subset."""
+from copy import deepcopy
+from functools import partial
+
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+
+from matlab_subset import Unsupported as MatlabUnsupported
+from sdk_links import list_selection
+
+class Unsupported(ValueError):
+    pass
+
+
+def bind_callback(callback, accepts_payload, context):
+    """Adapt the declaration's MATLAB event signature to the Qt dispatcher."""
+    def update(state, node, value):
+        args = (state, value, context) if accepts_payload else (state, context)
+        return callback(*args)
+    return update
+
+
+def binding(state, path):
+    parts = path.split(".")
+    if len(parts) < 2 or not all(part.isidentifier() for part in parts):
+        raise Unsupported(f"Unsupported binding: {path}")
+    *containers, leaf = parts
+    parent = state
+    for part in containers:
+        if not isinstance(parent, dict) or part not in parent:
+            raise Unsupported(f"Unknown binding: {path}")
+        parent = parent[part]
+    if not isinstance(parent, dict) or leaf not in parent:
+        raise Unsupported(f"Unknown binding: {path}")
+    return parent, leaf
+
+
+class Axis(W.QWidget):
+    def __init__(self, title):
+        super().__init__()
+        self.title = title
+        self.series = None
+        self.plot_view = None
+
+        self.setMinimumSize(250, 150)
+
+    def wheelEvent(self, event):
+        if self.plot_view is None:
+            return super().wheelEvent(event)
+        area = self.plot_view.plot_area(self.rect())
+        if area.contains(event.position()) and event.angleDelta().y():
+            x = (event.position().x() - area.left()) / area.width()
+            y = (area.bottom() - event.position().y()) / area.height()
+            self.plot_view.zoom(x, y, event.angleDelta().y() / 120)
+            self.update()
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
+    def paintEvent(self, event):
+        painter = G.QPainter(self)
+        painter.setPen(self.palette().text().color())
+        if self.plot_view is not None:
+            self.plot_view.paint(painter, self.rect())
+            painter.end()
+            return
+        painter.drawText(16, 20, self.title)
+        bounds = self.rect().adjusted(20, 30, -15, -20)
+        painter.drawRect(bounds)
+        if self.series is not None:
+            x, y, label = self.series
+            left, bottom = min(x), min(y)
+            width, height = max(x) - left or 1, max(y) - bottom or 1
+            points = [
+                C.QPointF(bounds.left() + bounds.width() * (a - left) / width,
+                          bounds.bottom() - bounds.height() * (b - bottom) / height)
+                for a, b in zip(x, y, strict=True)
+            ]
+            painter.drawPolyline(G.QPolygonF(points))
+            painter.drawText(bounds.left(), bounds.bottom() + 15, label)
+        painter.end()
+
+
+class Workbench(W.QWidget):
+    committed = C.Signal(str, object)
+
+    def __init__(self, document, handlers, source_picker=None, prepare=None, prepare_view=None,
+                 manage_sources=False, refresh_sources=None, file_panels=None):
+        super().__init__()
+        if document["schema"] != 1:
+            raise Unsupported("Unknown experiment declaration schema")
+        self.nodes = {node["Id"]: node for node in document["nodes"]}
+        self.state = {"project": deepcopy(document["initialProject"]),
+                      "session": deepcopy(document.get("initialSession", {}))}
+        self.handlers = handlers
+        self.source_picker = source_picker
+        self.file_panels = file_panels
+        self.manage_sources = manage_sources or file_panels is not None
+        self.refresh_sources = refresh_sources
+        self.sliders = {}
+        self.prepare = prepare
+        self.prepare_view = prepare_view
+        self.view_model = None
+        self.controls = {}
+        self.writers = {}
+        self.setWindowTitle(document["definition"]["Title"])
+        root, = [node for node in self.nodes.values() if node["Kind"] == "workbench"]
+        layout = W.QVBoxLayout(self)
+        header = root["Configuration"]["HeaderAction"]
+        if header:
+            layout.addWidget(self.build(header), alignment=C.Qt.AlignmentFlag.AlignRight)
+        splitter = W.QSplitter()
+        layout.addWidget(splitter)
+        self.pages = W.QTabWidget()
+        controls = W.QWidget()
+        vertical = W.QVBoxLayout(controls)
+        vertical.addWidget(self.pages)
+        splitter.addWidget(controls)
+        for child_id in root["ChildIds"]:
+            child = self.nodes[child_id]
+            if child["Kind"] == "tab":
+                page = W.QScrollArea()
+                page.setWidgetResizable(True)
+                page.setWidget(self.build(child_id))
+                self.pages.addTab(page, child["Configuration"]["Title"])
+            elif child["Kind"] == "workspace":
+                splitter.addWidget(self.build(child_id))
+            elif child_id != header:
+                vertical.addWidget(self.build(child_id))
+        self.pages.setVisible(self.pages.count() > 0)
+        self.status = W.QLabel()
+        layout.addWidget(self.status)
+        self.sync()
+        if self.prepare_view:
+            self.prepare_view(self, self.state, self.view_model)()
+
+    @property
+    def project(self):
+        return self.state["project"]
+
+    def container(self, node, widget):
+        direction = node["Configuration"].get("Layout", "vertical")
+        layout = W.QHBoxLayout(widget) if direction == "horizontal" else W.QVBoxLayout(widget)
+        for child in node["ChildIds"]:
+            layout.addWidget(self.build(child))
+        return layout
+
+    def build(self, node_id):
+        node = self.nodes[node_id]
+        config = node["Configuration"]
+        kind = node["Kind"]
+        match kind:
+            case "workspace" if node["PageIds"]:
+                widget = W.QTabWidget()
+                for page in node["PageIds"]:
+                    widget.addTab(self.build(page), self.nodes[page]["Configuration"]["Title"])
+                widget.setCurrentIndex(node["PageIds"].index(node["InitialPage"]))
+            case "tab" | "workspace":
+                widget = W.QWidget()
+                self.container(node, widget).addStretch()
+            case "workspacePage":
+                widget = W.QWidget()
+                layout = self.container(node, widget)
+                for key in ("Note", "Subtitle", "Heading"):
+                    if config[key]:
+                        if key == "Note":
+                            layout.addWidget(W.QLabel(config[key]))
+                        else:
+                            layout.insertWidget(0, W.QLabel(config[key]))
+            case "statusPanel":
+                lines = config["Text"]
+                widget = W.QLabel("\n".join(lines) if isinstance(lines, list) else lines)
+                widget.setWordWrap(True)
+            case "group":
+                widget = W.QWidget()
+                self.container(node, widget)
+            case "section":
+                widget = W.QGroupBox(config["Title"])
+                self.container(node, widget)
+            case "plotArea":
+                if config["Layout"] not in ("single", "stack", "pair"):
+                    raise Unsupported(f"Plot layout: {config['Layout']}")
+                widget = W.QWidget()
+                layout = W.QHBoxLayout(widget) if config["Layout"] == "pair" else W.QVBoxLayout(widget)
+                titles = config["AxisTitles"]
+                if isinstance(titles, str):
+                    titles = [titles]
+                if not titles:
+                    titles = [""] * len(node["AxisIds"])
+                for name, title in zip(node["AxisIds"], titles, strict=True):
+                    axis = Axis(title)
+                    axis.setObjectName(name)
+                    layout.addWidget(axis)
+            case "dataTable":
+                if config["ColumnEditable"] or node["Signals"]:
+                    raise Unsupported(f"Editable table: {node_id}")
+                widget = W.QTableWidget()
+                columns = config["Columns"]
+                if isinstance(columns, str):
+                    columns = [columns]
+                widget.setColumnCount(len(columns))
+                widget.setHorizontalHeaderLabels(columns)
+                widget.setEditTriggers(W.QAbstractItemView.EditTrigger.NoEditTriggers)
+            case "fileList":
+                widget = W.QWidget()
+                layout = W.QVBoxLayout(widget)
+                layout.addWidget(W.QLabel(config["EmptyText"]))
+                listing = W.QListWidget()
+                listing.setObjectName(node_id + "_list")
+                if self.manage_sources and config["SelectionBind"]:
+                    mode = W.QAbstractItemView.SelectionMode
+                    listing.setSelectionMode(mode.ExtendedSelection if config["SelectionMode"] == "multiple"
+                                             else mode.SingleSelection)
+                    listing.itemSelectionChanged.connect(
+                        lambda node=node, listing=listing: self.commit(node, "listSelectionChanged", list_selection(Indices=sorted(index.row() + 1 for index in listing.selectedIndexes()))))
+                layout.addWidget(listing)
+                for action in ("ChooseLabel", "FolderLabel", "RecursiveFolderLabel",
+                               "RemoveLabel", "ClearLabel"):
+                    if config[action]:
+                        button = W.QPushButton(config[action])
+                        button.setObjectName(f"{node_id}_{action}")
+                        button.clicked.connect(lambda checked=False, key=action:
+                                               self.change_sources(node_id, key))
+                        layout.addWidget(button)
+            case "button":
+                widget = W.QPushButton(config["Label"])
+                widget.setToolTip(config["Tooltip"])
+                widget.clicked.connect(lambda: self.commit(node, "pressed", None))
+            case "field" | "slider":
+                widget = self.field(node)
+            case _:
+                raise Unsupported(f"Unsupported layout kind: {kind} ({node_id})")
+        widget.setObjectName(node_id)
+        widget.setEnabled(config.get("Enabled", True))
+        return widget
+
+    def change_sources(self, node_id, action):
+        node = self.nodes[node_id]
+        config = node["Configuration"]
+        if self.manage_sources:
+            if self.file_panels:
+                current = self.file_panels.paths(self.state, node)
+            else:
+                parent, leaf = binding(self.state, config["Bind"])
+                current = parent[leaf]
+            removed = set()
+            if action == "ChooseLabel" and (self.source_picker is not None or self.file_panels):
+                picked = self.file_panels.pick(self, node) if self.file_panels else self.source_picker()
+                if not picked:
+                    return
+                paths = (current + list(picked) if not self.file_panels or config["SelectionMode"] == "multiple"
+                         else list(picked))
+                if not self.file_panels and not config["AllowDuplicatePaths"]:
+                    paths = list(dict.fromkeys(paths))
+            elif action in ("FolderLabel", "RecursiveFolderLabel") and self.file_panels:
+                try:
+                    picked = self.file_panels.pick_folder(node, action == "RecursiveFolderLabel")
+                except (ValueError, OSError, MatlabUnsupported) as exc:
+                    self.status.setText(str(exc))
+                    return
+                if picked is None:
+                    return
+                paths = current + picked
+            elif action == "ClearLabel":
+                paths = []
+            elif action == "RemoveLabel":
+                selection, key = binding(self.state, config["SelectionBind"])
+                removed = set(selection[key]["Indices"])
+                paths = [path for i, path in enumerate(current, 1) if i not in removed]
+            else:
+                self.status.setText(f"Source action is not linked: {action}")
+                return
+            if paths != current or (self.file_panels and action in ("FolderLabel", "RecursiveFolderLabel")):
+                self.commit(node, "sourcesChanged", (paths, action, removed) if self.file_panels else paths)
+            return
+        if self.source_picker is None or action != "ChooseLabel":
+            reference = config["PathFilter"]
+            self.status.setText(f"Source workflow requires {reference['symbol']} ({reference['file']})")
+            return
+        paths = self.source_picker()
+        if paths:
+            self.commit(node, "sourcesChanged", paths)
+
+    def field(self, node):
+        config = node["Configuration"]
+        wrapper = W.QWidget()
+        row = W.QVBoxLayout(wrapper) if config.get("LabelPosition") == "top" else W.QHBoxLayout(wrapper)
+        row.addWidget(W.QLabel(config["Label"]))
+        commit = partial(self.commit, node, "valueChanged")
+        kind = config.get("Kind", node["Kind"])
+        match kind:
+            case "choice":
+                control = W.QComboBox()
+                choices = config["Choices"]
+                control.addItems([choices] if isinstance(choices, str) else choices)
+                control.textActivated.connect(lambda text: commit(text))
+                def write(value):
+                    index = control.findText(value)
+                    control.setCurrentIndex(index if index >= 0 else 0)
+            case "numeric":
+                control = W.QDoubleSpinBox()
+                limits = config["Limits"] or [-1e100, 1e100]
+                control.setRange(*limits)
+                control.setDecimals(12)
+                control.setSingleStep(config["Step"] or 1)
+                control.setKeyboardTracking(False)
+                control.editingFinished.connect(lambda: commit(control.value()))
+                write = control.setValue
+            case "logical":
+                control = W.QCheckBox()
+                control.clicked.connect(lambda checked: commit(checked))
+                write = control.setChecked
+            case "text":
+                control = W.QLineEdit()
+                control.editingFinished.connect(lambda: commit(control.text()))
+                write = control.setText
+            case "readonly":
+                control = W.QLabel(config["Value"])
+                write = control.setText
+            case "slider":
+                bounds = list(config["Limits"])
+                control = W.QSlider(C.Qt.Orientation.Horizontal)
+                control.setTracking(config["LiveUpdate"])
+                label = W.QLabel()
+                label.setObjectName(node["Id"] + "_value")
+                fmt = config["ValueDisplayFormat"] or "%g"
+
+                def step():
+                    return config["Step"] or (bounds[1] - bounds[0]) / 1000
+
+                def update_limits(limits):
+                    bounds[:] = limits
+                    control.setRange(0, round((bounds[1] - bounds[0]) / step()))
+
+                def value_at(index):
+                    return min(bounds[1], bounds[0] + index * step())
+
+                def write(value):
+                    control.setValue(round((value - bounds[0]) / step()))
+                    label.setText(fmt % value)
+
+                update_limits(bounds)
+                self.sliders[node["Id"]] = (update_limits, write)
+                control.valueChanged.connect(lambda index: commit(value_at(index)))
+                control.sliderMoved.connect(lambda index: label.setText(fmt % value_at(index)))
+
+                if config["ShowValue"]:
+                    row.addWidget(label)
+            case _:
+                raise Unsupported(f"Unsupported field kind: {kind}")
+        row.addWidget(control)
+        self.controls[node["Id"]] = control
+        if config["Bind"]:
+            binding(self.state, config["Bind"])
+            self.writers[config["Bind"]] = (control, write)
+        return wrapper
+
+    def set_choices(self, node_id, choices):
+        control = self.controls[node_id]
+        if not isinstance(control, W.QComboBox):
+            raise Unsupported(f"Choice update requires a selector: {node_id}")
+        with C.QSignalBlocker(control):
+            control.clear()
+            control.addItems(choices)
+        self.sync()
+
+    def sync(self):
+        for path, (control, write) in self.writers.items():
+            parent, leaf = binding(self.state, path)
+            with C.QSignalBlocker(control):
+                write(parent[leaf])
+
+    def commit(self, node, event, value):
+        candidate = deepcopy(self.state)
+        try:
+            config = node["Configuration"]
+            path = config.get("SelectionBind") if event == "listSelectionChanged" else config.get("Bind")
+            if self.file_panels and node["Kind"] == "fileList" and event in ("sourcesChanged", "listSelectionChanged"):
+                candidate, event, value = self.file_panels.prepare(candidate, node, event, value)
+            elif path:
+                parent, leaf = binding(candidate, path)
+                parent[leaf] = value
+            if not self.file_panels and self.manage_sources and event == "sourcesChanged" and config["SelectionBind"]:
+                maximum = config["MaxFiles"]
+                if isinstance(maximum, (int, float)) and len(value) > maximum:
+                    raise Unsupported("File list exceeds its configured capacity")
+                selection, key = binding(candidate, config["SelectionBind"])
+                count = len(value) if config["SelectionMode"] == "multiple" else min(len(value), 1)
+                selection[key] = list_selection(Indices=list(range(1, count + 1)))
+            for signal in node["Signals"]:
+                if signal["Signal"] == event:
+                    ref = signal["Callback"]
+                    handler = self.handlers.get(ref["symbol"])
+                    if handler is None:
+                        raise Unsupported(f"{ref['symbol']} ({ref['file']})")
+                    changed = handler(candidate, node, value)
+                    if changed is not None:
+                        candidate = changed
+            if self.prepare and candidate["project"] != self.project:
+                view_model = self.prepare(candidate["project"])
+            else:
+                view_model = self.view_model
+            if self.refresh_sources and event == "sourcesChanged":
+                self.refresh_sources(candidate, view_model)
+            apply = self.prepare_view(self, candidate, view_model) if self.prepare_view else None
+        except (ValueError, OSError, MatlabUnsupported) as exc:
+            self.sync()
+            if self.prepare_view:
+                self.prepare_view(self, self.state, self.view_model)()
+            self.status.setText(str(exc))
+        else:
+            self.state = candidate
+            self.view_model = view_model
+            self.sync()
+            if apply:
+                apply()
+            self.status.clear()
+            self.committed.emit(node["Id"], value)

@@ -1,0 +1,176 @@
+"""Resolve and emit the supported MATLAB function closure from declared entry symbols."""
+import argparse
+from collections import deque
+from pathlib import Path
+
+from ast_probe import parse
+from translate_ast import Emitter, TranslationError
+
+
+LINKS = {
+    "labkit.dta.loadFile": ("_m_sdk.load_dta_file", 2),
+    "labkit.dta.detectType": ("_m_sdk.detect_type", 2),
+    "labkit.app.source.emptyRecords": ("_m_sdk.empty_records", 1),
+    "labkit.app.source.paths": ("_m_sdk.source_paths", 1),
+    "labkit.app.source.record": ("_m_sdk.source_record", 1),
+    "labkit.app.event.ListSelection": ("_m_sdk.list_selection", 1),
+}
+
+
+def qualified_parts(symbol):
+    parts = symbol.split(".")
+    if not all(part.isascii() and part.isidentifier() for part in parts):
+        raise TranslationError(f"Invalid qualified MATLAB symbol: {symbol!r}")
+    return parts
+
+
+def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None):
+    roots = tuple(Path(root).resolve() for root in roots)
+    facade_links = LINKS | (facade_links or {})
+    imported_sdk = False
+    declared_sources = declared_sources or {}
+    context_roles = context_roles or {}
+    context_slots = {}
+    declarations = {}
+    pending = deque()
+    seen = set()
+    emitted = {}
+    owners = {}
+
+    def source_for(symbol):
+        parts = qualified_parts(symbol)
+        relative = Path(*("+" + part for part in parts[:-1]), parts[-1] + ".m")
+        matches = set()
+        for root in roots:
+            path = root / relative
+            if path.is_file():
+                resolved = path.resolve()
+                if not resolved.is_relative_to(root):
+                    raise TranslationError(f"MATLAB symbol {symbol} resolves outside its declared root")
+                matches.add(resolved)
+        if len(matches) > 1:
+            raise TranslationError(f"Ambiguous MATLAB symbol {symbol}: {sorted(map(str, matches))}")
+        return next(iter(matches), None)
+
+    def load(source):
+        if source not in declarations:
+            tree = parse(source)
+            declarations[source] = {str(node.n_sig.n_name): node
+                                    for node in getattr(tree, "l_functions", ())}
+        return declarations[source]
+
+    def schedule(symbol, source, function, context_slot=None):
+        prior = owners.setdefault(symbol, source)
+        if prior != source:
+            raise TranslationError(f"MATLAB owner {symbol} maps to both {prior} and {source}")
+        key = (symbol, source, function)
+        node = load(source).get(function)
+        if node is None:
+            raise TranslationError(f"{source}: missing MATLAB function {function}")
+        if context_slot is not None:
+            arity = len(node.n_sig.l_inputs)
+            slot = context_slot if context_slot >= 0 else arity + context_slot
+            if not 0 <= slot < arity:
+                raise TranslationError(f"Invalid CallbackContext position for {symbol}.{function}")
+            prior_slot = context_slots.get(key)
+            if prior_slot is not None and prior_slot != slot:
+                raise TranslationError(f"Conflicting CallbackContext positions for {symbol}.{function}")
+            if prior_slot is None:
+                context_slots[key] = slot
+                # A second pass may add typed call edges after a previously untyped pass.
+                if key in seen and key not in pending:
+                    pending.append(key)
+        if key not in seen:
+            seen.add(key)
+            pending.append(key)
+        # Length-prefixed names distinguish package components and file-local helpers.
+        parts = [*qualified_parts(symbol), function]
+        python_name = "_linked_" + "".join(f"{len(part)}_{part}" for part in parts)
+        return python_name, len(node.n_sig.l_outputs)
+
+    public = {}
+    for entry in entries:
+        if entry in declared_sources:
+            raw_source, function = declared_sources[entry]
+            source = Path(raw_source).resolve()
+            parents = [root for root in roots if source.is_relative_to(root)]
+            if not parents or not source.is_file() or source.suffix != ".m":
+                raise TranslationError(f"Declared source outside the configured roots: {source}")
+            relative = source.relative_to(max(parents, key=lambda root: len(root.parts)))
+            qualifiers = [part[1:] for part in relative.parts[:-1] if part.startswith("+")]
+            owner = ".".join([*qualifiers, source.stem])
+            public[entry] = schedule(owner, source, function, context_roles.get(entry))[0]
+            continue
+        source = source_for(entry)
+        if source is None:
+            raise TranslationError(f"Unknown MATLAB entry symbol {entry}")
+        public[entry] = schedule(entry, source, entry.rsplit(".", 1)[-1])[0]
+
+    while pending:
+        owner, source, function = pending.popleft()
+        node = load(source)[function]
+
+        def resolve(name, slot):
+            nonlocal imported_sdk
+            if name in declarations[source]:
+                return schedule(owner, source, name, slot)
+            if name in facade_links:
+                target = facade_links[name]
+                imported_sdk |= target[0].startswith("_m_sdk.")
+                return target
+            if "." not in name:
+                return None
+            dependency = source_for(name)
+            if dependency is None:
+                return None
+            return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
+
+        encoder = Emitter({}, resolve=resolve)
+        python_name = schedule(owner, source, function)[0]
+        emitted[(owner, function)] = encoder.function(
+            node, generated_name=python_name, context_slot=context_slots.get((owner, source, function)))
+
+    lines = ["import numpy as _m_np", "import matlab_subset as _m_runtime"]
+    if imported_sdk:
+        lines.append("import sdk_links as _m_sdk")
+    lines.extend(emitted.values())
+    lines.append("ENTRIES = {" + ", ".join(f"{key!r}: {value}" for key, value in public.items()) + "}")
+    output = "\n\n".join(lines) + "\n"
+    compile(output, "<linked MATLAB closure>", "exec")
+    return output, tuple(emitted)
+
+
+def link_declaration(references, repository, roots, facade_links=None):
+    """Compile extracted roles using the exact source identified by MATLAB."""
+    sources = {}
+    for ref in references:
+        role = ref["owner"]
+        symbol = ref["symbol"]
+        file = Path(ref["file"])
+        if ref["kind"] not in ("simple", "scopedfunction") or not ref["file"]:
+            raise TranslationError(f"{role}: unsupported or unresolved MATLAB handle {symbol!r}")
+        if file.is_absolute() or ".." in file.parts:
+            raise TranslationError(f"{role}: expected a repository-relative source path")
+        function = symbol.rsplit(">", 1)[-1].rsplit(".", 1)[-1]
+        qualified_parts(function)
+        if role in sources:
+            raise TranslationError(f"Duplicate MATLAB declaration role: {role}")
+        sources[role] = (Path(repository) / file, function)
+    roles = {}
+    for role in sources:
+        if role == "lifecycle.CreateState":
+            roles[role] = 0
+        elif role in ("lifecycle.RefreshState", "lifecycle.OnStart") or role.startswith(("event.", "interaction.")):
+            roles[role] = -1
+    return link(sources, roots, facade_links, declared_sources=sources, context_roles=roles)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--root", type=Path, action="append", required=True)
+    cli.add_argument("--entry", action="append", required=True)
+    cli.add_argument("--output", type=Path, required=True)
+    args = cli.parse_args()
+    code, functions = link(args.entry, args.root)
+    args.output.write_text(code, encoding="utf-8")
+    print(f"Linked {len(functions)} source functions")

@@ -1,0 +1,74 @@
+"""Compile an App declaration for the generic, capability-checked workbench target."""
+from copy import deepcopy
+import re
+
+from link_matlab import link_declaration
+from translate_ast import TranslationError
+
+NODE_KINDS = {"workbench", "tab", "workspace", "workspacePage", "group", "section",
+              "statusPanel", "button", "field", "slider", "fileList", "plotArea", "dataTable"}
+FIELD_KINDS = {"choice", "numeric", "logical", "text", "readonly"}
+
+
+def has_callback(value):
+    if isinstance(value, dict):
+        return ("symbol" in value and "file" in value) or any(has_callback(item) for item in value.values())
+    return isinstance(value, list) and any(has_callback(item) for item in value)
+
+
+def compile_declared(document, source_root):
+    if document.get("schema") != 1:
+        raise TranslationError("Unknown App declaration schema")
+    runtime = deepcopy(document)
+    definition = runtime["definition"]
+    app = definition["AppId"]
+    if not isinstance(app, str) or not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", app):
+        raise TranslationError("Expected a normalized App identifier")
+    references = []
+    for role in ("CreateState", "RefreshState", "PresentWorkbench", "OnStart"):
+        ref = definition.pop(role, None)
+        if role in ("CreateState", "PresentWorkbench", "RefreshState") and ref:
+            references.append({**ref, "owner": f"lifecycle.{role}"})
+        elif ref:
+            raise TranslationError(f"{app}: generic workbench requires a link for {role}")
+    if not any(ref["owner"] == "lifecycle.CreateState" for ref in references):
+        raise TranslationError(f"{app}: no declared CreateState entry")
+    seen = set()
+    for node in runtime["nodes"]:
+        kind, node_id = node["Kind"], node["Id"]
+        if node_id in seen:
+            raise TranslationError(f"{app}: duplicate node {node_id}")
+        seen.add(node_id)
+        config = node["Configuration"]
+        if kind == "fileList" and config.get("PathFilter"):
+            role = f"configuration.{node_id}.PathFilter"
+            references.append({**config["PathFilter"], "owner": role})
+            config["PathFilter"] = role
+        renderer = node.get("Renderer")
+        if kind == "plotArea":
+            if (not renderer or renderer.get("unlinked") or config["Layout"] not in ("single", "stack", "pair")
+                    or config.get("Interactions") or config.get("ViewModes")):
+                raise TranslationError(f"{app}: unsupported renderer or plot layout {node_id}")
+            role = f"renderer.{node_id}"
+            references.append({**renderer, "owner": role})
+            node["Renderer"] = {"symbol": role}
+        if (kind not in NODE_KINDS or (renderer and kind != "plotArea") or has_callback(config)
+                or (kind == "field" and node["Configuration"]["Kind"] not in FIELD_KINDS)):
+            raise TranslationError(f"{app}: unsupported node {node_id} ({kind})")
+        if kind == "dataTable" and (config["ColumnEditable"] is not False or node["Signals"]):
+            raise TranslationError(f"{app}: unsupported editable or interactive table {node_id}")
+        if kind == "fileList" and (config["Mode"] != "files" or not config["Bind"] or not config["SelectionBind"]):
+            raise TranslationError(f"{app}: unsupported file panel options for {node_id}")
+        for signal in node["Signals"]:
+            role = f"event.{node_id}.{signal['Signal']}"
+            expected = {"button": "pressed", "field": "valueChanged", "slider": "valueChanged",
+                        "fileList": "listSelectionChanged"}.get(kind)
+            payload = "labkit.app.event.ListSelection" if kind == "fileList" else ""
+            if signal["Signal"] != expected or signal.get("PayloadClass", "") != payload:
+                raise TranslationError(f"{app}: unsupported event contract {role}")
+            references.append({**signal["Callback"], "owner": role})
+            signal["Callback"] = {"symbol": role, "file": "compiled declaration"}
+    generated, closure = link_declaration(references, source_root, [source_root])
+    runtime.pop("initialProject", None)
+    runtime.pop("initialSession", None)
+    return app, runtime, generated, closure

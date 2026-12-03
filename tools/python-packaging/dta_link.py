@@ -1,0 +1,147 @@
+"""Explicit public-DTA link adapter for the supported chrono subset."""
+from math import nan
+from pathlib import Path
+import re
+
+import numpy as np
+
+from dta_tables import _number, detect_type, detection_lines, table_sections
+
+from chrono import Chrono, detect, phase, gap, timed_window
+from matlab_subset import Cell, NumericalError, StructVector, Text, Unsupported, vector
+
+
+def get_column(curve, name):
+    if "columns" not in curve:
+        return next((curve["data"][:, index] for index, label in enumerate(curve["headers"])
+                     if label.casefold() == name.casefold()), np.array([]))
+    return vector(next((column for label, column in curve["columns"].items()
+                        if label.casefold() == name.casefold()), []))
+
+
+def get_main_curve(tables):
+    for preferred in (True, False):
+        for table in tables:
+            if preferred and table["name"].strip().casefold() in ("curve", "curve1"):
+                return table, True, f"Using table: {table['name']}"
+            labels = {label.casefold() for label in (table["columns"] if "columns" in table else table["headers"])}
+            if not preferred and {"t", "vf", "im"} <= labels:
+                return table, True, f"Using table: {table['name']}"
+    return {}, False, "Main transient table not found."
+
+
+def detect_pulses(time, current, metadata, mode):
+    step_records = metadata.get("steps", {})
+    # Nested struct field names are text on the Python bridge.
+    if isinstance(step_records, StructVector):
+        steps = {row["idx"]: {key: row[key] for key in "IVT" if np.isfinite(row[key])}
+                 for row in step_records}
+    else:
+        steps = {int(key.removeprefix("s")): value for key, value in step_records.items()}
+    trace = Chrono("", (), time, (), current, steps, metadata.get("area_cm2", nan))
+    try:
+        pulse, method, message = detect(trace, mode)
+    except ValueError as error:
+        pulse = {"pre": timed_window(nan, nan), "cath": phase(nan, nan, nan),
+                 "gap": gap(nan, nan), "anod": phase(nan, nan, nan),
+                 "post": timed_window(nan, nan)}
+        method, message = "-", str(error)
+    return {**pulse, "ok": method != "-", "method": method, "message": message}, message
+
+
+def input_item(trace):
+    return {"curve": {"name": "Curve", "columns": {
+        "Pt": trace.sample, "T": trace.time, "Vf": trace.voltage, "Im": trace.current}},
+            "meta": {"area_cm2": trace.area,
+                     "steps": {f"s{index}": values for index, values in trace.steps.items()}}}
+
+
+def _chrono_item(filepath, opts):
+    lines = detection_lines(filepath)
+    sections = table_sections(lines, 3)
+    if not sections:
+        raise ValueError("No numeric TABLE section was parsed from this DTA file.")
+    tables = StructVector()
+    logs = Cell([f"Parsing DTA: {filepath}"])
+    metadata = {"filepath": filepath, "area_cm2": nan, "sampleTime_s": nan}
+    steps = {}
+    for row in lines:
+        if len(row) < 3:
+            continue
+        key, value = row[0].strip(), _number(row[2])
+        if not np.isfinite(value):
+            continue
+        field = {"AREA": "area_cm2", "SAMPLETIME": "sampleTime_s"}.get(key.upper())
+        if field:
+            metadata[field] = value
+        if step := re.fullmatch(r"([IVT])STEP([0-9]+)", key):
+            kind, index = step.groups()
+            steps.setdefault(int(index), {})[kind] = value
+    has_current = any("I" in step for step in steps.values())
+    has_voltage = any("V" in step for step in steps.values())
+    control = "current" if has_current else "voltage" if has_voltage else "unknown"
+    metadata.update(controlMode=Text(control), steps=StructVector(
+        {"idx": index, **{key: steps[index].get(key, nan) for key in "IVT"}} for index in sorted(steps)))
+    if has_current or has_voltage:
+        logs.append(f"Found {len(steps)} {'ISTEP' if has_current else 'VSTEP'}/TSTEP step(s).")
+    elif steps:
+        logs.append(f"Found {len(steps)} step(s) with timing only.")
+    else:
+        logs.append("No ISTEP/TSTEP or VSTEP/TSTEP sequence found.")
+    for name, headers, units, rows in sections:
+        data = np.asarray(rows)
+        tables.append(dict(name=name, headers=Cell(headers), units=Cell(units or [""] * len(headers)),
+                           data=data, numericMask=np.any(~np.isnan(data), axis=0)))
+        logs.append(f"Table {name} parsed: {len(rows)} rows x {len(headers)} cols.")
+    logs = Cell(logs)
+    curve, ok, message = get_main_curve(tables)
+    if not ok:
+        raise ValueError(message)
+    time, voltage, current, point = (get_column(curve, key) for key in ("T", "Vf", "Im", "Pt"))
+    if not (time.size == voltage.size == current.size):
+        raise ValueError("Arrays have incompatible sizes for this operation.")
+    if not point.size:
+        point = np.arange(time.size)
+    valid = np.flatnonzero(np.isfinite(time) & np.isfinite(voltage) & np.isfinite(current))
+    if valid.size < 2:
+        raise ValueError("Not enough valid T/Vf/Im data points.")
+    _, first = np.unique(time[valid], return_index=True)
+    keep = valid[np.sort(first)]
+    time, voltage, current, point = (values[keep] for values in (time, voltage, current, point))
+    mode = opts.get("pulseOptions", opts.get("pulseMode", "Metadata first, then auto"))
+    if isinstance(mode, dict):
+        mode = mode.get("mode", "Metadata first, then auto")
+    mode = {"metadata_first": "Metadata first, then auto", "metadata_only": "Metadata only",
+            "current_only": "Auto from Im only"}.get(mode, mode)
+    pulse, pulse_message = detect_pulses(time, current, metadata, mode)
+    return dict(type=Text("chrono"), filepath=filepath, name=Path(filepath).name, meta=metadata,
+                tables=tables, logmsg=logs, controlMode=Text(control), curve=curve, t_s=time,
+                Vf_V=voltage, Im_A=current, pt=point, n=len(time), message=message, alignTime_s=nan,
+                tAligned_s=np.array([]), analysis={}, pulse=pulse, pulseMessage=pulse_message)
+
+
+def load_file(filepath, expected_kind="auto", opts=None):
+    if not isinstance(expected_kind, str):
+        raise NumericalError("labkit:dta:InvalidKind: Expected kind must be a character vector or scalar string.")
+    expected = expected_kind.strip().lower() or "auto"
+    if expected not in ("auto", "chrono", "eis", "cvct"):
+        raise NumericalError("labkit:dta:InvalidKind: Expected kind must be one of: auto, chrono, eis, cvct.")
+    detected, status = detect_type(filepath)
+    status["expectedKind"] = Text(expected)
+    if status["code"] == "missing_file" or (expected == "auto" and not status["ok"]):
+        return StructVector(), status
+    if expected != "auto" and status["ok"] and detected != expected:
+        status.update(ok=False, code="kind_mismatch", message=f"Expected {expected} DTA, detected {detected}.")
+        return StructVector(), status
+    kind = detected if expected == "auto" else expected
+    if kind != "chrono":
+        raise Unsupported(f"DTA loadFile target does not yet link the {kind} item contract")
+    if opts is not None and not isinstance(opts, dict):
+        raise Unsupported("DTA loadFile expects a scalar options struct")
+    try:
+        item = _chrono_item(filepath, opts or {})
+    except (ValueError, OSError) as error:
+        status.update(ok=False, kind=Text(kind), code="parse_failure", message=str(error))
+        return StructVector(), status
+    status.update(ok=True, kind=Text(kind), code="ok", message="")
+    return item, status

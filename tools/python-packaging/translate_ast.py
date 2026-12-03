@@ -1,0 +1,590 @@
+"""Closed-subset MATLAB AST emitter. Targets are selected by the caller."""
+import keyword
+from pathlib import Path
+import sys
+
+from miss_hit_core import m_ast as a
+
+from ast_probe import parse
+
+BUILTINS = {
+    "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
+    "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
+    "allchild": "_m_runtime.graphics_children", "lines": "_m_runtime.graphics_lines",
+    "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
+    "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
+    "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
+    "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite",
+    "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_np.any", "all": "_m_np.all", "min": "_m_np.min", "max": "_m_np.max",
+    "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_np.unique",
+    "logical": "_m_runtime.logical_array", "strings": "_m_runtime.strings",
+    "string.empty": "_m_runtime.empty_strings",
+    "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
+    "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
+    "fieldnames": "_m_runtime.fieldnames", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
+    "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "sprintf": "_m_runtime.sprintf",
+    "jsonencode": "_m_runtime.json_encode",
+    "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_np.diff",
+    "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
+    "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct",
+    "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
+    "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
+    "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
+    "ismember": "_m_runtime.is_member",
+    "find": "_m_runtime.find", "log10": "_m_np.log10", "floor": "_m_np.floor",
+    "contains": "_m_runtime.contains_text",
+    "lower": "_m_runtime.lower_text", "regexprep": "_m_runtime.regex_replace",
+    "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
+    "NaN": "_m_runtime.nan_vector", "nan": "_m_runtime.nan_vector",
+    "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
+    "cellstr": "_m_runtime.cellstr", "cell2struct": "_m_runtime.cell2struct",
+    "repmat": "_m_runtime.repeat_cell", "vertcat": "_m_runtime.vertcat",
+    "error": "_m_runtime.raise_error", "rethrow": "_m_runtime.rethrow",
+
+    "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
+    "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
+}
+ONE_INPUT = {"double", "isstruct", "strlength"}
+OPS = {
+    "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
+    ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
+    "==": "equal", "~=": "not_equal", "&": "logical_and", "|": "logical_or",
+}
+
+
+class TranslationError(ValueError):
+    pass
+
+
+def fail(node, phase, reason):
+    raise TranslationError(f"{node.loc()}: {phase}: {reason}")
+
+
+def ident(node):
+    name = str(node)
+    if not name.isidentifier() or name.startswith("_m_"):
+        fail(node, "semantic", f"unsupported identifier {name}")
+    return f"_m_kw_{name}" if keyword.iskeyword(name) else name
+
+
+def snapshot_expression(node, locals_with_snapshot):
+    if isinstance(node, a.Identifier):
+        return ident(node) in locals_with_snapshot
+    if isinstance(node, a.Reference):
+        if str(node.n_ident) == "labkit.app.view.Snapshot":
+            return True
+        if isinstance(node.n_ident, a.Selection):
+            return snapshot_expression(node.n_ident.n_prefix, locals_with_snapshot)
+    return False
+
+
+class Variables(a.AST_Visitor):
+    def __init__(self):
+        self.names = set()
+        self.matrix_targets = set()
+        self.assigned_expressions = []
+
+    def visit(self, node, parent, relation):
+        if (isinstance(parent, a.Simple_Assignment_Statement) and relation == "LHS"
+                and isinstance(node, a.Reference) and len(node.l_args) == 2
+                and isinstance(node.n_ident, a.Identifier)):
+            self.matrix_targets.add(ident(node.n_ident))
+        if isinstance(parent, (a.General_For_Statement, a.Try_Statement)) and isinstance(node, a.Identifier):
+            if node is parent.n_ident:
+                self.names.add(ident(node))
+        if isinstance(parent, (a.Simple_Assignment_Statement, a.Compound_Assignment_Statement)):
+            if relation == "LHS" and isinstance(node, a.Identifier):
+                if str(node) != "~":
+                    self.names.add(ident(node))
+                    if isinstance(parent, a.Simple_Assignment_Statement):
+                        self.assigned_expressions.append((ident(node), parent.n_rhs))
+
+
+class Emitter:
+    def __init__(self, targets, links=None, resolve=None):
+        self.targets = targets
+        self.links = links or {}
+        self.resolve = resolve
+        self.features = set()
+        self.index_target = None
+
+    def function(self, node, generated_name=None, context_slot=None):
+        signature = node.n_sig
+        if node.l_nested:
+            fail(node, "semantic", "nested function capture")
+        name = ident(signature.n_name)
+        inputs = [None if str(var) == "~" else ident(var)
+                  for var in signature.l_inputs]
+        self.context = inputs[context_slot] if context_slot is not None and inputs else None
+        outputs = [ident(var) for var in signature.l_outputs]
+        found = Variables()
+        node.n_body.visit(node, found, "body")
+        self.locals = {name for name in inputs if name is not None} | set(outputs) | found.names
+        self.matrix_targets = found.matrix_targets
+        self.snapshots = set()
+        for _ in found.assigned_expressions:
+            self.snapshots.update(name for name, value in found.assigned_expressions
+                                  if snapshot_expression(value, self.snapshots))
+        self.output = ", ".join(outputs) or "None"
+        self.switch_count = 0
+        self.catch_count = 0
+        variadic = bool(inputs and inputs[-1] == "varargin")
+        fixed = inputs[:-1] if variadic else inputs
+        body = [f"def {generated_name or name}(*_m_args, _m_nargout={len(outputs)}):",
+                "    _m_nargin = len(_m_args)"]
+        if variadic:
+            body.append(f"    varargin = _m_runtime.Cell(_m_runtime.argument(v) for v in _m_args[{len(fixed)}:])")
+        else:
+            body.extend([f"    if _m_nargin > {len(fixed)}:",
+                         "        raise TypeError('Too many input arguments')"])
+        for k, var in enumerate(fixed):
+            if var is None:
+                continue
+            body.append(f"    {var} = _m_runtime.argument(_m_args[{k}]) if _m_nargin > {k} else _m_runtime.MISSING")
+        if node.l_validation:
+            if variadic or len(node.l_validation) != 1 or node.l_validation[0].l_attr:
+                fail(node, "semantic", "only one positional input arguments block is linked")
+            block = node.l_validation[0]
+            if len(block.l_items) != len(fixed):
+                fail(block, "semantic", "arguments block must enumerate the positional inputs")
+            for index, (var, constraint) in enumerate(zip(fixed, block.l_items, strict=True)):
+                if not isinstance(constraint, a.Entity_Constraints):
+                    fail(constraint, "semantic", "unlinked argument constraint declaration")
+                if var is None and str(constraint.n_name) == "~":
+                    body.extend((f"    if _m_nargin <= {index}:",
+                                 "        _m_runtime.missing_argument()"))
+                    continue
+                if not isinstance(constraint.n_name, a.Identifier) or str(constraint.n_name) == "~" or ident(constraint.n_name) != var:
+                    fail(constraint, "semantic", "only positional arguments are linked")
+                cls = str(constraint.n_class_name) if constraint.n_class_name else ""
+                validators = tuple(str(item) for item in constraint.l_fun_constraint)
+                if cls not in ("", "double", "logical", "string", "struct", "table", "labkit.app.CallbackContext", "labkit.app.event.ListSelection"):
+                    fail(constraint, "semantic", f"unlinked arguments class {cls}")
+                if any(item not in ("mustBeFinite", "mustBePositive", "mustBeNonnegative", "mustBeInteger", "mustBeReal", "mustBeNonempty")
+                       for item in validators):
+                    fail(constraint, "semantic", f"unlinked argument validator {validators}")
+                dims = constraint.l_dim_constraint
+                if dims and (len(dims) != 2 or any(token.kind == "NUMBER" and not str(token.value).isdecimal() for token in dims)):
+                    fail(constraint, "semantic", "only two-dimensional integer or colon constraints are linked")
+                shape = tuple(int(token.value) if token.kind == "NUMBER" else None for token in dims)
+                if constraint.n_default_value is not None:
+                    body.extend((f"    if {var} is _m_runtime.MISSING:",
+                                 f"        {var} = {self.expression(constraint.n_default_value)}"))
+                body.append(f"    {var} = _m_runtime.validate_argument({var}, {cls!r}, {shape!r}, {validators!r})")
+        return "\n".join(body + self.statements(node.n_body, 1) + [f"    return {self.output}"])
+
+    def statements(self, body, depth):
+        lines = []
+        pad = "    " * depth
+        for node in body.l_statements:
+            self.features.add(type(node).__name__)
+            if isinstance(node, a.Simple_Assignment_Statement):
+                target = node.n_lhs
+                right = self.expression(node.n_rhs)
+                if (isinstance(target, a.Identifier) and ident(target) in self.matrix_targets
+                        and isinstance(node.n_rhs, a.Reference) and str(node.n_rhs.n_ident) == "NaN"
+                        and len(node.n_rhs.l_args) == 2):
+                    dims = ", ".join(self.expression(arg) for arg in node.n_rhs.l_args)
+                    right = f"_m_runtime.nan_matrix({dims})"
+                if isinstance(target, a.Reference) and len(target.l_args) == 2:
+                    left = self.expression(target.n_ident)
+                    keys = self.subscripts(left, target.l_args)
+                    lines.append(f"{pad}{left} = _m_runtime.assign_index2({left}, {keys}, {right})")
+                elif isinstance(target, a.Reference) and len(target.l_args) == 1:
+                    left = self.expression(target.n_ident)
+                    key = self.subscripts(left, target.l_args)
+                    lines.append(f"{pad}{left} = _m_runtime.assign_index({left}, {key}, {right})")
+                elif isinstance(target, a.Cell_Reference) and len(target.l_args) in (1, 2):
+                    left = self.expression(target.n_ident)
+                    keys = self.subscripts(left, target.l_args)
+                    lines.append(f"{pad}{left} = _m_runtime.assign_cell({left}, {right}, {keys})")
+                elif isinstance(target, (a.Identifier, a.Selection, a.Dynamic_Selection)):
+                    left = self.expression(target)
+                    lines.append(f"{pad}{left} = _m_runtime.clone({right})")
+                else:
+                    fail(node, "semantic", "unlinked assignment target")
+            elif isinstance(node, a.Compound_Assignment_Statement):
+                ref = node.n_rhs
+                if not isinstance(ref, a.Reference):
+                    fail(node, "semantic", "multi-output assignment requires a linked call")
+                names = ["_m_discard" if str(var) == "~" else self.expression(var) for var in node.l_lhs]
+                lines.append(f"{pad}{', '.join(names)} = {self.call(ref, len(names))}")
+            elif isinstance(node, a.If_Statement):
+                for action in node.l_actions:
+                    kind = action.kind()
+                    if kind == "else":
+                        lines.append(f"{pad}else:")
+                    else:
+                        keyword = "elif" if kind == "elseif" else "if"
+                        lines.append(f"{pad}{keyword} _m_runtime.logical({self.expression(action.n_expr)}):")
+                    lines.extend(self.statements(action.n_body, depth + 1))
+            elif isinstance(node, a.Switch_Statement):
+                self.switch_count += 1
+                local = f"_m_switch_{self.switch_count}"
+                lines.append(f"{pad}{local} = {self.expression(node.n_expr)}")
+                for index, action in enumerate(node.l_actions):
+                    if action.kind() == "otherwise":
+                        lines.append(pad + "else:")
+                    else:
+                        branch = "if" if index == 0 else "elif"
+                        case = self.expression(action.n_expr)
+                        lines.append(f"{pad}{branch} _m_runtime.switch_matches({local}, {case}):")
+                    lines.extend(self.statements(action.n_body, depth + 1))
+            elif isinstance(node, a.General_For_Statement):
+                var = ident(node.n_ident)
+                values = self.expression(node.n_expr)
+                lines.append(f"{pad}for {var} in _m_runtime.vector({values}):")
+                lines.extend(self.statements(node.n_body, depth + 1))
+            elif isinstance(node, a.Continue_Statement):
+                lines.append(pad + "continue")
+            elif isinstance(node, a.Try_Statement):
+                lines.append(pad + "try:")
+                lines.extend(self.statements(node.n_body, depth + 1))
+                if node.n_ident:
+                    self.catch_count += 1
+                    alias = f"_m_caught_{self.catch_count}"
+                    lines.append(f"{pad}except _m_runtime.NumericalError as {alias}:")
+                    lines.append(f"{pad}    {ident(node.n_ident)} = {alias}")
+                else:
+                    lines.append(pad + "except _m_runtime.NumericalError:")
+                lines.extend(self.statements(node.n_handler, depth + 1) if node.n_handler else [pad + "    pass"])
+            elif isinstance(node, a.Naked_Expression_Statement) and isinstance(node.n_expr, a.Reference):
+                lines.append(pad + self.call(node.n_expr, outputs=0))
+
+            elif isinstance(node, a.Return_Statement):
+                lines.append(f"{pad}return {self.output}")
+            else:
+                fail(node, "code generation", type(node).__name__)
+        return lines or [pad + "pass"]
+
+    @staticmethod
+    def is_cell_spread(node):
+        return (isinstance(node, a.Cell_Reference) and len(node.l_args) == 1
+                and isinstance(node.l_args[0], a.Reshape))
+
+    def spread(self, node):
+        self.features.add("CellSpread")
+        return f"*_m_runtime.cell_spread({self.expression(node.n_ident)})"
+
+    def expression(self, node):
+        self.features.add(type(node).__name__)
+        if isinstance(node, a.Identifier):
+            name = ident(node)
+            constants = {"true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "namelengthmax": "_m_runtime.name_length_max"}
+            if name == "end" and self.index_target is not None:
+                target, axis = self.index_target
+                return f"_m_runtime.end_index({target}, {axis})"
+            if name in self.locals:
+                return name
+            if name == "pwd":
+                return "_m_runtime.pwd()"
+            if name in constants:
+                return constants[name]
+            fail(node, "semantic", f"unresolved variable {name}")
+        if isinstance(node, a.Selection):
+            return f"{self.expression(node.n_prefix)}[{str(node.n_field)!r}]"
+        if isinstance(node, a.Dynamic_Selection):
+            return f"{self.expression(node.n_prefix)}[_m_runtime.field({self.expression(node.n_field)})]"
+        if isinstance(node, a.Cell_Reference):
+            if not 1 <= len(node.l_args) <= 2 or any(isinstance(arg, a.Reshape) for arg in node.l_args):
+                fail(node, "semantic", "brace reads require one or two explicit indices")
+            target = self.expression(node.n_ident)
+            return f"_m_runtime.cell_index({target}, {self.subscripts(target, node.l_args)})"
+        if isinstance(node, a.Number_Literal):
+            token = str(node)
+            try:
+                return repr(int(token)) if token.isdecimal() else repr(float(token))
+            except ValueError:
+                fail(node, "code generation", f"non-real numeric literal {token}")
+        if isinstance(node, a.String_Literal):
+            value = node.t_string.value.replace('""', '"')
+            return f"_m_runtime.text({value!r})"
+        if isinstance(node, a.Char_Array_Literal):
+            return repr(node.t_string.value.replace("''", "'"))
+        if isinstance(node, a.Range_Expression):
+            first = self.expression(node.n_first)
+            last = self.expression(node.n_last)
+            stride = self.expression(node.n_stride) if node.n_stride else "1"
+            return f"_m_runtime.colon({first}, {last}, {stride})"
+        if isinstance(node, a.Cell_Expression):
+            rows = node.n_content.l_items
+            if len(rows) > 1:
+                fail(node, "semantic", "only one-dimensional cell vectors are supported")
+            args = []
+            for item in rows[0].l_items if rows else ():
+                if isinstance(item, a.Selection):
+                    args.append(f"*_m_runtime.field_values({self.expression(item.n_prefix)}, {str(item.n_field)!r})")
+                elif isinstance(item, a.Dynamic_Selection):
+                    key = self.expression(item.n_field)
+                    args.append(f"*_m_runtime.field_values({self.expression(item.n_prefix)}, _m_runtime.field({key}))")
+                else:
+                    args.append(self.expression(item))
+            return f"_m_runtime.Cell([{', '.join(args)}])"
+        if isinstance(node, a.Matrix_Expression):
+            rows = node.n_content.l_items
+            if not rows:
+                return "_m_np.array([], dtype=float)"
+            if len(rows) == 1:
+                values = ", ".join(self.spread(item) if self.is_cell_spread(item)
+                                   else self.expression(item) for item in rows[0].l_items)
+                return f"_m_runtime.row([{values}])"
+            if all(len(row.l_items) == 1 for row in rows):
+                values = ", ".join(self.expression(row.l_items[0]) for row in rows)
+                return f"_m_runtime.column([{values}])"
+            values = [", ".join(self.expression(item) for item in row.l_items) for row in rows]
+            rendered = ", ".join(f"_m_runtime.row([{value}])" for value in values)
+            return f"_m_runtime.matrix([{rendered}])"
+        if isinstance(node, a.Reference):
+            return self.call(node)
+        if isinstance(node, a.Unary_Operation):
+            op = node.t_op.value
+            expr = self.expression(node.n_expr)
+            if op == "~":
+                return f"_m_np.logical_not({expr})"
+            if op == ".'":
+                return f"_m_runtime.transpose_vector({expr})"
+            if op in ("-", "+"):
+                return f"({op}{expr})"
+            fail(node, "code generation", f"unary operator {op}")
+        if isinstance(node, a.Binary_Operation):
+            op = node.t_op.value
+            left = self.expression(node.n_lhs)
+            right = self.expression(node.n_rhs)
+            if op in ("&&", "||"):
+                join = "and" if op == "&&" else "or"
+                return f"(_m_runtime.logical({left}) {join} _m_runtime.logical({right}))"
+            if op == ".^":
+                return f"_m_runtime.pairwise('float_power', {left}, {right})"
+            if op == "^":
+                return f"_m_runtime.power({left}, {right})"
+            if op in ("*", "/"):
+                name = "times" if op == "*" else "divide"
+                return f"_m_runtime.{name}({left}, {right})"
+            if op in OPS:
+                return f"_m_runtime.pairwise({OPS[op]!r}, {left}, {right})"
+            fail(node, "code generation", f"binary operator {op}")
+        fail(node, "code generation", type(node).__name__)
+
+
+    def subscripts(self, target, arguments):
+        previous = self.index_target
+        try:
+            keys = []
+            for axis, arg in enumerate(arguments, 1):
+                self.index_target = (target, axis if len(arguments) > 1 else None)
+                keys.append("slice(None)" if isinstance(arg, a.Reshape) else self.expression(arg))
+            return ", ".join(keys)
+        finally:
+            self.index_target = previous
+
+
+    def call(self, node, outputs=1):
+        name = str(node.n_ident)
+        if name == "labkit.app.view.Snapshot" and node.l_args:
+            fail(node, "semantic", "Snapshot constructor takes no inputs")
+        if (isinstance(node.n_ident, a.Selection)
+                and snapshot_expression(node.n_ident.n_prefix, self.snapshots)):
+            method = str(node.n_ident.n_field)
+            options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
+                                 "tableData": ("Columns", "RowNames", "ColumnEditable")}
+            if method not in ("text", "enabled", "value", "choices", *options_by_method):
+                fail(node, "semantic", f"unlinked Snapshot operation {method}")
+            fixed, options = node.l_args[:2], node.l_args[2:]
+            if (outputs != 1 or len(fixed) != 2 or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed)
+                    or any(not isinstance(arg, a.Name_Value_Pair)
+                           or str(arg.n_name) not in options_by_method.get(method, ()) for arg in options)):
+                fail(node, "semantic", f"Unsupported Snapshot.{method} signature")
+            names = [str(option.n_name) for option in options]
+            if len(set(names)) != len(names):
+                fail(node, "semantic", f"Duplicate Snapshot.{method} option")
+            receiver = self.expression(node.n_ident.n_prefix)
+            args = [receiver, repr(method), *(self.expression(arg) for arg in fixed)]
+            args.extend(f"{name}={self.expression(option.n_value)}"
+                        for name, option in zip(names, options, strict=True))
+            return f"_m_runtime.snapshot_operation({', '.join(args)})"
+        if (self.context and isinstance(node.n_ident, a.Selection)
+                and isinstance(node.n_ident.n_prefix, a.Identifier)
+                and ident(node.n_ident.n_prefix) == self.context):
+            method = str(node.n_ident.n_field)
+            if method in ("chooseOption", "chooseInputFile", "chooseOutputFile",
+                          "chooseInputFolder", "chooseOutputFolder"):
+                count = 1 if method.endswith("Folder") else 2
+                fixed, options = node.l_args[:count], node.l_args[count:]
+                allowed = ("Title", "DefaultChoice", "CancelChoice") if method == "chooseOption" else ()
+                if (outputs > 1 or len(fixed) != count or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed)
+                        or any(not isinstance(arg, a.Name_Value_Pair) or str(arg.n_name) not in allowed
+                               for arg in options)):
+                    fail(node, "semantic", f"Unsupported CallbackContext.{method} signature")
+                names = [str(option.n_name) for option in options]
+                if len(names) != len(set(names)):
+                    fail(node, "semantic", f"Duplicate CallbackContext.{method} option")
+                args = [self.context, repr(method), *(self.expression(arg) for arg in fixed)]
+                args.extend(f"{name}={self.expression(option.n_value)}"
+                            for name, option in zip(names, options, strict=True))
+                return f"_m_runtime.dialog_context({', '.join(args)})"
+            if method == "log":
+                fixed = node.l_args[:3]
+                options = node.l_args[3:]
+                if (outputs or len(fixed) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed)
+                        or any(not isinstance(arg, a.Name_Value_Pair) or str(arg.n_name) not in ("Category", "Audience")
+                               for arg in options)):
+                    fail(node, "semantic", "unlinked CallbackContext operation log attributes or options")
+                names = [str(option.n_name) for option in options]
+                if len(names) != len(set(names)):
+                    fail(node, "semantic", "duplicate CallbackContext.log option")
+                args = [self.context, *(self.expression(arg) for arg in fixed)]
+                args.extend(f"{name}={self.expression(option.n_value)}"
+                            for name, option in zip(names, options, strict=True))
+                return f"_m_runtime.log_context({', '.join(args)})"
+            if method not in ("alert", "inform"):
+                fail(node, "semantic", f"unlinked CallbackContext operation {method}")
+            if outputs or len(node.l_args) != 2 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                fail(node, "semantic", f"CallbackContext.{method} requires two inputs and no output")
+            message, title = (self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.notify_context({self.context}, {method!r}, {message}, {title})"
+        head = node.n_ident
+        while isinstance(head, (a.Selection, a.Dynamic_Selection, a.Reference)):
+            head = head.n_ident if isinstance(head, a.Reference) else head.n_prefix
+        if isinstance(head, a.Identifier) and ident(head) in self.locals:
+            if outputs != 1 or not 1 <= len(node.l_args) <= 2:
+                fail(node, "semantic", f"unsupported subscript for local {name}")
+            target = self.expression(node.n_ident)
+            if len(node.l_args) == 1:
+                if isinstance(node.l_args[0], a.Reshape):
+                    self.features.add("Reshape")
+                    return f"_m_runtime.flatten({target})"
+                return f"_m_runtime.index({target}, {self.subscripts(target, node.l_args)})"
+            return f"_m_runtime.index2({target}, {self.subscripts(target, node.l_args)})"
+        if (name in ("true", "false") and name not in self.targets and name not in self.links
+                and (self.resolve is None or self.resolve(name, None) is None)):
+            if outputs != 1 or len(node.l_args) > 2:
+                fail(node, "semantic", f"Unsupported logical array constructor: {name}")
+            args = [repr(name == "true"), *(self.expression(arg) for arg in node.l_args)]
+            return f"_m_runtime.logical_matrix({', '.join(args)})"
+        if (name in ("writecell", "writetable", "mkdir") and name not in self.targets and name not in self.links
+                and (self.resolve is None or self.resolve(name, None) is None)):
+            function, count = {"writecell": ("write_csv_cells", 2), "writetable": ("write_csv_table", 2),
+                               "mkdir": ("make_directory", 1)}[name]
+            if outputs or len(node.l_args) != count or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                fail(node, "semantic", f"Unsupported {name} signature")
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.{function}({args})"
+        plot_helpers = {
+            "axis": ("graphics_axis_mode", 2, 0, ()),
+            "labkit.app.plot.fitAxesToGraphics": ("graphics_fit_axes", 1, 1, ("Padding", "EqualDataUnits")),
+            "labkit.app.plot.clearAxes": ("graphics_clear_axes", 1, 0, ("ResetScale", "ClearLegend")),
+            "labkit.app.plot.showMessage": ("graphics_show_message", 2, 1, ("Title", "Color")),
+            "text": ("graphics_annotation", 4, 1,
+                     ("Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color")),
+        }
+        if (name in plot_helpers and name not in self.targets and name not in self.links
+                and (self.resolve is None or self.resolve(name, None) is None)):
+            helper, fixed, arity, option_names = plot_helpers[name]
+            if outputs > arity or len(node.l_args) < fixed or any(
+                    isinstance(arg, a.Name_Value_Pair) for arg in node.l_args[:fixed]):
+                fail(node, "semantic", f"Unsupported {name} signature")
+            args = []
+            for arg in node.l_args:
+                if isinstance(arg, a.Name_Value_Pair):
+                    key = ident(arg.n_name)
+                    if key not in option_names:
+                        fail(arg, "semantic", f"Unsupported {name} option {key}")
+                    args.extend((repr(key), self.expression(arg.n_value)))
+                else:
+                    args.append(self.expression(arg))
+            return f"_m_runtime.{helper}({', '.join(args)})"
+        graphics = {"title": ("graphics_text", "title"), "xlabel": ("graphics_text", "x_label"),
+                    "ylabel": ("graphics_text", "y_label"), "grid": ("graphics_mode", "grid"),
+                    "hold": ("graphics_mode", "held"), "xlim": ("graphics_limits", "x_bounds"),
+                    "ylim": ("graphics_limits", "y_bounds")}
+        if ((name in graphics or name in ("plot", "cla", "delete", "legend"))
+                and name not in self.targets and name not in self.links
+                and (self.resolve is None or self.resolve(name, None) is None)):
+            if (outputs > (1 if name == "plot" else 0)
+                    or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+                fail(node, "semantic", f"Unsupported graphics call signature: {name}")
+            args = [self.expression(arg) for arg in node.l_args]
+            plain_title = (name == "title" and len(args) == 4 and args[2] == repr("Interpreter")
+                           and args[3] == repr("none"))
+            if name in graphics and (len(args) == 2 or plain_title):
+                function, attribute = graphics[name]
+                return f"_m_runtime.{function}({args[0]}, {attribute!r}, {args[1]})"
+            if name == "plot" and len(args) in (3, 5, 7):
+                return f"_m_runtime.graphics_plot({', '.join(args)})"
+            if name == "cla" and len(args) == 1:
+                return f"_m_runtime.graphics_clear({args[0]})"
+            if (name == "delete" and len(args) == 1 and isinstance(node.l_args[0], a.Reference)
+                    and str(node.l_args[0].n_ident) == "allchild"):
+                return f"_m_runtime.graphics_delete({args[0]})"
+            if name == "legend" and len(args) in (2, 6):
+                return f"_m_runtime.graphics_legend({', '.join(args)})"
+            fail(node, "semantic", f"Unsupported graphics call signature: {name}")
+        if name in ("min", "max") and outputs == 2 and len(node.l_args) == 1:
+            target, arity = f"_m_runtime.{name}2", 2
+        elif name == "ismember" and outputs == 2:
+            target, arity = "_m_runtime.member_locations", 2
+        elif name == "sort" and outputs == 2:
+            target, arity = "_m_runtime.sort_vector_with_indices", 2
+        elif name in self.links:
+            target, arity = self.links[name]
+        elif name in self.targets:
+            target, arity = name, self.targets[name]
+        else:
+            contextual_arguments = [index for index, arg in enumerate(node.l_args)
+                                    if self.context and isinstance(arg, a.Identifier)
+                                    and ident(arg) == self.context]
+            if len(contextual_arguments) > 1:
+                fail(node, "semantic", f"multiple CallbackContext arguments for {name}")
+            slot = contextual_arguments[0] if contextual_arguments else None
+            resolved = self.resolve(name, slot) if self.resolve else None
+            target, arity = resolved or (BUILTINS.get(name), 1)
+        if target is None:
+            fail(node, "semantic", f"unlinked call {name}")
+        if name in ONE_INPUT and len(node.l_args) != 1:
+            fail(node, "semantic", f"{name} currently links one input")
+        if outputs > arity:
+            fail(node, "semantic", f"output contract for {name} has {arity}, requested {outputs}")
+        if name in ("min", "max") and len(node.l_args) == 2:
+            target = "_m_np.minimum" if name == "min" else "_m_np.maximum"
+        args = []
+        for arg in node.l_args:
+            if self.is_cell_spread(arg):
+                args.append(self.spread(arg))
+            elif isinstance(arg, a.Name_Value_Pair):
+                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode"):
+                    fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
+                self.features.add("Name_Value_Pair")
+                args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")
+            else:
+                args.append(self.expression(arg))
+        if target.startswith("_linked_"):
+            args.append(f"_m_nargout={outputs}")
+        result = f"{target}({', '.join(args)})"
+        if outputs == 1 and arity > 1:
+            return result + "[0]"
+        if 1 < outputs < arity:
+            return result + f"[:{outputs}]"
+        return result
+
+
+def translate(source, targets, links=None):
+    tree = parse(source)
+    available = {str(node.n_sig.n_name): node for node in tree.l_functions}
+    missing = set(targets) - available.keys()
+    if missing:
+        raise TranslationError(f"{source}: semantic: unknown function(s) {sorted(missing)}")
+    signatures = {target: len(available[target].n_sig.l_outputs) for target in targets}
+    emitter = Emitter(signatures, links)
+    functions = [emitter.function(available[target]) for target in targets]
+    result = "\n\n".join(["import numpy as _m_np\nimport matlab_subset as _m_runtime", *functions]) + "\n"
+    compile(result, str(source), "exec")
+    return result, sorted(emitter.features)
+
+
+if __name__ == "__main__":
+    source, output, *symbols = sys.argv[1:]
+    if not symbols:
+        raise SystemExit("Expected at least one selected function")
+    text, features = translate(Path(source), symbols)
+    Path(output).write_text(text)
+    print(f"generated {len(symbols)} functions; {len(features)} AST forms: {', '.join(features)}")

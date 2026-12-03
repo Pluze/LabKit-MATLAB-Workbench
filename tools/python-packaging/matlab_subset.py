@@ -1,0 +1,1756 @@
+"""Runtime for the experimental real scalar/1-D MATLAB subset."""
+from copy import deepcopy
+from contextvars import ContextVar
+import csv
+import json
+import os
+from dataclasses import dataclass, field
+from decimal import Decimal, ROUND_HALF_UP
+from itertools import chain
+from numbers import Integral, Real
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+
+import numpy as np
+
+
+class NumericalError(ValueError):
+    """A target error eligible for a MATLAB catch block."""
+
+    def __init__(self, message, *, identifier=None):
+        if identifier is None:
+            tagged = re.fullmatch(r"([A-Za-z]\w*(?::[A-Za-z]\w*)+): (.*)", message, re.DOTALL)
+            identifier, message = tagged.groups() if tagged else ("", message)
+        self.identifier = identifier
+        self.message = message
+        super().__init__(f"{identifier}: {message}" if identifier else message)
+
+    def __getitem__(self, field):
+        if field == "identifier":
+            return Text(self.identifier)
+        if field == "message":
+            return Text(self.message)
+        raise Unsupported(f"Unlinked MATLAB exception field {field!r}")
+
+
+class Unsupported(TypeError):
+    pass
+
+
+class Text(str):
+    """MATLAB scalar string, distinguished from a char row for concatenation."""
+
+
+text = Text
+
+
+class Cell(list):
+    """A cell vector with an explicit empty and singleton shape."""
+
+    def __init__(self, values=(), *, shape=None):
+        super().__init__(values)
+        self.shape = shape if shape is not None else ((1, len(self)) if self else (0, 0))
+
+
+class CellRows(Cell):
+    """Rectangular cells stored as equally sized rows."""
+
+
+class StructVector(list):
+    """A vector of scalar records with parenthesis indexing."""
+
+    def __init__(self, values=(), *, fields=None):
+        super().__init__(values)
+        self._fields = tuple(fields) if fields is not None else ()
+
+    @property
+    def fields(self):
+        return tuple(self[0]) if self else self._fields
+
+
+
+MISSING = object()
+nan = float("nan")
+
+
+class CallbackContext:
+    """Notification capabilities offered by the current target platform."""
+
+    def __init__(self, *, alert, inform, log=None, dialog=None):
+        if not callable(alert) or not callable(inform):
+            raise NumericalError("labkit:app:runtime:InvariantFailure: Invalid notification backend.")
+        self.alert = alert
+        self.inform = inform
+        self.log = log
+        self.dialog = dialog
+
+
+def notify_context(context, method, message, title):
+    if not isinstance(context, CallbackContext):
+        raise NumericalError("labkit:app:runtime:InvariantFailure: CallbackContext is unavailable.")
+    if not isinstance(message, str) or not isinstance(title, str):
+        raise NumericalError("labkit:app:contract:InvalidValue: Dialog message and title must be scalar text.")
+    if method == "alert":
+        context.alert(message, title)
+    elif method == "inform":
+        context.inform(message, title)
+    else:
+        raise Unsupported(f"Unsupported CallbackContext notification: {method}")
+
+
+@dataclass(frozen=True)
+class Choice:
+    value: object
+    cancelled: bool = False
+
+    def __post_init__(self):
+        if not isinstance(self.cancelled, (bool, np.bool_)):
+            raise NumericalError("labkit:app:contract:InvalidValue: Choice Cancelled must be logical.")
+
+    def __getitem__(self, name):
+        if name == "Value":
+            return self.value
+        if name == "Cancelled":
+            return self.cancelled
+        raise Unsupported(f"Unlinked Choice property: {name}")
+
+
+def dialog_context(context, operation, *args, **options):
+    if not isinstance(context, CallbackContext) or not callable(context.dialog):
+        raise NumericalError(f"labkit:app:runtime:InvariantFailure: Unavailable dialog {operation}.")
+    if operation == "chooseOption":
+        prompt, choices = args
+        choices = ([choices] if isinstance(choices, str)
+                   else np.asarray(choices, dtype=object).ravel(order="F").tolist())
+        if (not isinstance(prompt, str) or not choices or not all(isinstance(item, str) for item in choices)
+                or len(set(choices)) != len(choices)):
+            raise NumericalError("labkit:app:contract:InvalidValue: Expected unique text choices.")
+        title = options.get("Title", "Choose an option")
+        default = options.get("DefaultChoice", choices[0])
+        cancel = options.get("CancelChoice", choices[0])
+        if (not all(isinstance(item, str) for item in (title, default, cancel))
+                or default not in choices or cancel not in choices):
+            raise NumericalError("labkit:app:contract:InvalidValue: Invalid dialog option.")
+        args = (prompt, choices, title, default, cancel)
+    elif not isinstance(args[-1], str):
+        raise NumericalError("labkit:app:contract:InvalidValue: Dialog start path must be scalar text.")
+    result = context.dialog(operation, *args)
+    if not isinstance(result, Choice):
+        raise NumericalError("labkit:app:runtime:InvariantFailure: Dialog backend must return Choice.")
+    return result
+
+
+def log_context(context, severity, event_name, message, *, Category="workflow", Audience="user"):
+    if not isinstance(context, CallbackContext) or not callable(context.log):
+        raise NumericalError("labkit:app:runtime:InvariantFailure: Logging backend is unavailable.")
+    tokens = (severity, event_name, Category, Audience)
+    if not all(isinstance(token, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]*", token)
+               for token in tokens):
+        raise NumericalError("labkit:app:contract:InvalidValue: Expected semantic identifiers.")
+    severity, audience = severity.lower(), Audience.lower()
+    if severity not in {"trace", "debug", "info", "warning", "error", "critical"} or audience not in {"user", "developer"}:
+        raise NumericalError("labkit:app:contract:InvalidValue: Invalid log severity or audience.")
+    if not isinstance(message, str) or len(message.encode("utf-16-le", errors="surrogatepass")) > 1024:
+        raise NumericalError("labkit:app:contract:InvalidValue: Invalid retained log message.")
+    path = r"(?<![\w:])(?:[^\W\d_]:[/\\]|\\\\[^\W_]|/[^\W_])"
+    filename = r"(?<=[^\W_])\.(?:csv|mat|json|txt|png|jpg|jpeg|tif|tiff|avi|xlsx|dta|rhs)(?![^\W_])"
+    if re.search(path, message) or re.search(filename, message, re.IGNORECASE):
+        raise NumericalError("labkit:app:contract:UnsafeLogData: A log message contains a path or original filename.")
+    context.log(severity, event_name, message, Category, audience)
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    operations: tuple = ()
+
+
+def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowRequest=0,
+                       Columns=(), RowNames=(), ColumnEditable=False):
+    if not isinstance(snapshot, Snapshot):
+        raise NumericalError("labkit:app:contract:InvalidValue: Expected a Snapshot receiver.")
+    if not isinstance(target, str) or not target:
+        raise NumericalError("labkit:app:contract:InvalidValue: Expected a Snapshot target ID.")
+    if any((target, kind) == (operation["target"], operation["kind"])
+           for operation in snapshot.operations):
+        raise NumericalError("labkit:app:contract:DuplicateId: Snapshot repeats an operation.")
+    if isinstance(value, np.generic):
+        value = value.item()
+    if kind == "choices":
+        value = [value] if isinstance(value, str) else np.asarray(value, dtype=object).ravel(order="F").tolist()
+        valid = all(isinstance(item, str) for item in value)
+    elif kind == "text":
+        valid = isinstance(value, str)
+    elif kind == "enabled":
+        valid = isinstance(value, bool)
+    elif kind == "value":
+        valid = isinstance(value, (str, bool, Real))
+    elif kind == "tableData":
+        if not isinstance(ColumnEditable, (bool, np.bool_)) or ColumnEditable:
+            raise Unsupported("Snapshot table editing is not linked")
+        columns = [Columns] if isinstance(Columns, str) else np.asarray(Columns).ravel(order="F").tolist()
+        row_names = [RowNames] if isinstance(RowNames, str) else np.asarray(RowNames).ravel(order="F").tolist()
+        if isinstance(value, Table):
+            rows = list(zip(*value.values(), strict=True))
+            columns = columns or list(value)
+        elif isinstance(value, CellRows):
+            rows = list(value)
+        elif isinstance(value, Cell):
+            rows = [list(value)] if value else []
+            if value and value.shape[1] == 1:
+                rows = [[item] for item in value]
+        elif isinstance(value, (Real, np.ndarray)) and np.ndim(value) <= 2 and np.asarray(value).dtype.kind in "iuf":
+            rows = np.atleast_2d(value).tolist() if np.size(value) else []
+        else:
+            raise Unsupported("Snapshot table data requires a numeric matrix, cell array, or table")
+        valid = all(isinstance(item, str) for item in (*columns, *row_names))
+        value = {"Columns": columns, "RowNames": row_names, "Data": rows, "ColumnEditable": False}
+    elif kind == "renderPlot":
+        valid = (isinstance(ViewRevision, str) and strlength(ViewRevision) <= 4096
+                 or isinstance(ViewRevision, Real) and not isinstance(ViewRevision, bool)
+                 and np.isfinite(ViewRevision) and ViewRevision >= 0 and int(ViewRevision) == ViewRevision)
+        valid = valid and isinstance(WindowRequest, Real) and not isinstance(WindowRequest, bool) and WindowRequest == 0
+        value = {"Model": value, "ViewRevision": ViewRevision, "WindowRequest": WindowRequest}
+    else:
+        raise Unsupported(f"Unlinked Snapshot operation {kind}")
+    if not valid:
+        raise NumericalError(f"labkit:app:contract:InvalidValue: Invalid Snapshot {kind} value.")
+    return Snapshot(snapshot.operations + ({"target": target, "kind": kind, "value": value},))
+
+
+@dataclass
+class GraphicsAxis:
+    title: str = ""
+    x_label: str = ""
+    y_label: str = ""
+    grid: bool = False
+    held: bool = False
+    line_width: float = 1.25
+    vectors: list = field(default_factory=list)
+    x_bounds: tuple | None = None
+    y_bounds: tuple | None = None
+    legend: tuple = ()
+    annotations: list = field(default_factory=list)
+    equal_data_units: bool = False
+    tight: bool = False
+
+    def __setitem__(self, property_name, value):
+        if property_name in ("XLimMode", "YLimMode") and value == "auto":
+            setattr(self, "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
+        elif ((property_name in ("XScale", "YScale") and value == "linear")
+              or (property_name in ("XTickMode", "YTickMode") and value == "auto")):
+            return
+        else:
+            raise Unsupported(f"Unlinked axes property: {property_name}={value!r}")
+
+
+@dataclass(frozen=True)
+class AxesAnnotation:
+    x: float
+    y: float
+    message: str
+    color: tuple
+    vertical: str
+
+
+@dataclass(frozen=True)
+class GraphicsLine:
+    x: list
+    y: list
+    color: tuple | None
+
+    def __getitem__(self, name):
+        if name not in ("XData", "YData"):
+            raise Unsupported(f"Unlinked line property {name}")
+        return np.asarray(self.x if name == "XData" else self.y)
+
+
+class GraphicsHandles(list):
+    pass
+
+
+@dataclass(frozen=True)
+class GraphicsChildren:
+    axis: GraphicsAxis
+
+
+def graphics_axis(axis):
+    if not isinstance(axis, GraphicsAxis):
+        raise NumericalError("A graphics call requires a declared axes handle")
+    return axis
+
+
+def graphics_plot(axis, x, y, *options):
+    axis = graphics_axis(axis)
+    names = options[::2]
+    if (len(options) % 2 or any(name not in ("LineWidth", "Color") for name in names)
+            or len(set(names)) != len(names)):
+        raise Unsupported("Only plot LineWidth and RGB Color options are linked")
+    settings = dict(zip(names, options[1::2], strict=True))
+    width = settings.get("LineWidth", 1.25)
+    color = settings.get("Color")
+    if color is not None:
+        color = np.asarray(color)
+        if color.shape != (3,) or color.dtype.kind not in "iuf" or not np.all((color >= 0) & (color <= 1)):
+            raise NumericalError("Expected one normalized RGB color")
+        color = tuple(color.tolist())
+    if not isinstance(width, Real) or not np.isfinite(width) or width <= 0:
+        raise NumericalError("LineWidth must be a finite positive number")
+    values = [np.asarray(item) for item in (x, y)]
+    if any(item.dtype.kind not in "iuf" or item.ndim > 2
+           or (item.ndim == 2 and item.size and 1 not in item.shape) for item in values):
+        raise NumericalError("Plot requires real vectors")
+    if values[0].size != values[1].size:
+        raise NumericalError("Plot vectors must have the same length")
+    if not axis.held:
+        graphics_clear(axis)
+    elif axis.vectors and axis.line_width != width:
+        raise Unsupported("Mixed line widths on one axes are not linked")
+    axis.line_width = float(width)
+    x_values, y_values = (item.flatten(order="F").tolist() for item in values)
+    line = GraphicsLine(x_values, y_values, color)
+    axis.vectors.append(line)
+    return line
+
+
+GRAPHICS_PALETTE = ContextVar("graphics_palette", default=None)
+
+
+def graphics_lines(count):
+    if not isinstance(count, Real) or not np.isfinite(count) or int(count) != count or count < 0:
+        raise NumericalError("Expected a nonnegative line color count")
+    palette = GRAPHICS_PALETTE.get()
+    if palette is None:
+        raise Unsupported("No MATLAB graphics palette was supplied by the declaration")
+    return palette[np.arange(int(count)) % len(palette)]
+
+
+def graphics_objects(rows, columns):
+    if rows != 1 or not isinstance(columns, Real) or int(columns) != columns or columns < 0:
+        raise Unsupported("Only row graphics placeholder arrays are linked")
+    return GraphicsHandles([None] * int(columns))
+
+
+def is_graphics(handles):
+    if isinstance(handles, GraphicsHandles):
+        return np.asarray([isinstance(handle, GraphicsLine) for handle in handles], dtype=bool)
+    return isinstance(handles, (GraphicsAxis, GraphicsLine))
+
+
+def graphics_children(axis):
+    return GraphicsChildren(graphics_axis(axis))
+
+
+def graphics_delete(children):
+    if not isinstance(children, GraphicsChildren):
+        raise Unsupported("delete currently supports children of staged graphics axes")
+    graphics_clear(children.axis)
+
+
+def graphics_limits(axis, name, value):
+    if isinstance(value, str) and value == "auto":
+        limits = None
+    else:
+        array = np.asarray(value)
+        if array.shape != (2,) or array.dtype.kind not in "iuf" or not np.all(np.isfinite(array)) or array[0] >= array[1]:
+            raise NumericalError("Expected finite increasing axes limits")
+        limits = tuple(array.tolist())
+    axis = graphics_axis(axis)
+    if axis.tight:
+        axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
+        axis.tight = False
+    setattr(axis, name, limits)
+
+
+def graphics_legend(axis, labels, *options):
+    axis = graphics_axis(axis)
+    if isinstance(labels, str) and labels == "off" and not options:
+        axis.legend = ()
+        return
+    if options != ("Interpreter", "none", "Location", "best") or not isinstance(labels, Cell):
+        raise Unsupported("Only plain labels and best placement are linked for legend")
+    labels = cell_spread(labels)
+    if len(labels) != len(axis.vectors) or not all(isinstance(label, str) for label in labels):
+        raise NumericalError("Expected one legend label per staged line")
+    axis.legend = tuple(labels)
+
+
+def graphics_text(axis, name, text):
+    if not isinstance(text, str):
+        raise NumericalError("Axes labels must be scalar text")
+    setattr(graphics_axis(axis), name, text)
+
+
+def graphics_mode(axis, name, mode):
+    if not isinstance(mode, str) or mode not in ("on", "off"):
+        raise Unsupported("Only on/off graphics modes are linked")
+    setattr(graphics_axis(axis), name, mode == "on")
+
+
+def graphics_clear(axis):
+    axis = graphics_axis(axis)
+    axis.vectors.clear()
+    axis.annotations.clear()
+
+
+def graphics_clear_axes(axis, *pairs):
+    if len(pairs) % 2:
+        raise NumericalError("Axes helper options must be name/value pairs.",
+                             identifier="labkit:app:plot:InvalidOptions")
+    settings = {"ResetScale": False, "ClearLegend": True}
+    for name, value in zip(pairs[::2], pairs[1::2], strict=True):
+        if not isinstance(name, str) or name not in settings:
+            raise NumericalError(f'Unsupported axes helper option "{name}".',
+                                 identifier="labkit:app:plot:InvalidOption")
+        settings[name] = logical(value)
+    if not isinstance(axis, GraphicsAxis):
+        raise NumericalError("Expected a valid scalar axes handle.", identifier="labkit:app:plot:InvalidAxes")
+    graphics_clear(axis)
+    axis.held = False
+    axis.x_bounds = None
+    axis.y_bounds = None
+    axis.tight = False
+    if settings["ClearLegend"]:
+        axis.legend = ()
+    # The declared Qt axes model only exposes linear scales with automatic ticks.
+
+
+def graphics_data_bounds(lines, padding):
+    def bounds(name):
+        values = [value for line in lines for value in getattr(line, name) if np.isfinite(value)]
+        if not values:
+            return None
+        lo, hi = min(values), max(values)
+        pad = (hi - lo) * padding if lo != hi else max(abs(lo), 1) * max(padding, 0.05)
+        return lo - pad, hi + pad
+
+    return bounds("x"), bounds("y")
+
+
+def graphics_tight_bounds(lines):
+    points = [(x, y) for line in lines for x, y in zip(line.x, line.y, strict=True)
+              if np.isfinite(x) and np.isfinite(y)]
+    if not points:
+        return None, None
+    bounds = tuple((min(values), max(values)) for values in zip(*points, strict=True))
+    if any(low == high for low, high in bounds):
+        raise Unsupported("axis tight on a constant dimension requires MATLAB tick expansion")
+    return bounds
+
+
+def graphics_fit_axes(axis, *args):
+    if not isinstance(axis, GraphicsAxis):
+        raise NumericalError("Expected a valid scalar axes handle.", identifier="labkit:app:plot:InvalidAxes")
+    handles = axis.vectors
+    if args and not isinstance(args[0], str):
+        handles, *args = args
+        if isinstance(handles, GraphicsLine):
+            handles = [handles]
+        elif not isinstance(handles, GraphicsHandles):
+            if isinstance(handles, np.ndarray) and not handles.size:
+                handles = []
+            else:
+                raise Unsupported("Axis fitting requires staged graphics handles")
+    if len(args) % 2:
+        raise NumericalError("Axes helper options must be name/value pairs.",
+                             identifier="labkit:app:plot:InvalidOptions")
+    options = {"Padding": 0.02, "EqualDataUnits": False}
+    for name, value in zip(args[::2], args[1::2], strict=True):
+        if not isinstance(name, str) or name not in options:
+            raise NumericalError(f'Unsupported axes helper option "{name}".',
+                                 identifier="labkit:app:plot:InvalidOption")
+        options[name] = value
+    equal, padding = options["EqualDataUnits"], options["Padding"]
+    if not isinstance(equal, (bool, np.bool_)):
+        raise NumericalError("EqualDataUnits must be a logical scalar.",
+                             identifier="labkit:app:plot:InvalidOption")
+    if not isinstance(padding, Real) or not np.isfinite(padding):
+        raise Unsupported("Axis fitting requires finite scalar padding")
+    x, y = graphics_data_bounds([line for line in handles if isinstance(line, GraphicsLine)], max(0, padding))
+    axis.x_bounds, axis.y_bounds = x, y
+    axis.equal_data_units = bool(equal)
+    axis.tight = False
+    return {"x": np.array(x if x is not None else []), "y": np.array(y if y is not None else [])}
+
+
+def graphics_axis_mode(axis, mode):
+    if not isinstance(mode, str) or mode != "tight":
+        raise Unsupported("Only axis tight is linked")
+    axes = graphics_axis(axis)
+    axes.tight = True
+    axes.x_bounds = axes.y_bounds = None
+
+
+def _annotation(axis, x, y, message, color, vertical):
+    if not isinstance(message, str) or not all(isinstance(value, Real) and np.isfinite(value) for value in (x, y)):
+        raise NumericalError("Expected scalar text and finite axes coordinates")
+    rgb = np.asarray(color)
+    if rgb.shape != (3,) or rgb.dtype.kind not in "iuf" or not np.all((rgb >= 0) & (rgb <= 1)):
+        raise NumericalError("Expected one normalized RGB color")
+    item = AxesAnnotation(float(x), float(y), str(message), tuple(rgb.tolist()), vertical)
+    axis.annotations.append(item)
+    return item
+
+
+def graphics_annotation(axis, x, y, message, *pairs):
+    axis = graphics_axis(axis)
+    if len(pairs) % 2:
+        raise Unsupported("Axes text expects name/value pairs")
+    options = dict(zip(pairs[::2], pairs[1::2], strict=True))
+    if (len(options) != len(pairs) // 2 or options.get("Units") != "normalized"
+            or options.get("HorizontalAlignment") != "center"
+            or options.get("VerticalAlignment", "middle") not in ("middle", "baseline")
+            or options.get("Interpreter", "none") != "none"
+            or set(options) - {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color"}):
+        raise Unsupported("Axes text currently links centered normalized plain text")
+    return _annotation(axis, x, y, message, options.get("Color", (0, 0, 0)),
+                       options.get("VerticalAlignment", "middle"))
+
+
+def graphics_show_message(axis, message, *pairs):
+    if len(pairs) % 2:
+        raise NumericalError("Axes helper options must be name/value pairs.",
+                             identifier="labkit:app:plot:InvalidOptions")
+    options = {"Title": "", "Color": (0.30, 0.30, 0.30)}
+    for name, value in zip(pairs[::2], pairs[1::2], strict=True):
+        if not isinstance(name, str) or name not in options:
+            raise NumericalError(f'Unsupported axes helper option "{name}".',
+                                 identifier="labkit:app:plot:InvalidOption")
+        options[name] = value
+    graphics_clear_axes(axis, "ResetScale", True)
+    axis.x_bounds = axis.y_bounds = (0, 1)
+    graphics_text(axis, "title", string_array(options["Title"]))
+    return _annotation(axis, 0.5, 0.5, message, options["Color"], "middle")
+
+
+def argument(value):
+    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsLine, GraphicsHandles, AxesAnnotation, Choice)):
+        return value
+    if isinstance(value, Table):
+        return Table((key, argument(item)) for key, item in value.items())
+    if isinstance(value, dict):
+        return {key: argument(item) for key, item in value.items()}
+    if isinstance(value, CellRows):
+        return CellRows(([argument(item) for item in row] for row in value), shape=value.shape)
+    if isinstance(value, Cell):
+        return type(value)((argument(item) for item in value), shape=value.shape)
+    if isinstance(value, StructVector):
+        return StructVector((argument(item) for item in value), fields=value.fields)
+    if isinstance(value, (tuple, list, np.ndarray)):
+        array = np.asarray(value)
+        missing_text = array.dtype.kind == "O" and all(
+            item is None or isinstance(item, str) for item in array.flat)
+        if array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text):
+            raise Unsupported("Expected a real or text vector or rectangular matrix")
+        return array.copy()
+    if value is MISSING or isinstance(value, (Real, str, np.bool_)):
+        return value
+    raise Unsupported(f"Unsupported MATLAB argument {type(value).__name__}")
+
+
+def missing_argument():
+    raise NumericalError("Not enough input arguments.", identifier="MATLAB:minrhs")
+
+
+def validate_argument(value, cls, shape, validators):
+    if value is MISSING:
+        missing_argument()
+
+    def invalid(message):
+        raise NumericalError(message, identifier="MATLAB:validation:IncompatibleType")
+
+    if cls in ("double", "logical", "string"):
+        array = np.asarray(value)
+        if cls == "string":
+            if array.dtype.kind == "U":
+                array = array.astype(str)
+            elif array.dtype.kind in "bifu":
+                array = np.vectorize(format_argument_string, otypes=[str])(array)
+            else:
+                invalid("Cannot convert value to string")
+        elif array.dtype.kind in "bifu":
+            array = array.astype(float) if cls == "double" else np.asarray(logical_array(value))
+        else:
+            invalid(f"Cannot convert value to {cls}")
+        value = (Text(str(array.item())) if cls == "string" else array.item()) if array.ndim == 0 else array
+    elif cls:
+        classes = {"struct": (dict, StructVector), "table": (Table,),
+                   "labkit.app.CallbackContext": (CallbackContext,), "labkit.app.event.ListSelection": (dict,)}
+        if not isinstance(value, classes[cls]) or (cls == "struct" and isinstance(value, Table)) or (
+                cls == "labkit.app.event.ListSelection" and value.get("type") != "ListSelection"):
+            invalid(f"Expected {cls}")
+
+    if shape:
+        if isinstance(value, np.ndarray):
+            if value.ndim == 1:
+                value = value.reshape(1, -1)
+            dimensions = value.shape
+        elif isinstance(value, Table):
+            dimensions = (table_height(value), len(value))
+        elif isinstance(value, (StructVector, Cell)):
+            dimensions = (end_index(value, 1), end_index(value, 2))
+        elif type(value) is str:
+            dimensions = (1, strlength(value))
+        else:
+            dimensions = (1, 1)
+
+        def matches(dims):
+            return len(dims) == 2 and all(expected is None or expected == actual
+                                          for expected, actual in zip(shape, dims, strict=True))
+
+        if not matches(dimensions):
+            if (isinstance(value, np.ndarray) and 1 in dimensions and matches(dimensions[::-1])):
+                value = value.T
+            elif dimensions == (1, 1) and all(size is not None for size in shape) and (
+                    isinstance(value, (str, Real)) or isinstance(value, np.ndarray)):
+                value = np.full(shape, np.asarray(value).item())
+            else:
+                raise NumericalError("Argument does not match the declared shape.",
+                                     identifier="MATLAB:validation:IncompatibleSize")
+        if shape == (1, 1):
+            if isinstance(value, np.ndarray):
+                item = value.item()
+                value = Text(item) if cls == "string" else item
+            elif cls == "struct" and isinstance(value, StructVector):
+                value = value[0]
+
+    for validator in validators:
+        if validator == "mustBeNonempty":
+            accepted = not empty(value)
+        else:
+            values = np.asarray(value)
+            if values.dtype.kind not in "bifu":
+                invalid("Expected real numeric values for numeric validator")
+            if validator == "mustBeFinite":
+                accepted = np.all(np.isfinite(values))
+            elif validator == "mustBePositive":
+                accepted = np.all(values > 0)
+            elif validator == "mustBeNonnegative":
+                accepted = np.all(values >= 0)
+            elif validator == "mustBeInteger":
+                accepted = np.all(np.isfinite(values) & (values == np.trunc(values)))
+            else:
+                accepted = True
+        if not accepted:
+            raise NumericalError(f"Argument failed {validator}.", identifier=f"MATLAB:validators:{validator}")
+    return value
+
+
+def format_argument_string(value):
+    if isinstance(value, (bool, np.bool_)):
+        return str(bool(value)).lower()
+    return csv_value(value)
+
+
+def string_array(value):
+    if isinstance(value, str):
+        return Text(value)
+    if isinstance(value, (Real, np.bool_)):
+        return Text(format_argument_string(value))
+    if isinstance(value, Cell):
+        values = cell_spread(value)
+        if not all(isinstance(item, str) for item in values):
+            raise Unsupported("string currently converts only cells of scalar text")
+        return np.asarray(values, dtype=str).reshape(value.shape, order="F")
+    if isinstance(value, np.ndarray) and value.dtype.kind in "bifuU":
+        if value.dtype.kind == "U":
+            return value.copy()
+        return np.asarray([format_argument_string(item) for item in value.flat],
+                          dtype=str).reshape(value.shape)
+    raise Unsupported(f"Unsupported string conversion: {type(value).__name__}")
+
+
+def clone(value):
+    return value if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsAxis, GraphicsLine)) else deepcopy(value)
+
+
+def logical_matrix(value, rows=1, columns=None):
+    if isinstance(rows, np.ndarray):
+        if rows.shape != (2,) or columns is not None:
+            raise Unsupported("Logical array requires explicit two-dimensional dimensions")
+        rows, columns = rows
+    if columns is None:
+        columns = rows
+    if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
+           for n in (rows, columns)):
+        raise Unsupported("Logical array requires nonnegative integer dimensions")
+    return np.full((int(rows), int(columns)), value, dtype=bool)
+
+
+def logical_array(value):
+    values = np.asarray(value)
+    if values.ndim > 2 or values.dtype.kind not in "bifu" or np.any(np.isnan(values)):
+        raise Unsupported("Expected real numeric values without NaN for logical conversion")
+    result = values.astype(bool)
+    return result[()] if result.ndim == 0 else result
+
+
+def strings(rows=1, columns=None):
+    columns = rows if columns is None else columns
+    if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
+           for n in (rows, columns)):
+        raise Unsupported("strings requires nonnegative integer matrix dimensions")
+    if rows == columns == 1:
+        return Text("")
+    return np.full((int(rows), int(columns)), "", dtype=str)
+
+
+def empty_strings(*dimensions):
+    if not dimensions:
+        dimensions = (0, 0)
+    elif len(dimensions) == 1 and isinstance(dimensions[0], np.ndarray):
+        dimensions = tuple(dimensions[0].flat)
+    if len(dimensions) != 2:
+        raise Unsupported("string.empty currently links two dimensions")
+    if any(not isinstance(value, Real) or not np.isfinite(value)
+           or value < 0 or int(value) != value for value in dimensions):
+        raise NumericalError("Empty array dimensions must be nonnegative integers.")
+    if 0 not in dimensions:
+        raise NumericalError("At least one dimension must be zero.")
+    return np.empty(tuple(map(int, dimensions)), dtype=str)
+
+
+def logical(value):
+    if np.ndim(value) != 0 or not isinstance(value, (Real, np.bool_)):
+        raise Unsupported("Expected scalar numeric truth value")
+    return bool(value)
+
+
+def struct(*pairs, **named):
+    if (len(pairs) == 1 and not named and isinstance(pairs[0], np.ndarray)
+            and not pairs[0].size and pairs[0].dtype.kind in "biuf"):
+        return StructVector()
+    if len(pairs) % 2 or not all(isinstance(key, str) for key in pairs[::2]):
+        raise Unsupported("Expected scalar struct field/value pairs")
+    fields = dict(zip(pairs[::2], pairs[1::2])) | named
+    cells = [value for value in fields.values() if isinstance(value, Cell)]
+    if any(not numel(value) for value in cells):
+        if any(numel(value) > 1 for value in cells):
+            raise Unsupported("Struct construction requires compatible cell dimensions")
+        return StructVector(fields=fields)
+    if any(numel(value) != 1 for value in cells):
+        raise Unsupported("Only scalar cell expansion in struct construction is linked")
+    return {name: cell_index(value, 1) if isinstance(value, Cell) else value
+            for name, value in fields.items()}
+
+
+def json_encode(value, *pairs, **named):
+    if len(pairs) % 2 or any(not isinstance(key, str) for key in pairs[::2]):
+        raise Unsupported("jsonencode requires option name/value pairs")
+    options = [*zip(pairs[::2], pairs[1::2]), *named.items()]
+    settings = {"convertinfandnan": True, "prettyprint": False}
+    seen = set()
+    for name, setting in options:
+        key = name.lower()
+        if key not in settings or key in seen or not isinstance(setting, (Real, np.bool_)) or setting not in (0, 1):
+            raise Unsupported(f"Unsupported jsonencode option: {name}")
+        seen.add(key)
+        settings[key] = bool(setting)
+
+    def convert(item):
+        if isinstance(item, Table):
+            raise Unsupported("jsonencode does not yet link tables")
+        if isinstance(item, dict) and all(isinstance(key, str) for key in item):
+            return {key: convert(field) for key, field in item.items()}
+        if isinstance(item, CellRows):
+            return [convert(field) for column in zip(*item, strict=True) for field in column]
+        if isinstance(item, StructVector) and len(item) == 1:
+            return convert(item[0])
+        if isinstance(item, (Cell, StructVector)):
+            return [convert(field) for field in item]
+        if isinstance(item, np.ndarray) and item.dtype.kind in "biufU" and item.ndim <= 2:
+            if item.size == 1:
+                return convert(item.item())
+            if not item.size or item.ndim == 1 or 1 in item.shape:
+                return [convert(field) for field in item.flat]
+            if item.dtype.kind == "U":
+                raise Unsupported("jsonencode does not yet link string matrices")
+            return [[convert(field) for field in row] for row in item]
+        if isinstance(item, (bool, np.bool_)):
+            return bool(item)
+        if isinstance(item, str):
+            return str(item)
+        if isinstance(item, Integral):
+            return int(item)
+        if isinstance(item, Real):
+            number = float(item)
+            if not np.isfinite(number):
+                return None if settings["convertinfandnan"] else number
+            return int(number) if number.is_integer() and abs(number) < 1e21 else number
+        raise Unsupported(f"Unsupported jsonencode value: {type(item).__name__}")
+
+    pretty = settings["prettyprint"]
+    return json.dumps(convert(value), ensure_ascii=False, indent=2 if pretty else None,
+                      separators=(",", ": " if pretty else ":"), allow_nan=not settings["convertinfandnan"])
+
+
+def numel(value):
+    if isinstance(value, CellRows):
+        return len(value) * (len(value[0]) if value else 0)
+    if isinstance(value, (Cell, StructVector, GraphicsHandles)):
+        return len(value)
+    if type(value) is str:
+        return strlength(value)
+    return np.size(value)
+
+
+def end_index(value, axis=None):
+    if axis is None:
+        return numel(value)
+    if isinstance(value, CellRows):
+        return len(value) if axis == 1 else len(value[0]) if value else 0
+    if isinstance(value, Cell):
+        return value.shape[axis - 1]
+    if isinstance(value, StructVector):
+        return len(value) if axis == 1 else 1
+    return size(value, axis)
+
+
+def subscript(vector, key):
+    if not isinstance(vector, np.ndarray) or vector.ndim != 1:
+        raise Unsupported("Expected vector for indexing")
+    if isinstance(key, np.ndarray) and key.dtype.kind == "b":
+        if key.shape != vector.shape:
+            raise Unsupported("Mask size must match vector size")
+        return key
+    if isinstance(key, np.ndarray) and key.dtype.kind in "iuf":
+        if (not np.all(np.isfinite(key)) or np.any(key != np.trunc(key))
+                or np.any(key < 1) or np.any(key > len(vector))):
+            raise NumericalError("Vector index outside the available range")
+        return key.astype(np.intp) - 1
+    if isinstance(key, Real) and int(key) == key and 1 <= key <= len(vector):
+        return int(key) - 1
+    raise NumericalError("Index must be a positive in-range integer or a matching mask")
+
+
+def index(value, key):
+    if isinstance(value, (Cell, StructVector, GraphicsHandles)) and not isinstance(value, CellRows):
+        offsets = subscript(np.arange(len(value)), key)
+        if isinstance(value, (StructVector, GraphicsHandles)) and isinstance(offsets, int):
+            return value[offsets]
+        selected = [value[i] for i in np.arange(len(value))[np.atleast_1d(offsets)]]
+        if isinstance(value, Cell):
+            shape = (len(selected), 1) if value.shape[0] != 1 and value.shape[1] == 1 else (1, len(selected))
+            return Cell(selected, shape=shape)
+        if isinstance(value, StructVector):
+            return StructVector(selected, fields=value.fields)
+        return type(value)(selected)
+    if isinstance(value, np.ndarray) and value.ndim == 2:
+        return index(flatten(value), flatten(key) if np.ndim(key) else key)
+    return value[subscript(value, key)]
+
+
+def is_append(key, length):
+    return isinstance(key, Real) and key == length + 1
+
+
+def assign_index(value, key, replacement):
+    if isinstance(value, GraphicsHandles):
+        if not isinstance(replacement, GraphicsLine):
+            raise Unsupported("Graphics arrays accept staged line handles")
+        updated = GraphicsHandles(value)
+        updated[scalar_list_offset(value, key)] = replacement
+        return updated
+    if isinstance(value, (Cell, StructVector)) and not isinstance(value, CellRows):
+        updated = (StructVector(value, fields=value.fields) if isinstance(value, StructVector)
+                   else type(value)(value))
+        if isinstance(replacement, np.ndarray) and replacement.size == 0:
+            offsets = subscript(np.arange(len(value)), key)
+            removed = set(np.atleast_1d(np.arange(len(value))[offsets]).tolist())
+            remaining = [item for i, item in enumerate(value) if i not in removed]
+            if isinstance(value, Cell):
+                shape = ((len(remaining), 1) if value.shape[0] > 1
+                         else (1, len(remaining)))
+                return Cell(remaining, shape=shape)
+            return StructVector(remaining, fields=value.fields)
+        if isinstance(value, StructVector) and isinstance(replacement, dict):
+            if value.fields and value.fields != tuple(replacement):
+                raise NumericalError("Cannot assign a record with different fields")
+            if is_append(key, len(value)):
+                updated.append(clone(replacement))
+            else:
+                updated[scalar_list_offset(value, key)] = clone(replacement)
+            return updated
+        raise Unsupported("Unlinked cell or struct array assignment")
+    if isinstance(value, np.ndarray) and value.ndim == 2:
+        if isinstance(replacement, np.ndarray) and replacement.size == 0 and 1 not in value.shape:
+            raise Unsupported("Linear deletion requires a vector")
+        updated = assign_index(flatten(value), flatten(key) if np.ndim(key) else key, replacement)
+        if updated.size == value.size:
+            return updated.reshape(value.shape, order="F")
+        if 1 not in value.shape:
+            raise Unsupported("Linear growth requires a vector")
+        if value.shape == (1, 1) and updated.size == 0:
+            return updated.reshape(1, 0)
+        return updated.reshape(-1, 1) if value.shape[1] == 1 else updated.reshape(1, -1)
+    if not isinstance(value, np.ndarray) or value.ndim != 1:
+        raise Unsupported("Assignment requires an indexed array")
+    if isinstance(replacement, np.ndarray) and replacement.size == 0:
+        indices = subscript(value, key)
+        return np.delete(value, np.arange(len(value))[indices])
+    if is_append(key, len(value)) and np.ndim(replacement) == 0:
+        return np.append(value, replacement)
+    indices = subscript(value, key)
+    updated = value.astype(np.result_type(value, np.asarray(replacement).dtype), copy=True)
+    updated[indices] = replacement
+    return updated
+
+
+def colon(first, last, stride=1):
+    values = (first, last, stride)
+    if any(not isinstance(value, Real) or not np.isfinite(value) or int(value) != value for value in values):
+        raise Unsupported("Only integral range bounds and step are linked")
+    if stride == 0:
+        raise NumericalError("Range step may not be zero")
+    return np.arange(int(first), int(last) + (1 if stride > 0 else -1), int(stride))
+
+
+def zeros(rows, columns):
+    if rows != 1 or int(columns) != columns or columns < 0:
+        raise Unsupported("Only row vector zeros are linked")
+    return np.zeros(int(columns))
+
+
+def vector(value):
+    result = np.asarray(value)
+    if result.ndim != 1 or result.dtype.kind not in "bifu":
+        raise Unsupported("Expected a real numeric vector")
+    return result
+
+
+def median(value, mode=None):
+    values = vector(value)
+    if mode == "omitnan":
+        values = values[~np.isnan(values)]
+    elif mode is not None:
+        raise Unsupported(f"Unsupported median mode: {mode}")
+    return np.median(values) if values.size else nan
+
+
+def sample_std(value, normalization=0):
+    values = vector(value)
+    if normalization not in (0, 1):
+        raise Unsupported("Vector standard deviation supports normalization 0 or 1")
+    if not len(values) or not np.all(np.isfinite(values)):
+        return nan
+    return np.std(values, ddof=int(normalization == 0 and len(values) > 1))
+
+
+def trapz(x, y):
+    return np.trapezoid(vector(y), vector(x))
+
+
+def min2(x):
+    values = vector(x)
+    valid = ~np.isnan(values)
+    if not values.size or not np.any(valid):
+        raise Unsupported("Empty/all-NaN minimum pair is outside the experiment")
+    indices = np.flatnonzero(valid)
+    index0 = int(indices[np.argmin(values[indices])])
+    return values[index0], index0 + 1
+
+
+def max2(x):
+    values = vector(x)
+    indices = np.flatnonzero(~np.isnan(values))
+    if not len(indices):
+        raise Unsupported("Empty/all-NaN maximum pair is outside the experiment")
+    index0 = int(indices[np.argmax(values[indices])])
+    return values[index0], index0 + 1
+
+
+def sort_vector_with_indices(x, direction="ascend"):
+    values = vector(x)
+    if direction not in ("ascend", "descend"):
+        raise Unsupported("Only an explicit ascending or descending vector sort is linked")
+    if direction == "ascend":
+        indices = np.argsort(values, stable=True)
+    else:
+        indices = len(values) - 1 - np.argsort(values[::-1], stable=True)[::-1]
+    return values[indices], indices + 1
+
+
+def sort_vector(x, direction="ascend"):
+    return sort_vector_with_indices(x, direction)[0]
+
+
+def moving_median(x, width):
+    values = vector(x)
+    if not isinstance(width, Real) or int(width) != width or width < 1:
+        raise Unsupported("Moving median requires a positive integer window")
+    preceding = int(width) // 2
+    following = int(width) - preceding
+    return np.array([np.median(values[max(0, i - preceding):i + following])
+                     for i in range(len(values))])
+
+
+def interp1(x, y, query, mode, outside=None):
+    x, y = vector(x), vector(y)
+    outside_nan = isinstance(outside, Real) and np.isnan(outside)
+    if mode != "linear" or (outside not in (None, "extrap") and not outside_nan):
+        raise Unsupported("Only linear interpolation with NaN fill or extrapolation is linked")
+    if not isinstance(query, Real):
+        if outside == "extrap":
+            raise Unsupported("Vector extrapolation is outside the supported subset")
+        query = vector(query)
+    if len(x) != len(y) or len(x) < 2 or len(np.unique(x)) != len(x):
+        raise NumericalError("Interpolation requires corresponding distinct sample points")
+    order = np.argsort(x)
+    x, y = x[order], y[order]
+    if outside == "extrap" and (query < x[0] or query > x[-1]):
+        i = 0 if query < x[0] else len(x) - 2
+        return y[i] + (query - x[i]) * (y[i+1] - y[i]) / (x[i+1] - x[i])
+    return np.interp(query, x, y, left=nan, right=nan)
+
+
+def times(left, right):
+    if np.ndim(left) and np.ndim(right):
+        raise Unsupported("Matrix multiplication is outside the experiment")
+    return left * right
+
+
+def divide(left, right):
+    if np.ndim(right):
+        raise Unsupported("Matrix right division is outside the experiment")
+    return np.divide(left, right)
+
+
+def pairwise(op, left, right):
+    if op == "add" and isinstance(left, str) and isinstance(right, str):
+        if isinstance(left, Text) or isinstance(right, Text):
+            return Text(left + right)
+        raise Unsupported("Numeric addition of char rows is outside the experiment")
+    if np.ndim(left) and np.ndim(right) and np.shape(left) != np.shape(right) and not (
+            np.ndim(left) == np.ndim(right) == 2
+            and all(a == b or a == 1 or b == 1 for a, b in zip(left.shape, right.shape))):
+        raise Unsupported("Vector shapes must match")
+    if op == "divide":
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.divide(left, right)
+    return getattr(np, op)(left, right)
+
+
+def row(values):
+    if any(isinstance(item, (dict, StructVector)) for item in values):
+        records = []
+        fields = None
+        for item in values:
+            if isinstance(item, Table):
+                raise Unsupported("Horizontal table concatenation is not linked")
+            if isinstance(item, np.ndarray) and not item.size and item.dtype.kind in "biuf":
+                continue
+            if isinstance(item, dict):
+                item = (item,)
+            elif not isinstance(item, StructVector):
+                raise Unsupported("Structure concatenation requires structure operands")
+            elif item.fields:
+                if fields is None:
+                    fields = item.fields
+                elif set(fields) != set(item.fields):
+                    raise NumericalError("Structure concatenation requires matching fields",
+                                         identifier="MATLAB:catenate:structFieldBad")
+            for record in item:
+                if fields is None:
+                    fields = tuple(record)
+                elif set(fields) != set(record):
+                    raise NumericalError("Structure concatenation requires matching fields",
+                                         identifier="MATLAB:catenate:structFieldBad")
+                records.append({name: record[name] for name in fields})
+        return StructVector(records, fields=fields)
+    if values and all(type(item) is str for item in values):
+        return "".join(values)
+    if all(np.ndim(value) == 0 for value in values):
+        return np.array(values)
+    if any(np.ndim(value) > 1 for value in values):
+        raise Unsupported("Expected scalar and row-vector components")
+    return np.concatenate([np.atleast_1d(value) for value in values])
+
+
+def column(values):
+    return np.concatenate([np.atleast_1d(value) for value in values])
+
+
+def matrix(rows):
+    return np.stack(rows)
+
+
+def size(value, dimension=None):
+    shape = np.shape(value)
+    if dimension is None:
+        return np.asarray(shape if len(shape) == 2 else (1, shape[0]) if shape else (1, 1))
+    if dimension not in (1, 2):
+        raise Unsupported("Only row and column dimensions are linked")
+    if len(shape) == 2:
+        return shape[dimension - 1]
+    if len(shape) == 1:
+        return 1 if dimension == 1 else shape[0]
+    return 1
+
+
+def reshape(value, *dimensions):
+    if len(dimensions) == 1 and isinstance(dimensions[0], np.ndarray) and dimensions[0].size == 2:
+        dimensions = tuple(dimensions[0].flat)
+    if len(dimensions) != 2:
+        raise Unsupported("reshape currently supports exactly two dimensions")
+    shape = []
+    for dimension in dimensions:
+        if isinstance(dimension, np.ndarray) and dimension.size == 0:
+            shape.append(-1)
+        elif (isinstance(dimension, Real) and np.isfinite(dimension)
+              and 0 <= dimension == int(dimension)):
+            shape.append(int(dimension))
+        else:
+            raise NumericalError("Size arguments must be nonnegative integers.")
+    if shape.count(-1) > 1:
+        raise NumericalError("Only one dimension can be unspecified.")
+    if isinstance(value, Cell):
+        values = cell_spread(value)
+        data = np.empty(len(values), dtype=object)
+        for index, item in enumerate(values):
+            data[index] = item
+    elif isinstance(value, StructVector) or isinstance(value, dict):
+        raise Unsupported("reshape does not yet link structure arrays")
+    elif type(value) is str and len(value) != 1:
+        raise Unsupported("reshape does not yet link character matrices")
+    else:
+        data = np.asarray(value)
+    if data.ndim > 2:
+        raise Unsupported("reshape does not yet link higher-dimensional input")
+    if -1 in shape and 0 in shape and not data.size:
+        shape[shape.index(-1)] = 0
+    try:
+        result = data.reshape(tuple(shape), order="F")
+    except ValueError as error:
+        raise NumericalError("Number of elements must not change.") from error
+    if isinstance(value, Cell):
+        if 1 in result.shape or not result.size:
+            return Cell(result.ravel(order="F"), shape=result.shape)
+        return CellRows(result.tolist(), shape=result.shape)
+    return result
+
+
+def flatten(value):
+    return np.asarray(value).ravel(order="F")
+
+
+def transpose_vector(value):
+    return vector(value)
+
+
+def matrix_indices(value, row, column):
+    if not isinstance(value, np.ndarray) or value.ndim != 2:
+        raise Unsupported("Two indices require a rectangular matrix")
+    def offset(key, dimension):
+        if isinstance(key, slice) and key == slice(None):
+            return key
+        return subscript(np.arange(value.shape[dimension]), key)
+
+    rows, columns = offset(row, 0), offset(column, 1)
+    if isinstance(rows, np.ndarray) and isinstance(columns, np.ndarray):
+        raise Unsupported("Cartesian indexing with two index arrays is not linked")
+    return rows, columns
+
+
+def index2(value, row, column):
+    return value[matrix_indices(value, row, column)]
+
+
+def assign_index2(value, row, column, replacement):
+    if isinstance(row, Real) and isinstance(column, Real) and column == 1:
+        if isinstance(value, StructVector):
+            return assign_index(value, row, replacement)
+        if isinstance(value, np.ndarray) and value.ndim == 2:
+            if value.shape[1] == 1 and is_append(row, len(value)):
+                return assign_index(value, row, replacement)
+            if (value.shape == (1, 0) and value.dtype.kind in "UO"
+                    and is_append(row, len(value)) and isinstance(replacement, str)):
+                return np.array([[None], [replacement]], dtype=object)
+    indices = matrix_indices(value, row, column)
+    result = value.astype(np.result_type(value, np.asarray(replacement).dtype), copy=True)
+    result[indices] = replacement
+    return result
+
+
+def member_locations(query, reference):
+    query, reference = np.asarray(query), np.asarray(reference)
+    if query.ndim > 1 or reference.ndim != 1:
+        raise Unsupported("ismember currently requires vector references and scalar or vector queries")
+    locations = {}
+    for i, value in enumerate(reference, 1):
+        if value == value:
+            locations.setdefault(value, i)
+    indices = np.array([locations.get(key, 0) for key in query.flat], dtype=int).reshape(query.shape)
+    return indices != 0, indices
+
+
+def is_member(query, reference):
+    return member_locations(query, reference)[0]
+
+
+def sind(values):
+    angle = np.fmod(values, 360)
+    result = np.sin(np.deg2rad(angle))
+    return np.where(np.remainder(angle, 180) == 0, 0.0, result)
+
+
+def cosd(values):
+    angle = np.fmod(values, 360)
+    result = np.cos(np.deg2rad(angle))
+    return np.where(np.remainder(angle, 180) == 90, 0.0, result)
+
+
+def atan2d(y, x):
+    return np.rad2deg(np.arctan2(y, x))
+
+
+
+def scalar(value):
+    return isinstance(value, (Real, np.bool_))
+
+
+def empty(value):
+    if isinstance(value, Table):
+        return table_height(value) == 0
+    if isinstance(value, (dict, str)):
+        return len(value) == 0
+    return numel(value) == 0
+
+
+def hex2dec(value):
+    if not isinstance(value, str):
+        raise Unsupported("Expected one hexadecimal scalar string")
+    return int(value, 16)
+
+
+def char(value):
+    if isinstance(value, str):
+        return str(value)
+    if isinstance(value, Real) and int(value) == value and 0 <= value <= 0xffff:
+        return chr(int(value))
+    raise Unsupported("Expected scalar code unit or string for char")
+
+
+def field(value):
+    if not isinstance(value, str):
+        raise Unsupported("Dynamic field requires one text key")
+    return str(value)
+
+
+def field_values(value, key):
+    if isinstance(value, StructVector):
+        if key not in value.fields:
+            raise NumericalError(f"Unrecognized field name {key!r}")
+        return [record[key] for record in value]
+    return [value[key]]
+
+
+def fieldnames(value):
+    if isinstance(value, StructVector):
+        return Cell(value.fields, shape=(len(value.fields), 1))
+    if not isinstance(value, dict):
+        raise Unsupported("Expected scalar struct for fieldnames")
+    return Cell(value)
+
+
+def isfield(value, key):
+    return key in value.fields if isinstance(value, StructVector) else isinstance(value, dict) and key in value
+
+
+def numeric(value):
+    return isinstance(value, Real) and not isinstance(value, bool) or isinstance(value, np.ndarray) and value.dtype.kind in "ifu"
+
+
+def str2double(value):
+    if not isinstance(value, str):
+        raise Unsupported("Expected scalar text for str2double")
+    try:
+        return float(value)
+    except ValueError:
+        return nan
+
+
+def strtrim(value):
+    if not isinstance(value, str):
+        raise Unsupported("Expected scalar text for strtrim")
+    return value.strip()
+
+
+def sprintf(template, *values):
+    if template == "%.*f" and len(values) == 2:
+        precision, value = values
+        if not isinstance(precision, Real) or int(precision) != precision or not 0 <= precision <= 15:
+            raise Unsupported("Expected a nonnegative integer format precision through 15")
+        values = int(precision), value
+    return template % values
+
+
+def scalar_list_offset(value, key):
+    if not isinstance(key, Real) or int(key) != key or not 1 <= key <= len(value):
+        raise Unsupported("Expected one in-range scalar index")
+    return int(key) - 1
+
+
+def cell_index(value, key, column=None):
+    if not isinstance(value, Cell):
+        raise Unsupported("Brace indexing requires a Cell")
+    if isinstance(value, CellRows):
+        width = end_index(value, 2)
+        if column is None:
+            offset = scalar_list_offset(range(numel(value)), key)
+            return value[offset % len(value)][offset // len(value)]
+        return value[scalar_list_offset(value, key)][scalar_list_offset(range(width), column)]
+    if column is not None and column != 1:
+        raise Unsupported("Only column assignment is linked for vector cells")
+    return value[scalar_list_offset(value, key)]
+
+
+def assign_cell(value, replacement, key, column=None):
+    if not isinstance(value, Cell):
+        raise Unsupported("Brace assignment requires a Cell")
+    updated = type(value)(value, shape=value.shape)
+    if isinstance(value, CellRows):
+        if column is None:
+            offset = scalar_list_offset(range(numel(value)), key)
+            row, column = offset % len(value) + 1, offset // len(value) + 1
+        else:
+            row = key
+        index = scalar_list_offset(value, row)
+        updated[index] = assign_cell(value[index], replacement, column)
+        return updated
+    if column is not None:
+        if column != 1 or value.shape[1] > 1:
+            raise Unsupported("Only column updates are linked for vector cells")
+        if value.shape[1] == 0 and is_append(key, value.shape[0]):
+            updated.extend(np.array([], dtype=float) for _ in range(value.shape[0]))
+        if is_append(key, len(updated)):
+            updated.append(clone(replacement))
+        else:
+            updated[scalar_list_offset(updated, key)] = clone(replacement)
+        updated.shape = (len(updated), 1)
+    elif is_append(key, len(value)):
+        updated.append(clone(replacement))
+        updated.shape = (len(updated), 1) if value.shape[0] > 1 else (1, len(updated))
+    else:
+        updated[scalar_list_offset(value, key)] = clone(replacement)
+    return updated
+
+
+def double(value):
+    if isinstance(value, Real) or isinstance(value, np.bool_):
+        return float(value)
+    if isinstance(value, np.ndarray) and value.dtype.kind in "bifu":
+        return value.astype(float, copy=True)
+    if type(value) is str:
+        encoded = value.encode("utf-16-le", errors="surrogatepass")
+        return np.frombuffer(encoded, dtype="<u2").astype(float)
+    raise Unsupported("double requires a supported real number, array, or char row")
+
+
+def isstruct(value):
+    return isinstance(value, dict)
+
+
+def strlength(value):
+    if isinstance(value, str):
+        return len(value.encode("utf-16-le", errors="surrogatepass")) // 2
+    raise Unsupported("strlength requires one char row or string scalar")
+
+
+def round_scalar(value, digits=None):
+    if not isinstance(value, Real):
+        raise Unsupported("round currently links one real scalar")
+    if not np.isfinite(value):
+        return value
+    if digits is not None:
+        if not isinstance(digits, Real) or int(digits) != digits or abs(digits) > 15:
+            raise Unsupported("Only integer decimal precision from -15 to 15 is linked")
+        return float(round_decimal(value, int(digits)))
+    integral = np.trunc(value)
+    return integral + np.copysign(float(abs(value - integral) >= 0.5), value)
+
+def round_decimal(value, digits):
+    decimal = Decimal(str(value))
+    factor = Decimal(1).scaleb(-digits)
+    if decimal.adjusted() >= 16 - digits:
+        return decimal
+    return decimal.quantize(factor, rounding=ROUND_HALF_UP)
+
+
+def power(base, exponent):
+    if not isinstance(base, Real) or not isinstance(exponent, Real):
+        raise Unsupported("Only scalar matrix power is linked")
+    if base < 0 and not float(exponent).is_integer():
+        raise Unsupported("Complex scalar powers are outside the experiment")
+    return float(base) ** float(exponent)
+
+
+def contains_text(value, pattern):
+    if not isinstance(value, str) or not isinstance(pattern, str):
+        raise Unsupported("contains currently requires scalar text inputs")
+    return pattern in value
+
+
+def ends_with(value, suffix):
+    if not isinstance(suffix, str):
+        raise Unsupported("endsWith requires one scalar text pattern")
+    if isinstance(value, str):
+        return value.endswith(suffix)
+    if isinstance(value, np.ndarray) and value.dtype.kind == "U" and value.ndim in (1, 2):
+        return np.char.endswith(value, suffix)
+    raise Unsupported("endsWith requires scalar text or a text array")
+
+
+def starts_with(value, prefix):
+    if not isinstance(value, str) or not isinstance(prefix, str):
+        raise Unsupported("startsWith currently requires scalar text inputs")
+    return value.startswith(prefix)
+
+
+def text_equal(left, right):
+    if not isinstance(left, str) or not isinstance(right, str):
+        raise Unsupported("strcmp currently requires scalar text inputs")
+    return left == right
+
+
+eps = float(np.finfo(float).eps)
+
+
+def reduction_axis(value, dim):
+    if np.ndim(value) != 2 or dim not in (1, 2):
+        raise Unsupported("Explicit numeric dimensions are linked for matrices")
+    return int(dim) - 1
+
+
+def sum_values(value, dim=None, mode=None):
+    if dim is None:
+        return np.sum(value)
+    axis = reduction_axis(value, dim)
+    if mode not in (None, "omitnan"):
+        raise Unsupported("Unsupported sum mode")
+    summation = np.nansum if mode == "omitnan" else np.sum
+    return summation(value, axis=axis, keepdims=True)
+
+
+def mean(value, dim=None, mode=None):
+    if isinstance(dim, Real):
+        axis = reduction_axis(value, dim)
+        if mode is None:
+            return np.mean(value, axis=axis, keepdims=True)
+        if mode != "omitnan":
+            raise Unsupported("Unsupported matrix mean mode")
+        total = np.nansum(value, axis=axis, keepdims=True)
+        count = np.count_nonzero(~np.isnan(value), axis=axis, keepdims=True)
+        return np.divide(total, count, out=np.full_like(total, nan, dtype=float), where=count != 0)
+    if mode is not None:
+        raise Unsupported("Explicit mean mode requires a numeric dimension")
+    mode = dim
+    values = vector(value)
+    if mode == "omitnan":
+        values = values[~np.isnan(values)]
+    elif mode is not None:
+        raise Unsupported(f"Unsupported mean mode: {mode}")
+    return np.mean(values) if values.size else nan
+
+def vector_length(rows, columns):
+    if any(not isinstance(n, Real) or int(n) != n or n < 0 for n in (rows, columns)):
+        raise Unsupported("Expected nonnegative integer dimensions")
+    if rows != 1 and columns != 1:
+        raise Unsupported("Only vector dimensions are linked")
+    return int(rows * columns)
+
+
+def nan_matrix(rows, columns):
+    if any(not isinstance(n, Real) or int(n) != n or n < 0 for n in (rows, columns)):
+        raise Unsupported("Expected nonnegative integer matrix dimensions")
+    return np.full((int(rows), int(columns)), nan)
+
+
+def nan_vector(rows, columns=None):
+    if columns is None:
+        if not isinstance(rows, np.ndarray) or rows.shape != (2,):
+            raise Unsupported("Expected an explicit two-entry size")
+        rows, columns = rows
+    return np.full(vector_length(rows, columns), nan)
+
+
+def make_cell(rows, columns):
+    if any(not isinstance(n, Real) or int(n) != n or n < 0 for n in (rows, columns)):
+        raise Unsupported("Expected nonnegative integer cell dimensions")
+
+    if columns == 1:
+        return Cell((np.array([], dtype=float) for _ in range(int(rows))), shape=(int(rows), 1))
+    if rows == 1 and columns == 0:
+        return Cell()
+    return CellRows(Cell(np.array([], dtype=float) for _ in range(int(columns))) for _ in range(int(rows)))
+
+
+def cellstr(values):
+    if isinstance(values, str):
+        return Cell([str(values)])
+    if isinstance(values, (np.ndarray, Cell)) and all(isinstance(value, str) for value in values):
+        return Cell(str(value) for value in values)
+    raise Unsupported("cellstr requires a text row")
+
+
+def repeat_cell(values, rows, columns):
+    if isinstance(values, dict) and not isinstance(values, Table):
+        if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0 for n in (rows, columns)):
+            raise NumericalError("Structure repetition dimensions must be nonnegative integers")
+        if rows > 1 and columns > 1:
+            raise Unsupported("repmat currently links structure vectors")
+        return StructVector((clone(values) for _ in range(int(rows * columns))), fields=values)
+    if isinstance(values, str):
+        if columns != 1 or int(rows) != rows or rows < 0:
+            raise Unsupported("Text repetition requires a nonnegative column length")
+        return Cell((values for _ in range(int(rows))), shape=(int(rows), 1))
+    if not isinstance(values, Cell) or rows != 1 or int(columns) != columns or columns < 0:
+        raise Unsupported("Only repeated cell rows are linked")
+    return clone(Cell(values * int(columns)))
+
+
+def cell2struct(values, names, dimension):
+    if dimension != 2 or not isinstance(values, Cell) or not isinstance(names, Cell):
+        raise Unsupported("Expected cell row and field names for cell2struct")
+    return dict(zip(names, values, strict=True))
+
+
+def table(*values):
+    if not values:
+        return Table()
+    if len(values) < 3 or values[-2] != "VariableNames" or not isinstance(values[-1], Cell):
+        raise Unsupported("table requires explicit VariableNames")
+    names = values[-1]
+    columns = tuple(column[:, 0] if isinstance(column, np.ndarray)
+                    and column.ndim == 2 and column.shape[1] == 1 else column
+                    for column in values[:-2])
+    if len(names) != len(columns) or len(set(names)) != len(names):
+        raise Unsupported("Table column names must be distinct and match data")
+    if any(not isinstance(column, (np.ndarray, Cell)) or np.ndim(column) != 1 for column in columns):
+        raise Unsupported("Table columns must be supported vectors")
+    if len({len(column) for column in columns}) != 1:
+        raise Unsupported("All table columns must have the same row count")
+    return Table(zip(names, columns, strict=True))
+
+class Table(dict):
+    def __getitem__(self, key):
+        if key == "Properties":
+            return {"VariableNames": Cell(self.keys())}
+        return super().__getitem__(key)
+
+    def __setitem__(self, key, column):
+        if not isinstance(column, (np.ndarray, Cell)) or np.ndim(column) != 1:
+            raise Unsupported("Table column must be a supported vector")
+        if self and len(column) != len(next(iter(self.values()))):
+            raise Unsupported("Table column length must match existing rows")
+        super().__setitem__(key, column)
+
+
+def struct_to_table(value):
+    if isinstance(value, StructVector):
+        fields, records = value.fields, value
+    elif isinstance(value, dict) and not isinstance(value, Table):
+        fields, records = tuple(value), (value,)
+    else:
+        raise Unsupported("struct2table requires a scalar structure or structure vector")
+    columns = []
+    for name in fields:
+        values = [record[name] for record in records]
+        if not values:
+            column = np.array([], dtype=float)
+        elif all(isinstance(item, Text) for item in values):
+            column = np.asarray(values, dtype=str)
+        elif all(isinstance(item, (bool, np.bool_)) for item in values):
+            column = np.asarray(values, dtype=bool)
+        elif all(isinstance(item, Real) and not isinstance(item, (bool, np.bool_)) for item in values):
+            column = np.asarray(values, dtype=float)
+        elif isinstance(value, StructVector) and len(value) > 1 and all(type(item) is str for item in values):
+            column = Cell(values, shape=(len(values), 1))
+        else:
+            raise Unsupported(f"struct2table does not link the values of field {name!r}")
+        columns.append((name, column))
+    return Table(columns)
+
+
+def table_height(value):
+    if not isinstance(value, Table):
+        raise Unsupported("height requires a supported table")
+    return len(next(iter(value.values()), ()))
+
+
+def pwd():
+    return str(Path.cwd())
+
+
+def fullfile(*parts):
+    if not parts or not all(isinstance(part, str) for part in parts):
+        raise Unsupported("fullfile requires scalar text components")
+    if any(Path(part).is_absolute() for part in parts[1:]):
+        raise Unsupported("Absolute components after the first fullfile argument are not linked")
+    return Text(str(Path(*parts))) if any(parts) else Text("")
+
+
+def exists(path, mode):
+    if not isinstance(path, str) or mode not in ("dir", "file"):
+        raise Unsupported("exist requires a scalar path and file or dir mode")
+    root = Path(path)
+    return (7 if root.is_dir() else 0) if mode == "dir" else (2 if root.is_file() else 0)
+
+
+def make_directory(path):
+    if not isinstance(path, str) or not path:
+        raise Unsupported("mkdir requires a nonempty scalar path")
+    Path(path).mkdir(parents=True, exist_ok=True)
+
+
+def csv_value(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bool, np.bool_)):
+        return "1" if value else "0"
+    if isinstance(value, Integral):
+        return str(value)
+    if isinstance(value, Real):
+        if np.isnan(value):
+            return "NaN"
+        if np.isinf(value):
+            return "Inf" if value > 0 else "-Inf"
+        return format(value, ".15g")
+    if value is None:
+        return ""
+    raise Unsupported("Invalid CSV cell: expected scalar text, logical or real number")
+
+
+def write_csv_table(value, path):
+    if not isinstance(value, Table) or not isinstance(path, str) or Path(path).suffix.lower() != ".csv":
+        raise Unsupported("writetable requires a supported table and a CSV destination")
+    _write_csv(path, chain((value.keys(),), zip(*value.values(), strict=True)), "\r\n")
+
+
+def write_csv_cells(value, path):
+    if not isinstance(value, Cell) or not isinstance(path, str) or Path(path).suffix.lower() != ".csv":
+        raise Unsupported("writecell requires a supported cell array and a CSV destination")
+    if isinstance(value, CellRows):
+        rows = iter(value)
+    elif value.shape[1] == 1:
+        rows = ((item,) for item in value)
+    else:
+        rows = (value,) if value else ()
+    normalized = (
+        (None if isinstance(item, np.ndarray) and not item.size else item for item in row)
+        for row in rows
+    )
+    try:
+        _write_csv(path, normalized, os.linesep)
+    except OSError as error:
+        raise NumericalError(str(error)) from error
+
+
+def _write_csv(path, rows, newline):
+    destination = Path(path)
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", newline="", dir=destination.parent,
+                                delete=False) as stream:
+            temporary = Path(stream.name)
+            writer = csv.writer(stream, lineterminator=newline)
+            for row in rows:
+                writer.writerow(csv_value(item) for item in row)
+        temporary.replace(destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def cell_spread(value):
+    if not isinstance(value, Cell):
+        raise Unsupported("Comma-separated expansion requires a cell array")
+    if isinstance(value, CellRows):
+        return [cell_index(value, index) for index in range(1, numel(value) + 1)]
+    return value
+
+
+def vertcat(*values):
+    if any(isinstance(value, (StructVector, dict)) and not isinstance(value, Table) for value in values):
+        return row(values)
+    if values and all(isinstance(value, Table) for value in values):
+        names = tuple(values[0])
+        if any(tuple(value) != names for value in values):
+            raise Unsupported("Table concatenation requires the same columns in order")
+        return Table((name, np.concatenate([value[name] for value in values])) for name in names)
+    return np.concatenate([vector(value) for value in values]) if values else np.array([])
+
+
+name_length_max = 63
+
+
+def make_valid_name(value):
+    if isinstance(value, Cell):
+        return Cell(make_valid_name(item) for item in value)
+    if not isinstance(value, str) or not value.isascii():
+        raise Unsupported("makeValidName currently links ASCII names only")
+    value = re.sub(r"\s+([a-z])", lambda part: part[1].upper(), value.strip())
+    value = re.sub(r"\s", "", value)
+    value = re.sub(r"[^a-zA-Z0-9_]", "_", value)
+    if not value or not value[0].isalpha():
+        value = "x" + value
+    return value[:name_length_max]
+
+
+def make_unique_strings(values, excluded, max_length):
+    if not isinstance(values, Cell) or not isinstance(excluded, Cell) or max_length != name_length_max:
+        raise Unsupported("Expected explicit cell-name uniqueness arguments")
+    used = set(excluded)
+    result = []
+    for raw in values:
+        base = raw[:max_length]
+        name, index = base, 1
+        while name in used:
+            suffix = f"_{index}"
+            name = base[:max_length-len(suffix)] + suffix
+            index += 1
+        used.add(name)
+        result.append(name)
+    return Cell(result)
+
+
+def raise_error(message, *values):
+    if values and re.fullmatch(r"[A-Za-z]\w*(?::[A-Za-z]\w*)+", message):
+        template, *values = values
+        raise NumericalError(template % tuple(values) if values else template, identifier=message)
+    raise NumericalError(message % values if values else message, identifier="")
+
+
+def rethrow(error):
+    if not isinstance(error, NumericalError):
+        raise Unsupported("rethrow requires a caught MATLAB exception")
+    raise error
+
+
+def switch_matches(value, case):
+    if isinstance(case, Cell):
+        return any(switch_matches(value, item) for item in case)
+    if isinstance(value, str) and isinstance(case, str):
+        return value == case
+    if isinstance(value, (Real, np.bool_)) and isinstance(case, (Real, np.bool_)):
+        return value == case
+    if isinstance(value, str) and isinstance(case, Real) or isinstance(value, Real) and isinstance(case, str):
+        return False
+    raise Unsupported("Switch requires linked scalar values")
+
+def find(values, count=1):
+    if count != 1:
+        raise Unsupported("Only the first nonzero index is linked")
+    indices = np.flatnonzero(vector(values))
+    return int(indices[0]) + 1 if indices.size else np.array([], dtype=int)
+
+
+def lower_text(value):
+    if not isinstance(value, str):
+        raise Unsupported("lower currently requires scalar text")
+    return value.lower()
+
+
+def regex_replace(value, pattern, replacement):
+    if not all(isinstance(item, str) for item in (value, pattern, replacement)):
+        raise Unsupported("regexprep currently requires scalar text")
+    return re.sub(pattern, replacement, value)

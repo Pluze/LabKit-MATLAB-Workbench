@@ -1,0 +1,251 @@
+"""Shared Qt line plotting and prepared viewport updates."""
+from dataclasses import dataclass
+from math import isfinite, log10
+
+import numpy as np
+from PySide6 import QtCore as C, QtGui as G
+
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, graphics_tight_bounds
+from workbench import Axis, Unsupported
+
+
+def coordinates(data):
+    if hasattr(data, "tolist"):
+        data = data.tolist()
+    if not isinstance(data, (list, tuple)):
+        raise Unsupported("Expected normalized plot vector")
+    if any(v is not None and type(v) not in (float, int) for v in data):
+        raise Unsupported("Plot coordinates must be real numbers or gaps")
+    return tuple(v if v is not None and isfinite(v) else None for v in data)
+
+
+@dataclass(frozen=True)
+class Line:
+    x: tuple
+    y: tuple
+    bars: tuple = ()
+    color: tuple | None = None
+
+    @classmethod
+    def from_vectors(cls, x, y, *, color=None):
+        x, y = coordinates(x), coordinates(y)
+        if len(x) != len(y):
+            raise Unsupported("Plot coordinates must be paired")
+        return cls(x, y, color=color)
+
+    def segments(self):
+        points = []
+        for x, y in zip(self.x, self.y, strict=True):
+            if x is None or y is None:
+                if points:
+                    yield points
+                    points = []
+            else:
+                points.append((x, y))
+        if points:
+            yield points
+
+
+@dataclass(frozen=True)
+class PlotSpec:
+    title: str
+    x_label: str = ""
+    y_label: str = ""
+    grid: bool = False
+    lines: tuple = ()
+    line_width: float = 1.25
+    legend: tuple = ()
+    log_x: bool = False
+    log_y: bool = False
+    x_domain: tuple | None = None
+    marker_size: float = 0
+    y_domain: tuple | None = None
+    annotations: tuple = ()
+    equal_data_units: bool = False
+
+    def bars(self, line):
+        for bar in line.bars:
+            yield [(log10(x) if self.log_x else x, log10(y) if self.log_y else y)
+                   for x, y in bar]
+
+    def segments(self, line):
+        for segment in line.segments():
+            yield [(log10(x) if self.log_x else x, log10(y) if self.log_y else y)
+                   for x, y in segment]
+
+
+@dataclass
+class PlotView:
+    spec: PlotSpec
+    revision: object
+    viewport: tuple
+
+    @classmethod
+    def prepare(cls, previous, spec, revision):
+        bounds = previous.viewport if previous is not None and previous.revision == revision else fit(spec)
+        return cls(spec, revision, bounds)
+
+    def zoom(self, fraction_x, fraction_y, steps):
+        left, right, bottom, top = self.viewport
+        factor = 1.2 ** max(-10, min(10, -steps))
+        x = left + (right - left) * fraction_x
+        y = bottom + (top - bottom) * fraction_y
+        self.viewport = (x + (left - x) * factor, x + (right - x) * factor,
+                         y + (bottom - y) * factor, y + (top - y) * factor)
+
+    def plot_area(self, rect):
+        area = C.QRectF(rect).adjusted(48, 30, -18, -37)
+        if self.spec.equal_data_units and area.width() > 0 and area.height() > 0:
+            left, right, bottom, top = self.viewport
+            x_span, y_span = right - left, top - bottom
+            scale = min(area.width() / x_span, area.height() / y_span)
+            width, height = scale * x_span, scale * y_span
+            center = area.center()
+            return C.QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
+        return area
+
+    def paint(self, painter, rect):
+        area = self.plot_area(rect)
+        if area.width() <= 0 or area.height() <= 0:
+            return
+        painter.drawText(16, 20, self.spec.title)
+        painter.drawText(area.left(), area.bottom() + 17, self.spec.x_label)
+        painter.save()
+        painter.translate(15, area.bottom())
+        painter.rotate(-90)
+        painter.drawText(0, 0, self.spec.y_label)
+        painter.restore()
+        painter.drawRect(area)
+        painter.save()
+        painter.setClipRect(area.adjusted(-1, -1, 1, 1))
+        if self.spec.grid:
+            painter.setPen(G.QColor("#b9c0c8"))
+            for index in range(1, 5):
+                x = area.left() + area.width() * index / 5
+                y = area.top() + area.height() * index / 5
+                painter.drawLine(C.QPointF(x, area.top()), C.QPointF(x, area.bottom()))
+                painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
+        left, right, bottom, top = self.viewport
+        colors = ("#0072bd", "#d95319", "#27884c", "#7e2f8e")
+        def line_color(index):
+            if index < len(self.spec.lines) and self.spec.lines[index].color is not None:
+                return G.QColor.fromRgbF(*self.spec.lines[index].color)
+            return G.QColor(colors[index % len(colors)])
+
+        for index, line in enumerate(self.spec.lines):
+            painter.setPen(G.QPen(line_color(index), self.spec.line_width))
+            def position(x, y):
+                return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
+                                 area.bottom() - area.height() * (y - bottom) / (top - bottom))
+
+            for first, last in self.spec.bars(line):
+                painter.drawLine(position(*first), position(*last))
+            for segment in self.spec.segments(line):
+                points = [position(x, y) for x, y in segment]
+                if len(points) == 1:
+                    painter.drawPoint(points[0])
+                else:
+                    painter.drawPolyline(G.QPolygonF(points))
+                if self.spec.marker_size:
+                    radius = self.spec.marker_size / 2
+                    for point in points:
+                        painter.drawEllipse(point, radius, radius)
+        for note in self.spec.annotations:
+            painter.setPen(G.QColor.fromRgbF(*note.color))
+            metrics = painter.fontMetrics()
+            x = area.left() + area.width() * note.x - metrics.horizontalAdvance(note.message) / 2
+            y = area.bottom() - area.height() * note.y
+            offset = (metrics.ascent() - metrics.descent()) / 2 if note.vertical == "middle" else 0
+            painter.drawText(C.QPointF(x, y + offset), note.message)
+        if self.spec.legend:
+            metrics = painter.fontMetrics()
+            width = max(metrics.horizontalAdvance(label) for label in self.spec.legend) + 36
+            height = metrics.height()
+            box = C.QRectF(area.right() - width - 4, area.top() + 4,
+                           width, height * len(self.spec.legend) + 8)
+            painter.fillRect(box, G.QColor("#ffffff"))
+            for index, label in enumerate(self.spec.legend):
+                y = box.top() + 4 + height * index
+                painter.setPen(G.QPen(line_color(index), self.spec.line_width))
+                painter.drawLine(C.QPointF(box.left() + 5, y + height / 2),
+                                 C.QPointF(box.left() + 25, y + height / 2))
+                painter.setPen(G.QColor("#161616"))
+                painter.drawText(C.QPointF(box.left() + 30, y + metrics.ascent()), label)
+        painter.restore()
+
+
+def fit(spec):
+    points = [point for line in spec.lines for segment in spec.segments(line) for point in segment]
+    points.extend(point for line in spec.lines for bar in spec.bars(line) for point in bar)
+    if not points:
+        return (*(spec.x_domain or (0, 1)), *(spec.y_domain or (0, 1)))
+
+    def limits(values):
+        low, high = min(values), max(values)
+        pad = (high - low) * 0.05 if low != high else max(abs(low) * 0.05, 0.5)
+        return low - pad, high + pad
+
+    xs, ys = zip(*points, strict=True)
+    return (*(spec.x_domain or limits(xs)), *(spec.y_domain or limits(ys)))
+
+
+def prepare_axes(axes, specs, revision):
+    views = [(axis, PlotView.prepare(axis.plot_view, specs[key], revision))
+             for key, axis in axes.items()]
+
+    def commit():
+        for axis, view in views:
+            axis.plot_view = view
+            axis.update()
+
+    return commit
+
+
+def renderer_for(build_axis):
+    """Make one Snapshot renderer from a pure per-axis model adapter."""
+    def prepare(wrapper, model, revision):
+        axes = {axis.objectName(): axis for axis in wrapper.findChildren(Axis)}
+        if set(axes) != set(model):
+            raise Unsupported("Plot model axes must match the declaration")
+        return prepare_axes(axes, {key: build_axis(model[key]) for key in axes}, revision)
+    return prepare
+
+
+def renderer_for_callback(callback, node, palette=None):
+    """Run a generated MATLAB renderer against isolated graphics state."""
+    config = node["Configuration"]
+    if palette is not None:
+        palette = np.asarray(palette)
+        if (palette.ndim != 2 or palette.shape[1] != 3 or not len(palette)
+                or palette.dtype.kind not in "iuf" or not np.all((palette >= 0) & (palette <= 1))):
+            raise Unsupported("Invalid declared MATLAB graphics palette")
+
+    def labels(key):
+        values = config.get(key, [])
+        if isinstance(values, str):
+            values = [values]
+        return values or [""] * len(node["AxisIds"])
+
+    defaults = dict(zip(node["AxisIds"], zip(labels("AxisTitles"), labels("XLabels"), labels("YLabels"), strict=True),
+                        strict=True))
+
+    def prepare(wrapper, model, revision):
+        axes = {axis.objectName(): axis for axis in wrapper.findChildren(Axis)}
+        if axes.keys() != defaults.keys():
+            raise Unsupported("Renderer axes must match the declaration")
+        staging = {name: GraphicsAxis(*titles) for name, titles in defaults.items()}
+        token = GRAPHICS_PALETTE.set(palette)
+        try:
+            callback(staging, model)
+        finally:
+            GRAPHICS_PALETTE.reset(token)
+        for axis in staging.values():
+            if axis.tight:
+                axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
+        specs = {name: PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
+                               tuple(Line.from_vectors(line.x, line.y, color=line.color) for line in axis.vectors),
+                               axis.line_width, axis.legend, x_domain=axis.x_bounds, y_domain=axis.y_bounds,
+                               annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units)
+                 for name, axis in staging.items()}
+        return prepare_axes(axes, specs, revision)
+    return prepare

@@ -1,0 +1,42 @@
+# LabKit Python packaging experiment
+
+This development checkpoint contains the declaration-driven MATLAB-to-Python
+compiler, shared Qt runtime, extraction and generic packaging CLI. Its scope
+is experimental. Chrono Overlay is the first public App to build and run
+through this pipeline. Current evidence covers hidden startup and a
+single-file import with two populated axes on macOS ARM64. A prior inventory
+covered 25 public source roots, of which 16 extracted and one built. Other
+public App workflows and private App compatibility remain open.
+
+## Build a generic package
+
+From the repository root, create an ignored output directory such as
+`artifacts/python-packaging`. In MATLAB R2025a use the trusted App's
+Definition directly. This example assumes MATLAB starts at the repository root
+and `commit` contains the checkout's Git SHA.
+
+```matlab
+source = fullfile(pwd, "apps", "electrochem", "chrono_overlay");
+addpath(source, fullfile(pwd, "tools", "python-packaging"));
+output = fullfile(pwd, "artifacts", "python-packaging", "chrono.json");
+extract_plan(chrono_overlay.definition(), source, output, commit);
+```
+
+From `tools/python-packaging`, run the independent, locked build command.
+Substitute the absolute paths to the extracted declaration and App root.
+
+```sh
+uv run --locked python package_probe.py --declared DECLARATION SOURCE_ROOT
+```
+
+Repeat `--declared` to select multiple App roots. Archives go to the ignored
+`artifacts/python-packaging/bundles` directory by default. The embedded
+launcher and runtime use the target lock. Developer tooling and MATLAB
+source stay on the build machine.
+
+A passing link establishes a build result only. The hidden Qt import probe can be copied into an extracted Chrono Overlay
+bundle and run with `QT_QPA_PLATFORM=offscreen uv run --locked python
+probe_chrono_import.py /absolute/path/to/synthetic.DTA`.
+
+The previously measured hand-adapted App comparison paths remain separate
+from this compiler checkpoint.

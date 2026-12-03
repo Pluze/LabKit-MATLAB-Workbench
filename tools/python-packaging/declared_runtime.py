@@ -1,0 +1,93 @@
+"""Run a declaration whose lifecycle and event entries were compiled together."""
+import logging
+import numpy as np
+
+from PySide6 import QtWidgets as W
+
+from dialog_runtime import choose
+from file_panels import FilePanels
+from matlab_subset import CallbackContext, Snapshot, snapshot_operation
+from plot_runtime import renderer_for_callback
+from snapshot_runtime import prepare_snapshot
+from workbench import Workbench, bind_callback, binding
+
+
+def presenter(entries, file_panels, renderers):
+    custom = entries.get("lifecycle.PresentWorkbench")
+    if custom is None and file_panels is None and not renderers:
+        return None
+
+    def prepare(workbench, candidate, model):
+        snapshot = custom(candidate) if custom else Snapshot()
+        if not isinstance(snapshot, Snapshot):
+            raise ValueError("PresentWorkbench must return a Snapshot")
+        base = Snapshot()
+        sources = []
+        for node in workbench.nodes.values():
+            target, config, kind = node["Id"], node["Configuration"], node["Kind"]
+            if "enabled" in node["Capabilities"]:
+                base = snapshot_operation(base, "enabled", target, config.get("Enabled", True))
+            if kind == "button":
+                base = snapshot_operation(base, "text", target, config["Label"])
+            elif kind == "fileList":
+                sources.extend(file_panels.operations(candidate, node))
+            elif kind == "statusPanel":
+                text = config["Text"]
+                base = snapshot_operation(base, "text", target, "\n".join(text) if isinstance(text, list) else text)
+            elif kind in ("field", "slider"):
+                field_kind = config.get("Kind", kind)
+                if field_kind == "choice":
+                    choices = config["Choices"]
+                    base = snapshot_operation(base, "choices", target, choices)
+                if config["Bind"]:
+                    parent, leaf = binding(candidate, config["Bind"])
+                    base = snapshot_operation(base, "value", target, parent[leaf])
+                elif field_kind not in ("readonly", "slider"):
+                    value = config["Value"]
+                    if value == []:
+                        if field_kind == "choice":
+                            value = base.operations[-1]["value"][0]
+                        else:
+                            value = {"numeric": 0, "logical": False, "text": ""}[field_kind]
+                    base = snapshot_operation(base, "value", target, value)
+        operations = {(item["target"], item["kind"]): item for item in (*base.operations, *sources)}
+        operations.update({(item["target"], item["kind"]): item for item in snapshot.operations})
+        return prepare_snapshot(workbench, operations.values(), renderers)
+
+    return prepare
+
+
+def declared_window(document, entries, *, notice=None, picker=None, dialog=None):
+    def deliver(kind, message, title):
+        if notice is not None:
+            notice(kind, message, title)
+        elif kind == "alert":
+            W.QMessageBox.critical(window, title, message)
+        else:
+            W.QMessageBox.information(window, title, message)
+
+    window = None
+    def log(severity, event, message, category, audience):
+        levels = {"trace": logging.DEBUG, "debug": logging.DEBUG, "info": logging.INFO,
+                  "warning": logging.WARNING, "error": logging.ERROR, "critical": logging.CRITICAL}
+        logging.getLogger("labkit.app").log(levels[severity], "%s [%s/%s] %s",
+                                            event, category, audience, message)
+
+    context = CallbackContext(log=log, dialog=dialog or (lambda *args: choose(window, *args)), alert=lambda message, title: deliver("alert", message, title),
+                              inform=lambda message, title: deliver("inform", message, title))
+    state = entries["lifecycle.CreateState"](context, np.array([]))
+    if not isinstance(state, dict) or set(state) != {"project", "session"}:
+        raise ValueError("Compiled App requires project and session state")
+    configured = {**document, "initialProject": state["project"], "initialSession": state["session"]}
+    handlers = {}
+    for node in document["nodes"]:
+        for signal in node["Signals"]:
+            role = f"event.{node['Id']}.{signal['Signal']}"
+            handlers[role] = bind_callback(entries[role], signal["AcceptsPayload"], context)
+    file_panels = (FilePanels(entries.get("lifecycle.RefreshState"), context, picker, entries)
+                   if any(node["Kind"] == "fileList" for node in document["nodes"]) else None)
+    renderers = {node["Renderer"]["symbol"]: renderer_for_callback(entries[node["Renderer"]["symbol"]], node, document.get("graphicsPalette"))
+                 for node in document["nodes"] if node["Kind"] == "plotArea"}
+    window = Workbench(configured, handlers, prepare_view=presenter(entries, file_panels, renderers),
+                       file_panels=file_panels)
+    return window
