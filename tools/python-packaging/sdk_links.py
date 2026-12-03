@@ -60,6 +60,12 @@ def list_selection(*options, **named):
     return {"type": "ListSelection", "Ids": ids, "Indices": [int(i) for i in indices]}
 
 
+def index_rhs_file(filepath):
+    from rhs_link import index_file
+
+    return index_file(filepath)
+
+
 def read_biosignal_recording(*args):
     from biosignal_link import read_recording
 

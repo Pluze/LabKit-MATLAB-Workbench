@@ -158,6 +158,8 @@ biosignal_calls = (b"_m_sdk.read_biosignal_recording(", b"_m_sdk.list_biosignal_
                    b"_m_sdk.get_biosignal_channel(")
 if any(call in code for call in biosignal_calls for code in compiled_entries.values()):
     runtime.add("biosignal_link.py")
+if any(b"_m_sdk.index_rhs_file(" in code for code in compiled_entries.values()):
+    runtime.add("rhs_link.py")
 entries = {name: (folder / name).read_bytes() for name in runtime}
 entries.update(compiled_entries)
 entries.update({file.name: file.read_bytes() for file in (folder / "target").iterdir()
