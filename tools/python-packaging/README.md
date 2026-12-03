@@ -124,12 +124,27 @@ The CI job runs on macOS ARM64 and Ubuntu 24.04 ARM64 for main pushes,
 PRs touching cataloged Apps or their tests, and full validation. The
 existing CI Gate requires the job to pass when scheduled.
 
-The four-App source package also passed a cold build and first launch on
-Ubuntu 24.04 ARM64 with uv 0.13.10. The tested headless Linux host had
-`libegl1`, `libgl1`, `libxkbcommon0`, `libdbus-1-3`, `libfontconfig1` and
-`fonts-dejavu-core` installed. After initialization, it passed the same
-checks with an offline uv environment in a network namespace with only a
-loopback interface. This cold-build check uses the source ZIP.
+At source commit `0e159668218a5b6a49ad42cd4a47d23e8dbfcf97`, an Ubuntu
+24.04.5 ARM64 guest with no MATLAB, Octave, or host directory mounts passed
+the eight-App source smoke from a fresh uv cache. The run used uv 0.13.10
+and CPython 3.14.10. The guest had the Linux Qt system libraries installed
+by the CI job above.
+
+The five-App embedded archive used CPython 3.14.4 and passed its package
+checks again after relocation, with only a loopback network interface and
+the build checkout hidden from the launch namespace. The source archive
+and the macOS ARM64 and Linux ARM64 embedded archives passed the release
+fingerprint and provenance comparison locally. To reproduce the local
+release check, use the same tag argument on both builders and put their
+outputs in a single directory:
+
+```sh
+bash .github/scripts/build_python_release_assets.sh v0.0.0 OUTPUT_DIRECTORY
+python3 tools/python-packaging/verify_release.py OUTPUT_DIRECTORY v0.0.0 "$(git rev-parse HEAD)"
+```
+
+The build script creates local candidate archives and runs the package
+smoke checks. The comparison command requires all three candidate files.
 
 ### Chrono Overlay standalone verification
 
