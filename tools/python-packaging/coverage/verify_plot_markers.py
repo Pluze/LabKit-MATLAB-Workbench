@@ -9,7 +9,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from link_matlab import link
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, NumericalError, Text, get_graphics_appdata, graphics_find
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, NumericalError, Table, Text, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback
 from workbench import Axis
 
@@ -259,5 +259,34 @@ for width, height in ((600, 250), (360, 500), (680, 300)):
     left, right, bottom, top = view.viewport
     assert left <= 1 < 10 <= right and bottom <= 2 < 5 <= top, (view.viewport, view.spec.lines)
     np.testing.assert_allclose((right-left)/(top-bottom), area.width()/area.height(), rtol=.002, atol=0)
-wrapper.close()
 print("PASS compiled plot styles, logarithmic limits, capped error bars, outside legend, scoped graphics cleanup, Nyquist resize, marker paint, EMG spectrum and EMG spectrogram")
+
+
+entry = "nerve_response_analysis.analysisRun.drawPreview"
+code, _ = link([entry], [repository / "apps/neurophysiology/nerve_response_analysis"])
+exec(code, scope)
+prepare = renderer_for_callback(scope["ENTRIES"][entry], {"Configuration": {}, "AxisIds": ["main"]})
+analysis = {"events": Table(sampleIndex=np.array([1, 2])),
+            "issues": Table(severity=np.array(["warning", "error", "warning"]))}
+for mode, labels, counts in (("Counts", ("Events", "Trains", "Metrics", "Issues"), (2, 0, 0, 3)),
+                              ("Issues", ("warning", "error"), (2, 1))):
+    prepare(wrapper, {"analysis": analysis, "previewMode": Text(mode)}, mode)()
+    view = spectrum.plot_view
+    bars, = view.spec.paint_order
+    assert view.spec.x_tick_labels == labels and bars.y == counts
+    assert [(lo, hi) for lo, hi, _, _ in bars.rectangles()] == [
+        (index - .4, index + .4) for index in range(1, len(counts) + 1)
+    ]
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    try:
+        view.paint(painter, image.rect())
+    finally:
+        painter.end()
+    area = view.plot_area(image.rect())
+    left, right, bottom, top = view.viewport
+    x = round(area.left() + area.width() * (1 - left) / (right - left))
+    y = round(area.bottom() - area.height() * (1 - bottom) / (top - bottom))
+    assert image.pixelColor(x, y).rgba() == G.QColor.fromRgbF(*next(bars.rectangles())[3]).rgba()
+wrapper.close()
+print("PASS actual compiled Nerve Response Analysis counts and issues bars")

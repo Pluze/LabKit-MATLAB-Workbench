@@ -481,6 +481,12 @@ class GraphicsAxis(GraphicsHandle):
     axes_visible: bool = True
     reverse_y: bool = False
     boxed: bool = True
+    background: tuple | None = None
+    x_grid: bool | None = None
+    y_grid: bool | None = None
+    grid_alpha: float = .28
+    x_ticks: tuple = ()
+    x_tick_labels: tuple = ()
     geometry: object = None
     panel: GraphicsPanel | None = None
 
@@ -503,6 +509,20 @@ class GraphicsAxis(GraphicsHandle):
     def __setitem__(self, property_name, value):
         if property_name in ("XLimMode", "YLimMode") and value == "auto":
             setattr(self, "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
+        elif property_name in ("XGrid", "YGrid", "Box") and value in ("on", "off"):
+            field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "Box": "boxed"}[property_name]
+            setattr(self, field_name, value == "on")
+        elif property_name == "Color":
+            self.background = (1, 1, 1) if isinstance(value, str) and value == "white" else graphics_rgb(value)
+        elif property_name == "GridAlpha" and isinstance(value, Real) and 0 <= value <= 1:
+            self.grid_alpha = float(value)
+        elif property_name == "XTick":
+            ticks = np.asarray(value)
+            if ticks.dtype.kind not in "iuf" or not np.all(np.isfinite(ticks)):
+                raise Unsupported("Expected finite ticks")
+            self.x_ticks = tuple(ticks.ravel(order="F").tolist())
+        elif property_name == "XTickLabel":
+            self.x_tick_labels = tuple(cell_spread(cellstr(value)))
         elif property_name == "YDir" and value in ("normal", "reverse"):
             self.reverse_y = value == "reverse"
         elif property_name in ("XScale", "YScale") and isinstance(value, str) and value in ("linear", "log"):
@@ -611,6 +631,84 @@ class GraphicsPatch(GraphicsHandle):
     color: tuple
     alpha: float
     handle_visible: bool
+
+
+@dataclass(eq=False)
+class GraphicsBar(GraphicsHandle):
+    owner: GraphicsAxis
+    x: tuple
+    y: tuple
+    width: float
+    face: str | tuple
+    edge: tuple | None
+    alpha: float
+    colors: tuple = ()
+    handle_visible: bool = True
+    baseline: dict = field(default_factory=lambda: {"LineStyle": "-"})
+
+    def __getitem__(self, key):
+        if key == "BaseLine":
+            return self.baseline
+        raise Unsupported(f"Unlinked bar property {key}")
+
+    def __setitem__(self, key, value):
+        colors = np.asarray(value)
+        if key != "CData" or colors.shape != (len(self.x), 3):
+            raise Unsupported("Bar CData requires one RGB row per bar")
+        self.colors = tuple(graphics_rgb(color) for color in colors)
+
+    def rectangles(self):
+        half = self.width / 2
+        for index, (x, y) in enumerate(zip(self.x, self.y, strict=True)):
+            if np.isfinite(y):
+                color = self.colors[index] if self.face == "flat" and self.colors else self.face
+                yield x - half, x + half, y, (0.066, .443, .745) if color == "flat" else color
+
+
+def graphics_has_property(handle, key):
+    if not isinstance(handle, GraphicsBar) or key != "BaseLine":
+        raise Unsupported("isprop currently links only the staged bar baseline")
+    return True
+
+
+def graphics_bar(axis, values, *options):
+    axis = graphics_axis(axis)
+    values = np.asarray(values)
+    if options and not isinstance(options[0], str):
+        x = values
+        values, *options = options
+    else:
+        x = np.arange(1, values.size + 1)
+    xs, ys = graphics_line_vectors(x, values)
+    width = .8
+    if options and not isinstance(options[0], str):
+        width, *options = options
+    if not isinstance(width, Real) or not np.isfinite(width) or not 0 < width <= 1:
+        raise Unsupported("Bar width must be a fraction between zero and one")
+    ordered = np.sort(xs)
+    if not np.all(np.isfinite(ordered)) or len(ordered) != len(set(ordered)):
+        raise NumericalError("Bar positions must be distinct and finite")
+    if len(ordered) >= 2:
+        width *= float(np.min(np.diff(ordered)))
+    names = options[::2]
+    allowed = {"FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "HitTest", "DisplayName"}
+    if len(options) % 2 or any(not isinstance(name, str) or name not in allowed for name in names) or len(set(names)) != len(names):
+        raise Unsupported("Unsupported or duplicate bar option")
+    settings = dict(zip(names, options[1::2], strict=True))
+    face = settings.get("FaceColor", "flat")
+    edge = settings.get("EdgeColor", "none")
+    alpha = settings.get("FaceAlpha", 1)
+    if settings.keys() & {"LineWidth", "HitTest", "DisplayName"}:
+        raise Unsupported("Bar line width, hit testing and legend metadata are not linked")
+    if not isinstance(alpha, Real) or not 0 <= alpha <= 1:
+        raise NumericalError("Bar FaceAlpha must be between zero and one")
+    face = "flat" if isinstance(face, str) and face == "flat" else graphics_rgb(face)
+    edge = None if isinstance(edge, str) and edge == "none" else graphics_rgb(edge)
+    if not axis.held:
+        graphics_clear(axis)
+    bar = GraphicsBar(axis, tuple(xs), tuple(ys), float(width), face, edge, float(alpha))
+    axis.paint_order.append(bar)
+    return bar
 
 
 def graphics_patch(axis, x, y, color, *options):
@@ -988,7 +1086,7 @@ def is_graphics(handles, kind=None):
         return False
     if isinstance(handles, GraphicsLine):
         return handles.owner is not None and handles in handles.owner.vectors
-    if isinstance(handles, GraphicsPatch):
+    if isinstance(handles, (GraphicsPatch, GraphicsBar)):
         return handles in handles.owner.paint_order
     return isinstance(handles, (GraphicsAxis, GraphicsPanel))
 
@@ -1866,7 +1964,7 @@ def is_append(key, length):
 def assign_scalar_field(record, key, value):
     if record is MISSING:
         record = {}
-    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel)):
+    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record

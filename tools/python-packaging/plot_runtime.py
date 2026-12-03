@@ -6,7 +6,7 @@ from weakref import ref
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsBar, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -80,6 +80,12 @@ class PlotSpec:
     legend_location: str = "best"
     legend_box: bool = True
     raster_domain: tuple | None = None
+    background: tuple | None = None
+    x_grid: bool | None = None
+    y_grid: bool | None = None
+    grid_alpha: float = .28
+    x_ticks: tuple = ()
+    x_tick_labels: tuple = ()
 
     def bars(self, line):
         for bar in line.bars:
@@ -134,7 +140,8 @@ class PlotView:
         if self.spec.legend and self.spec.legend_location == "eastoutside":
             right_margin += self.legend_width(rect, metrics) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
-        return C.QRectF(rect).adjusted(48, 30 + 16 * (title_lines - 1), -right_margin, -37)
+        return C.QRectF(rect).adjusted(48, 30 + 16 * (title_lines - 1), -right_margin,
+                                      -56 if self.spec.x_tick_labels else -37)
 
     def plot_area(self, rect, metrics=None):
         area = self.available_area(rect, metrics)
@@ -151,10 +158,18 @@ class PlotView:
         area = self.plot_area(rect, painter.fontMetrics())
         if area.width() <= 0 or area.height() <= 0:
             return
+        if self.spec.background is not None:
+            painter.fillRect(area, G.QColor.fromRgbF(*self.spec.background))
         for index, title in enumerate(self.spec.title.splitlines()):
             painter.drawText(16, 20 + 16 * index, title)
         if self.spec.axes_visible:
-            painter.drawText(area.left(), area.bottom() + 17, self.spec.x_label)
+            left, right, _, _ = self.viewport
+            for tick, label in zip(self.spec.x_ticks, self.spec.x_tick_labels):
+                if left <= tick <= right:
+                    x = area.left() + (tick - left) * area.width() / (right - left)
+                    painter.drawText(C.QPointF(x - painter.fontMetrics().horizontalAdvance(label) / 2,
+                                               area.bottom() + 16), label)
+            painter.drawText(area.left(), area.bottom() + (36 if self.spec.x_tick_labels else 17), self.spec.x_label)
             painter.save()
             painter.translate(15, area.bottom())
             painter.rotate(-90)
@@ -166,13 +181,17 @@ class PlotView:
             self.paint_colorbar(painter, area)
         painter.save()
         painter.setClipRect(area.adjusted(-1, -1, 1, 1))
-        if self.spec.grid and self.spec.axes_visible:
-            painter.setPen(G.QColor("#b9c0c8"))
+        grid_x = self.spec.grid if self.spec.x_grid is None else self.spec.x_grid
+        grid_y = self.spec.grid if self.spec.y_grid is None else self.spec.y_grid
+        if (grid_x or grid_y) and self.spec.axes_visible:
+            painter.setPen(G.QColor.fromRgbF(0.16, 0.19, 0.23, self.spec.grid_alpha))
             for index in range(1, 5):
                 x = area.left() + area.width() * index / 5
                 y = area.top() + area.height() * index / 5
-                painter.drawLine(C.QPointF(x, area.top()), C.QPointF(x, area.bottom()))
-                painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
+                if grid_x:
+                    painter.drawLine(C.QPointF(x, area.top()), C.QPointF(x, area.bottom()))
+                if grid_y:
+                    painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
         left, right, bottom, top = self.viewport
         colors = ("#0072bd", "#d95319", "#27884c", "#7e2f8e")
         def line_color(index):
@@ -201,6 +220,17 @@ class PlotView:
             painter.drawImage(C.QRectF(first, last).normalized(), image)
 
         for item in self.spec.paint_order or range(len(self.spec.lines)):
+            if isinstance(item, GraphicsBar):
+                for lo, hi, height, color in item.rectangles():
+                    bounds = C.QRectF(position(lo, 0), position(hi, height)).normalized()
+                    painter.fillRect(bounds, G.QColor.fromRgbF(*color, item.alpha))
+                    if item.edge is not None:
+                        painter.setPen(G.QColor.fromRgbF(*item.edge))
+                        painter.drawRect(bounds)
+                if item.baseline["LineStyle"] == "-":
+                    painter.setPen(G.QColor("#555555"))
+                    painter.drawLine(position(left, 0), position(right, 0))
+                continue
             if isinstance(item, GraphicsPatch):
                 if ((self.spec.log_x and min(item.x) <= 0) or (self.spec.log_y and min(item.y) <= 0)):
                     continue
@@ -359,6 +389,9 @@ def raster_spec(axis):
 def fit(spec):
     points = [point for line in spec.lines for segment in spec.segments(line) for point in segment]
     points.extend(point for line in spec.lines for bar in spec.bars(line) for point in bar)
+    for item in spec.paint_order:
+        if isinstance(item, GraphicsBar):
+            points.extend(point for lo, hi, height, _ in item.rectangles() for point in ((lo, 0), (hi, height)))
     if not points:
         return (*(spec.x_domain or (0, 1)), *(spec.y_domain or (0, 1)))
 
@@ -368,7 +401,7 @@ def fit(spec):
 
 def paint_order(axis):
     indices = {line: index for index, line in enumerate(axis.vectors)}
-    return tuple(item if isinstance(item, GraphicsPatch) else indices[item] for item in axis.paint_order)
+    return tuple(item if isinstance(item, (GraphicsPatch, GraphicsBar)) else indices[item] for item in axis.paint_order)
 
 
 def prepare_axes(axes, specs, revision):
@@ -406,6 +439,11 @@ def staged_plot_spec(axis):
     log_x, log_y = axis.x_scale == "log", axis.y_scale == "log"
     if (log_x or log_y) and (raster is not None or axis.equal_data_units):
         raise Unsupported("Logarithmic raster and equal-data-unit plots are not linked")
+    bars = [item for item in axis.paint_order if isinstance(item, GraphicsBar)]
+    if bars and ((log_x or log_y) or any(item.baseline["LineStyle"] not in ("-", "none") for item in bars)):
+        raise Unsupported("Bar plots require linear axes and a solid or hidden baseline")
+    if log_x and axis.x_tick_labels:
+        raise Unsupported("Custom logarithmic tick labels are not linked")
     labels, legend_order = axis.legend, None
     if axis.legend_handles is not None:
         indices = {line: index for index, line in enumerate(axis.vectors)}
@@ -425,7 +463,9 @@ def staged_plot_spec(axis):
                        annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
                        guides=tuple(axis.guides), paint_order=paint_order(axis),
                        raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
-                       axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain)
+                       axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
+                       background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
+                       grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels)
 
 
 def plot_geometry(widget_ref):

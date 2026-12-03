@@ -17,6 +17,7 @@ BUILTINS = {
     "isappdata": "_m_runtime.has_graphics_appdata", "getappdata": "_m_runtime.get_graphics_appdata",
     "setappdata": "_m_runtime.set_graphics_appdata",
     "jet": "_m_runtime.jet",
+    "isprop": "_m_runtime.graphics_has_property",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun", "cellfun": "_m_runtime.cell_fun",
@@ -445,7 +446,7 @@ class Emitter:
             args = [self.concatenation_item(item) for item in rows[0].l_items] if rows else []
             return f"_m_runtime.Cell([{', '.join(args)}])"
         if isinstance(node, a.Matrix_Expression):
-            rows = node.n_content.l_items
+            rows = [row for row in node.n_content.l_items if row.l_items]
             if not rows:
                 return "_m_np.array([], dtype=float)"
             if len(rows) == 1:
@@ -641,6 +642,7 @@ class Emitter:
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
                                              "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle")),
+            "bar": ("graphics_bar", 2, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "HitTest", "DisplayName")),
             "errorbar": ("graphics_errorbar", 4, 1, ("LineWidth", "Color", "Marker", "MarkerSize", "LineStyle", "CapSize", "DisplayName")),
             "xline": ("graphics_guide", 2, 0, guide_options),
             "yline": ("graphics_guide", 2, 0, guide_options),
