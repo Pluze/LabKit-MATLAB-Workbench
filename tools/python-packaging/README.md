@@ -45,23 +45,26 @@ Repeat `--app-root` or `--declared` to select multiple App roots. Archives go to
 launcher and runtime use the target lock. Developer tooling and MATLAB
 source stay on the build machine.
 
-### macOS ARM64 bundle with runtime
+### Bundles with an embedded runtime
 
-Add `--with-runtime` to the source build command on macOS ARM64 to assemble
-a separate archive with uv-managed CPython 3.14.4 and the locked binary
-wheels. The build can download Python and dependencies and uses the macOS
-Command Line Tools to normalize the packaged Python library path. At run time,
-`launch.sh` uses the packaged interpreter. Extract using a ZIP tool that
-preserves executable permissions, such as macOS Archive Utility or
-`ditto -x -k`.
+Add `--with-runtime` to the source build command on macOS ARM64 or Ubuntu
+24.04 ARM64. It assembles an archive for the build host's platform with
+uv-managed CPython 3.14.4 and locked binary wheels. Building can download
+the interpreter and dependencies. macOS builds also use Command Line
+Tools to normalize the packaged Python library path. On Ubuntu, the
+runtime uses the host GNU C library and the Qt system libraries listed
+below.
 
-Run `bash tools/python-packaging/coverage/smoke_runtime_bundle.sh ARCHIVE`
-from the repository root to validate the moved package. It starts from a
-different working directory and an empty HOME with no uv on PATH. The
-first measured archive was about 135 MiB. Two builds from the same inputs
-produced byte-identical ZIPs. The packaged interpreter passed the three
-Chrono Overlay differential cases below. Other platforms and a separate
-clean Mac remain unverified.
+Extract with a tool that preserves executable permissions, such as macOS
+Archive Utility, `ditto -x -k`, or Linux `unzip`. Run `launch.sh` to start
+the embedded interpreter. From the repository root run
+`bash tools/python-packaging/coverage/smoke_runtime_bundle.sh ARCHIVE`
+to check an extracted and moved bundle from another working directory
+with an empty HOME and no uv on PATH. Four-App archives run the same
+focused checks in both formats. The Linux ARM64 runtime was verified in
+a no-MATLAB Ubuntu guest with no external network interfaces. The optional
+release workflow currently prepares the macOS ARM64 runtime artifact
+when enabled.
 
 ### Python-only CI smoke
 
@@ -88,7 +91,7 @@ Ubuntu 24.04 ARM64 with uv 0.13.10. The tested headless Linux host had
 `libegl1`, `libgl1`, `libxkbcommon0`, `libdbus-1-3`, `libfontconfig1` and
 `fonts-dejavu-core` installed. After initialization, it passed the same
 checks with an offline uv environment in a network namespace with only a
-loopback interface. The Linux check uses the source ZIP.
+loopback interface. This cold-build check uses the source ZIP.
 
 ### Chrono Overlay standalone verification
 

@@ -1,25 +1,34 @@
-"""Assemble the verified macOS ARM64 runtime using uv's Python and lock."""
+"""Assemble a host-matched runtime using uv's Python and lock."""
 import csv
 import platform
 import shutil
 import subprocess
 
 PYTHON = "3.14.4"
-RUNTIME_TARGET = "macos-arm64"
+HOST_TARGETS = {
+    ("Darwin", "arm64"): ("macos-arm64", "macos-aarch64-none"),
+    ("Linux", "aarch64"): ("linux-arm64", "linux-aarch64-gnu"),
+}
+
+
+def runtime_target():
+    host = (platform.system(), platform.machine())
+    if host not in HOST_TARGETS:
+        raise ValueError(f"Bundled Python is unavailable for {host[0]} {host[1]}")
+    return HOST_TARGETS[host]
 
 
 def prepare_runtime(project, staging):
-    if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
-        raise ValueError("The bundled runtime currently targets macOS ARM64 builds")
+    target, uv_platform = runtime_target()
     uv = shutil.which("uv")
     if uv is None:
         raise ValueError("uv is required to assemble the bundled runtime")
     managed = staging / "managed"
     subprocess.run([uv, "python", "install", PYTHON, "--no-bin", "--install-dir", str(managed)], check=True)
-    interpreter = managed / f"cpython-{PYTHON}-macos-aarch64-none"
+    interpreter = managed / f"cpython-{PYTHON}-{uv_platform}"
     runtime = staging / "runtime"
     interpreter.rename(runtime)
-    normalize_interpreter(runtime, interpreter)
+    normalize_interpreter(runtime, interpreter, target)
     python = runtime / "bin" / "python3.14"
     site_packages = runtime / "lib" / "python3.14" / "site-packages"
     requirements = staging / "requirements.txt"
@@ -40,13 +49,19 @@ def prepare_runtime(project, staging):
     return runtime
 
 
-def normalize_interpreter(runtime, original_prefix):
-    dylib = runtime / "lib" / "libpython3.14.dylib"
-    subprocess.run(["install_name_tool", "-id", "@rpath/libpython3.14.dylib", str(dylib)], check=True)
-    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(dylib)], check=True)
-    config = runtime / "lib" / "python3.14" / "_sysconfigdata__darwin_darwin.py"
-    content = config.read_text(encoding="utf-8").replace(str(original_prefix), "__LABKIT_RUNTIME_PREFIX__")
-    config.write_text(content + """
+def normalize_interpreter(runtime, original_prefix, target):
+    if target == "macos-arm64":
+        dylib = runtime / "lib" / "libpython3.14.dylib"
+        subprocess.run(["install_name_tool", "-id", "@rpath/libpython3.14.dylib", str(dylib)], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(dylib)], check=True)
+    configs = sorted((runtime / "lib" / "python3.14").glob("_sysconfigdata_*.py"))
+    if not configs:
+        raise ValueError("Bundled Python installation is missing sysconfig data")
+    for config in configs:
+        content = config.read_text(encoding="utf-8").replace(str(original_prefix), "__LABKIT_RUNTIME_PREFIX__")
+        if "__LABKIT_RUNTIME_PREFIX__" not in content:
+            continue
+        config.write_text(content + """
 from pathlib import Path as _Path
 _prefix = str(_Path(__file__).resolve().parents[2])
 build_time_vars = {

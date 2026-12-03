@@ -22,7 +22,7 @@ parser.add_argument("--app-root", type=Path, action="append", default=[],
 parser.add_argument("--declared", nargs=2, action="append", default=[],
                     metavar=("DECLARATION", "SOURCE_ROOT"))
 parser.add_argument("--with-runtime", action="store_true",
-                    help="include the macOS ARM64 Python interpreter and locked dependencies")
+                    help="include host-matched Python and dependencies (macOS or Linux ARM64)")
 parser.add_argument("--output-dir", type=Path, default=root / "artifacts" / "python-packaging" / "bundles")
 args = parser.parse_args()
 if not args.declared and not args.app_root:
@@ -82,11 +82,15 @@ for name in deps:
 slug = "-".join(app.upper().replace("_", "-") for app in sorted(manifest["apps"]))
 suffix = ""
 if args.with_runtime:
-    from bundle_runtime import PYTHON, RUNTIME_TARGET, prepare_runtime
+    from bundle_runtime import PYTHON, prepare_runtime, runtime_target
 
-    manifest["embeddedRuntime"] = {"target": RUNTIME_TARGET, "python": PYTHON,
+    try:
+        runtime_platform, _ = runtime_target()
+    except ValueError as error:
+        parser.error(str(error))
+    manifest["embeddedRuntime"] = {"target": runtime_platform, "python": PYTHON,
                                    "entrypoint": "runtime/bin/python3.14"}
-    suffix = f"-{RUNTIME_TARGET}"
+    suffix = f"-{runtime_platform}"
 manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
                              for name, contents in entries.items()}
 entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()

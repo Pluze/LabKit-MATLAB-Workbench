@@ -6,7 +6,11 @@ archive=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 stage=$(mktemp -d "${TMPDIR:-/tmp}/LabKit runtime smoke.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
-ditto -x -k "$archive" "$stage/extracted"
+case "$(uname -s)" in
+    Darwin) ditto -x -k "$archive" "$stage/extracted" ;;
+    Linux) unzip -q "$archive" -d "$stage/extracted" ;;
+    *) echo "Runtime smoke requires macOS or Linux" >&2; exit 2 ;;
+esac
 mkdir "$stage/moved" "$stage/empty home"
 suite=all
 extracted="$stage/extracted/LabKit Python $workflow_slug"
