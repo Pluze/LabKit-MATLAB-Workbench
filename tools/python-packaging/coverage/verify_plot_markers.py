@@ -298,7 +298,8 @@ hold(ax,'on');
 plot(ax,[0 1],[0 1],'HandleVisibility','off');
 text(ax,.5,.5,'synthetic');
 children = allchild(ax);
-plot(ax,[0 1],[1 0]);
+plot(ax,[0 1],[1 0],'.-','DisplayName','visible');
+legend(ax,'Location','best');
 found = numel(children);
 for k=1:found
     if isprop(children(k),'HitTest')
@@ -314,3 +315,5 @@ end
     axis = GraphicsAxis()
     assert scope["ENTRIES"]["childProbe"](axis) == 2
     assert len(axis.vectors) == 2 and len(axis.annotations) == 1
+    assert axis.vectors[-1].appearance.marker == "." and axis.vectors[-1].appearance.style == "-"
+    assert axis.legend == ("visible",) and axis.legend_handles == (axis.vectors[-1],)

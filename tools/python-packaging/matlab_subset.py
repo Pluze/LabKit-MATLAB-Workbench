@@ -918,12 +918,13 @@ def graphics_plot(axis, x, y, *options):
     style, marker, color = "-", "", None
     if len(options) % 2:
         specification, *options = options
-        match = re.fullmatch(r"(k)?(--|-\.|:|-)?([os])?", specification) if isinstance(specification, str) else None
+        match = (re.fullmatch(r"(k)?(?:(--|-\.|:|-)?([os.])?|([os.])(--|-\.|:|-))", specification)
+                 if isinstance(specification, str) else None)
         if match is None or not any(match.groups()):
             raise Unsupported("Unsupported plot LineSpec")
         color = (0., 0., 0.) if match[1] else None
-        marker = match[3] or ""
-        style = match[2] or ("none" if marker else "-")
+        marker = match[3] or match[4] or ""
+        style = match[2] or match[5] or ("none" if marker else "-")
     names = options[::2]
     valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle"}
     if any(not isinstance(name, str) or name not in valid for name in names) or len(set(names)) != len(names):
@@ -945,7 +946,7 @@ def graphics_plot(axis, x, y, *options):
     visible = settings.get("Visible", "on")
     marker = settings.get("Marker", marker or "none")
     style = settings.get("LineStyle", style)
-    if visible not in ("on", "off") or marker not in ("none", "o", "s") or style not in ("-", "--", "-.", ":", "none"):
+    if visible not in ("on", "off") or marker not in ("none", "o", "s", ".") or style not in ("-", "--", "-.", ":", "none"):
         raise Unsupported("Unlinked plot visibility, marker or line style")
     x_values, y_values = graphics_line_vectors(x, y)
     if not axis.held:
@@ -1038,7 +1039,7 @@ def graphics_set_lines(handles, *pairs):
         width, marker_size = graphics_line_sizes(options.get("linewidth", line.width),
                                                  options.get("markersize", line.appearance.marker_size))
         marker = options.get("marker", line.appearance.marker or "none")
-        if not isinstance(marker, str) or marker not in {"none", "o", "s"}:
+        if not isinstance(marker, str) or marker not in {"none", "o", "s", "."}:
             raise Unsupported("Unlinked line marker")
         x, y = line.x, line.y
         if update_data:
@@ -1245,18 +1246,24 @@ def graphics_limits(axis, name, value):
     setattr(axis, name, limits)
 
 
-def graphics_legend(axis, labels, *options):
+def graphics_legend(axis, labels=None, *options):
     axis = graphics_axis(axis)
     if isinstance(labels, str) and labels == "off" and not options:
         axis.legend = ()
         axis.legend_handles = None
         return
+    settings = {"Interpreter": "none", "Location": "best", "Box": "on"}
+    automatic = labels is None or isinstance(labels, str) and labels in settings and bool(options)
+    if automatic:
+        if labels is not None:
+            options = (labels, *options)
+        labels = GraphicsHandles(line for line in axis.vectors if line.handle_visible)
     handles = None
     if isinstance(labels, GraphicsLine):
         labels = GraphicsHandles([labels])
     if isinstance(labels, GraphicsHandles):
         handles = tuple(labels)
-        if not handles or not all(isinstance(line, GraphicsLine) and line.owner is axis and is_graphics(line)
+        if (not handles and not automatic) or not all(isinstance(line, GraphicsLine) and line.owner is axis and is_graphics(line)
                                   for line in handles):
             raise NumericalError("Expected live lines from the legend axes")
         labels = tuple(line.display_name or f"data{index}" for index, line in enumerate(handles, 1))
@@ -1271,7 +1278,6 @@ def graphics_legend(axis, labels, *options):
     if len(labels) != len(handles if handles is not None else axis.vectors):
         raise NumericalError("Expected one legend label per staged line")
 
-    settings = {"Interpreter": "none", "Location": "best", "Box": "on"}
     names = options[::2]
     if len(options) % 2 or any(not isinstance(name, str) or name not in settings for name in names) or len(set(names)) != len(names):
         raise Unsupported("Unsupported or duplicate legend option")
@@ -2144,6 +2150,8 @@ def assign_index(value, key, replacement):
 
 
 def colon(first, last, stride=1):
+    first, last, stride = (value.item() if isinstance(value, np.ndarray) and value.size == 1 else value
+                           for value in (first, last, stride))
     values = (first, last, stride)
     if any(not isinstance(value, Real) or not np.isfinite(value) or int(value) != value for value in values):
         raise Unsupported("Only integral range bounds and step are linked")
@@ -3003,6 +3011,8 @@ def is_row(value):
 
 
 def char(value):
+    if isinstance(value, np.ndarray) and value.dtype.kind == "U" and value.size == 1:
+        value = value.item()
     if isinstance(value, str):
         return str(value)
     if isinstance(value, Real) and int(value) == value and 0 <= value <= 0xffff:
@@ -3540,6 +3550,8 @@ def replace_string(value, old, new):
 
 
 def sprintf(template, *values):
+    values = tuple(value.item() if isinstance(value, np.ndarray) and value.size == 1 else value
+                   for value in values)
     if template == "%.*f" and len(values) == 2:
         precision, value = values
         if not isinstance(precision, Real) or int(precision) != precision or not 0 <= precision <= 15:
@@ -3854,21 +3866,14 @@ def vector_length(rows, columns):
     return int(rows * columns)
 
 
-def nan_matrix(*dimensions):
-    if any(not isinstance(n, Real) or not np.isfinite(n) or n < 0 or int(n) != n for n in dimensions):
-        raise Unsupported("Expected nonnegative integer array dimensions")
+def nan_array(*dimensions):
+    if len(dimensions) == 1:
+        shape = dimensions[0]
+        dimensions = tuple(shape.flat) if isinstance(shape, np.ndarray) else (shape, shape)
+    if len(dimensions) not in (2, 3) or any(
+            not isinstance(n, Real) or not np.isfinite(n) or n < 0 or int(n) != n for n in dimensions):
+        raise Unsupported("Expected two or three nonnegative integer dimensions for NaN")
     return np.full(tuple(map(int, dimensions)), nan)
-
-
-def nan_vector(rows, columns=None):
-    if columns is None:
-        if not isinstance(rows, np.ndarray) or rows.shape not in ((2,), (3,)):
-            raise Unsupported("Expected an explicit two- or three-entry size")
-        return nan_matrix(*rows)
-    if rows != 1 and columns != 1:
-        return nan_matrix(rows, columns)
-
-    return np.full(vector_length(rows, columns), nan)
 
 
 def make_cell(rows, columns):

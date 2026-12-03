@@ -270,7 +270,10 @@ class PlotView:
                                      if appearance.marker_face else C.Qt.BrushStyle.NoBrush)
                     radius = appearance.marker_size / 2
                     for point in points:
-                        if appearance.marker == "s":
+                        if appearance.marker == ".":
+                            painter.setBrush(edge)
+                            painter.drawEllipse(point, radius / 3, radius / 3)
+                        elif appearance.marker == "s":
                             painter.drawRect(C.QRectF(point.x() - radius, point.y() - radius,
                                                        2 * radius, 2 * radius))
                         else:

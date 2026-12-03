@@ -77,7 +77,7 @@ BUILTINS = {
     "contains": "_m_runtime.contains_text", "regexp": "_m_runtime.regex_match",
     "lower": "_m_runtime.lower_text", "upper": "_m_runtime.upper_text", "regexprep": "_m_runtime.regex_replace",
     "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
-    "NaN": "_m_runtime.nan_vector", "nan": "_m_runtime.nan_vector",
+    "NaN": "_m_runtime.nan_array", "nan": "_m_runtime.nan_array",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
     "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
@@ -124,16 +124,11 @@ class Variables(a.AST_Visitor):
     def __init__(self):
         self.names = set()
         self.mentions = Counter()
-        self.matrix_targets = set()
         self.assigned_expressions = []
 
     def visit(self, node, parent, relation):
         if isinstance(node, a.Identifier) and str(node) != "~":
             self.mentions[ident(node)] += 1
-        if (isinstance(parent, a.Simple_Assignment_Statement) and relation == "LHS"
-                and isinstance(node, a.Reference) and len(node.l_args) == 2
-                and isinstance(node.n_ident, a.Identifier)):
-            self.matrix_targets.add(ident(node.n_ident))
         if (isinstance(parent, a.Simple_Assignment_Statement) and relation == "LHS"
                 and isinstance(node, (a.Selection, a.Dynamic_Selection))
                 and isinstance(node.n_prefix, a.Identifier)):
@@ -182,7 +177,6 @@ class Emitter:
                 str(child.n_sig.n_name): (f"_m_nested_{ident(child.n_sig.n_name)}", len(child.n_sig.l_outputs))
                 for child in node.l_nested
             }
-        self.matrix_targets = found.matrix_targets
         self.cleanup_slots = {name for name, count in found.mentions.items()
                               if count == 1 and name not in inputs and name not in outputs}
         self.snapshots = set()
@@ -272,11 +266,6 @@ class Emitter:
                     lines.append(f"{pad}_m_cleanup.register({slot!r}, {self.expression(args[0])})")
                     continue
                 right = self.expression(node.n_rhs)
-                if (isinstance(target, a.Identifier) and ident(target) in self.matrix_targets
-                        and isinstance(node.n_rhs, a.Reference) and str(node.n_rhs.n_ident) == "NaN"
-                        and len(node.n_rhs.l_args) == 2):
-                    dims = ", ".join(self.expression(arg) for arg in node.n_rhs.l_args)
-                    right = f"_m_runtime.nan_matrix({dims})"
                 lines.append(pad + self.assignment(target, right))
             elif isinstance(node, a.Compound_Assignment_Statement):
                 ref = node.n_rhs

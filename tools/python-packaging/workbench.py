@@ -360,7 +360,7 @@ class Workbench(W.QWidget):
             case "logical":
                 control = W.QCheckBox()
                 control.clicked.connect(lambda checked: commit(checked))
-                write = control.setChecked
+                write = lambda value: control.setChecked(bool(value))
             case "text":
                 control = W.QLineEdit()
                 control.editingFinished.connect(lambda: commit(control.text()))
