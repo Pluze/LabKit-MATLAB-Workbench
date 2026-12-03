@@ -823,7 +823,23 @@ def subscript(vector, key):
     raise NumericalError("Index must be a positive in-range integer or a matching mask")
 
 
+def char_units(value):
+    return np.frombuffer(value.encode("utf-16-le", errors="surrogatepass"), dtype="<u2")
+
+
+def char_from_units(value):
+    return np.asarray(value, dtype="<u2").tobytes().decode("utf-16-le", errors="surrogatepass")
+
+
 def index(value, key):
+    if type(value) is str:
+        units = char_units(value)
+        return char_from_units(units[subscript(units, key)])
+    if isinstance(value, Text):
+        indices = subscript(np.arange(1), key)
+        if isinstance(indices, int):
+            return value
+        return np.asarray([str(value)])[indices]
     if isinstance(value, (Cell, StructVector, GraphicsHandles)) and not isinstance(value, CellRows):
         offsets = subscript(np.arange(len(value)), key)
         if isinstance(value, (StructVector, GraphicsHandles)) and isinstance(offsets, int):
@@ -845,6 +861,22 @@ def is_append(key, length):
 
 
 def assign_index(value, key, replacement):
+    if type(value) is str:
+        units = char_units(value)
+        if isinstance(replacement, np.ndarray) and not replacement.size:
+            return char_from_units(np.delete(units, np.arange(units.size)[subscript(units, key)]))
+        if type(replacement) is not str:
+            raise Unsupported("Character assignment requires character text")
+        source = char_units(replacement)
+        if is_append(key, units.size) and source.size == 1:
+            return value + replacement
+        indices = subscript(units, key)
+        count = np.size(units[indices])
+        if source.size not in (1, count):
+            raise NumericalError("Character assignment must match the selected length")
+        updated = units.copy()
+        updated[indices] = source.item() if source.size == 1 else source
+        return char_from_units(updated)
     if isinstance(value, GraphicsHandles):
         if not isinstance(replacement, GraphicsLine):
             raise Unsupported("Graphics arrays accept staged line handles")
@@ -1075,7 +1107,10 @@ def matrix(rows):
 
 
 def size(value, dimension=None):
-    shape = np.shape(value)
+    if type(value) is str:
+        shape = (1, strlength(value)) if value else (0, 0)
+    else:
+        shape = np.shape(value)
     if dimension is None:
         return np.asarray(shape if len(shape) == 2 else (1, shape[0]) if shape else (1, 1))
     if dimension not in (1, 2):
@@ -1744,10 +1779,23 @@ def find(values, count=1):
     return int(indices[0]) + 1 if indices.size else np.array([], dtype=int)
 
 
+def change_text_case(value, upper):
+    operation = str.upper if upper else str.lower
+    if isinstance(value, Text):
+        return Text(operation(value))
+    if isinstance(value, str):
+        return operation(value)
+    if isinstance(value, np.ndarray) and value.dtype.kind == "U" and value.ndim <= 2:
+        return np.asarray([operation(item) for item in value.flat], dtype=str).reshape(value.shape)
+    raise Unsupported("Text case conversion requires character text or a string array")
+
+
 def lower_text(value):
-    if not isinstance(value, str):
-        raise Unsupported("lower currently requires scalar text")
-    return value.lower()
+    return change_text_case(value, False)
+
+
+def upper_text(value):
+    return change_text_case(value, True)
 
 
 def regex_replace(value, pattern, replacement):

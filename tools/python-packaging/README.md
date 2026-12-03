@@ -40,3 +40,20 @@ probe_chrono_import.py /absolute/path/to/synthetic.DTA`.
 
 The previously measured hand-adapted App comparison paths remain separate
 from this compiler checkpoint.
+
+## Character vector regression
+
+The shared compiler supports scalar case conversion and 1-based character
+vector reads, replacement, deletion and single-character append. R2025a
+reference cases cover ASCII and accented Latin text. To reproduce, add
+`coverage` to the MATLAB path and write the reference with the following code,
+using an absolute path in the ignored artifacts directory.
+
+```matlab
+writelines(jsonencode({charCaseProbe('alpha'), charCaseProbe(char([233 99 104 111]))}), output)
+```
+
+From this tool directory, run
+`PYTHONPATH=. uv run --locked python coverage/verify_char_case.py REFERENCE_JSON`.
+The CSC declaration now advances to an anonymous-function `arrayfun` call
+while building its export closure. The App still needs a full package check.

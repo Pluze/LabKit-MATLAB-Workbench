@@ -33,7 +33,7 @@ BUILTINS = {
     "ismember": "_m_runtime.is_member",
     "find": "_m_runtime.find", "log10": "_m_np.log10", "floor": "_m_np.floor",
     "contains": "_m_runtime.contains_text",
-    "lower": "_m_runtime.lower_text", "regexprep": "_m_runtime.regex_replace",
+    "lower": "_m_runtime.lower_text", "upper": "_m_runtime.upper_text", "regexprep": "_m_runtime.regex_replace",
     "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
     "NaN": "_m_runtime.nan_vector", "nan": "_m_runtime.nan_vector",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
