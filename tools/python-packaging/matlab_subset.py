@@ -2115,7 +2115,32 @@ def colon(first, last, stride=1):
     return np.arange(int(first), int(last) + (1 if stride > 0 else -1), int(stride))
 
 
+def concatenate_dimension(dimension, *values):
+    if not isinstance(dimension, Real) or dimension not in (1, 2, 3):
+        raise Unsupported("cat requires a dimension from one to three")
+    arrays = [np.asarray(value) for value in values]
+    if any(array.ndim > 3 or array.dtype.kind not in "biuf" for array in arrays):
+        raise Unsupported("cat currently requires real numeric or logical arrays")
+    if not arrays:
+        return np.empty((0, 0))
+    if len({array.dtype for array in arrays}) > 1 and any(
+            array.dtype not in (np.dtype(int), np.dtype(float)) for array in arrays):
+        raise Unsupported("cat currently requires matching explicit numeric classes")
+    dimensions = max(2, int(dimension), *(array.ndim for array in arrays))
+    shapes = [matlab_shape(array) for array in arrays]
+    shaped = [array.reshape((*shape, *((1,) * (dimensions - len(shape)))))
+              for array, shape in zip(arrays, shapes, strict=True)]
+    try:
+        return np.concatenate(shaped, axis=int(dimension) - 1)
+    except ValueError as error:
+        raise NumericalError("Dimensions of arrays being concatenated are not consistent.",
+                             identifier="MATLAB:catenate:dimensionMismatch") from error
+
+
 def zeros(rows, columns=None, *options):
+    if options and not isinstance(rows, np.ndarray) and len(options) == 1 and isinstance(options[0], Real):
+        return np.zeros(ones(rows, columns, *options).shape)
+
     if isinstance(rows, np.ndarray):
         if options or columns is not None:
             if columns != "like" or len(options) != 1:
@@ -3102,20 +3127,33 @@ def qt_image(data):
     return QImage(data.data, data.shape[1], data.shape[0], data.strides[0], fmt).copy()
 
 
+IMAGE_OUTPUT_FORMATS = {".png": "PNG", ".tif": "TIFF", ".tiff": "TIFF", ".jpg": "JPEG", ".jpeg": "JPEG"}
+
+
 def write_image(value, filename):
-    if not isinstance(filename, str) or Path(filename).suffix.lower() != ".png":
-        raise Unsupported("imwrite currently accepts PNG output paths")
-    image = qt_image(image_pixels(value))
+    if not isinstance(filename, str):
+        raise Unsupported("imwrite currently requires a scalar output path")
     destination = Path(filename)
+    format_name = IMAGE_OUTPUT_FORMATS.get(destination.suffix.lower())
+    if format_name is None:
+        raise NumericalError("Image output currently supports PNG, TIFF and JPEG.")
+    data = np.asarray(value)
+    if data.dtype == np.uint16 and data.ndim == 2 and data.size and format_name in ("PNG", "TIFF"):
+        from PySide6.QtGui import QImage
+
+        plane = np.ascontiguousarray(data)
+        image = QImage(plane.data, plane.shape[1], plane.shape[0], plane.strides[0], QImage.Format.Format_Grayscale16)
+    else:
+        image = qt_image(image_pixels(value))
     temporary = None
     try:
         with NamedTemporaryFile(dir=destination.parent, delete=False) as output:
             temporary = Path(output.name)
-        if not image.save(str(temporary), "PNG"):
-            raise NumericalError("Unable to encode PNG image.")
+        if not image.save(str(temporary), format_name):
+            raise NumericalError(f"Unable to encode {format_name} image.")
         temporary.replace(destination)
     except OSError as error:
-        raise NumericalError("Unable to write PNG image.") from error
+        raise NumericalError(f"Unable to write {format_name} image.") from error
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -3681,7 +3719,11 @@ def cellstr(values):
     raise Unsupported("cellstr requires character text or an array of text")
 
 
-def repeat_cell(values, rows, columns=None):
+def repeat_cell(values, rows, columns=None, *extra):
+    if extra:
+        if len(extra) != 1 or any(not isinstance(n, Real) for n in (rows, columns, *extra)):
+            raise Unsupported("Expected three numeric repetition dimensions")
+        return repeat_cell(values, np.asarray([rows, columns, *extra]))
     if isinstance(values, (np.ndarray, Real, np.bool_)) and isinstance(rows, np.ndarray) and columns is None:
         values = np.asarray(values)
         if values.dtype.kind not in "bifu":
@@ -3725,13 +3767,19 @@ def cell2struct(values, names, dimension):
     return dict(zip(names, values, strict=True))
 
 
-def table(*values):
-    if not values:
+def table(*values, VariableNames=None):
+    if not values and VariableNames is None:
         return Table()
-    if len(values) < 3 or values[-2] != "VariableNames" or not isinstance(values[-1], Cell):
-        raise Unsupported("table requires explicit VariableNames")
-    names = values[-1]
-    columns = tuple(table_column_storage(column) for column in values[:-2])
+    if VariableNames is None:
+        if len(values) < 3 or not isinstance(values[-2], str) or values[-2] != "VariableNames":
+            raise Unsupported("table requires explicit VariableNames")
+        values, VariableNames = values[:-2], values[-1]
+    names = cell_spread(VariableNames) if isinstance(VariableNames, Cell) else VariableNames
+    if isinstance(names, np.ndarray) and names.dtype.kind == "U" and (names.ndim == 1 or 1 in names.shape):
+        names = names.ravel(order="F").tolist()
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise Unsupported("table VariableNames requires a text vector")
+    columns = tuple(table_column_storage(column) for column in values)
     if len(names) != len(columns) or len(set(names)) != len(names):
         raise Unsupported("Table column names must be distinct and match data")
     if any(not isinstance(column, (np.ndarray, Cell)) or np.ndim(column) != 1 for column in columns):

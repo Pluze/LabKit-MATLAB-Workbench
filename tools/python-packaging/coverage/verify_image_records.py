@@ -7,7 +7,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from link_matlab import link
-from matlab_subset import NumericalError, matlab_shape
+from matlab_subset import NumericalError, StructVector, Text, matlab_shape, read_image
 
 root = Path(__file__).resolve().parents[3]
 entry = "image_match.sourceFiles.readImages"
@@ -30,7 +30,13 @@ records = labkit.image.readFiles(paths,struct("Normalize",normalize,"AllowEmpty"
     end
 end
 """, encoding="utf-8")
-    code, _ = link(["readProbe", entry], [folder, root / "apps/image_measurement/image_match"])
+    (folder / "writeProbe.m").write_text(
+        "function writeProbe(image,path)\nlabkit.image.writeFile(image,path);\nend\n", encoding="utf-8"
+    )
+    preview = "image_match.imagePreview.presentationData.beforeAfterImage"
+    manifest = "image_match.resultFiles.buildManifest"
+    code, _ = link(["readProbe", "writeProbe", entry, preview, manifest],
+                   [folder, root / "apps/image_measurement/image_match"])
     scope = {}
     exec(code, scope)
     probe = scope["ENTRIES"]["readProbe"]
@@ -55,4 +61,35 @@ end
             assert failure.identifier == "labkit:image:" + error
         else:
             raise AssertionError(f"Missing expected image read error {error}")
-print("PASS generated Image Match image records, PNG pixels, normalization, progress and errors")
+    write = scope["ENTRIES"]["writeProbe"]
+    output = folder / "nested" / "output"
+    for extension in ("png", "tif"):
+        path = output.with_suffix("." + extension)
+        write(gray, str(path))
+        np.testing.assert_array_equal(read_image(str(path)), gray)
+        write(rgb, str(path))
+        np.testing.assert_array_equal(read_image(str(path)), rgb)
+    jpeg = output.with_suffix(".jpg")
+    ramps = np.arange(16, dtype=np.uint8).reshape(4, 4) * 10
+    write(ramps, str(jpeg))
+    assert read_image(str(jpeg)).shape == ramps.shape
+    blocked = folder / "not-a-folder"
+    blocked.write_text("original")
+    try:
+        write(gray, str(blocked / "failed.png"))
+    except NumericalError:
+        assert blocked.read_text() == "original"
+    else:
+        raise AssertionError("Image writing through a file path was accepted")
+
+    before_after = scope["ENTRIES"][preview](rgb, gray)
+    assert before_after.shape == (2, 10, 3)
+    np.testing.assert_array_equal(before_after[:, :2, :], rgb / 255)
+    np.testing.assert_array_equal(before_after[:, 2:8, :], np.ones((2, 6, 3)))
+    np.testing.assert_array_equal(before_after[:, 8:, :], np.repeat(gray[:, :, None], 3, axis=2) / 65535)
+    result = dict(sourcePath=Text("input.png"), outputPath=Text("output.png"), status=Text("saved"),
+                  widthPx=2, heightPx=2, stepCount=0, message=Text("Saved"))
+    rows = scope["ENTRIES"][manifest](StructVector([result]))
+    assert tuple(rows) == ("SourceImage", "OutputImage", "Status", "Width_px", "Height_px", "StepCount", "Message")
+    assert rows["Status"].tolist() == ["saved"]
+print("PASS compiled Image Match input, lossless export, preview and CSV manifest schema")

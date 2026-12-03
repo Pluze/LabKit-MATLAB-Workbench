@@ -6,7 +6,7 @@ import numpy as np
 
 from dta_tables import detect_type, get_curve_xy
 from matlab_subset import (AnonymousFunction, Cell, NestedFunction, NumericalError, StructVector, Table, Text,
-                           cell_spread, file_parts, invoke_nested, is_float, read_image, string_array)
+                           cell_spread, file_parts, invoke_nested, is_float, read_image, string_array, write_image)
 
 
 def invalid(message):
@@ -175,6 +175,20 @@ def image_read_files(paths, opts=None):
         records.append(dict(path=path, name=name, image=image))
         report("afterRead", index, path, name)
     return records
+
+
+def image_write_file(image, path):
+    value = string_array(path)
+    if isinstance(value, np.ndarray) and value.size == 1:
+        value = value.item()
+    if not isinstance(value, str) or not value.strip():
+        raise NumericalError("Image output path must be a nonempty text scalar.",
+                             identifier="labkit:image:InvalidOutputPath")
+    try:
+        Path(value).parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise NumericalError("Unable to create the image output folder.") from error
+    write_image(image, value)
 
 
 def image_to_double(image, image_type=None):

@@ -74,7 +74,7 @@ BUILTINS = {
     "NaN": "_m_runtime.nan_vector", "nan": "_m_runtime.nan_vector",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
-    "repmat": "_m_runtime.repeat_cell", "vertcat": "_m_runtime.vertcat",
+    "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
     "error": "_m_runtime.raise_error", "rethrow": "_m_runtime.rethrow",
 
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
@@ -804,7 +804,7 @@ class Emitter:
             elif self.is_cell_spread(arg):
                 args.append(self.spread(arg))
             elif isinstance(arg, a.Name_Value_Pair):
-                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun"):
+                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun", "table"):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")
