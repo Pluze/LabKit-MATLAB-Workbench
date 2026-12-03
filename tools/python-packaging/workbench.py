@@ -6,7 +6,7 @@ from functools import partial
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
-from matlab_subset import Unsupported as MatlabUnsupported
+from matlab_subset import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
 
 class Unsupported(ValueError):
@@ -228,16 +228,18 @@ class Workbench(W.QWidget):
                     axis.setObjectName(name)
                     axes_layout.addWidget(axis)
             case "dataTable":
-                if config["ColumnEditable"]:
-                    raise Unsupported(f"Editable table: {node_id}")
                 widget = W.QTableWidget()
                 columns = config["Columns"]
                 if isinstance(columns, str):
                     columns = [columns]
                 widget.setColumnCount(len(columns))
                 widget.setHorizontalHeaderLabels(columns)
-                widget.setEditTriggers(W.QAbstractItemView.EditTrigger.NoEditTriggers)
-                if node["Signals"]:
+                signals = {signal["Signal"] for signal in node["Signals"]}
+                if "cellEdited" in signals:
+                    widget.itemChanged.connect(lambda item: self.edit_table_cell(node, widget, item))
+                else:
+                    widget.setEditTriggers(W.QAbstractItemView.EditTrigger.NoEditTriggers)
+                if "cellSelectionChanged" in signals:
                     widget.itemSelectionChanged.connect(
                         lambda: self.commit(node, "cellSelectionChanged", table_cell_selection(
                             np.array(sorted((i.row() + 1, i.column() + 1)
@@ -435,6 +437,41 @@ class Workbench(W.QWidget):
             parent, leaf = binding(self.state, path)
             with C.QSignalBlocker(control):
                 write(parent[leaf])
+
+    def edit_table_cell(self, node, widget, item):
+        flags = C.Qt.ItemFlag
+        is_checkbox = bool(item.flags() & flags.ItemIsUserCheckable)
+        if not is_checkbox and not item.flags() & flags.ItemIsEditable:
+            return
+        role = C.Qt.ItemDataRole.UserRole
+        row, col = item.row(), item.column()
+        previous = item.data(role)
+        new = item.checkState() == C.Qt.CheckState.Checked if is_checkbox else item.text()
+        with C.QSignalBlocker(widget):
+            if is_checkbox:
+                item.setCheckState(C.Qt.CheckState.Checked if previous else C.Qt.CheckState.Unchecked)
+            else:
+                item.setText(str(previous))
+        if isinstance(previous, (int, float)) and not isinstance(previous, bool):
+            try:
+                new = float(new)
+            except ValueError:
+                self.status.setText("Enter a numeric table value.")
+                return
+        if previous == new:
+            return
+        rows = [[widget.item(r, c).data(role) for c in range(widget.columnCount())]
+                for r in range(widget.rowCount())]
+        rows[row][col] = new
+        shape = (widget.rowCount(), widget.columnCount())
+        data = (Cell((values[0] for values in rows), shape=shape) if shape[1] == 1
+                else CellRows(rows, shape=shape))
+        horizontal, vertical = widget.horizontalHeaderItem(col), widget.verticalHeaderItem(row)
+        self.commit(node, "cellEdited", {
+            "type": "TableCellEdit", "RowIndex": row + 1, "ColumnIndex": col + 1,
+            "RowId": vertical.text() if vertical else "", "ColumnId": horizontal.text() if horizontal else "",
+            "PreviousValue": previous, "NewValue": new, "Data": data,
+        })
 
     def commit(self, node, event, value):
         candidate = deepcopy(self.state)

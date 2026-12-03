@@ -55,8 +55,14 @@ def compile_declared(document, source_root, *, source_files=None):
         if (kind not in NODE_KINDS or (renderer and kind != "plotArea") or has_callback(config)
                 or (kind == "field" and node["Configuration"]["Kind"] not in FIELD_KINDS)):
             raise TranslationError(f"{app}: unsupported node {node_id} ({kind})")
-        if kind == "dataTable" and config["ColumnEditable"] is not False:
-            raise TranslationError(f"{app}: unsupported editable table {node_id}")
+        if kind == "dataTable":
+            editable = config["ColumnEditable"]
+            if not isinstance(editable, bool) and (not isinstance(editable, list)
+                    or not all(isinstance(flag, bool) for flag in editable)):
+                raise TranslationError(f"{app}: invalid editable column flags for {node_id}")
+            if (any(editable) if isinstance(editable, list) else editable) and not any(
+                    signal["Signal"] == "cellEdited" for signal in node["Signals"]):
+                raise TranslationError(f"{app}: editable table requires an edit callback for {node_id}")
         if kind == "fileList" and (config["Mode"] != "files" or not config["Bind"]):
             raise TranslationError(f"{app}: unsupported file panel options for {node_id}")
         for signal in node["Signals"]:
@@ -65,6 +71,8 @@ def compile_declared(document, source_root, *, source_files=None):
                         "fileList": "listSelectionChanged", "dataTable": "cellSelectionChanged"}.get(kind)
             payload = {"fileList": "labkit.app.event.ListSelection",
                        "dataTable": "labkit.app.event.TableCellSelection"}.get(kind, "")
+            if kind == "dataTable" and signal["Signal"] == "cellEdited":
+                expected, payload = "cellEdited", "labkit.app.event.TableCellEdit"
             if signal["Signal"] != expected or signal.get("PayloadClass", "") != payload:
                 raise TranslationError(f"{app}: unsupported event contract {role}")
             references.append({**signal["Callback"], "owner": role})

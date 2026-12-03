@@ -394,8 +394,11 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
         valid = isinstance(value, dict) and value.get("type") == expected
     elif kind == "tableData":
-        if not isinstance(ColumnEditable, (bool, np.bool_)) or ColumnEditable:
-            raise Unsupported("Snapshot table editing is not linked")
+        flags = np.asarray(ColumnEditable)
+        if flags.dtype.kind != "b" or flags.ndim > 2 or flags.ndim == 2 and 1 not in flags.shape:
+            raise Unsupported("Snapshot ColumnEditable requires logical column flags")
+        if np.any(flags) and not isinstance(value, Cell):
+            raise Unsupported("Editable Snapshot data currently requires a cell array")
         columns = [Columns] if isinstance(Columns, str) else np.asarray(Columns).ravel(order="F").tolist()
         row_names = [RowNames] if isinstance(RowNames, str) else np.asarray(RowNames).ravel(order="F").tolist()
         if isinstance(value, Table):
@@ -412,7 +415,7 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         else:
             raise Unsupported("Snapshot table data requires a numeric matrix, cell array, or table")
         valid = all(isinstance(item, str) for item in (*columns, *row_names))
-        value = {"Columns": columns, "RowNames": row_names, "Data": rows, "ColumnEditable": False}
+        value = {"Columns": columns, "RowNames": row_names, "Data": rows, "ColumnEditable": flags.item() if flags.ndim == 0 else flags.ravel().tolist()}
     elif kind == "renderPlot":
         valid = (isinstance(ViewRevision, str) and strlength(ViewRevision) <= 4096
                  or isinstance(ViewRevision, Real) and not isinstance(ViewRevision, bool)
@@ -1540,7 +1543,7 @@ def validate_argument(value, cls, shape, validators):
     elif cls:
         classes = {"struct": (dict, StructVector), "table": (Table,),
                    "labkit.app.CallbackContext": (CallbackContext,), "labkit.app.event.ListSelection": (dict,),
-                   "labkit.app.event.TableCellSelection": (dict,)}
+                   "labkit.app.event.TableCellSelection": (dict,), "labkit.app.event.TableCellEdit": (dict,)}
         if not isinstance(value, classes[cls]) or (cls == "struct" and isinstance(value, Table)) or (
                 cls.startswith("labkit.app.event.") and value.get("type") != cls.rsplit(".", 1)[-1]):
             invalid(f"Expected {cls}")
@@ -3651,7 +3654,9 @@ def assign_cell(value, replacement, key, column=None):
         else:
             row = key
         index = scalar_list_offset(value, row)
-        updated[index] = assign_cell(value[index], replacement, column)
+        row_values = list(value[index])
+        row_values[scalar_list_offset(row_values, column)] = clone(replacement)
+        updated[index] = row_values
         return updated
     if column is not None:
         if column != 1 or value.shape[1] > 1:

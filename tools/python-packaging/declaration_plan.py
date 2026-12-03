@@ -29,7 +29,7 @@ DEFAULTS = {
     "plotArea": {"Title": "", "Layout": "single", "AxisIds": ["main"], "AxisTitles": [], "XLabels": [],
                  "YLabels": [], "ColumnWidths": [], "ScrollZoomAxes": [], "ViewModes": [], "OnValueChanged": None, "Interactions": []},
     "button": {"BusyMessage": "", "Enabled": True, "Tooltip": ""},
-    "dataTable": {"Title": "", "Columns": [], "RowNames": [], "ColumnEditable": False, "OnCellSelectionChanged": None},
+    "dataTable": {"Title": "", "Columns": [], "RowNames": [], "ColumnEditable": False, "OnCellSelectionChanged": None, "OnCellEdited": None},
     "statusPanel": {"Title": "Status", "Text": [], "Lines": 5, "Presentation": "text"},
 }
 CAPABILITIES = {
@@ -104,11 +104,13 @@ def layout_nodes(layout):
             signals.append({"Id": f"{node_id}__{signal}", "Signal": signal,
                             "PayloadClass": payload, "AcceptsPayload": True, "Callback": handler})
     if kind == "dataTable":
-        handler = config.pop("OnCellSelectionChanged")
-        if handler:
-            signals.append({"Id": f"{node_id}__cellSelectionChanged", "Signal": "cellSelectionChanged",
-                            "PayloadClass": "labkit.app.event.TableCellSelection",
-                            "AcceptsPayload": True, "Callback": handler})
+        for option, signal, payload in (("OnCellSelectionChanged", "cellSelectionChanged", "TableCellSelection"),
+                                        ("OnCellEdited", "cellEdited", "TableCellEdit")):
+            handler = config.pop(option)
+            if handler:
+                signals.append({"Id": f"{node_id}__{signal}", "Signal": signal,
+                                "PayloadClass": f"labkit.app.event.{payload}",
+                                "AcceptsPayload": True, "Callback": handler})
     if kind == "workbench":
         usage = config.pop("Usage")
         title = config.pop("UsageTitle")

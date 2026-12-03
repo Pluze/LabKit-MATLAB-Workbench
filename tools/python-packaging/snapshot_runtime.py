@@ -3,6 +3,8 @@ from contextlib import ExitStack
 from math import isfinite
 from pathlib import Path
 
+import numpy as np
+
 from PySide6 import QtCore as C, QtWidgets as W
 
 from sdk_links import list_selection
@@ -141,12 +143,39 @@ def prepare_snapshot(workbench, operations, renderers):
                 previous = [widget.verticalHeaderItem(index) for index in range(widget.rowCount())]
                 if previous and all(item is not None for item in previous):
                     row_names = [item.text() for item in previous]
-            if value["ColumnEditable"] is not False or any(len(row) != len(columns) for row in rows):
+            editable = value["ColumnEditable"]
+            flags = [editable] * len(columns) if isinstance(editable, bool) else editable
+            if len(flags) != len(columns) or any(len(row) != len(columns) for row in rows):
                 raise Unsupported(f"Unsupported Snapshot table shape/editability: {target}")
+            has_edits = any(flags)
+            if has_edits and not any(signal["Signal"] == "cellEdited" for signal in node["Signals"]):
+                raise Unsupported(f"Editable Snapshot table requires an edit callback: {target}")
             if row_names and len(row_names) != len(rows):
                 raise Unsupported(f"Snapshot row names do not match table: {target}")
-            items = [[W.QTableWidgetItem("" if cell is None else str(cell)) for cell in row]
-                     for row in rows]
+            items = []
+            for row in rows:
+                widgets = []
+                for cell, can_edit in zip(row, flags, strict=True):
+                    if isinstance(cell, np.generic):
+                        cell = cell.item()
+                    if has_edits and isinstance(cell, np.ndarray) and not cell.size:
+                        cell = ""
+                    if has_edits and cell is not None and not isinstance(cell, (str, bool, int, float)):
+                        raise Unsupported(f"Editable table requires scalar display cells: {target}")
+                    if cell is None:
+                        cell = ""
+                    item = W.QTableWidgetItem(str(cell))
+                    if has_edits:
+                        item.setData(C.Qt.ItemDataRole.UserRole, cell)
+                    item.setFlags(item.flags() & ~(C.Qt.ItemFlag.ItemIsEditable | C.Qt.ItemFlag.ItemIsUserCheckable))
+                    if can_edit and isinstance(cell, bool):
+                        item.setText("")
+                        item.setFlags(item.flags() | C.Qt.ItemFlag.ItemIsUserCheckable)
+                        item.setCheckState(C.Qt.CheckState.Checked if cell else C.Qt.CheckState.Unchecked)
+                    elif can_edit:
+                        item.setFlags(item.flags() | C.Qt.ItemFlag.ItemIsEditable)
+                    widgets.append(item)
+                items.append(widgets)
 
             def populate(widget=widget, columns=columns, rows=items, row_names=row_names):
                 widget.clear()

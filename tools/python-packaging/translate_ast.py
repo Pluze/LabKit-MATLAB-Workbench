@@ -35,7 +35,7 @@ BUILTINS = {
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "eye": "_m_runtime.identity_matrix", "cov": "_m_runtime.sample_covariance",
     "sqrtm": "_m_runtime.symmetric_matrix_sqrt", "real": "_m_np.real",
-    "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
+    "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
@@ -86,7 +86,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"acosd", "fix", "ischar", "isrow", "flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -221,7 +221,7 @@ class Emitter:
                     fail(constraint, "semantic", "only positional arguments are linked")
                 cls = str(constraint.n_class_name) if constraint.n_class_name else ""
                 validators = tuple(str(item) for item in constraint.l_fun_constraint)
-                if cls not in ("", "double", "logical", "string", "struct", "table", "labkit.app.CallbackContext", "labkit.app.event.ListSelection", "labkit.app.event.TableCellSelection"):
+                if cls not in ("", "double", "logical", "string", "struct", "table", "labkit.app.CallbackContext", "labkit.app.event.ListSelection", "labkit.app.event.TableCellSelection", "labkit.app.event.TableCellEdit"):
                     fail(constraint, "semantic", f"unlinked arguments class {cls}")
                 if any(item not in ("mustBeFinite", "mustBePositive", "mustBeNonnegative", "mustBeInteger", "mustBeReal", "mustBeNonempty")
                        for item in validators):
