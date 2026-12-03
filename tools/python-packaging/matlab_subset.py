@@ -6,6 +6,7 @@ import csv
 import json
 import os
 from dataclasses import dataclass, field, replace
+from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import chain, dropwhile
 from math import gcd, isfinite, prod
@@ -2027,7 +2028,7 @@ def argument(value):
         if not real_tensor and (array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text)):
             raise Unsupported("Expected a real array or a text vector or matrix")
         return array.copy()
-    if value is None or value is MISSING or isinstance(value, (Real, str, np.bool_)):
+    if value is None or value is MISSING or isinstance(value, (Real, str, np.bool_, date)):
         return value
     raise Unsupported(f"Unsupported MATLAB argument {type(value).__name__}")
 
@@ -2182,7 +2183,23 @@ def format_argument_string(value):
     return csv_value(value)
 
 
+def is_datetime(value):
+    return isinstance(value, date)
+
+
+def workbook_date_text(value):
+    if not is_datetime(value) or isinstance(value, datetime) and value.tzinfo is not None:
+        raise Unsupported("Only timezone-free workbook dates are linked")
+    months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    result = f"{value.day:02d}-{months[value.month - 1]}-{value.year:04d}"
+    if isinstance(value, datetime) and (value.hour or value.minute or value.second or value.microsecond):
+        result += f" {value.hour:02d}:{value.minute:02d}:{value.second:02d}"
+    return result
+
+
 def string_array(value):
+    if is_datetime(value):
+        return Text(workbook_date_text(value))
     if isinstance(value, str):
         return Text(value)
     if isinstance(value, (Real, np.bool_)):
@@ -2232,6 +2249,8 @@ def join_strings(value, delimiter=" ", dimension=None):
 def is_missing(value):
     if value is None:
         return True
+    if is_datetime(value):
+        return False
     if type(value) is str:
         return char_units(value) == ord(" ")
     if not isinstance(value, (Text, Real, np.bool_, np.ndarray)):
@@ -3928,7 +3947,7 @@ def atan2d(y, x):
 
 
 def scalar(value):
-    if value is None or isinstance(value, (Real, np.bool_, Text)):
+    if value is None or isinstance(value, (Real, np.bool_, Text, date)):
         return True
     if type(value) is str:
         return strlength(value) == 1
@@ -5451,8 +5470,8 @@ def read_workbook_cells(path, sheet):
         raise NumericalError("Unable to read the requested workbook worksheet.") from error
     if not rows:
         return Cell()
-    if any(not isinstance(value, (str, bool, int, float)) for row in rows for value in row):
-        raise Unsupported("Workbook cells currently link text, logical and real numeric values")
+    if any(not isinstance(value, (str, bool, int, float, date)) for row in rows for value in row):
+        raise Unsupported("Workbook cells currently link text, logical, numeric and calendar dates")
     return cell_literal_rows([[None if value == "" else value for value in row] for row in rows])
 
 
