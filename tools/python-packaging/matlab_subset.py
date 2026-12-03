@@ -2028,7 +2028,7 @@ def join_text_vector(value, delimiter=" "):
 def clone(value):
     if isinstance(value, GraphicsHandles):
         return GraphicsHandles(value)
-    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsHandle, GraphicsChildren, NestedFunction, TextFileId)):
+    if value is MISSING or isinstance(value, (CallbackContext, NumericalError, GraphicsHandle, GraphicsChildren, NestedFunction, FileId)):
         return value
     return deepcopy(value)
 
@@ -4082,29 +4082,49 @@ def extract_before(value, position):
     return map_text(value, extract)
 
 
+def strfind(value, pattern):
+    if isinstance(value, str) and isinstance(pattern, str):
+        return sequence_matches(value, pattern)
+    arrays = np.asarray(value), np.asarray(pattern)
+    if any(data.dtype != np.dtype("uint8") or data.ndim > 2
+           or (data.ndim == 2 and data.size and data.shape[0] != 1) for data in arrays):
+        raise Unsupported("strfind links scalar text and uint8 rows")
+    return sequence_matches(*(data.tobytes() for data in arrays))
+
+
+def sequence_matches(value, pattern):
+    matches = []
+    offset = value.find(pattern) if pattern else -1
+    while offset >= 0:
+        matches.append(offset + 1)
+        offset = value.find(pattern, offset + 1)
+    return np.asarray(matches, dtype=float).reshape(1, -1)
+
+
 def strtrim(value):
     return strip_text(value)
 
 
-class TextFileId(int):
+class FileId(int):
     def __new__(cls, stream):
         result = super().__new__(cls, stream.fileno())
         result.stream = stream
         return result
 
 
-def open_text_file(path, mode, machine="n", encoding="UTF-8"):
-    if (not isinstance(path, str) or mode not in ("w", "wt") or machine != "n"
+def open_file(path, mode, machine="n", encoding="UTF-8"):
+    if (not isinstance(path, str) or mode not in ("r", "w", "wt") or machine != "n"
             or not isinstance(encoding, str) or encoding.casefold() != "utf-8"):
-        raise Unsupported("fopen links write-mode UTF-8 text files with native machine format")
+        raise Unsupported("fopen links native byte reads and UTF-8 text writes")
     try:
-        return TextFileId(open(path, "w", encoding="utf-8", newline=""))
+        stream = open(path, "rb") if mode == "r" else open(path, "w", encoding="utf-8", newline="")
+        return FileId(stream)
     except OSError:
         return -1
 
 
-def close_text_file(identifier):
-    if not isinstance(identifier, TextFileId):
+def close_file(identifier):
+    if not isinstance(identifier, FileId):
         raise NumericalError("Invalid file identifier")
     try:
         identifier.stream.close()
@@ -4130,18 +4150,39 @@ class CleanupScope(ExitStack):
             action()
 
 
-def write_text_characters(identifier, value, precision):
-    if not isinstance(identifier, TextFileId) or identifier.stream.closed:
-        raise NumericalError("Invalid file identifier")
+def file_stream(identifier, access):
+    if (not isinstance(identifier, FileId) or identifier.stream.closed
+            or not getattr(identifier.stream, access)()):
+        raise NumericalError("Invalid file identifier for this operation")
+    return identifier.stream
+
+
+def read_file(identifier, count, precision):
+    stream = file_stream(identifier, "readable")
+    if (precision not in ("uint8", "*uint8") or not isinstance(count, Real)
+            or count < 0 or (count != np.inf and (not isfinite(count) or count != int(count)))):
+        raise Unsupported("fread requires a scalar count and uint8 byte precision")
+    data = stream.read() if count == np.inf else stream.read(int(count))
+    dtype = np.uint8 if precision == "*uint8" else np.float64
+    return np.frombuffer(data, dtype=np.uint8).astype(dtype).reshape(-1, 1)
+
+
+def write_file(identifier, value, precision):
+    stream = file_stream(identifier, "writable")
+    if precision == "uint8":
+        data = np.asarray(value)
+        if data.dtype != np.dtype("uint8"):
+            raise Unsupported("fwrite uint8 precision requires uint8 data")
+        stream.flush()
+        return stream.buffer.write(data.tobytes(order="F"))
     if type(value) is not str or precision != "char":
-        raise Unsupported("fwrite currently requires a char row and char precision")
-    identifier.stream.write(value)
+        raise Unsupported("fwrite requires uint8 data or a char row with char precision")
+    stream.write(value)
     return strlength(value)
 
 
 def write_formatted(identifier, template, *values):
-    if not isinstance(identifier, TextFileId) or identifier.stream.closed:
-        raise NumericalError("Invalid file identifier")
+    stream = file_stream(identifier, "writable")
     if not isinstance(template, str):
         raise Unsupported("Formatted file output requires scalar text format")
     escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
@@ -4171,7 +4212,7 @@ def write_formatted(identifier, template, *values):
         if "%" in template[end:] or used != len(values):
             raise Unsupported("Unsupported file format or extra values")
         formatted = "".join(parts) + template[end:]
-        identifier.stream.write(formatted)
+        stream.write(formatted)
     except Unsupported:
         raise
     except (OSError, TypeError, ValueError) as error:
