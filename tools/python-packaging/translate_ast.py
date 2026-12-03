@@ -19,6 +19,7 @@ SCIPY_BUILTINS = {
 
 BUILTINS = {
     **SCIPY_BUILTINS,
+    "log1p": "_m_np.log1p",
     "tempname": "_m_runtime.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
     "inpolygon": "_m_runtime.in_polygon",
@@ -106,7 +107,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"sign", "readlines", "det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"log1p", "sign", "readlines", "det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -625,7 +626,8 @@ class Emitter:
                              "tableData": ("Columns", "RowNames", "ColumnEditable"),
                              "rectangle": ("ImageSize", "Enabled"), "scaleReference": ("ImageSize", "Enabled"),
                              "interval": ("ImageSize", "Enabled"), "anchorPath": ("ImageSize", "Enabled"),
-                             "pairedAnchors": ("ImageSize", "Enabled"), "pointSlots": ("ImageSize", "Enabled")}
+                             "pairedAnchors": ("ImageSize", "Enabled"), "pointSlots": ("ImageSize", "Enabled"),
+                             "regionSelection": ("ImageSize", "Enabled")}
         snapshot_methods = ("text", "enabled", "value", "choices", "limits", "tableCellSelection", "listSelection", "filePaths", "fileItemStatuses", *simple, *options_by_method)
         if (isinstance(callee, a.Selection)
                 and (snapshot_expression(callee.n_prefix, self.snapshots)
@@ -640,8 +642,9 @@ class Emitter:
                 return f"_m_runtime.{simple[method]}({receiver}, {argument})"
             if method not in snapshot_methods:
                 fail(node, "semantic", f"unlinked Snapshot operation {method}")
-            fixed, options = node.l_args[:2], node.l_args[2:]
-            if (outputs != 1 or len(fixed) != 2 or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed)
+            count = 1 if method == "regionSelection" else 2
+            fixed, options = node.l_args[:count], node.l_args[count:]
+            if (outputs != 1 or len(fixed) != count or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed)
                     or any(not isinstance(arg, a.Name_Value_Pair)
                            or str(arg.n_name) not in options_by_method.get(method, ()) for arg in options)):
                 fail(node, "semantic", f"Unsupported Snapshot.{method} signature")
@@ -650,6 +653,8 @@ class Emitter:
                 fail(node, "semantic", f"Duplicate Snapshot.{method} option")
             receiver = self.expression(callee.n_prefix)
             args = [receiver, repr(method), *(self.expression(arg) for arg in fixed)]
+            if method == "regionSelection":
+                args.append("None")
             args.extend(f"{name}={self.expression(option.n_value)}"
                         for name, option in zip(names, options, strict=True))
             return f"_m_runtime.snapshot_operation({', '.join(args)})"
@@ -732,9 +737,9 @@ class Emitter:
                 fail(node, "semantic", f"Unsupported logical array constructor: {name}")
             args = [repr(name == "true"), *(self.expression(arg) for arg in node.l_args)]
             return f"_m_runtime.logical_matrix({', '.join(args)})"
-        if (name in ("writecell", "writetable", "mkdir") and name not in self.targets and name not in self.links
+        if (name in ("writecell", "writetable", "writematrix", "mkdir") and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
-            function, count = {"writecell": ("write_csv_cells", 2), "writetable": ("write_csv_table", 2),
+            function, count = {"writecell": ("write_csv_cells", 2), "writetable": ("write_csv_table", 2), "writematrix": ("write_csv_matrix", 2),
                                "mkdir": ("make_directory", 1)}[name]
             if (outputs > (3 if name == "mkdir" else 0) or len(node.l_args) != count
                     or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
@@ -753,7 +758,7 @@ class Emitter:
             "clim": ("graphics_set_color_limits", 2, 0, ()),
             "colormap": ("graphics_colormap", 2, 0, ()),
             "colorbar": ("graphics_colorbar", 1, 1, ()),
-            "image": ("graphics_image", 2, 1, ()),
+            "image": ("graphics_image", 1, 1, ("CData", "XData", "YData", "HitTest", "PickableParts")),
             "box": ("graphics_box", 2, 0, ()),
             "rectangle": ("graphics_rectangle", 1, 0, ("Position", "Curvature", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts")),
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts")),

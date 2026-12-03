@@ -508,12 +508,14 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
     elif kind in ("tableCellSelection", "listSelection"):
         expected = {"tableCellSelection": "TableCellSelection", "listSelection": "ListSelection"}[kind]
         valid = isinstance(value, dict) and value.get("type") == expected
-    elif kind in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors", "pointSlots"):
+    elif kind in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors", "pointSlots", "regionSelection"):
         shape = np.asarray(ImageSize)
         valid = (isinstance(Enabled, (bool, np.bool_))
                  and (not shape.size or shape.size >= 2 and shape.dtype.kind in "iuf"
                       and np.isfinite(shape.flat[:2]).all() and np.min(shape.flat[:2]) >= 1))
-        if kind == "pointSlots":
+        if kind == "regionSelection":
+            geometry = {}
+        elif kind == "pointSlots":
             geometry = point_slot_geometry(value)
             valid = valid and (not Enabled or shape.size >= 2)
         elif kind == "pairedAnchors":
@@ -662,6 +664,8 @@ class GraphicsAxis(GraphicsHandle):
             return {"String": Text(attribute[property_name])}
         if property_name == "Legend":
             return {"String": np.asarray(self.legend, dtype=str)[None, :]} if self.legend else np.array([])
+        if property_name in ("XTick", "YTick"):
+            return np.asarray(self.x_ticks if property_name == "XTick" else self.y_ticks)
         if property_name == "Children":
             return GraphicsHandles(item for item in reversed(self.paint_order) if item.handle_visible)
         raise Unsupported(f"Unlinked axes property: {property_name}")
@@ -693,7 +697,9 @@ class GraphicsAxis(GraphicsHandle):
             self.reverse_y = value == "reverse"
         elif property_name in ("XScale", "YScale") and isinstance(value, str) and value in ("linear", "log"):
             setattr(self, "x_scale" if property_name == "XScale" else "y_scale", value)
-        elif property_name in ("XTickMode", "YTickMode") and value == "auto":
+        elif property_name == "DataAspectRatioMode" and value == "auto":
+            self.equal_data_units = False
+        elif property_name in ("XTickMode", "YTickMode", "PlotBoxAspectRatioMode") and value == "auto":
             return
         else:
             raise Unsupported(f"Unlinked axes property: {property_name}={value!r}")
@@ -1035,13 +1041,30 @@ def graphics_axis(axis):
     return axis
 
 
-def graphics_image(axis, value):
+def graphics_image(axis, *args):
     axis = graphics_axis(axis)
+    domain = None
+    if len(args) == 1:
+        value = args[0]
+    else:
+        names = ("CData", "XData", "YData", "HitTest", "PickableParts")
+        settings = named_arguments(args, {}, names)
+        value = settings["CData"]
+        if (settings["HitTest"] not in (MISSING, "off")
+                or settings["PickableParts"] not in (MISSING, "none")):
+            raise Unsupported("Positioned images require passive graphics controls")
+        if np.ndim(value) != 3:
+            raise Unsupported("image currently links truecolor RGB arrays")
+        rows, columns, _ = np.shape(value)
+        domain = (*raster_edges(settings["XData"], columns), *raster_edges(settings["YData"], rows))
     if np.ndim(value) != 3:
         raise Unsupported("image currently links truecolor RGB arrays")
     data = np.array(value, copy=True, order="C")
     raster = image_pixels(data)
     prepare_raster(axis, raster.shape[:2])
+    if domain is not None:
+        axis.raster_domain = domain
+        axis.x_bounds, axis.y_bounds = domain[:2], domain[2:]
     axis.raster = raster
     axis.raster_handle = GraphicsImage(data, axis)
     return axis.raster_handle
@@ -1065,6 +1088,18 @@ def graphics_color_limits(values):
     return tuple(map(float, limits))
 
 
+def raster_edges(values, count):
+    centers = np.asarray(values)
+    if (centers.shape != (2,) and centers.shape != (2, 1) or centers.dtype.kind not in "iuf"
+            or not np.isfinite(centers).all() or count < 2):
+        raise Unsupported("Positioned images require increasing coordinate endpoints and at least two samples")
+    low, high = map(float, centers.flat)
+    if low >= high:
+        raise Unsupported("Positioned image endpoints must be increasing")
+    half_step = (high - low) / (2 * (count - 1))
+    return low - half_step, high + half_step
+
+
 def graphics_scaled_image(axis, *args):
     axis = graphics_axis(axis)
     coordinates = len(args) == 3
@@ -1081,18 +1116,7 @@ def graphics_scaled_image(axis, *args):
         low, high = float(data.min()), float(data.max())
         limits = (low, high) if low < high else graphics_color_limits([low - 1, high + 1])
     if coordinates:
-        def edges(values, count):
-            centers = np.asarray(values)
-            if (centers.shape != (2,) and centers.shape != (2, 1) or centers.dtype.kind not in "iuf"
-                    or not np.isfinite(centers).all() or count < 2):
-                raise Unsupported("Positioned images require increasing coordinate endpoints and at least two samples")
-            low, high = map(float, centers.flat)
-            if low >= high:
-                raise Unsupported("Positioned image endpoints must be increasing")
-            half_step = (high - low) / (2 * (count - 1))
-            return low - half_step, high + half_step
-
-        x_bounds, y_bounds = edges(x, data.shape[1]), edges(y, data.shape[0])
+        x_bounds, y_bounds = raster_edges(x, data.shape[1]), raster_edges(y, data.shape[0])
     if axis.held and coordinates:
         if any(isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar)) for item in axis.paint_order) or axis.raster is not None or axis.indexed_raster is not None:
             raise Unsupported("Held image layers are not linked")
@@ -4988,6 +5012,14 @@ def read_csv_table(path, *, TextType="char", VariableNamingRule="modify", FileTy
             values = [value or None for value in values]
             result[name] = np.array(values, dtype=object if None in values else str)
     return result
+
+
+def write_csv_matrix(value, path):
+    data = np.asarray(value)
+    if (data.ndim > 2 or data.dtype.kind not in "biuf"
+            or not isinstance(path, str) or Path(path).suffix.lower() != ".csv"):
+        raise Unsupported("writematrix requires real numeric data and a CSV destination")
+    _write_csv(path, np.atleast_2d(data), "\r\n")
 
 
 def write_csv_table(value, path):

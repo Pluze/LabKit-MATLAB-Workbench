@@ -138,6 +138,67 @@ class Rectangle(PlotEditor):
             self.commit("backgroundPressed", point)
         return True
 
+class RegionSelection(PlotEditor):
+    kind = "regionSelection"
+
+    def __init__(self, axis, configuration, commit):
+        super().__init__(axis, configuration, commit)
+        style = configuration["Style"]
+        self.pen.setColor(G.QColor.fromRgbF(*style.get("color", (1, 1, 1))))
+        self.pen.setWidthF(style.get("lineWidth", 1.2))
+        self.pen.setStyle({
+            "-": C.Qt.PenStyle.SolidLine, "--": C.Qt.PenStyle.DashLine,
+            ":": C.Qt.PenStyle.DotLine, "-.": C.Qt.PenStyle.DashDotLine,
+        }[style.get("lineStyle", "--")])
+        self.threshold = style.get("pointThreshold", 2)
+
+    def clamp(self, point):
+        size = self.model["ImageSize"]
+        return np.clip(point, 1, size[::-1]) if size else point
+
+    def press(self, mouse):
+        area = self.area()
+        if area is None or not area.contains(mouse):
+            return False
+        self.gesture = self.clamp(self.map_point(area, mouse))
+        return True
+
+    def move(self, mouse):
+        area = self.area()
+        if self.gesture is None or area is None:
+            return False
+        end = self.clamp(self.map_point(area, mouse))
+        self.preview = (np.minimum(self.gesture, end), np.maximum(self.gesture, end))
+        self.axis.update()
+        return True
+
+    def release(self, mouse):
+        if not self.move(mouse):
+            return False
+        first, last = self.preview
+        point = self.map_point(self.area(), mouse)
+        self.gesture = self.preview = None
+        self.axis.update()
+        extent = last - first
+        if np.max(extent) > self.threshold:
+            self.commit("interactionChanged", np.r_[first, extent])
+        else:
+            self.commit("backgroundPressed", point)
+        return True
+
+    def paint(self, painter):
+        area = self.area()
+        if area is None or self.preview is None:
+            return
+        first, last = (self.map_point(area, point, to_screen=True) for point in self.preview)
+        painter.save()
+        painter.setClipRect(area)
+        painter.setPen(self.pen)
+        painter.setBrush(C.Qt.BrushStyle.NoBrush)
+        painter.drawRect(C.QRectF(first, last).normalized())
+        painter.restore()
+
+
 class ImagePointEditor(PlotEditor):
     def endpoints(self):
         return np.asarray(self.model["Points"], dtype=float).reshape(-1, 2)

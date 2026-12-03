@@ -1,11 +1,12 @@
 # LabKit Python packaging experiment
 
-This development checkpoint contains the declaration-driven MATLAB-to-Python
-compiler, shared Qt runtime, extraction and generic packaging CLI. Its scope
-is experimental. Chrono Overlay is the first public App to build and run
-through this pipeline. Current evidence covers the hidden macOS ARM64 workflow below. A prior inventory
-covered 25 public source roots, of which 16 extracted and one built. Other
-public App workflows and private App compatibility remain open.
+The Python packager builds selected LabKit Apps from MATLAB source using
+a shared compiler and Qt runtime. See the
+[workflow catalog](coverage/workflow_apps.tsv) for the Apps covered by
+automated workflow checks. A successful build alone does not establish
+workflow parity. Unsupported source reports a build diagnostic. Private
+App discovery is supported, with compatibility exercised using a
+synthetic external App.
 
 ## Build a generic package
 
@@ -36,10 +37,9 @@ from the checkout to build it. The Launcher writes the request using Base
 MATLAB and the terminal invocation runs uv independently. The request
 contains local source paths, so retain it in the authorized workspace.
 
-The source-only path supports the declaration and node subset covered by
-Chrono Overlay and CSC. Use `--app-root apps/electrochem/csc` for CSC. It evaluates App-owned source and normalizes the supported
-SDK constructors, then uses the same linker and packager as the
-MATLAB-reference path. Unsupported constructors or options report an error.
+The source-only path evaluates App-owned source and normalizes supported
+SDK constructors. The MATLAB-reference path uses the same linker and
+packager. Unsupported constructors or options report an error.
 The R2025a reference below remains available for differential verification.
 
 To generate that reference, start MATLAB R2025a at the repository root

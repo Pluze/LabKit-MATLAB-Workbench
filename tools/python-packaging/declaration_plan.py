@@ -172,13 +172,13 @@ def layout_nodes(layout):
 
 def interaction_plan(item, axes):
     kind = item["constructor"].rsplit(".", 1)[-1]
-    if kind not in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors", "pointSlots") or len(item["arguments"]) != 2:
+    if kind not in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors", "pointSlots", "regionSelection") or len(item["arguments"]) != 2:
         raise TranslationError("Unsupported plot interaction")
     target, changed = item["arguments"]
     options = item["options"]
     axis_key = "Axes" if kind == "pairedAnchors" else "Axis"
     allowed = {axis_key, "Style", "Instruction"}
-    if kind in ("rectangle", "pointSlots"):
+    if kind in ("rectangle", "pointSlots", "regionSelection"):
         allowed.add("OnBackgroundPressed")
     elif kind == "interval":
         allowed.add("OnScrolled")
@@ -210,6 +210,8 @@ def interaction_plan(item, axes):
         style_keys.update(("closed", "style", "maxPoints"))
     elif kind == "pairedAnchors":
         style_keys.add("maxPoints")
+    elif kind == "regionSelection":
+        style_keys.update(("lineStyle", "pointThreshold"))
     elif kind == "pointSlots":
         style_keys.update(("selectedColor", "placeSelectedOnBackground"))
     if not isinstance(style, dict) or set(style) - style_keys:
@@ -222,6 +224,11 @@ def interaction_plan(item, axes):
     background = options.get("OnBackgroundPressed")
     scroll = options.get("OnScrolled")
     selection = options.get("OnSelectionChanged")
+    if kind == "regionSelection":
+        threshold = style.get("pointThreshold", 2)
+        if (type(threshold) not in (int, float) or not isfinite(threshold) or threshold < 0
+                or style.get("lineStyle", "--") not in ("-", "--", ":", "-.")):
+            raise TranslationError(f"Invalid region selection style: {target}")
     if kind == "pointSlots":
         selected_color = style.get("selectedColor", [1, .9, .15])
         if (not isinstance(selected_color, list) or len(selected_color) != 3

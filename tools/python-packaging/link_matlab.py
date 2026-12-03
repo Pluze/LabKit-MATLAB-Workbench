@@ -69,6 +69,13 @@ ANCHOR_RUNTIME_ENTRIES = {
 }
 SDK_SOURCE_SYMBOLS = frozenset({
     "labkit.rhs.findFiles",
+    "labkit.thermal.inspectFile",
+    "labkit.thermal.isSupportedPath",
+    "labkit.thermal.supportedExtensions",
+    "labkit.thermal.readFile",
+    "labkit.thermal.readFiles",
+    "labkit.thermal.rawToTemperatureC",
+    "labkit.thermal.renderImage",
     "labkit.app.interaction.interpolateAnchorPath",
     "labkit.app.interaction.scaleBarGeometry",
     "labkit.app.interaction.scaleCalibration",
