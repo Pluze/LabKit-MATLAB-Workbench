@@ -1,4 +1,5 @@
 """Build by Launcher command from public and synthetic independent App roots."""
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -87,6 +88,22 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         for script in ("launch.sh", "launch.ps1"):
             assert b"uv run --locked --group mat" in bundle.read(prefix + script)
         assert prefix + "LICENSES/scipy/LICENSE.txt" in bundle.namelist()
+    layout = definition.parent / "+workbench" / "buildLayout.m"
+    layout.write_text(layout.read_text().replace(
+        'Filters=["*.DTA;*.dta", "Gamry DTA (*.DTA)", "*.*", "All files"]',
+        'Filters=labkit.image.fileDialogFilter(IncludeAll=true)'), encoding="utf-8")
+    filter_output = root / "with SDK filters"
+    build("--app-root", str(app), output=filter_output)
+    filter_zip, = filter_output.glob("*.zip")
+    with ZipFile(filter_zip) as bundle:
+        prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
+        app_manifest = json.loads(bundle.read(prefix + "manifest.json"))["apps"]["selection_fixture"]
+        facade = "+labkit/+image/fileDialogFilter.m"
+        assert app_manifest["sdkSourceSha256"] == {facade: sha256(
+            (repository / facade).read_bytes()).hexdigest()}
+        declaration = json.loads(bundle.read(prefix + "selection_fixture.json"))
+        panel, = (node for node in declaration["nodes"] if node["Kind"] == "fileList")
+        assert panel["Configuration"]["Filters"][1] == ["*.*", "All files (*.*)"]
     shutil.copytree(public, independent / "apps" / "duplicate")
     error = build("--app", "labkit_ChronoOverlay_app", output=first, env=env, valid=False)
     assert "Multiple App entry points" in error.stderr

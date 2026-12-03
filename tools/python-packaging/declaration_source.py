@@ -12,6 +12,9 @@ from link_matlab import resolve_source
 from matlab_subset import Unsupported, char, hex2dec, string_array
 from translate_ast import TranslationError, fail
 
+SDK_ROOT = Path(__file__).resolve().parents[2]
+DECLARATION_FACADES = {"labkit.image.fileDialogFilter", "labkit.thermal.fileDialogFilter"}
+
 LAYOUT_CONSTRUCTORS = {
     "workbench", "workspace", "workspacePage", "tab", "section", "group",
     "fileList", "field", "slider", "plotArea", "button", "statusPanel", "dataTable",
@@ -47,6 +50,13 @@ class DeclarationEmptyStruct:
         self.fields = frozenset(fields)
 
 
+class DeclarationParser:
+    def __init__(self):
+        self.parameters = {}
+        self.results = {}
+
+
+
 def evaluate_declaration(source_root, *, source_files=None):
     root = Path(source_root).resolve()
     entries = sorted(root.glob("labkit_*_app.m"))
@@ -69,11 +79,13 @@ def evaluate_declaration(source_root, *, source_files=None):
         raise TranslationError(f"{source}: declaration contains an unevaluated value: {error}") from error
     if source_files is not None:
         source_files.update(evaluator.files)
+        source_files.update(evaluator.sdk_files)
     return app["options"]
 
 
 class DeclarationEvaluator:
     def __init__(self, root):
+        self.sdk_files = set()
         self.root = root
         self.files = {}
         self.active = set()
@@ -88,13 +100,17 @@ class DeclarationEvaluator:
         if function is None:
             raise TranslationError(f"{source}: missing declaration helper {name}")
         params = function.n_sig.l_inputs
+        variadic = bool(params and str(params[-1]) == "varargin")
+        if variadic:
+            params = params[:-1]
         outputs = function.n_sig.l_outputs
         if function.l_nested:
             fail(function, "declaration", "nested function closures in declaration helpers are unsupported")
-        if len(arguments) > len(params) or len(outputs) != 1:
+        if (not variadic and len(arguments) > len(params)) or len(outputs) != 1:
             fail(function, "declaration", "expected one output and positional inputs")
         defaults = self.positional_defaults(function, params)
-        if not function.l_validation and len(arguments) != len(params):
+        if not function.l_validation and (len(arguments) < len(params) or
+                                          not variadic and len(arguments) != len(params)):
             fail(function, "declaration", "incorrect declaration input count")
         key = source, name
         if key in self.active:
@@ -102,21 +118,96 @@ class DeclarationEvaluator:
         self.active.add(key)
         try:
             scope = dict(zip(map(str, params), arguments))
+            if variadic:
+                scope["varargin"] = DeclarationCell(arguments[len(params):])
             for param in params[len(arguments):]:
                 parameter = str(param)
                 default = defaults.get(parameter)
                 if default is None:
                     fail(param, "declaration", f"missing required input {parameter}")
                 scope[parameter] = self.expression(source, scope, default)
-            for node in function.n_body.l_statements:
-                if not isinstance(node, a.Simple_Assignment_Statement) or not isinstance(node.n_lhs, a.Identifier):
-                    fail(node, "declaration", "expected a local assignment")
-                scope[str(node.n_lhs)] = self.expression(source, scope, node.n_rhs)
+            self.statements(source, scope, function.n_body)
             if str(outputs[0]) not in scope:
                 fail(function, "declaration", "unassigned output")
             return scope[str(outputs[0])]
         finally:
             self.active.remove(key)
+
+    def statements(self, source, scope, body):
+        for node in body.l_statements:
+            if isinstance(node, a.Simple_Assignment_Statement):
+                target = node.n_lhs
+                value = self.expression(source, scope, node.n_rhs)
+                if isinstance(target, a.Identifier):
+                    scope[str(target)] = value
+                    continue
+                if isinstance(target, a.Selection):
+                    receiver = self.expression(source, scope, target.n_prefix)
+                    name = str(target.n_field)
+                    if isinstance(target.n_prefix, a.Identifier) and isinstance(receiver, dict) and name in receiver:
+                        scope[str(target.n_prefix)] = {**receiver, name: value}
+                        continue
+                    if isinstance(receiver, DeclarationParser) and name == "FunctionName" and isinstance(value, str):
+                        continue
+            elif isinstance(node, a.If_Statement):
+                for action in node.l_actions:
+                    if action.kind() == "else" or self.condition(source, scope, action.n_expr):
+                        self.statements(source, scope, action.n_body)
+                        break
+                continue
+            elif isinstance(node, a.Naked_Expression_Statement) and isinstance(node.n_expr, a.Reference):
+                call = node.n_expr
+                if isinstance(call.n_ident, a.Selection):
+                    receiver = self.expression(source, scope, call.n_ident.n_prefix)
+                    if isinstance(receiver, DeclarationParser):
+                        self.parse_option_call(source, scope, call, receiver)
+                        continue
+            fail(node, "declaration", "expected a supported declaration statement")
+
+    def condition(self, source, scope, expression):
+        value = self.expression(source, scope, expression)
+        if type(value) not in (int, float, bool):
+            fail(expression, "declaration", "condition must be a real or logical scalar")
+        return bool(value)
+
+    def parse_option_call(self, source, scope, call, receiver):
+        args = self.arguments(source, scope, call.l_args)
+        name = str(call.n_ident.n_field)
+        if name == "addParameter" and len(args) == 3 and isinstance(args[0], str):
+            key, default, validator = args
+            if key in receiver.parameters or not isinstance(validator, dict) or validator.get("kind") != "scopedfunction":
+                fail(call, "declaration", "expected a unique parameter and local validator")
+            receiver.parameters[key] = (default, validator)
+            return
+        if name != "parse" or len(args) % 2:
+            fail(call, "declaration", "expected inputParser name/value pairs")
+        values = {key: default for key, (default, _) in receiver.parameters.items()}
+        for key, value in zip(args[::2], args[1::2], strict=True):
+            if not isinstance(key, str) or not key:
+                fail(call, "declaration", "expected a nonempty option name")
+            matches = [name for name in values if name.casefold().startswith(key.casefold())]
+            exact = [name for name in matches if name.casefold() == key.casefold()]
+            match = exact or matches
+            if len(match) != 1:
+                fail(call, "declaration", f"unknown or ambiguous option {key}")
+            parameter = match[0]
+            validator = receiver.parameters[parameter][1]
+            if not self.function(self.root / validator["file"], validator["symbol"], (value,)):
+                fail(call, "declaration", f"invalid value for {parameter}")
+            values[parameter] = value
+        receiver.results = values
+
+    def arguments(self, source, scope, arguments):
+        values = []
+        for arg in arguments:
+            if isinstance(arg, a.Cell_Reference) and len(arg.l_args) == 1 and isinstance(arg.l_args[0], a.Reshape):
+                items = self.expression(source, scope, arg.n_ident)
+                if not isinstance(items, DeclarationCell) or not items.is_row:
+                    fail(arg, "declaration", "expected a cell row for argument expansion")
+                values.extend(items)
+            else:
+                values.append(self.expression(source, scope, arg))
+        return values
 
     def positional_defaults(self, function, params):
         blocks = function.l_validation
@@ -149,6 +240,8 @@ class DeclarationEvaluator:
             name = str(node)
             if name in scope:
                 return scope[name]
+            if name == "inputParser":
+                return DeclarationParser()
             if name in ("true", "false"):
                 return name == "true"
             if name in ("eps", "realmax"):
@@ -163,9 +256,16 @@ class DeclarationEvaluator:
             record = self.expression(source, scope, node.n_prefix)
             key = (str(node.n_field) if isinstance(node, a.Selection)
                    else self.expression(source, scope, node.n_field))
+            if isinstance(record, DeclarationParser) and key == "Results":
+                return record.results.copy()
             if not isinstance(record, dict) or not isinstance(key, str) or key not in record:
                 fail(node, "declaration", f"unresolved field {key}")
             return record[key]
+        if isinstance(node, a.Binary_Operation) and node.t_op.value in ("&&", "||"):
+            left = self.condition(source, scope, node.n_lhs)
+            if node.t_op.value == "&&":
+                return left and self.condition(source, scope, node.n_rhs)
+            return left or self.condition(source, scope, node.n_rhs)
         if isinstance(node, a.Binary_Operation) and node.t_op.value == "+":
             left = self.expression(source, scope, node.n_lhs)
             right = self.expression(source, scope, node.n_rhs)
@@ -200,6 +300,10 @@ class DeclarationEvaluator:
                 rows.append(values)
             if isinstance(node, a.Matrix_Expression) and any(
                     isinstance(value, DeclarationCell) for row in rows for value in row):
+                if all(len(row) == 1 and isinstance(row[0], DeclarationCell) and row[0].is_row for row in rows) and len(rows) > 1:
+                    if len({len(row[0]) for row in rows}) != 1:
+                        fail(node, "declaration", "cell rows must have the same width")
+                    return DeclarationCell([list(row[0]) for row in rows], is_row=False)
                 if len(rows) != 1 or not all(isinstance(value, DeclarationCell) and value.is_row
                                              for value in rows[0]):
                     fail(node, "declaration", "only horizontal concatenation of cell rows is supported")
@@ -239,6 +343,8 @@ class DeclarationEvaluator:
                     options[key] = self.expression(source, scope, arg.n_value)
                 elif options:
                     fail(arg, "declaration", "positional argument after named options")
+                elif isinstance(arg, a.Cell_Reference):
+                    args.extend(self.arguments(source, scope, (arg,)))
                 else:
                     args.append(self.expression(source, scope, arg))
             if symbol in scope:
@@ -257,6 +363,28 @@ class DeclarationEvaluator:
                     item = helper[int(key) - 1]
                     return DeclarationCell([item]) if isinstance(helper, DeclarationCell) else item
                 fail(node, "declaration", f"unsupported local call {symbol}")
+            if symbol in DECLARATION_FACADES:
+                evaluator = self if self.root == SDK_ROOT else DeclarationEvaluator(SDK_ROOT)
+                target = resolve_source(symbol, (SDK_ROOT,))
+                if target is None:
+                    fail(node, "declaration", f"missing SDK declaration facade {symbol}")
+                pairs = list(args)
+                for name, value in options.items():
+                    pairs.extend((name, value))
+                result = evaluator.function(target, symbol.rsplit(".", 1)[-1], pairs)
+                self.sdk_files.update(evaluator.files)
+                return result
+            if symbol == "inputParser" and not args and not options:
+                return DeclarationParser()
+            if symbol in ("logical", "islogical", "isnumeric", "isscalar") and len(args) == 1 and not options:
+                value = args[0]
+                scalar = type(value) in (bool, int, float)
+                if symbol == "logical":
+                    if not scalar:
+                        fail(node, "declaration", "logical requires a real or logical scalar")
+                    return bool(value)
+                return {"islogical": type(value) is bool, "isnumeric": type(value) in (int, float),
+                        "isscalar": scalar or isinstance(value, DeclarationString)}[symbol]
             if symbol == "labkit.contract.requirements":
                 if options or len(args) % 2 or not all(isinstance(arg, str) for arg in args):
                     fail(node, "declaration", "requirements need text name/version pairs")

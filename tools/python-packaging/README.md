@@ -527,3 +527,10 @@ starts the launcher from a different directory, and runs the DIC workflow
 using the bundled Python and an empty home. It passed on macOS ARM64 and
 Ubuntu 24.04.5 ARM64. On Ubuntu the full workflow also passed in a network
 namespace with no active interfaces.
+
+The declaration evaluator executes the repository-owned
+`labkit.image.fileDialogFilter` and `labkit.thermal.fileDialogFilter` source
+within its pure option-parser subset. App plans carry the actual filter
+rows, and the manifest fingerprints any SDK source the plan evaluated.
+`coverage/verify_declaration_filters.py` compares the default and
+`IncludeAll` cases against MATLAB.

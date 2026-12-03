@@ -141,7 +141,11 @@ for declaration_path, source_root in [*args.declared, *((None, folder) for folde
                             "planSha256": sha256(plan_bytes).hexdigest(),
                             "sourceSha256": {path.relative_to(source_root).as_posix():
                                              sha256(path.read_bytes()).hexdigest()
-                                             for path in sorted(source_files)}}
+                                             for path in sorted(source_files) if path.is_relative_to(source_root)}}
+    facade_sources = {path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()
+                      for path in sorted(source_files) if not path.is_relative_to(source_root)}
+    if facade_sources:
+        manifest["apps"][app]["sdkSourceSha256"] = facade_sources
     needs_scipy |= any(call in code for call in ("_m_runtime.load_mat(", "_m_runtime.scattered_nearest("))
     compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
     compiled_entries[f"{module}.py"] = code.encode()
