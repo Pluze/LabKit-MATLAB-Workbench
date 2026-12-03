@@ -13,11 +13,13 @@ shared = {"workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.
           "matlab_subset.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py"}
 chrono_runtime = {"chrono.py", "dta_link.py"}
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--app-root", type=Path, action="append", default=[],
+                    help="derive the declaration directly from one trusted App source folder")
 parser.add_argument("--declared", nargs=2, action="append", default=[],
                     metavar=("DECLARATION", "SOURCE_ROOT"))
 parser.add_argument("--output-dir", type=Path, default=root / "artifacts" / "python-packaging" / "bundles")
 args = parser.parse_args()
-if not args.declared:
+if not args.declared and not args.app_root:
     parser.error("Select one or more declarations")
 source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
@@ -25,15 +27,18 @@ manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
             "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
 runtime = set(shared)
 compiled_entries = {}
+from declaration_plan import source_plan
 from declared_package import compile_declared
 from translate_ast import TranslationError
 
-for declaration_path, source_root in args.declared:
-    document = json.loads(Path(declaration_path).read_text(encoding="utf-8"))
-    if document["commit"] != source:
-        parser.error("Re-extract the declaration for this LabKit source commit")
+for declaration_path, source_root in [*args.declared, *((None, folder) for folder in args.app_root)]:
+    source_root = Path(source_root).resolve()
     try:
-        app, declaration, code, closure = compile_declared(document, Path(source_root).resolve())
+        document = (json.loads(Path(declaration_path).read_text(encoding="utf-8"))
+                    if declaration_path is not None else source_plan(source_root, source))
+        if document["commit"] != source:
+            parser.error("Re-extract the declaration for this LabKit source commit")
+        app, declaration, code, closure = compile_declared(document, source_root)
     except TranslationError as error:
         parser.error(str(error))
     if app in manifest["apps"]:

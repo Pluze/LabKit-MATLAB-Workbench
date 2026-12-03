@@ -9,10 +9,22 @@ public App workflows and private App compatibility remain open.
 
 ## Build a generic package
 
-From the repository root, create an ignored output directory such as
-`artifacts/python-packaging`. In MATLAB R2025a use the trusted App's
-Definition directly. This example assumes MATLAB starts at the repository root
-and `commit` contains the checkout's Git SHA.
+From the repository root, build Chrono Overlay directly from MATLAB source
+without invoking MATLAB or supplying an exported plan:
+
+```sh
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --app-root apps/electrochem/chrono_overlay
+```
+
+The source-only path supports the declaration and node subset covered by
+Chrono Overlay. It evaluates App-owned source and normalizes the supported
+SDK constructors, then uses the same linker and packager as the
+MATLAB-reference path. Unsupported constructors or options report an error.
+The R2025a reference below remains available for differential verification.
+
+To generate that reference, create `artifacts/python-packaging`, start
+MATLAB R2025a at the repository root, and use the trusted App Definition.
+The variable `commit` contains the checkout's Git SHA.
 
 ```matlab
 source = fullfile(pwd, "apps", "electrochem", "chrono_overlay");
@@ -28,7 +40,7 @@ Substitute the absolute paths to the extracted declaration and App root.
 uv run --locked python package_probe.py --declared DECLARATION SOURCE_ROOT
 ```
 
-Repeat `--declared` to select multiple App roots. Archives go to the ignored
+Repeat `--app-root` or `--declared` to select multiple App roots. Archives go to the ignored
 `artifacts/python-packaging/bundles` directory by default. The embedded
 launcher and runtime use the target lock. Developer tooling and MATLAB
 source stay on the build machine.
@@ -174,14 +186,13 @@ From this tool directory, run
 `uv run --locked python declaration_source.py APP_SOURCE_ROOT`. This reads
 the original MATLAB declaration and layout helpers through the same parser
 and package symbol resolver as the compiler. It emits the explicit SDK
-constructor graph with source-relative callback references. The output is an
-intermediate declaration. Full SDK defaults and PlatformPlan normalization
-are still required to connect it to the existing packaging CLI.
+constructor graph with source-relative callback references. This diagnostic output is the intermediate constructor graph. The
+packaging command applies the supported SDK defaults and normalizes the graph.
 
 The focused comparison uses the previously exported MATLAB PlatformPlan as
 an oracle. To repeat it, run
 `PYTHONPATH=. uv run --locked python coverage/verify_declaration_source.py APP_SOURCE_ROOT MATLAB_REFERENCE_JSON`
-against Chrono Overlay. It checks Definition metadata and requirements,
-explicit node kinds, selected layout options, and callback references. It
+against Chrono Overlay. It checks the entire normalized plan and independently verifies metadata,
+selected explicit layout options, and callback references. It
 also re-evaluates a temporary App copy after a source edit. No MATLAB
 process is used during this check.

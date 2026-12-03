@@ -5,11 +5,13 @@ import shutil
 import sys
 from tempfile import TemporaryDirectory
 
+from declaration_plan import source_plan
 from declaration_source import evaluate_declaration
 
 source, reference_path = map(Path, sys.argv[1:])
 reference = json.loads(reference_path.read_text())
 actual = evaluate_declaration(source)
+assert source_plan(source, reference["commit"]) == reference
 meta = reference["definition"]
 for key in ("AppId", "AppVersion", "Entrypoint", "Title", "DisplayName", "Family", "Updated",
             "CreateState", "RefreshState", "PresentWorkbench"):

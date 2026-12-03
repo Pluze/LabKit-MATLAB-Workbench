@@ -27,6 +27,8 @@ def evaluate_declaration(source_root):
     app = evaluator.function(source, "definition")
     if not isinstance(app, dict) or app.get("constructor") != "labkit.app.Definition":
         raise TranslationError(f"{source}: declaration did not return a LabKit Definition")
+    if app["arguments"]:
+        raise TranslationError(f"{source}: Definition requires named options")
     if app["options"].get("Entrypoint") != entries[0].stem:
         raise TranslationError(f"{source}: declaration entrypoint does not match {entries[0].name}")
     return app["options"]

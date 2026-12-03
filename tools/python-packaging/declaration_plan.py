@@ -1,0 +1,133 @@
+"""Normalize the supported App SDK declaration graph for the Python workbench."""
+from copy import deepcopy
+
+from declaration_source import evaluate_declaration
+from translate_ast import TranslationError
+
+# R2025a default lines palette, verified against the native reference.
+PALETTE = [[.066, .443, .745], [.866, .329, 0], [.929, .694, .125],
+           [.521, .086, .819], [.231, .666, .196], [.184, .745, .937], [.819, .015, .545]]
+
+# Defaults mirrored from the App SDK LayoutNode contract for the supported nodes.
+CONTROLS = {"Label": "", "Value": [], "Limits": [], "Step": [],
+            "ValueDisplayFormat": "", "Enabled": True, "Bind": ""}
+DEFAULTS = {
+    "workbench": {"Workspace": None, "Usage": [], "UsageTitle": "Usage", "HeaderAction": None},
+    "workspace": {"Title": "Workspace"},
+    "section": {}, "tab": {},
+    "group": {"Layout": "auto", "Title": "", "ColumnWidths": []},
+    "field": {**CONTROLS, "Kind": "text", "Choices": []},
+    "slider": {**CONTROLS, "Limits": [0, 1], "LabelPosition": "left", "LiveUpdate": False, "ShowValue": True},
+    "fileList": {"Label": "", "Mode": "files", "Filters": [], "SelectionMode": "multiple",
+                 "MaxFiles": {"nonfinite": "positiveInfinity"}, "ShowStatus": True, "ChooseLabel": "Choose",
+                 "FolderLabel": "Choose Folder", "RecursiveFolderLabel": "Choose Folder Recursively",
+                 "RemoveLabel": "Remove", "ClearLabel": "Clear",
+                 "ChooseTooltip": "", "EmptyText": "No files selected", "AllowDuplicatePaths": False, "PathFilter": [],
+                 "PathFilterDescription": "supported", "Bind": "", "SelectionBind": "", "SourceRole": "",
+                 "SourceIdPrefix": ""},
+    "plotArea": {"Title": "", "Layout": "single", "AxisIds": ["main"], "AxisTitles": [], "XLabels": [],
+                 "YLabels": [], "ColumnWidths": [], "ScrollZoomAxes": [], "ViewModes": [], "Interactions": []},
+    "button": {"BusyMessage": "", "Enabled": True, "Tooltip": ""},
+    "statusPanel": {"Title": "Status", "Text": [], "Lines": 5, "Presentation": "text"},
+}
+CAPABILITIES = {
+    "fileList": ["filePaths", "fileItemStatuses", "listSelection", "enabled", "text"],
+    "field": ["value", "choices", "limits", "enabled", "text"],
+    "slider": ["value", "limits", "enabled", "text"],
+    "plotArea": ["renderPlot", "value", "text"],
+    "button": ["enabled", "text"],
+    "statusPanel": ["text"],
+}
+POSITIONAL = {
+    "workbench": ("children",), "workspace": ("child",),
+    "tab": ("id", "title", "children"), "section": ("id", "title", "children"),
+    "group": ("id", "children"), "field": ("id",), "slider": ("id",),
+    "fileList": ("id",), "plotArea": ("id", "renderer"),
+    "button": ("id", "label", "callback"), "statusPanel": ("id",),
+}
+
+
+def source_plan(source_root, commit):
+    definition = evaluate_declaration(source_root)
+    workbench = definition.pop("Workbench", None)
+    permitted = {"AppId", "AppVersion", "Entrypoint", "Title", "DisplayName", "Family", "Updated",
+                 "Requirements", "CreateState", "RefreshState", "PresentWorkbench", "OnStart"}
+    unknown = set(definition) - permitted
+    if unknown:
+        raise TranslationError(f"Unsupported Definition options: {sorted(unknown)}")
+    for role in ("RefreshState", "PresentWorkbench", "OnStart"):
+        definition.setdefault(role, [])
+    requirements = definition.get("Requirements", {})
+    definition["Requirements"] = {"type": "labkit.requirements", "facades": [
+        {"facade": name, "range": version} for name, version in requirements.items()]}
+    return {"schema": 1, "commit": commit, "definition": definition,
+            "graphicsPalette": PALETTE, "nodes": layout_nodes(workbench)}
+
+
+def layout_nodes(layout):
+    if not isinstance(layout, dict):
+        raise TranslationError("Expected a LabKit layout constructor")
+    kind = layout["constructor"].rsplit(".", 1)[-1]
+    args, options = layout["arguments"], layout["options"]
+    if kind not in POSITIONAL or len(args) != len(POSITIONAL[kind]):
+        raise TranslationError(f"Unsupported positional arguments for layout {kind}")
+    unknown = set(options) - DEFAULTS[kind].keys()
+    if unknown:
+        raise TranslationError(f"Unsupported layout {kind} options: {sorted(unknown)}")
+    config = {**deepcopy(DEFAULTS[kind]), **options}
+    values = dict(zip(POSITIONAL[kind], args, strict=True))
+    node_id = values.get("id", "application" if kind == "workbench" else kind)
+    if kind in ("field", "slider", "fileList") and "Label" not in options:
+        config["Label"] = node_id
+    if kind == "fileList":
+        for key, default in {"SourceRole": node_id, "SourceIdPrefix": node_id,
+                             "ChooseTooltip": config["ChooseLabel"]}.items():
+            if key not in options:
+                config[key] = default
+    children = list(values.get("children", []))
+    axes, signals = [], []
+    if kind == "workbench":
+        usage = config.pop("Usage")
+        title = config.pop("UsageTitle")
+        workspace, action = config.pop("Workspace"), config["HeaderAction"]
+        if usage:
+            section = _constructor("section", ["applicationUsageSection", title, [
+                _constructor("statusPanel", ["applicationUsage"], {"Title": title, "Text": usage})]])
+            if children and children[0]["constructor"] == "labkit.app.layout.tab":
+                children[0] = deepcopy(children[0])
+                children[0]["arguments"][2].append(section)
+            else:
+                children.append(section)
+        config["HeaderAction"] = action["arguments"][0] if action else ""
+        children.extend(item for item in (workspace, action) if item)
+    elif kind in ("section", "tab"):
+        config["Title"] = values["title"]
+    elif kind == "workspace":
+        children = [values["child"]]
+    elif kind == "slider" and config["Value"] == [] and config["Limits"]:
+        config["Value"] = config["Limits"][0]
+    elif kind == "plotArea":
+        axes = config.pop("AxisIds")
+        if isinstance(axes, str):
+            axes = [axes]
+        if not axes:
+            raise TranslationError("Python source plan requires nonempty plot AxisIds")
+        if "Layout" not in options:
+            config["Layout"] = "stack" if len(axes) > 1 else "single"
+        config["ScrollZoomAxes"] = config["ScrollZoomAxes"] or ["xy"] * len(axes)
+    elif kind == "button":
+        config["Label"] = values["label"]
+        if "Tooltip" not in options:
+            config["Tooltip"] = values["label"]
+        signals.append({"Id": f"{node_id}__pressed", "Signal": "pressed", "PayloadClass": "",
+                        "AcceptsPayload": False, "Callback": values["callback"]})
+    branches = [layout_nodes(child) for child in children]
+    node = {"Kind": kind, "Id": node_id, "ChildIds": [branch[0]["Id"] for branch in branches],
+            "Capabilities": CAPABILITIES.get(kind, []), "Signals": signals,
+            "Renderer": values.get("renderer", []), "AxisIds": axes, "PageIds": [],
+            "InitialPage": "", "Configuration": config}
+    return [node, *(descendant for branch in branches for descendant in branch)]
+
+
+def _constructor(kind, arguments, options=None):
+    return {"constructor": f"labkit.app.layout.{kind}", "arguments": arguments, "options": options or {}}
