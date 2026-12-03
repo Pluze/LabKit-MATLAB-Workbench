@@ -3716,6 +3716,10 @@ def table_to_array(value):
     raise Unsupported("table2array does not link these mixed variable classes")
 
 
+def table_width(value):
+    return len(value) if isinstance(value, Table) else size(value, 2)
+
+
 def table_height(value):
     if not isinstance(value, Table):
         raise Unsupported("height requires a supported table")

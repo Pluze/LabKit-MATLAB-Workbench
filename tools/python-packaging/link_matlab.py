@@ -9,6 +9,7 @@ from translate_ast import Emitter, TranslationError
 
 LINKS = {
     "labkit.rhs.indexFile": ("_m_sdk.index_rhs_file", 2),
+    "labkit.rhs.readWindow": ("_m_sdk.read_rhs_window", 2),
     "labkit.biosignal.readRecording": ("_m_sdk.read_biosignal_recording", 2),
     "labkit.biosignal.listChannels": ("_m_sdk.list_biosignal_channels", 1),
     "labkit.biosignal.getChannel": ("_m_sdk.get_biosignal_channel", 1),

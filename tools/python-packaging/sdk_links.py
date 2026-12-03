@@ -60,6 +60,12 @@ def list_selection(*options, **named):
     return {"type": "ListSelection", "Ids": ids, "Indices": [int(i) for i in indices]}
 
 
+def read_rhs_window(*args):
+    from rhs_link import read_window
+
+    return read_window(*args)
+
+
 def index_rhs_file(filepath):
     from rhs_link import index_file
 

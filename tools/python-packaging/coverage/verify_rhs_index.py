@@ -3,6 +3,8 @@ from pathlib import Path
 from struct import pack
 from tempfile import TemporaryDirectory
 
+import numpy as np
+
 from link_matlab import link
 
 
@@ -24,11 +26,26 @@ def synthetic_header():
     return header
 
 
+def synthetic_waveforms():
+    return synthetic_header() + b"".join(
+        np.arange(block * 128, (block + 1) * 128, dtype="<i4").tobytes()
+        + np.vstack((
+            np.full(128, 32768 + 3 + block), np.full(128, 512 + 2 + block),
+            np.full(128, 0x8102 if block == 0 else 3), np.full(128, 32768 + 5),
+            np.full(128, 32768 - 5), np.full(128, 1 << (3 if block == 0 else 4)),
+            np.full(128, 1 << 5),
+        )).astype("<u2").tobytes() for block in range(2)
+    ) + b"partial"
+
+
 with TemporaryDirectory(prefix="LabKit RHS index ") as directory:
     folder = Path(directory)
     source = folder / "indexProbe.m"
     source.write_text("function [index,status] = indexProbe(path)\n[index,status] = labkit.rhs.indexFile(path);\nend\n")
-    code, _ = link(["indexProbe"], [folder])
+    (folder / "windowProbe.m").write_text(
+        "function [window,status] = windowProbe(path,opts)\n[window,status] = labkit.rhs.readWindow(path,opts);\nend\n"
+    )
+    code, _ = link(["indexProbe", "windowProbe"], [folder])
     scope = {}
     exec(code, scope)
     index_file = scope["ENTRIES"]["indexProbe"]
@@ -53,4 +70,24 @@ with TemporaryDirectory(prefix="LabKit RHS index ") as directory:
         assert not status["ok"] and status["message"] == message and not index["hasData"]
     _, status = index_file(str(folder / "missing.rhs"))
     assert not status["ok"] and status["message"] == "File not found."
-print("PASS compiled RHS index, packed digital channels, truncated blocks and invalid input")
+    path.write_bytes(synthetic_waveforms())
+    read = scope["ENTRIES"]["windowProbe"]
+    for family, expected in (
+            ("amplifier", [[.585], [.78]]), ("dc", [[-.03846], [-.05769]]),
+            ("stim", [[-2], [3]]), ("adc", [[.0015625], [.0015625]]),
+            ("dac", [[-.0015625], [-.0015625]]),
+            ("digitalin", [[0, 1], [1, 0]]), ("digitalout", [[1], [1]])):
+        opts = {"family": family, "timeRangeSec": [127 / 30000, 128 / 30000]}
+        if family == "digitalin":
+            opts["channels"] = ["DIN2", "din-1"]
+        window, status = read(str(path), opts)
+        assert status["ok"] and "trailing partial bytes" in status["message"]
+        assert window["sampleRange"].tolist() == [128, 129]
+        if family == "digitalin":
+            assert window["channels"].tolist() == ["DIN2", "DIN1"]
+        np.testing.assert_allclose(window["timeSec"][:, 0], [127 / 30000, 128 / 30000], rtol=0, atol=0)
+        tolerance = 1e-8 if family == "stim" else 1e-15
+        np.testing.assert_allclose(window["values"], expected, rtol=tolerance, atol=0)
+    window, status = read(str(path), {"timeRangeSec": [4., 7.]})
+    assert status["ok"] and window["values"].shape == (0, 1)
+print("PASS compiled RHS index and all seven waveform families across block boundaries")
