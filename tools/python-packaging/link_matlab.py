@@ -167,6 +167,9 @@ def link_declaration(references, repository, roots, facade_links=None, *, source
         role = ref["owner"]
         symbol = ref["symbol"]
         file = Path(ref["file"])
+        if ref["kind"] == "nestedFactory":
+            raise TranslationError(
+                f"{role}: unlinked renderer closure {symbol}>{ref['nestedSymbol']} ({file.as_posix()})")
         if ref["kind"] not in ("simple", "scopedfunction") or not ref["file"]:
             raise TranslationError(f"{role}: unsupported or unresolved MATLAB handle {symbol!r}")
         if file.is_absolute() or ".." in file.parts:

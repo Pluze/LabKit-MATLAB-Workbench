@@ -31,6 +31,8 @@ def presenter(entries, file_panels, renderers, base_title):
                 base = snapshot_operation(base, "text", target, config["Label"])
             elif kind == "fileList":
                 sources.extend(file_panels.operations(candidate, node))
+            elif kind == "workspacePage" and "text" in node["Capabilities"]:
+                base = snapshot_operation(base, "text", target, "")
             elif kind == "statusPanel":
                 text = config["Text"]
                 base = snapshot_operation(base, "text", target, "\n".join(text) if isinstance(text, list) else text)

@@ -14,6 +14,7 @@ CONTROLS = {"Label": "", "Value": [], "Limits": [], "Step": [],
 DEFAULTS = {
     "workbench": {"Workspace": None, "Usage": [], "UsageTitle": "Usage", "HeaderAction": None},
     "workspace": {"Title": "Workspace"},
+    "workspacePage": {"Heading": "", "Subtitle": "", "Note": ""},
     "section": {}, "tab": {},
     "group": {"Layout": "auto", "Title": "", "ColumnWidths": []},
     "field": {**CONTROLS, "Kind": "text", "Choices": []},
@@ -41,7 +42,7 @@ CAPABILITIES = {
     "dataTable": ["tableData", "tableCellSelection", "enabled"],
 }
 POSITIONAL = {
-    "workbench": ("children",), "workspace": ("child",),
+    "workbench": ("children",), "workspace": ("child",), "workspacePage": ("id", "title", "children"),
     "tab": ("id", "title", "children"), "section": ("id", "title", "children"),
     "group": ("id", "children"), "field": ("id",), "slider": ("id",),
     "fileList": ("id",), "plotArea": ("id", "renderer"),
@@ -71,6 +72,8 @@ def layout_nodes(layout):
         raise TranslationError("Expected a LabKit layout constructor")
     kind = layout["constructor"].rsplit(".", 1)[-1]
     args, options = layout["arguments"], layout["options"]
+    if kind == "workspace" and not args:
+        args = [None]
     if kind not in POSITIONAL or len(args) != len(POSITIONAL[kind]):
         raise TranslationError(f"Unsupported positional arguments for layout {kind}")
     unknown = set(options) - DEFAULTS[kind].keys()
@@ -112,10 +115,10 @@ def layout_nodes(layout):
                 children.append(section)
         config["HeaderAction"] = action["arguments"][0] if action else ""
         children.extend(item for item in (workspace, action) if item)
-    elif kind in ("section", "tab"):
+    elif kind in ("section", "tab", "workspacePage"):
         config["Title"] = values["title"]
     elif kind == "workspace":
-        children = [values["child"]]
+        children = layout.get("pages", [values["child"]] if values["child"] else [])
     elif kind == "slider" and config["Value"] == [] and config["Limits"]:
         config["Value"] = config["Limits"][0]
     elif kind == "plotArea":
@@ -134,10 +137,12 @@ def layout_nodes(layout):
         signals.append({"Id": f"{node_id}__pressed", "Signal": "pressed", "PayloadClass": "",
                         "AcceptsPayload": False, "Callback": values["callback"]})
     branches = [layout_nodes(child) for child in children]
+    page_ids = [branch[0]["Id"] for branch in branches] if kind == "workspace" and layout.get("pages") else []
+    capabilities = ["text"] if kind == "workspacePage" and config["Heading"] else CAPABILITIES.get(kind, [])
     node = {"Kind": kind, "Id": node_id, "ChildIds": [branch[0]["Id"] for branch in branches],
-            "Capabilities": CAPABILITIES.get(kind, []), "Signals": signals,
-            "Renderer": values.get("renderer", []), "AxisIds": axes, "PageIds": [],
-            "InitialPage": "", "Configuration": config}
+            "Capabilities": capabilities, "Signals": signals,
+            "Renderer": values.get("renderer", []), "AxisIds": axes, "PageIds": page_ids,
+            "InitialPage": layout.get("initialPage", ""), "Configuration": config}
     return [node, *(descendant for branch in branches for descendant in branch)]
 
 

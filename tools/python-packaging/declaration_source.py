@@ -3,6 +3,7 @@ import argparse
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 from sys import float_info
 
 from miss_hit_core import m_ast as a
@@ -227,6 +228,54 @@ class DeclarationEvaluator:
             defaults[str(param)] = constraint.n_default_value
         return defaults
 
+    def workspace_method(self, source, scope, node, args, options):
+        receiver = self.expression(source, scope, node.n_ident.n_prefix)
+        if not isinstance(receiver, dict) or receiver.get("constructor") != "labkit.app.layout.workspace":
+            fail(node, "declaration", "page methods require a workspace")
+        method = str(node.n_ident.n_field)
+        pages = receiver.get("pages", [])
+        if not args or not isinstance(args[0], str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", args[0]):
+            fail(node, "declaration", "expected a workspace page ID")
+        page_id = args[0]
+        page_ids = [page["arguments"][0] for page in pages]
+        if method == "initialPage":
+            if len(args) != 1 or options or page_id not in page_ids:
+                fail(node, "declaration", "workspace initial page must refer to a declared page")
+            return {**receiver, "initialPage": page_id}
+        if receiver["arguments"] or page_id in page_ids or len(args) != 3:
+            fail(node, "declaration", "expected a unique page on a workspace without direct content")
+        _, title, content = args
+        children = list(content) if isinstance(content, DeclarationCell) and content.is_row else [content]
+        allowed = {"plotArea", "dataTable", "group", "section", "field", "slider", "fileList", "button", "statusPanel"}
+        if (not isinstance(title, str) or not title or not children
+                or any(not isinstance(child, dict) or child.get("constructor", "").rsplit(".", 1)[-1] not in allowed
+                       for child in children)
+                or set(options) - {"Heading", "Subtitle", "Note"}
+                or not all(isinstance(value, str) for value in options.values())):
+            fail(node, "declaration", "invalid workspace page content or text options")
+        page = {"constructor": "labkit.app.layout.workspacePage",
+                "arguments": [page_id, title, children], "options": options}
+        return {**receiver, "pages": [*pages, page],
+                "initialPage": receiver.get("initialPage", page_id)}
+
+    def nested_factory(self, source, symbol, args):
+        function = self.functions(source).get(symbol.rsplit(".", 1)[-1])
+        if function is None:
+            return None
+        outputs = function.n_sig.l_outputs
+        if not function.l_nested or len(outputs) != 1 or len(args) != len(function.n_sig.l_inputs):
+            return None
+        statements = function.n_body.l_statements
+        last = statements[-1] if statements else None
+        if (not isinstance(last, a.Simple_Assignment_Statement)
+                or str(last.n_lhs) != str(outputs[0]) or not isinstance(last.n_rhs, a.Function_Pointer)):
+            return None
+        nested = str(last.n_rhs.n_name)
+        if nested not in {str(item.n_sig.n_name) for item in function.l_nested}:
+            return None
+        return {"kind": "nestedFactory", "symbol": symbol, "file": source.relative_to(self.root).as_posix(),
+                "nestedSymbol": nested, "arguments": args}
+
     def expression(self, source, scope, node):
         if isinstance(node, (a.String_Literal, a.Char_Array_Literal)):
             value = node.t_string.value
@@ -284,6 +333,8 @@ class DeclarationEvaluator:
         if isinstance(node, (a.Cell_Expression, a.Matrix_Expression)):
             rows = []
             for row in node.n_content.l_items:
+                if not row.l_items:
+                    continue
                 values = []
                 for item in row.l_items:
                     if isinstance(node, a.Cell_Expression) and isinstance(item, a.Selection):
@@ -347,8 +398,16 @@ class DeclarationEvaluator:
                     args.extend(self.arguments(source, scope, (arg,)))
                 else:
                     args.append(self.expression(source, scope, arg))
-            if symbol in scope:
-                helper = scope[symbol]
+            if (isinstance(node.n_ident, a.Selection) and str(node.n_ident.n_field) in ("page", "initialPage")
+                    and (isinstance(node.n_ident.n_prefix, a.Reference)
+                         or isinstance(node.n_ident.n_prefix, a.Identifier)
+                         and str(node.n_ident.n_prefix) in scope)):
+                return self.workspace_method(source, scope, node, args, options)
+            local_field = (isinstance(node.n_ident, (a.Selection, a.Dynamic_Selection))
+                           and isinstance(node.n_ident.n_prefix, a.Identifier)
+                           and str(node.n_ident.n_prefix) in scope)
+            if symbol in scope or local_field:
+                helper = self.expression(source, scope, node.n_ident)
                 if isinstance(helper, DeclarationLambda) and not options and len(args) == len(helper.parameters):
                     bindings = dict(zip(helper.parameters, args, strict=True))
                     return self.expression(helper.source, helper.captures | bindings, helper.expression)
@@ -374,6 +433,9 @@ class DeclarationEvaluator:
                 result = evaluator.function(target, symbol.rsplit(".", 1)[-1], pairs)
                 self.sdk_files.update(evaluator.files)
                 return result
+            if (symbol == "repmat" and not options and len(args) == 3 and isinstance(args[0], DeclarationString)
+                    and args[1] == 1 and type(args[2]) in (int, float) and 0 <= args[2] == int(args[2])):
+                return DeclarationStringRow([args[0]] * int(args[2]))
             if symbol == "inputParser" and not args and not options:
                 return DeclarationParser()
             if symbol in ("logical", "islogical", "isnumeric", "isscalar") and len(args) == 1 and not options:
@@ -395,6 +457,9 @@ class DeclarationEvaluator:
             local = "." not in symbol and symbol in self.functions(source)
             target = source if local else resolve_source(symbol, (self.root,))
             if target is not None and not options:
+                factory = self.nested_factory(target, symbol, args)
+                if factory is not None:
+                    return factory
                 return self.function(target, symbol.rsplit(".", 1)[-1], args)
             if symbol == "struct" and not options and len(args) % 2 == 0:
                 fields, values = args[::2], args[1::2]

@@ -161,12 +161,18 @@ class Workbench(W.QWidget):
             case "workspacePage":
                 widget = W.QWidget()
                 layout = self.container(node, widget)
-                for key in ("Note", "Subtitle", "Heading"):
-                    if config[key]:
-                        if key == "Note":
-                            layout.addWidget(W.QLabel(config[key]))
-                        else:
-                            layout.insertWidget(0, W.QLabel(config[key]))
+                if config["Subtitle"]:
+                    layout.insertWidget(0, W.QLabel(config["Subtitle"]))
+                if config["Heading"]:
+                    heading = W.QHBoxLayout()
+                    heading.addWidget(W.QLabel(config["Heading"]))
+                    heading.addStretch()
+                    context = W.QLabel()
+                    heading.addWidget(context)
+                    self.controls[node_id] = context
+                    layout.insertLayout(0, heading)
+                if config["Note"]:
+                    layout.addWidget(W.QLabel(config["Note"]))
             case "statusPanel":
                 lines = config["Text"]
                 widget = W.QLabel("\n".join(lines) if isinstance(lines, list) else lines)

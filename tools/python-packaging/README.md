@@ -553,3 +553,11 @@ The target supports a scaled image with explicit color limits and a
 numeric colormap, plus a side colorbar with a label. The shared
 `coverage/verify_scaled_image.py` fixture checks color bins, image
 orientation, hidden axes decorations, and colorbar removal.
+
+The source evaluator supports named workspace pages, initial selection,
+and page heading contexts. Qt applies the heading context through the
+page's Snapshot text operation. EIS renderer factory calls retain the
+source file, returned nested symbol and arguments in the plan; the
+linker reports the unlinked nested closure explicitly.
+`coverage/verify_workspace_pages.py` compares workspace nodes with native
+EIS and ECG Print plans and exercises the Qt page behavior.
