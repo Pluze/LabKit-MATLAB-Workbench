@@ -2143,9 +2143,33 @@ def concatenate_dimension(dimension, *values):
                              identifier="MATLAB:catenate:dimensionMismatch") from error
 
 
+NUMERIC_DTYPES = {
+    "double": np.dtype("float64"), "single": np.dtype("float32"),
+    "int8": np.dtype("int8"), "uint8": np.dtype("uint8"),
+    "int16": np.dtype("int16"), "uint16": np.dtype("uint16"),
+    "int32": np.dtype("int32"), "uint32": np.dtype("uint32"),
+}
+
+
+def cast_numeric(value, target):
+    data = np.asarray(value)
+    if not isinstance(target, str) or target not in NUMERIC_DTYPES or data.dtype.kind not in "bifu":
+        raise Unsupported("cast requires real data and a supported numeric class")
+    dtype = NUMERIC_DTYPES[target]
+    if dtype.kind in "iu":
+        bounds = np.iinfo(dtype)
+        data = np.clip(data.astype(float), bounds.min, bounds.max)
+        fraction, integral = np.modf(np.where(np.isnan(data), 0, data))
+        data = integral + np.where(np.abs(fraction) >= .5, np.sign(fraction), 0)
+    result = data.astype(dtype)
+    return result[()] if result.ndim == 0 else result
+
+
 def zeros(rows, columns=None, *options):
     if columns is None and isinstance(rows, Real):
         columns = rows
+    if len(options) == 1 and isinstance(options[0], str) and options[0] in NUMERIC_DTYPES:
+        return np.zeros(ones(rows, columns).shape, dtype=NUMERIC_DTYPES[options[0]])
     if options and not isinstance(rows, np.ndarray) and len(options) == 1 and isinstance(options[0], Real):
         return np.zeros(ones(rows, columns, *options).shape)
 
@@ -3785,17 +3809,20 @@ def vector_length(rows, columns):
     return int(rows * columns)
 
 
-def nan_matrix(rows, columns):
-    if any(not isinstance(n, Real) or int(n) != n or n < 0 for n in (rows, columns)):
-        raise Unsupported("Expected nonnegative integer matrix dimensions")
-    return np.full((int(rows), int(columns)), nan)
+def nan_matrix(*dimensions):
+    if any(not isinstance(n, Real) or not np.isfinite(n) or n < 0 or int(n) != n for n in dimensions):
+        raise Unsupported("Expected nonnegative integer array dimensions")
+    return np.full(tuple(map(int, dimensions)), nan)
 
 
 def nan_vector(rows, columns=None):
     if columns is None:
-        if not isinstance(rows, np.ndarray) or rows.shape != (2,):
-            raise Unsupported("Expected an explicit two-entry size")
+        if not isinstance(rows, np.ndarray) or rows.shape not in ((2,), (3,)):
+            raise Unsupported("Expected an explicit two- or three-entry size")
         return nan_matrix(*rows)
+    if rows != 1 and columns != 1:
+        return nan_matrix(rows, columns)
+
     return np.full(vector_length(rows, columns), nan)
 
 

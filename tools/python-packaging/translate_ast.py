@@ -63,6 +63,7 @@ BUILTINS = {
     "size": "_m_runtime.size", "squeeze": "_m_runtime.squeeze_array", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
     "strcmpi": "_m_runtime.text_equal_ignore_case",
+    "cast": "_m_runtime.cast_numeric",
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct", "istable": "_m_runtime.is_table", "isstring": "_m_runtime.is_string", "iscell": "_m_runtime.is_cell",
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
     "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
@@ -794,6 +795,8 @@ class Emitter:
                     fail(arg, "semantic", "save requires a statically bound MATLAB variable")
                 pairs.append(f"{name!r}: {local}")
             return f"_m_runtime.save_mat({self.expression(node.l_args[0])}, {{{', '.join(pairs)}}})"
+        if target == "_m_runtime.cast_numeric" and len(node.l_args) != 2:
+            fail(node, "semantic", "cast currently requires a value and a numeric class name")
         if target == "_m_runtime.mat_inventory":
             args = node.l_args
             if (outputs != 1 or len(args) != 2 or
