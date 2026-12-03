@@ -50,7 +50,7 @@ BUILTINS = {
     "scatteredInterpolant": "_m_runtime.scattered_nearest",
     "meshgrid": "_m_runtime.mesh_grid", "exp": "_m_np.exp", "ceil": "_m_np.ceil",
     "linspace": "_m_runtime.linear_space",
-    "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_np.diff",
+    "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
     "strcmpi": "_m_runtime.text_equal_ignore_case",
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct",

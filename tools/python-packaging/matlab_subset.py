@@ -1634,7 +1634,20 @@ def index(value, key):
             return StructVector(selected, fields=value.fields)
         return type(value)(selected)
     if isinstance(value, np.ndarray) and value.ndim in (2, 3):
-        return index(flatten(value), flatten(key) if np.ndim(key) else key)
+        selected = index(flatten(value), flatten(key) if np.ndim(key) else key)
+        if isinstance(selected, np.ndarray):
+            indices = np.asarray(key)
+            if value.ndim == 2 and 1 in value.shape and (indices.ndim < 2 or 1 in indices.shape):
+                return selected.reshape(-1, 1) if value.shape[1] == 1 else selected.reshape(1, -1)
+            if indices.dtype.kind == "b":
+                return selected.reshape(-1, 1)
+            if indices.ndim == 2:
+                return selected.reshape(indices.shape, order="F")
+        return selected
+    if isinstance(value, (Real, np.bool_)):
+        value = np.asarray([value])
+    if isinstance(key, (bool, np.bool_)):
+        return value[:int(key)]
     return value[subscript(value, key)]
 
 
@@ -1811,6 +1824,8 @@ def for_columns(value):
 
 def vector(value):
     result = np.asarray(value)
+    if result.ndim == 2 and 1 in result.shape:
+        result = result.ravel(order="F")
     if result.ndim != 1 or result.dtype.kind not in "bifu":
         raise Unsupported("Expected a real numeric vector")
     return result
@@ -1893,9 +1908,11 @@ def dimension_extremum(value, placeholder, dimension, *, high=False):
 
 def min2(x):
     values = vector(x)
+    if not values.size:
+        return np.asarray(x).copy(), np.empty(np.shape(x), dtype=int)
     valid = ~np.isnan(values)
-    if not values.size or not np.any(valid):
-        raise Unsupported("Empty/all-NaN minimum pair is outside the experiment")
+    if not np.any(valid):
+        return nan, 1
     indices = np.flatnonzero(valid)
     index0 = int(indices[np.argmin(values[indices])])
     return values[index0], index0 + 1
@@ -1903,9 +1920,11 @@ def min2(x):
 
 def max2(x):
     values = vector(x)
+    if not values.size:
+        return np.asarray(x).copy(), np.empty(np.shape(x), dtype=int)
     indices = np.flatnonzero(~np.isnan(values))
     if not len(indices):
-        raise Unsupported("Empty/all-NaN maximum pair is outside the experiment")
+        return nan, 1
     index0 = int(indices[np.argmax(values[indices])])
     return values[index0], index0 + 1
 
@@ -1918,7 +1937,7 @@ def sort_vector_with_indices(x, direction="ascend"):
         indices = np.argsort(values, stable=True)
     else:
         indices = len(values) - 1 - np.argsort(values[::-1], stable=True)[::-1]
-    return values[indices], indices + 1
+    return values[indices].reshape(np.shape(x)), (indices + 1).reshape(np.shape(x))
 
 
 def unique_values(value, order="sorted"):
@@ -1949,7 +1968,24 @@ def moving_median(x, width):
     preceding = int(width) // 2
     following = int(width) - preceding
     return np.array([np.median(values[max(0, i - preceding):i + following])
-                     for i in range(len(values))])
+                     for i in range(len(values))]).reshape(np.shape(x))
+
+
+def diff_values(value, count=1, dimension=None):
+    data = np.asarray(value)
+    if data.dtype.kind not in "bifu" or not isinstance(count, Real) or count < 0 or int(count) != count:
+        raise Unsupported("diff requires real input and a nonnegative integer count")
+    if not data.ndim:
+        data = np.atleast_1d(data)
+    if dimension is None:
+        axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
+    elif isinstance(dimension, Real) and dimension in (1, 2) and data.ndim == 2:
+        axis = int(dimension) - 1
+    else:
+        raise Unsupported("Explicit diff dimensions require a matrix")
+    if data.dtype.kind == "b":
+        data = data.astype(float)
+    return np.diff(data, n=int(count), axis=axis)
 
 
 def interp1(x, y, query, mode, outside=None):
@@ -2345,8 +2381,14 @@ def assign_index2(value, row, column, replacement):
                 raise NumericalError("Appended row must have the same width.")
             return np.concatenate((value, appended.reshape(1, -1)), axis=0)
     indices = matrix_indices(value, row, column)
-    result = value.astype(np.result_type(value, np.asarray(replacement).dtype), copy=True)
-    result[indices] = replacement
+    data = np.asarray(replacement)
+    result = value.astype(np.result_type(value, data.dtype), copy=True)
+    target_shape = result[indices].shape
+    if data.size == 1:
+        data = data.item()
+    elif len(target_shape) == 1 and data.ndim == 2 and 1 in data.shape and data.size == target_shape[0]:
+        data = data.ravel(order="F")
+    result[indices] = data
     return result
 
 

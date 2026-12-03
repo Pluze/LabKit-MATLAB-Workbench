@@ -24,6 +24,11 @@ elif [ -d "$stage/extracted/LabKit Python DIC-POSTPROCESS" ]; then
     expected_apps=(dic_postprocess)
     extracted="$stage/extracted/LabKit Python DIC-POSTPROCESS"
     fixtures=$(cd "${2:-$coverage/references/dic}" && pwd)
+elif [ -d "$stage/extracted/LabKit Python EMG-REVIEW" ]; then
+    suite=emg
+    expected_apps=(emg_review)
+    extracted="$stage/extracted/LabKit Python EMG-REVIEW"
+    cp "$coverage/verify_emg_bundle.py" "$stage/verify_emg_bundle.py"
 fi
 bundle="$stage/moved/Relocated LabKit"
 mv "$extracted" "$bundle"
@@ -46,6 +51,9 @@ clean=(env -i PATH=/usr/bin:/bin HOME="$stage/empty home" QT_QPA_PLATFORM=offscr
     cd "$bundle"
     if [ "$suite" = dic ]; then
         verify_dic_workflow "$fixtures" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
+    elif [ "$suite" = emg ]; then
+        "${clean[@]}" ./runtime/bin/python3.14 -E -s -B \
+            -c 'import runpy,sys; runpy.run_path(sys.argv[1], run_name="__main__")' "$stage/verify_emg_bundle.py"
     else
         verify_packaged_workflows "$suite" "$stage" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
     fi
