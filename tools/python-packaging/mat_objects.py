@@ -1,9 +1,13 @@
-"""Decode the supported MAT object values through the optional mat-io backend."""
-from matio import load_from_mat
+"""Convert MAT object values using the optional, locked mat-io backend."""
+from matio import load_from_mat, save_to_mat
 from matio.utils.matclass import EmptyMatStruct, MatReadError
 import numpy as np
+import pandas as pd
 
-from matlab_subset import NumericalError, StructVector, Text, Unsupported, mat_value
+from matlab_subset import (
+    Cell, CellRows, NumericalError, StructVector, Table, Text, Unsupported,
+    cell_spread, mat_value, mat_write_value, matlab_shape,
+)
 
 
 def convert(value):
@@ -13,18 +17,89 @@ def convert(value):
         if value.size == 0:
             return StructVector(column=value.shape[1] == 1)
         raise Unsupported("Nonempty fieldless struct arrays are not linked")
+    if isinstance(value, pd.DataFrame):
+        if not value.index.equals(pd.RangeIndex(len(value))):
+            raise Unsupported("MAT tables with explicit row names are not linked")
+        table = Table()
+        for name, column in value.items():
+            if isinstance(column.dtype, pd.StringDtype):
+                if column.isna().any():
+                    raise Unsupported("Missing MAT table strings are not linked")
+                table[name] = np.asarray(column, dtype=str)
+            elif column.dtype.kind == "O":
+                table[name] = Cell(convert(item) for item in column)
+            elif column.dtype.kind in "biuf":
+                table[name] = column.to_numpy()
+            else:
+                raise Unsupported("Unlinked MAT table column type")
+        return table
     if isinstance(value, np.ndarray):
-        if value.dtype.names and value.size == 1:
-            return {name: convert(value.flat[0][name]) for name in value.dtype.names}
+        if value.dtype.names:
+            records = [{name: convert(item[name]) for name in value.dtype.names}
+                       for item in value.ravel(order="F")]
+            if value.shape == (1, 1):
+                return records[0]
+            if value.ndim != 2 or value.size and 1 not in value.shape:
+                raise Unsupported("Only MAT structure vectors are linked")
+            return StructVector(records, fields=value.dtype.names, column=value.shape[1] == 1)
+        if value.dtype.kind == "O":
+            if value.ndim != 2:
+                raise Unsupported("Only two-dimensional MAT cell arrays are linked")
+            rows, columns = value.shape
+            items = [convert(item) for item in value.ravel(order="F")]
+            if not items or rows == 1 or columns == 1:
+                return Cell(items, shape=value.shape)
+            return CellRows((items[row::rows] for row in range(rows)), shape=value.shape)
         if value.dtype.kind == "T":
             if not all(isinstance(item, str) for item in value.flat):
                 raise Unsupported("Missing MAT string elements are not linked")
-            if value.size == 1:
+            if value.shape == (1, 1):
                 return Text(value.item())
             return np.asarray(value.tolist(), dtype=str).reshape(value.shape)
         if value.dtype.kind == "U" and value.shape == (1,):
             return value.item()
     return mat_value(value)
+
+
+def encode(value):
+    if isinstance(value, Table):
+        columns = {}
+        for name, column in value.items():
+            if isinstance(column, Cell):
+                columns[name] = pd.Series([encode(item) for item in cell_spread(column)], dtype=object)
+            elif column.dtype.kind == "U":
+                columns[name] = pd.Series(column, dtype="string")
+            elif column.dtype.kind in "biuf":
+                columns[name] = column
+            else:
+                raise Unsupported("Unlinked MAT table column type")
+        return pd.DataFrame(columns)
+    if isinstance(value, Text):
+        return np.array([[str(value)]], dtype=np.dtypes.StringDType())
+    if isinstance(value, StructVector):
+        fields = value.fields
+        if not fields:
+            raise Unsupported("Fieldless MAT structure vectors are not linked")
+        data = np.empty(matlab_shape(value), dtype=[(name, object) for name in fields], order="F")
+        for index, item in enumerate(value):
+            if item.keys() != set(fields):
+                raise Unsupported("MAT structure vector fields must agree")
+            data.ravel(order="F")[index] = tuple(encode(item[name]) for name in fields)
+        return data
+    if type(value) is dict:
+        return {key: encode(item) for key, item in value.items()}
+    if isinstance(value, Cell):
+        data = np.empty(value.shape, dtype=object, order="F")
+        for index, item in enumerate(cell_spread(value)):
+            data.ravel(order="F")[index] = encode(item)
+        return data
+    if isinstance(value, (np.ndarray, np.number)):
+        data = np.asarray(value)
+        if data.dtype.kind == "U":
+            return data.astype(np.dtypes.StringDType()).reshape(matlab_shape(data))
+        if data.dtype.kind in "biuf":
+            return data.reshape(matlab_shape(data))
+    return mat_write_value(value)
 
 
 def read_mat_objects(path, variables):
@@ -33,3 +108,10 @@ def read_mat_objects(path, variables):
     except (OSError, MatReadError, ValueError, TypeError, IndexError, KeyError) as error:
         raise NumericalError("Unable to decode objects in the selected MAT file.") from error
     return {name: convert(result[name]) for name in variables if name in result}
+
+
+def write_mat_objects(path, variables):
+    try:
+        save_to_mat(path, {name: encode(value) for name, value in variables.items()}, version="v7")
+    except (OSError, ValueError, TypeError, IndexError, KeyError, NotImplementedError) as error:
+        raise NumericalError("Unable to encode objects in the selected MAT file.") from error

@@ -357,6 +357,8 @@ jobs:
           echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
       - name: Verify source builds and packaged App workflows
         shell: bash
+        env:
+          LABKIT_TEST_MAT_OBJECTS: ${{ runner.os == 'macOS' && '1' || '0' }}
         run: bash tools/python-packaging/coverage/smoke_source_bundle.sh
 
   ci-gate:

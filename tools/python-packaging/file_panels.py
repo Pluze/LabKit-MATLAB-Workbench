@@ -16,6 +16,8 @@ def bound(state, path):
 
 def source_records(state, config):
     records = bound(state, config["Bind"])
+    if type(records) is dict:
+        records = StructVector([records])
     if not isinstance(records, StructVector):
         raise Unsupported("File panel Bind must contain canonical source records")
     source_paths(records)

@@ -73,18 +73,22 @@ Declaration evaluation and callback linking share parsed MATLAB files within
 a build. Manifest hashes use the exact bytes that were parsed. Developer
 tooling and MATLAB source stay on the build machine.
 
-### Reading MATLAB object archives
+### MATLAB object archives
 
 Gait Analysis imports Video Marker MAT archives containing MATLAB string
-objects. Select the optional object reader when building that workflow:
+objects. ROI Analyzer uses MATLAB strings and measurement tables in its
+project archives. Select the optional object profile for these workflows:
 
 ```sh
 uv run --project tools/python-packaging --python 3.13.18 --locked --no-build --group mat-objects \
   python tools/python-packaging/package_probe.py --app-root apps/gait/gait_analysis --mat-objects
 ```
 
-Add `--with-runtime` to include the macOS ARM64 interpreter and dependencies.
-The object-reader profile has been tested on macOS ARM64. Its launcher uses
+For ROI Analyzer, use `--app-root apps/image_measurement/roi_analyzer` in
+the same command. Its object-enabled package saves and restores the ROI
+project archive, including source references, measurement tables, and the
+current selection. Add `--with-runtime` to include the macOS ARM64
+interpreter and dependencies. The object profile has been tested on macOS ARM64. Its launcher uses
 CPython 3.13.18 and prebuilt wheels. Archives built without the profile
 continue to use the standard CPython 3.14 runtime configuration.
 
@@ -120,8 +124,8 @@ Curvature Measurement, DIC Preprocess and ROI Analyzer run from standalone archi
 checks share the standalone verifiers. Curvature exercises image import,
 trace gestures, circle fitting, CSV and 300 DPI overlay PNG. DIC Preprocess
 exercises paired anchors, registration, crop, mask and image export. ROI Analyzer covers
-point editing, measurement, CSV and parameter JSON. Project MAT archive round trips
-remain unsupported. RHS Preview
+point editing, measurement, CSV and parameter JSON. The optional MAT object
+profile also verifies project archive save and reopen. RHS Preview
 exercises waveforms, range gestures, channel-role editing, and protocol and
 filter JSON exports.
 

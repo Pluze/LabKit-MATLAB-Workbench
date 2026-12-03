@@ -19,12 +19,25 @@ if [ "$#" -eq 0 ]; then
     for app in "${standalone_workflow_apps[@]}"; do
         echo "Verifying $app from its standalone source archive"
         slug=$(standalone_slug "$app")
-        UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
-            --app-root "$root/apps/$(workflow_app_path "$app")" --output-dir "$stage/build"
-        python3 -m zipfile -e "$stage/build/LabKit-Python-$slug-experiment.zip" "$stage"
+        builder=(uv run --project "$tool" --locked)
+        runtime=(uv run --locked)
+        package_options=(--app-root "$root/apps/$(workflow_app_path "$app")" --output-dir "$stage/build")
+        suffix=""
+        build_env="$stage/build-env"
+        if [ "$app" = roi_analyzer ] && [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ]; then
+            version=$(UV_PROJECT_ENVIRONMENT="$build_env" PYTHONPATH="$tool" "${builder[@]}" \
+                python -c 'from bundle_runtime import MAT_OBJECTS_PYTHON; print(MAT_OBJECTS_PYTHON)')
+            builder+=(--python "$version" --no-build --group mat-objects)
+            runtime+=(--python "$version" --no-build)
+            package_options+=(--mat-objects)
+            suffix="-mat-objects"
+            build_env="$stage/mat-objects-build-env"
+        fi
+        UV_PROJECT_ENVIRONMENT="$build_env" "${builder[@]}" python "$tool/package_probe.py" \
+            "${package_options[@]}"
+        python3 -m zipfile -e "$stage/build/LabKit-Python-$slug-experiment$suffix.zip" "$stage"
         standalone="$stage/LabKit Python $slug"
         verify_packaged_list "$(cd "$stage" && sh "$standalone/launch.sh" --list)" "$app"
-        runtime=(uv run --locked)
         groups=$(python3 -c 'import json, sys; manifest = json.load(open(sys.argv[1], encoding="utf-8")); print("\n".join(manifest["apps"][sys.argv[2]]["dependencyGroups"]))' \
             "$standalone/manifest.json" "$app")
         while IFS= read -r group; do

@@ -53,14 +53,17 @@ clean=(env -i PATH=/usr/bin:/bin HOME="$stage/empty home" QT_QPA_PLATFORM=offscr
     verify_packaged_list "$listed" "${expected_apps[@]}"
     "${clean[@]}" sh "$bundle/launch.sh" "${expected_apps[0]}" --verify-events "$stage/empty events.json"
 )
+entrypoint=$(python3 -c 'import json, pathlib, sys; print(json.loads(pathlib.Path(sys.argv[1]).read_text())["embeddedRuntime"]["entrypoint"])' \
+    "$bundle/manifest.json")
+runtime=("${clean[@]}" "./$entrypoint" -E -s -B)
 (
     cd "$bundle"
     if [ "$suite" = dic ]; then
-        verify_dic_workflow "$fixtures" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
+        verify_dic_workflow "$fixtures" "${runtime[@]}"
     elif [ "$suite" = standalone ]; then
-        verify_standalone_workflow "${expected_apps[0]}" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
+        verify_standalone_workflow "${expected_apps[0]}" "${runtime[@]}"
     else
-        verify_packaged_workflows "$suite" "$stage" "${clean[@]}" ./runtime/bin/python3.14 -E -s -B
+        verify_packaged_workflows "$suite" "$stage" "${runtime[@]}"
     fi
 )
 test ! -e "$bundle/.venv"

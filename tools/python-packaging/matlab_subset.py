@@ -3739,12 +3739,25 @@ def save_mat(filename, variables):
     path = Path(filename)
     if not path.suffix:
         path = path.with_suffix(".mat")
-    contents = {name: mat_write_value(value) for name, value in variables.items()}
+    writer = None
+    try:
+        contents = {name: mat_write_value(value) for name, value in variables.items()}
+    except NumericalError as error:
+        try:
+            from mat_objects import write_mat_objects
+        except ModuleNotFoundError as missing:
+            if missing.name not in ("mat_objects", "matio"):
+                raise
+            raise error from missing
+        writer = write_mat_objects
     temporary = None
     try:
         with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
             temporary = Path(stream.name)
-        savemat(temporary, contents, appendmat=False, long_field_names=True)
+        if writer is None:
+            savemat(temporary, contents, appendmat=False, long_field_names=True)
+        else:
+            writer(temporary, variables)
         temporary.replace(path)
     except (OSError, ValueError, OverflowError) as error:
         raise NumericalError("Unable to write the selected MAT file.") from error

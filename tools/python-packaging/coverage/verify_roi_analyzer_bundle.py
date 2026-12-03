@@ -1,7 +1,10 @@
 """Verify source-compiled image measurement and exports in a standalone ROI bundle."""
 import csv
+from importlib.util import find_spec
 import json
 from pathlib import Path
+from shutil import copyfile
+import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
@@ -20,8 +23,12 @@ with TemporaryDirectory(prefix="LabKit ROI ") as directory:
     image.fill(G.QColor(80, 80, 80))
     assert image.save(str(source))
     notices = []
+    archive = folder / "roi-analyzer-project.mat"
+    restore_path = archive
 
     def dialog(operation, *args):
+        if operation == "chooseInputFile":
+            return Choice(str(restore_path))
         assert operation == "chooseOutputFile"
         return Choice(str(folder / Path(args[-1]).name))
 
@@ -65,6 +72,24 @@ with TemporaryDirectory(prefix="LabKit ROI ") as directory:
         parameters = json.loads((folder / "roi-analysis-parameters.json").read_text())
         assert parameters["format"] == "roi_analyzer.parameters"
         assert parameters["formatVersion"] == 1
+        if find_spec("mat_objects") is not None:
+            click("saveProject")
+            assert archive.is_file()
+            saved_size = archive.stat().st_size
+            if len(sys.argv) > 1:
+                restore_path = folder / "native-project.mat"
+                copyfile(sys.argv[1], restore_path)
+            pointer(C.QEvent.Type.MouseButtonPress, target, C.Qt.MouseButton.LeftButton)
+            pointer(C.QEvent.Type.MouseButtonRelease, [25., 26.], C.Qt.MouseButton.NoButton)
+            np.testing.assert_allclose(editor.endpoints(), [[25., 26.]], atol=1e-10, rtol=0)
+            click("openProject")
+            np.testing.assert_allclose(editor.endpoints(), [target], atol=1e-10, rtol=0)
+            click("exportCsv")
+            with (folder / "roi_measurements.csv").open(newline="") as stream:
+                restored, = csv.DictReader(stream)
+            assert restored == row
+            assert archive.stat().st_size == saved_size
+            print("PASS packaged ROI MAT save and reopen with restored measurement table")
         assert not window.isVisible()
     finally:
         window.close()

@@ -22,7 +22,7 @@ verify_standalone_workflow() {
     path=$(workflow_app_path "$1")
     shift
     script=$(awk -v path="$path" '$1 == "standalone" && $2 == path { print $3 }' "$workflow_catalog")
-    "$@" -c 'import os, runpy, sys; sys.path.append(os.path.dirname(sys.argv[1])); runpy.run_path(sys.argv[1], run_name="__main__")' \
+    "$@" -c 'import os, runpy, sys; sys.argv.pop(0); sys.path.append(os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name="__main__")' \
         "$coverage/$script"
 }
 
