@@ -1630,6 +1630,18 @@ def missing_argument():
     raise NumericalError("Not enough input arguments.", identifier="MATLAB:minrhs")
 
 
+def named_arguments(positional, named, keys):
+    supplied = {}
+    if len(positional) % 2:
+        raise NumericalError("Named arguments require name/value pairs.")
+    pairs = zip(positional[::2], positional[1::2], strict=True)
+    for key, value in chain(pairs, named.items()):
+        if not isinstance(key, str) or key not in keys or key in supplied:
+            raise NumericalError("Unexpected or repeated named argument.")
+        supplied[key] = argument(value)
+    return {key: supplied.get(key, MISSING) for key in keys}
+
+
 def validate_argument(value, cls, shape, validators):
     if value is MISSING:
         missing_argument()
@@ -4140,6 +4152,17 @@ def cellstr(values):
     if isinstance(values, Cell) and all(type(value) is str for value in cell_spread(values)):
         return clone(values)
     raise Unsupported("cellstr requires character text or an array of text")
+
+
+def repeat_elements(value, count):
+    data = np.asarray(value)
+    if (data.dtype.kind not in "biuf" or data.ndim not in (1, 2)
+            or data.ndim == 2 and 1 not in data.shape):
+        raise Unsupported("repelem links a real numeric or logical vector")
+    if not isinstance(count, Real) or not np.isfinite(count) or int(count) != count or count < 0:
+        raise NumericalError("Repetition count must be a nonnegative integer.")
+    axis = 0 if data.ndim == 1 or data.shape[1] == 1 else 1
+    return np.repeat(data, int(count), axis=axis)
 
 
 def repeat_cell(values, rows, columns=None, *extra):

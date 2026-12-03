@@ -8,6 +8,7 @@ from PySide6 import QtCore as C, QtGui as G, QtTest, QtWidgets as W
 from declaration_plan import source_plan
 from declared_package import compile_declared
 from declared_runtime import declared_window
+from link_matlab import link
 from workbench import Axis
 
 
@@ -86,6 +87,23 @@ end
 app = W.QApplication([])
 with TemporaryDirectory(prefix="LabKit rectangle ") as folder:
     root = Path(folder)
+    (root / "anchorProbe.m").write_text(
+        """function [open, owner, loop, closedOwner] = anchorProbe(points, imageSize)
+[open, owner] = labkit.app.interaction.interpolateAnchorPath(points, imageSize);
+[loop, closedOwner] = labkit.app.interaction.interpolateAnchorPath( ...
+    points, imageSize, Style="Straight lines", Closed=true);
+end
+""", encoding="utf-8",
+    )
+    anchor_code, _ = link(["anchorProbe"], [root])
+    anchor_scope = {}
+    exec(anchor_code, anchor_scope)
+    points = np.array([[4, 7], [25, 30], [50, 8]])
+    curve, owners, loop, closed_owners = anchor_scope["ENTRIES"]["anchorProbe"](points, [40, 60])
+    np.testing.assert_array_equal(curve[[0, 120, 240]], points)
+    np.testing.assert_array_equal(owners.ravel(), np.repeat([1, 2], 120))
+    np.testing.assert_array_equal(loop, points[[0, 1, 2, 0]])
+    np.testing.assert_array_equal(closed_owners.ravel(), [1, 2, 3])
     owner = root / "+rectangle_fixture"
     owner.mkdir()
     (root / "labkit_RectangleFixture_app.m").touch()

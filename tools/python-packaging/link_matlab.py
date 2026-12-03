@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ast_probe import ParsedSources
-from translate_ast import MAT_BUILTINS, Emitter, TranslationError
+from translate_ast import MAT_BUILTINS, Emitter, TranslationError, named_constraints
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,7 @@ def runtime_requirements(target_references, *, mat_objects=False):
 SDK_ROOT = Path(__file__).resolve().parents[2]
 SDK_SOURCE_SYMBOLS = frozenset({
     "labkit.rhs.findFiles",
+    "labkit.app.interaction.interpolateAnchorPath",
     "labkit.app.interaction.scaleBarGeometry",
     "labkit.app.interaction.scaleCalibration",
     "labkit.image.previewBudget",
@@ -112,6 +113,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     seen = set()
     emitted = {}
     references_by_function = {}
+    named_targets = {}
     owners = {}
 
     def load(source):
@@ -145,6 +147,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         # Length-prefixed names distinguish package components and file-local helpers.
         parts = [*qualified_parts(symbol), function]
         python_name = "_linked_" + "".join(f"{len(part)}_{part}" for part in parts)
+        named_targets[python_name] = tuple(str(item.n_name.n_field) for item in named_constraints(node))
         return python_name, len(node.n_sig.l_outputs)
 
     public = {}
@@ -203,7 +206,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 return None
             return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
 
-        encoder = Emitter({}, resolve=resolve)
+        encoder = Emitter({}, resolve=resolve, named_targets=named_targets)
         python_name = schedule(owner, source, function)[0]
         emitted[(owner, function)] = encoder.function(
             node, generated_name=python_name, context_slot=context_slots.get((owner, source, function)))

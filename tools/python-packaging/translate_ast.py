@@ -65,6 +65,7 @@ BUILTINS = {
     "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
     "ones": "_m_runtime.ones", "conv2": "_m_runtime.convolve_same",
     "fillmissing": "_m_runtime.fill_missing", "interp2": "_m_runtime.interpolate_grid", "ind2rgb": "_m_runtime.indexed_rgb",
+    "repelem": "_m_runtime.repeat_elements",
     "meshgrid": "_m_runtime.mesh_grid", "exp": "_m_np.exp", "ceil": "_m_np.ceil",
     "linspace": "_m_runtime.linear_space",
     "size": "_m_runtime.size", "squeeze": "_m_runtime.squeeze_array", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
@@ -155,13 +156,21 @@ class Variables(a.AST_Visitor):
                         self.assigned_expressions.append((ident(node), parent.n_rhs))
 
 
+def named_constraints(node):
+    if len(node.l_validation) != 1:
+        return ()
+    return tuple(item for item in node.l_validation[0].l_items
+                 if isinstance(item, a.Entity_Constraints) and isinstance(item.n_name, a.Selection))
+
+
 class Emitter:
-    def __init__(self, targets, links=None, resolve=None, *, target_references=None):
+    def __init__(self, targets, links=None, resolve=None, *, target_references=None, named_targets=None):
         self.targets = targets
         self.links = links or {}
         self.resolve = resolve
         self.features = set()
         self.target_references = target_references if target_references is not None else set()
+        self.named_targets = named_targets if named_targets is not None else {}
         self.index_target = None
         self.lambda_captures = None
 
@@ -212,15 +221,28 @@ class Emitter:
         self.scoped_cleanup = set()
         variadic = bool(inputs and inputs[-1] == "varargin")
         fixed = inputs[:-1] if variadic else inputs
+        constraints = node.l_validation[0].l_items if len(node.l_validation) == 1 else ()
+        named = list(named_constraints(node))
+        options_var = None
+        if named:
+            options_var = fixed[-1] if fixed else None
+            fixed = fixed[:-1]
+            positional = list(constraints[:len(fixed)])
+            if (variadic or not options_var or list(constraints) != positional + named
+                    or any(not isinstance(item.n_name.n_prefix, a.Identifier)
+                           or ident(item.n_name.n_prefix) != options_var or item.n_default_value is None
+                           for item in named)):
+                fail(node, "semantic", "Named arguments require a trailing options structure and defaults")
         function_name = generated_name or name
-        body = [f"def {function_name}(*_m_args, _m_nargout={len(outputs)}):"]
+        keyword_args = ", **_m_options" if options_var else ""
+        body = [f"def {function_name}(*_m_args, _m_nargout={len(outputs)}{keyword_args}):"]
         mutated = sorted((shared & found.names) | persistent_names)
         if mutated:
             body.append(f"    nonlocal {', '.join(mutated)}")
         body.append("    _m_nargin = len(_m_args)")
         if variadic:
             body.append(f"    varargin = _m_runtime.Cell(_m_runtime.argument(v) for v in _m_args[{len(fixed)}:])")
-        else:
+        elif not options_var:
             body.extend([f"    if _m_nargin > {len(fixed)}:",
                          "        raise TypeError('Too many input arguments')"])
         for k, var in enumerate(fixed):
@@ -231,17 +253,24 @@ class Emitter:
             if variadic or len(node.l_validation) != 1 or node.l_validation[0].l_attr:
                 fail(node, "semantic", "only one positional input arguments block is linked")
             block = node.l_validation[0]
-            if len(block.l_items) != len(fixed):
+            if len(block.l_items) != len(fixed) + len(named):
                 fail(block, "semantic", "arguments block must enumerate the positional inputs")
-            for index, (var, constraint) in enumerate(zip(fixed, block.l_items, strict=True)):
+            validations = list(zip(fixed, block.l_items[:len(fixed)], strict=True))
+            if options_var:
+                keys = tuple(str(item.n_name.n_field) for item in named)
+                body.append(f"    {options_var} = _m_runtime.named_arguments(_m_args[{len(fixed)}:], _m_options, {keys!r})")
+                validations.extend((f"{options_var}[{key!r}]", constraint)
+                                   for key, constraint in zip(keys, named, strict=True))
+            for index, (var, constraint) in enumerate(validations):
                 if not isinstance(constraint, a.Entity_Constraints):
                     fail(constraint, "semantic", "unlinked argument constraint declaration")
                 if var is None and str(constraint.n_name) == "~":
                     body.extend((f"    if _m_nargin <= {index}:",
                                  "        _m_runtime.missing_argument()"))
                     continue
-                if not isinstance(constraint.n_name, a.Identifier) or str(constraint.n_name) == "~" or ident(constraint.n_name) != var:
-                    fail(constraint, "semantic", "only positional arguments are linked")
+                if index < len(fixed) and (not isinstance(constraint.n_name, a.Identifier)
+                                           or str(constraint.n_name) == "~" or ident(constraint.n_name) != var):
+                    fail(constraint, "semantic", "Arguments block must match the function signature")
                 cls = str(constraint.n_class_name) if constraint.n_class_name else ""
                 validators = tuple(str(item) for item in constraint.l_fun_constraint)
                 if cls not in ("", "double", "logical", "string", "struct", "table", "labkit.app.CallbackContext", "labkit.app.event.ListSelection", "labkit.app.event.TableCellSelection", "labkit.app.event.TableCellEdit", "labkit.app.event.IntervalScroll"):
@@ -260,7 +289,7 @@ class Emitter:
         for child in node.l_nested:
             name, _ = self.nested[str(child.n_sig.n_name)]
             emitter = Emitter(self.targets, links=self.links, resolve=self.resolve,
-                              target_references=self.target_references)
+                              target_references=self.target_references, named_targets=self.named_targets)
             code = emitter.function(child, generated_name=name, enclosing=self)
             body.extend("    " + line for line in code.splitlines())
         statements = self.statements(node.n_body, 1) + [f"    return {self.output}"]
@@ -890,7 +919,9 @@ class Emitter:
             elif self.is_cell_spread(arg):
                 args.append(self.spread(arg))
             elif isinstance(arg, a.Name_Value_Pair):
-                if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun", "table", "readtable", "labkit.image.resizeToFit"):
+                if (str(arg.n_name) not in self.named_targets.get(target, ()) and name not in
+                        ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun",
+                         "table", "readtable", "labkit.image.resizeToFit")):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")
