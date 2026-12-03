@@ -44,6 +44,19 @@ class Axis(W.QWidget):
 
         self.setMinimumSize(250, 150)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        view = self.plot_view
+        if view is not None and view.size_changed is not None:
+            try:
+                view.size_changed(view)
+            except (ValueError, OSError, MatlabUnsupported) as exc:
+                owner = self.window()
+                if not isinstance(owner, Workbench):
+                    raise
+                owner.status.setText(str(exc))
+            self.update()
+
     def wheelEvent(self, event):
         if self.plot_view is None:
             return super().wheelEvent(event)

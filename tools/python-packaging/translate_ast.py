@@ -12,6 +12,8 @@ BUILTINS = {
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
     "drawnow": "_m_runtime.drawnow",
+    "ancestor": "_m_runtime.graphics_ancestor", "getpixelposition": "_m_runtime.graphics_pixel_position",
+    "log": "_m_np.log",
     "isappdata": "_m_runtime.has_graphics_appdata", "getappdata": "_m_runtime.get_graphics_appdata",
     "setappdata": "_m_runtime.set_graphics_appdata",
     "jet": "_m_runtime.jet",
@@ -393,7 +395,8 @@ class Emitter:
         if isinstance(node, a.Lambda_Function):
             if self.lambda_captures is not None:
                 fail(node, "semantic", "nested anonymous functions are not linked")
-            parameters = [ident(parameter) for parameter in node.l_parameters]
+            parameters = [f"_m_ignored_{index}" if str(parameter) == "~" else ident(parameter)
+                          for index, parameter in enumerate(node.l_parameters)]
             enclosing = self.locals
             self.locals = enclosing | set(parameters)
             self.lambda_captures = set()
@@ -761,6 +764,8 @@ class Emitter:
             fail(node, "semantic", "load currently requires a returned struct and named variables")
         if name in ONE_INPUT and len(node.l_args) != 1:
             fail(node, "semantic", f"{name} currently links one input")
+        if outputs == 1 and arity == 0 and isinstance(node.n_parent, a.Lambda_Function):
+            outputs = 0
         if outputs > arity:
             fail(node, "semantic", f"output contract for {name} has {arity}, requested {outputs}")
         args = []

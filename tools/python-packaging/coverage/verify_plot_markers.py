@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from PySide6 import QtGui as G, QtWidgets as W
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from link_matlab import link
 from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, NumericalError, Text, get_graphics_appdata, graphics_find
@@ -227,7 +227,8 @@ pixels = [image.pixelColor(column, row) for row in range(round(area.top()), roun
 assert G.QColor("red") in pixels and G.QColor("blue") in pixels
 assert pixels.index(G.QColor("red")) < pixels.index(G.QColor("blue"))
 entry = "eis.overlayPlot.plotOverlay"
-code, _ = link([entry], [repository / "apps/electrochem/eis"])
+nyquist_fit = "eis.overlayPlot.fitNyquistViewport"
+code, _ = link([entry, nyquist_fit], [repository / "apps/electrochem/eis"])
 exec(code, scope)
 axis = GraphicsAxis()
 item = dict(name=Text("Synthetic dual axis impedance trace"), freq_Hz=np.array([[10.], [100.]]),
@@ -239,5 +240,24 @@ finally:
     GRAPHICS_PALETTE.reset(token)
 assert axis.legend == ("Synthetic dual axis \nimpedance trace",)
 assert axis.legend_handles == tuple(axis.vectors) and axis.legend_location == "eastoutside" and not axis.legend_box
+def nyquist_renderer(axes, model):
+    axis = axes["main"]
+    scope["ENTRIES"][entry](axis, model, dict(overviewTitle=Text("Nyquist"), impedanceUnit=Text("Ω")))
+    scope["ENTRIES"][nyquist_fit](axis, _m_nargout=0)
+
+
+prepare = renderer_for_callback(nyquist_renderer, {"Configuration": {}, "AxisIds": ["main"]}, [[1, 0, 0]])
+spectrum.resize(600, 250)
+prepare(wrapper, item, 6)()
+view = spectrum.plot_view
+assert view.size_changed is not None
+for width, height in ((600, 250), (360, 500), (680, 300)):
+    old_size = spectrum.size()
+    spectrum.resize(width, height)
+    C.QCoreApplication.sendEvent(spectrum, G.QResizeEvent(spectrum.size(), old_size))
+    area = view.available_area(spectrum.rect(), spectrum.fontMetrics())
+    left, right, bottom, top = view.viewport
+    assert left <= 1 < 10 <= right and bottom <= 2 < 5 <= top, (view.viewport, view.spec.lines)
+    np.testing.assert_allclose((right-left)/(top-bottom), area.width()/area.height(), rtol=.002, atol=0)
 wrapper.close()
-print("PASS compiled plot styles, logarithmic limits, capped error bars, outside legend, scoped graphics cleanup, marker paint, EMG spectrum and EMG spectrogram")
+print("PASS compiled plot styles, logarithmic limits, capped error bars, outside legend, scoped graphics cleanup, Nyquist resize, marker paint, EMG spectrum and EMG spectrogram")

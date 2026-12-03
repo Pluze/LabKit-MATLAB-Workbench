@@ -439,6 +439,19 @@ class GraphicsColorbar(GraphicsHandle):
 
 
 @dataclass
+class GraphicsPanel(GraphicsHandle):
+    resize_callback: AnonymousFunction | None = None
+
+    def __setitem__(self, name, value):
+        if name == "AutoResizeChildren" and value == "off":
+            return
+        if name == "SizeChangedFcn" and isinstance(value, AnonymousFunction) and value.arity == 2:
+            self.resize_callback = value
+            return
+        raise Unsupported(f"Unlinked plot panel property {name}")
+
+
+@dataclass
 class GraphicsAxis(GraphicsHandle):
     title: str = ""
     x_label: str = ""
@@ -468,8 +481,14 @@ class GraphicsAxis(GraphicsHandle):
     axes_visible: bool = True
     reverse_y: bool = False
     boxed: bool = True
+    geometry: object = None
+    panel: GraphicsPanel | None = None
 
     def __getitem__(self, property_name):
+        if property_name in ("XLim", "YLim"):
+            return graphics_get_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds")
+        if property_name in ("Position", "InnerPosition") and self.geometry is not None:
+            return self.geometry(self, property_name == "InnerPosition")
         if property_name in ("XScale", "YScale"):
             return Text(self.x_scale if property_name == "XScale" else self.y_scale)
         if property_name in ("XLabel", "YLabel", "Title"):
@@ -957,6 +976,8 @@ def graphics_type(handle):
         return "line" if handle.cap_size is None else "errorbar"
     if isinstance(handle, GraphicsPatch):
         return "patch"
+    if isinstance(handle, GraphicsPanel):
+        return "uipanel"
     return "axes" if isinstance(handle, GraphicsAxis) else ""
 
 
@@ -969,7 +990,7 @@ def is_graphics(handles, kind=None):
         return handles.owner is not None and handles in handles.owner.vectors
     if isinstance(handles, GraphicsPatch):
         return handles in handles.owner.paint_order
-    return isinstance(handles, GraphicsAxis)
+    return isinstance(handles, (GraphicsAxis, GraphicsPanel))
 
 
 def graphics_appdata(handle, key):
@@ -990,6 +1011,17 @@ def get_graphics_appdata(handle, key):
 
 def set_graphics_appdata(handle, key, value):
     graphics_appdata(handle, key)[key] = clone(value)
+
+
+def graphics_ancestor(axis, kind):
+    axis = graphics_axis(axis)
+    if kind != "uipanel":
+        raise Unsupported("Only the declared plot panel ancestor is linked")
+    return axis.panel if axis.panel is not None else np.array([])
+
+
+def graphics_pixel_position(axis):
+    return graphics_axis(axis)["Position"]
 
 
 def graphics_children(axis):
@@ -1320,7 +1352,7 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
-    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction, Choice)):
+    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine, GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction, Choice)):
         return value
     if isinstance(value, Table):
         return Table((key, argument(item)) for key, item in value.items())
@@ -1554,7 +1586,7 @@ def empty_strings(*dimensions):
 
 
 def logical(value):
-    if isinstance(value, np.ndarray) and value.ndim == 0:
+    if isinstance(value, np.ndarray) and value.size == 1:
         value = value.item()
     if np.ndim(value) != 0 or not isinstance(value, (Real, np.bool_)):
         raise Unsupported("Expected scalar numeric truth value")
@@ -1804,7 +1836,7 @@ def is_append(key, length):
 def assign_scalar_field(record, key, value):
     if record is MISSING:
         record = {}
-    if not isinstance(record, (dict, GraphicsAxis)):
+    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record
@@ -2127,15 +2159,16 @@ def interp1(x, y, query, mode, outside=None):
 
 
 def times(left, right):
-    if np.ndim(left) and np.ndim(right):
+    if np.size(left) != 1 and np.size(right) != 1:
         raise Unsupported("Matrix multiplication is outside the experiment")
     return left * right
 
 
 def divide(left, right):
-    if np.ndim(right):
+    divisor = np.asarray(right)
+    if divisor.size != 1:
         raise Unsupported("Matrix right division is outside the experiment")
-    return np.divide(left, right)
+    return np.divide(left, divisor.item())
 
 
 def pairwise(op, left, right):

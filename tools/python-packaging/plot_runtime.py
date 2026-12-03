@@ -1,11 +1,12 @@
 """Shared Qt plotting and prepared viewport updates."""
 from dataclasses import dataclass
 from math import isfinite, log10
+from weakref import ref
 
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -106,6 +107,7 @@ class PlotView:
     spec: PlotSpec
     revision: object
     viewport: tuple
+    size_changed: object = None
 
     @classmethod
     def prepare(cls, previous, spec, revision):
@@ -127,12 +129,15 @@ class PlotView:
                     for label in self.spec.legend for part in label.split("\n")) + 36
         return min(width, rect.width() * 0.45)
 
-    def plot_area(self, rect, metrics=None):
+    def available_area(self, rect, metrics):
         right_margin = 76 if self.spec.colorbar else 18
         if self.spec.legend and self.spec.legend_location == "eastoutside":
             right_margin += self.legend_width(rect, metrics) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
-        area = C.QRectF(rect).adjusted(48, 30 + 16 * (title_lines - 1), -right_margin, -37)
+        return C.QRectF(rect).adjusted(48, 30 + 16 * (title_lines - 1), -right_margin, -37)
+
+    def plot_area(self, rect, metrics=None):
+        area = self.available_area(rect, metrics)
         if self.spec.equal_data_units and area.width() > 0 and area.height() > 0:
             left, right, bottom, top = self.viewport
             x_span, y_span = right - left, top - bottom
@@ -396,6 +401,60 @@ def transformed_domain(bounds, logarithmic):
     return tuple(log10(value) for value in bounds)
 
 
+def staged_plot_spec(axis):
+    raster, colorbar = raster_spec(axis)
+    log_x, log_y = axis.x_scale == "log", axis.y_scale == "log"
+    if (log_x or log_y) and (raster is not None or axis.equal_data_units):
+        raise Unsupported("Logarithmic raster and equal-data-unit plots are not linked")
+    labels, legend_order = axis.legend, None
+    if axis.legend_handles is not None:
+        indices = {line: index for index, line in enumerate(axis.vectors)}
+        entries = [(label, indices[line]) for label, line in zip(labels, axis.legend_handles, strict=True)
+                   if line in indices]
+        labels = tuple(label for label, _ in entries)
+        legend_order = tuple(index for _, index in entries)
+    return PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
+                       tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
+                                               appearance=line.appearance, visible=line.visible,
+                                               bars=line.error_arms, cap_size=line.cap_size or 0)
+                             for line in axis.vectors),
+                       axis.line_width, labels, log_x=log_x, log_y=log_y,
+                       x_domain=transformed_domain(axis.x_bounds, log_x),
+                       y_domain=transformed_domain(axis.y_bounds, log_y), legend_order=legend_order,
+                       legend_location=axis.legend_location, legend_box=axis.legend_box,
+                       annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
+                       guides=tuple(axis.guides), paint_order=paint_order(axis),
+                       raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
+                       axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain)
+
+
+def plot_geometry(widget_ref):
+    def geometry(axis, inner):
+        widget = widget_ref()
+        if widget is None:
+            raise Unsupported("Plot geometry is unavailable after closing its axis")
+        rect = C.QRectF(widget.rect())
+        if inner:
+            # MATLAB InnerPosition is the allocated plot rectangle before an aspect constraint.
+            layout = PlotSpec(axis.title, legend=axis.legend, legend_location=axis.legend_location,
+                              colorbar=bool(axis.colorbar))
+            rect = PlotView(layout, None, ()).available_area(rect, widget.fontMetrics())
+        return np.asarray([rect.x(), rect.y(), rect.width(), rect.height()])
+    return geometry
+
+
+def resize_plot(axis):
+    def resize(view):
+        if view.spec.log_x or view.spec.log_y:
+            raise Unsupported("Size callbacks on logarithmic axes are not linked")
+        left, right, bottom, top = view.viewport
+        axis.x_bounds, axis.y_bounds = (left, right), (bottom, top)
+        axis.panel.resize_callback.function(axis.panel, {})
+        spec = staged_plot_spec(axis)
+        view.spec, view.viewport = spec, fit(spec)
+    return resize
+
+
 def renderer_for_callback(callback, node, palette=None):
     """Run a generated MATLAB renderer against isolated graphics state."""
     if isinstance(callback, RendererFactory):
@@ -421,6 +480,10 @@ def renderer_for_callback(callback, node, palette=None):
         if axes.keys() != defaults.keys():
             raise Unsupported("Renderer axes must match the declaration")
         staging = {name: GraphicsAxis(*titles) for name, titles in defaults.items()}
+        for name, stage in staging.items():
+            stage.geometry = plot_geometry(ref(axes[name]))
+            if len(axes) == 1:
+                stage.panel = GraphicsPanel()
         token = GRAPHICS_PALETTE.set(palette)
         try:
             callback(staging, model)
@@ -429,31 +492,13 @@ def renderer_for_callback(callback, node, palette=None):
         for axis in staging.values():
             if axis.tight:
                 axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
-        specs = {}
-        for name, axis in staging.items():
-            raster, colorbar = raster_spec(axis)
-            log_x, log_y = axis.x_scale == "log", axis.y_scale == "log"
-            if (log_x or log_y) and (raster is not None or axis.equal_data_units):
-                raise Unsupported("Logarithmic raster and equal-data-unit plots are not linked")
-            labels, legend_order = axis.legend, None
-            if axis.legend_handles is not None:
-                indices = {line: index for index, line in enumerate(axis.vectors)}
-                entries = [(label, indices[line]) for label, line in zip(labels, axis.legend_handles, strict=True)
-                           if line in indices]
-                labels = tuple(label for label, _ in entries)
-                legend_order = tuple(index for _, index in entries)
-            specs[name] = PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
-                               tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
-                                                       appearance=line.appearance, visible=line.visible,
-                                                       bars=line.error_arms, cap_size=line.cap_size or 0)
-                                     for line in axis.vectors),
-                               axis.line_width, labels, log_x=log_x, log_y=log_y,
-                               x_domain=transformed_domain(axis.x_bounds, log_x),
-                               y_domain=transformed_domain(axis.y_bounds, log_y), legend_order=legend_order,
-                               legend_location=axis.legend_location, legend_box=axis.legend_box,
-                               annotations=tuple(axis.annotations), equal_data_units=axis.equal_data_units,
-                               guides=tuple(axis.guides), paint_order=paint_order(axis),
-                               raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
-                               axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain)
-        return prepare_axes(axes, specs, revision)
+        specs = {name: staged_plot_spec(stage) for name, stage in staging.items()}
+        apply = prepare_axes(axes, specs, revision)
+
+        def commit():
+            apply()
+            for name, stage in staging.items():
+                if stage.panel is not None and stage.panel.resize_callback is not None:
+                    axes[name].plot_view.size_changed = resize_plot(stage)
+        return commit
     return prepare
