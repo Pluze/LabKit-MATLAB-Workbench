@@ -10,6 +10,7 @@ from ast_probe import parse
 
 BUILTINS = {
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
+    "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
     "drawnow": "_m_runtime.drawnow",
     "jet": "_m_runtime.jet",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
@@ -685,6 +686,12 @@ class Emitter:
             if len(node.l_args) != 1:
                 fail(node, "semantic", "multiple size outputs require one input")
             return f"_m_runtime.size({self.expression(node.l_args[0])}, outputs={outputs})"
+        if target == "_m_runtime.values_equal":
+            if len(node.l_args) < 2 or outputs > 1:
+                fail(node, "semantic", f"{name} requires at least two values and at most one output")
+            args = ", ".join(self.spread(arg) if self.is_cell_spread(arg) else self.expression(arg)
+                             for arg in node.l_args)
+            return f"_m_runtime.values_equal({args}, missing_equal={name == 'isequaln'!r})"
         if target == "_m_runtime.drawnow":
             options = tuple(arg.t_string.value for arg in node.l_args
                             if isinstance(arg, a.Char_Array_Literal))

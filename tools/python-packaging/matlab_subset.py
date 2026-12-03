@@ -1623,7 +1623,7 @@ def zeros(rows, columns=None, *options):
     if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
            for n in (rows, columns)):
         raise Unsupported("zeros requires two nonnegative integer dimensions")
-    return np.zeros(int(columns) if rows == 1 else (int(rows), int(columns)))
+    return np.zeros(int(columns) if rows == 1 and columns else (int(rows), int(columns)))
 
 
 def ones(*dimensions):
@@ -1902,7 +1902,7 @@ def row(values):
 
 
 def column(values):
-    return np.concatenate([np.atleast_1d(value) for value in values])
+    return np.concatenate([np.atleast_2d(value) for value in values], axis=0)
 
 
 def matrix(rows):
@@ -1922,6 +1922,62 @@ def matlab_shape(value):
     while len(shape) > 2 and shape[-1] == 1:
         shape = shape[:-1]
     return shape
+
+
+def values_equal(first, second, *rest, missing_equal=False):
+    return all(_equal_pair(first, other, missing_equal) for other in (second, *rest))
+
+
+def _equal_pair(left, right, missing_equal):
+    if isinstance(left, Table) or isinstance(right, Table):
+        raise Unsupported("Table equality is not linked")
+    if isinstance(left, dict) or isinstance(right, dict):
+        return (isinstance(left, dict) and isinstance(right, dict) and left.keys() == right.keys()
+                and all(_equal_pair(value, right[key], missing_equal) for key, value in left.items()))
+    if isinstance(left, Cell) or isinstance(right, Cell):
+        return (isinstance(left, Cell) and isinstance(right, Cell) and left.shape == right.shape
+                and all(_equal_pair(a, b, missing_equal)
+                        for a, b in zip(cell_spread(left), cell_spread(right), strict=True)))
+    if isinstance(left, StructVector) or isinstance(right, StructVector):
+        raise Unsupported("Structure array equality is not linked")
+    if isinstance(left, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles)) or isinstance(
+            right, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles)):
+        if left is right:
+            return True
+        raise Unsupported("Property comparison between graphics handles is not linked")
+    if left is None or right is None:
+        return missing_equal and left is right
+    if isinstance(left, str) and isinstance(right, str):
+        return left == right
+
+    def array(value):
+        if type(value) is str:
+            return char_units(value).reshape(matlab_shape(value))
+        if not isinstance(value, (np.ndarray, Real, np.bool_, Text)):
+            raise Unsupported("Unsupported MATLAB equality operand")
+        data = np.asarray(value)
+        if data.dtype.kind not in "bifuUO" or (data.dtype.kind == "O" and not all(
+                item is None or isinstance(item, str) for item in data.flat)):
+            raise Unsupported("Unsupported MATLAB equality array")
+        return data.reshape((0, 0) if data.shape == (0,) else matlab_shape(data))
+
+    # A char row compares with a scalar string as text and with numeric arrays
+    # as UTF-16 code units. An explicit string array retains its shape.
+    if type(left) is str and isinstance(right, np.ndarray) and right.dtype.kind in "UO":
+        left = Text(left)
+    if type(right) is str and isinstance(left, np.ndarray) and left.dtype.kind in "UO":
+        right = Text(right)
+    a, b = array(left), array(right)
+    if a.shape != b.shape:
+        return False
+    if a.dtype.kind in "UO" or b.dtype.kind in "UO":
+        return (a.dtype.kind in "UO" and b.dtype.kind in "UO"
+                and all((missing_equal and x is y) if x is None or y is None else x == y
+                        for x, y in zip(a.flat, b.flat, strict=True)))
+    if np.result_type(a, b).kind == "f" and (a.dtype.kind in "iu" or b.dtype.kind in "iu"):
+        # Avoid rounding an integer before comparing it to a floating-point value.
+        return np.array_equal(a.astype(object), b.astype(object))
+    return np.array_equal(a, b, equal_nan=missing_equal)
 
 
 def num_dimensions(value):
