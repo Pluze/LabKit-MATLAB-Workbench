@@ -146,6 +146,8 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         for script in ("launch.sh", "launch.ps1"):
             entries[script] = entries[script].replace(b"uv run --locked", launch)
     entries["LICENSES/LabKit.txt"] = (root / "LICENSE").read_bytes()
+    if "turbo_colors.py" in runtime:
+        entries["LICENSES/Turbo-Apache-2.0.txt"] = (folder / "licenses" / "Turbo-Apache-2.0.txt").read_bytes()
     for name, wheel in wheels.items():
         for file in wheel.files:
             parts = file.parts

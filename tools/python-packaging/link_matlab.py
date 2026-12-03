@@ -50,7 +50,7 @@ LINKS = {
 
 
 def runtime_requirements(target_references, *, mat_objects=False):
-    modules = set()
+    modules = {"turbo_colors.py"} if "_m_runtime.turbo" in target_references else set()
     groups = {"mat"} if target_references.intersection(SCIPY_BUILTINS.values()) else set()
     for link in LINKS.values():
         if link.target in target_references:

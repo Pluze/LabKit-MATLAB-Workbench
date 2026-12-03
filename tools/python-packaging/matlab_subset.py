@@ -1400,6 +1400,19 @@ def hot(count):
     return np.clip((steps - offsets) / widths, 0, 1)
 
 
+def turbo(count):
+    from turbo_colors import TURBO
+
+    if not isinstance(count, Real) or not np.isfinite(count) or count < 0 or int(count) != count:
+        raise NumericalError("Colormap size must be a nonnegative integer.")
+    table = np.asarray(TURBO)
+    if count == 1:
+        return table[-1:]
+    indices = np.arange(len(table))
+    samples = np.linspace(0, len(table) - 1, int(count))
+    return np.column_stack([np.interp(samples, indices, channel) for channel in table.T])
+
+
 def jet(count):
     if not isinstance(count, Real) or not np.isfinite(count) or count < 0 or int(count) != count:
         raise NumericalError("Colormap size must be a nonnegative integer.")
