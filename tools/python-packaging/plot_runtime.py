@@ -308,9 +308,8 @@ class PlotView:
                            "bottom": y + metrics.height()}[guide.vertical]
             if guide.label:
                 painter.drawText(C.QPointF(label_x, label_y), guide.label)
+        annotation_font = painter.font()
         for note in self.spec.annotations:
-            painter.setPen(G.QColor.fromRgbF(*note.color))
-            metrics = painter.fontMetrics()
             if note.units == "data":
                 if (self.spec.log_x and note.x <= 0) or (self.spec.log_y and note.y <= 0):
                     continue
@@ -319,6 +318,11 @@ class PlotView:
             else:
                 point = C.QPointF(area.left() + area.width() * note.x,
                                   area.bottom() - area.height() * note.y)
+            font = G.QFont(annotation_font)
+            font.setBold(note.bold)
+            painter.setFont(font)
+            painter.setPen(G.QColor.fromRgbF(*note.color))
+            metrics = painter.fontMetrics()
             width = metrics.horizontalAdvance(note.message)
             x = point.x() - {"left": 0, "center": width / 2, "right": width}[note.horizontal]
             baseline = point.y() + {"top": metrics.ascent(), "bottom": -metrics.descent(),

@@ -416,7 +416,12 @@ class Workbench(W.QWidget):
                 control.editingFinished.connect(lambda: commit(control.text()))
                 write = control.setText
             case "readonly":
-                control = W.QLabel(config["Value"])
+                value = config["Value"]
+                if isinstance(value, list) and all(isinstance(line, str) for line in value):
+                    value = "\n".join(value)
+                if not isinstance(value, str):
+                    raise Unsupported("Readonly field requires scalar text or a list of text lines")
+                control = W.QLabel(value)
                 write = control.setText
             case "slider":
                 bounds = list(config["Limits"])

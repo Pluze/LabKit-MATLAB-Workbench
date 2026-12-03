@@ -15,7 +15,7 @@ def invalid(message):
 
 
 def empty_records():
-    return StructVector()
+    return StructVector(fields=("id", "role", "path"), column=True)
 
 
 def source_record(id, role, path):

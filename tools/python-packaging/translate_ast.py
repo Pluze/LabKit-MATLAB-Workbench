@@ -37,7 +37,7 @@ BUILTINS = {
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "eye": "_m_runtime.identity_matrix", "cov": "_m_runtime.sample_covariance",
     "sqrtm": "_m_runtime.symmetric_matrix_sqrt", "real": "_m_np.real",
-    "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
+    "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "cumsum": "_m_runtime.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
@@ -70,7 +70,7 @@ BUILTINS = {
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct", "istable": "_m_runtime.is_table", "isstring": "_m_runtime.is_string", "iscell": "_m_runtime.is_cell",
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
     "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
-    "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows",
+    "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows", "fliplr": "_m_runtime.flip_columns",
     "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
     "fft": "_m_runtime.fft_values",
     "acosd": "_m_runtime.acosd",
@@ -90,7 +90,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
@@ -171,10 +171,22 @@ class Emitter:
         found = Variables()
         node.n_body.visit(node, found, "body")
         declared = {name for name in inputs if name is not None} | set(outputs)
+        self.persistent_declarations = set()
+        persistent_names = set()
+        for statement in node.n_body.l_statements:
+            if not isinstance(statement, a.Persistent_Statement):
+                break
+            if enclosing is not None:
+                fail(statement, "semantic", "persistent declarations in nested functions are not linked")
+            names = {ident(item) for item in statement.l_names}
+            if names & declared:
+                fail(statement, "semantic", "persistent names cannot be function inputs or outputs")
+            persistent_names.update(names)
+            self.persistent_declarations.add(statement)
         shared = set() if enclosing is None else enclosing.locals - declared
         if enclosing is not None and self.context is None and enclosing.context in shared:
             self.context = enclosing.context
-        self.locals = declared | found.names | shared
+        self.locals = declared | found.names | shared | persistent_names
         self.nested = {} if enclosing is None else enclosing.nested
         if enclosing is None:
             self.nested = {
@@ -194,8 +206,9 @@ class Emitter:
         self.scoped_cleanup = set()
         variadic = bool(inputs and inputs[-1] == "varargin")
         fixed = inputs[:-1] if variadic else inputs
-        body = [f"def {generated_name or name}(*_m_args, _m_nargout={len(outputs)}):"]
-        mutated = sorted(shared & found.names)
+        function_name = generated_name or name
+        body = [f"def {function_name}(*_m_args, _m_nargout={len(outputs)}):"]
+        mutated = sorted((shared & found.names) | persistent_names)
         if mutated:
             body.append(f"    nonlocal {', '.join(mutated)}")
         body.append("    _m_nargin = len(_m_args)")
@@ -247,13 +260,25 @@ class Emitter:
         if self.scoped_cleanup:
             statements = ["    with _m_runtime.CleanupScope() as _m_cleanup:",
                           *("    " + line for line in statements)]
-        return "\n".join(body + statements)
+        code = body + statements
+        if persistent_names:
+            factory = f"_m_bind_{function_name}"
+            code = [f"def {factory}():",
+                    *(f"    {name} = _m_np.empty((0, 0))" for name in sorted(persistent_names)),
+                    *("    " + line for line in code),
+                    f"    return {function_name}",
+                    f"{function_name} = {factory}()"]
+        return "\n".join(code)
 
     def statements(self, body, depth):
         lines = []
         pad = "    " * depth
         for node in body.l_statements:
             self.features.add(type(node).__name__)
+            if isinstance(node, a.Persistent_Statement):
+                if node not in self.persistent_declarations:
+                    fail(node, "semantic", "persistent declarations must precede executable statements")
+                continue
             if isinstance(node, a.Simple_Assignment_Statement):
                 target = node.n_lhs
                 if (isinstance(node.n_rhs, a.Reference) and str(node.n_rhs.n_ident) == "onCleanup"
@@ -662,7 +687,7 @@ class Emitter:
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
-                                             "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle")),
+                                             "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle", "HitTest", "PickableParts")),
             "bar": ("graphics_bar", 2, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "HitTest", "DisplayName")),
             "errorbar": ("graphics_errorbar", 4, 1, ("LineWidth", "Color", "Marker", "MarkerSize", "LineStyle", "CapSize", "DisplayName")),
             "xline": ("graphics_guide", 2, 0, guide_options),
@@ -673,7 +698,7 @@ class Emitter:
             "labkit.app.plot.showMessage": ("graphics_show_message", 2, 1, ("Title", "Color")),
             "text": ("graphics_annotation", 4, 1,
                      ("Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color",
-                      "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts")),
+                      "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight")),
         }
         if (name in plot_helpers and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):

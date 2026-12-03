@@ -131,7 +131,8 @@ class FilePanels:
                 replacement = self.reconcile(visible, paths, config["SourceRole"], config["SourceIdPrefix"])
             first = next((i for i, record in enumerate(records) if record["role"] == config["SourceRole"]), len(records))
             updated = StructVector([*records[:first], *replacement,
-                                    *(record for record in records[first:] if record["role"] != config["SourceRole"])])
+                                    *(record for record in records[first:] if record["role"] != config["SourceRole"])],
+                                   fields=records.fields, column=records.column)
             parent, leaf = binding(state, config["Bind"])
             parent[leaf] = updated
             if self.refresh is not None:

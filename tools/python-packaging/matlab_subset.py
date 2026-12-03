@@ -83,6 +83,13 @@ class StructVector(list):
         self.column = getattr(values, "column", False) if column is None else column
         self._fields = tuple(fields) if fields is not None else ()
 
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            if len(self) != 1:
+                raise Unsupported("Scalar field access requires exactly one structure record")
+            return super().__getitem__(0)[key]
+        return super().__getitem__(key)
+
     @property
     def fields(self):
         return tuple(self[0]) if self else self._fields
@@ -569,6 +576,7 @@ class AxesAnnotation(GraphicsHandle):
     background: tuple | None = None
     margin: float = 0
     handle_visible: bool = True
+    bold: bool = False
 
 
 @dataclass(frozen=True)
@@ -966,10 +974,12 @@ def graphics_plot(axis, x, y, *options):
         marker = match[3] or match[4] or ""
         style = match[2] or match[5] or ("none" if marker else "-")
     names = options[::2]
-    valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle"}
+    valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle", "HitTest", "PickableParts"}
     if any(not isinstance(name, str) or name not in valid for name in names) or len(set(names)) != len(names):
         raise Unsupported("Unsupported or duplicate plot option")
     settings = dict(zip(names, options[1::2], strict=True))
+    if settings.get("HitTest", "off") != "off" or settings.get("PickableParts", "none") != "none":
+        raise Unsupported("Staged lines support only passive hit testing")
     width = settings.get("LineWidth", 1.25)
     tag = settings.get("Tag", "")
     display_name = settings.get("DisplayName", "")
@@ -978,7 +988,8 @@ def graphics_plot(axis, x, y, *options):
     color = graphics_rgb(settings.get("Color", color))
     marker_size = settings.get("MarkerSize", 6)
     width, marker_size = graphics_line_sizes(width, marker_size)
-    face = graphics_rgb(settings.get("MarkerFaceColor"))
+    face_value = settings.get("MarkerFaceColor")
+    face = None if isinstance(face_value, str) and face_value == "none" else graphics_rgb(face_value)
     edge = graphics_rgb(settings.get("MarkerEdgeColor"))
     visibility = settings.get("HandleVisibility", "on")
     if not isinstance(visibility, str) or visibility not in ("on", "off"):
@@ -1470,12 +1481,12 @@ def graphics_axis_mode(axis, mode):
 
 
 def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
-                horizontal="center", background=None, margin=0, handle_visible=True):
+                horizontal="center", background=None, margin=0, handle_visible=True, bold=False):
     x, y = (item.item() if isinstance(item, np.ndarray) and item.size == 1 else item for item in (x, y))
     if not isinstance(message, str) or not all(isinstance(value, Real) and np.isfinite(value) for value in (x, y)):
         raise NumericalError("Expected scalar text and finite axes coordinates")
     item = AxesAnnotation(float(x), float(y), str(message), color, vertical,
-                          units, horizontal, background, margin, handle_visible)
+                          units, horizontal, background, margin, handle_visible, bold)
     axis.annotations.append(item)
     axis.paint_order.append(item)
     return item
@@ -1484,7 +1495,7 @@ def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
 def graphics_annotation(axis, x, y, message, *pairs):
     axis = graphics_axis(axis)
     supported = {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter",
-                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts"}
+                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight"}
     names = pairs[::2]
     if (len(pairs) % 2 or any(not isinstance(key, str) or key not in supported for key in names)
             or len(set(names)) != len(names)):
@@ -1494,7 +1505,8 @@ def graphics_annotation(axis, x, y, message, *pairs):
     horizontal = options.get("HorizontalAlignment", "left")
     vertical = options.get("VerticalAlignment", "middle")
     interpreter = options.get("Interpreter", "tex")
-    if (units not in ("data", "normalized") or horizontal not in ("left", "center", "right")
+    weight = options.get("FontWeight", "normal")
+    if (weight not in ("normal", "bold") or units not in ("data", "normalized") or horizontal not in ("left", "center", "right")
             or vertical not in ("top", "middle", "bottom", "baseline")
             or options.get("HandleVisibility", "on") not in ("on", "off")
             or options.get("Clipping", "on") != "on" or options.get("HitTest", "off") != "off"
@@ -1513,7 +1525,7 @@ def graphics_annotation(axis, x, y, message, *pairs):
     color = graphics_rgb(options.get("Color", (0., 0., 0.)))
     return _annotation(axis, x, y, message, color, vertical, units=units, horizontal=horizontal,
                        background=background, margin=float(margin),
-                       handle_visible=options.get("HandleVisibility", "on") == "on")
+                       handle_visible=options.get("HandleVisibility", "on") == "on", bold=weight == "bold")
 
 
 def graphics_show_message(axis, message, *pairs):
@@ -2417,7 +2429,7 @@ def dimension_extremum(value, placeholder, dimension, *, high=False):
 
 
 def min2(x):
-    values = vector(x)
+    values = vector(np.atleast_1d(x))
     if not values.size:
         return np.asarray(x).copy(), np.empty(np.shape(x), dtype=int)
     valid = ~np.isnan(values)
@@ -2429,7 +2441,7 @@ def min2(x):
 
 
 def max2(x):
-    values = vector(x)
+    values = vector(np.atleast_1d(x))
     if not values.size:
         return np.asarray(x).copy(), np.empty(np.shape(x), dtype=int)
     indices = np.flatnonzero(~np.isnan(values))
@@ -2683,6 +2695,13 @@ def column(values):
 
 
 def matrix(rows):
+    if all(isinstance(value, np.ndarray) and value.ndim <= 2 and value.dtype.kind in "biuf"
+           for value in rows):
+        try:
+            return column(rows)
+        except ValueError as error:
+            raise NumericalError("Matrices must have the same column count for vertical concatenation.",
+                                 identifier="MATLAB:catenate:dimensionMismatch") from error
     return np.stack(rows)
 
 
@@ -2873,6 +2892,11 @@ def squeeze_array(value):
 
 
 def transpose_vector(value, *, matrix=False):
+    if isinstance(value, Cell):
+        height, width = value.shape
+        if isinstance(value, CellRows):
+            return CellRows(zip(*value, strict=True), shape=(width, height))
+        return Cell(value, shape=(width, height))
     data = np.asarray(value)
     if data.ndim > 2 or (data.dtype.kind not in "bifu" and not (data.dtype.kind == "U" and type(value) is not str)):
         raise Unsupported("Transpose requires a real numeric, logical or string array")
@@ -2938,21 +2962,24 @@ def index3(value, row, column, page):
 
 
 def assign_index3(value, row, column, page, replacement):
-    if not isinstance(value, np.ndarray) or value.ndim != 3 or value.dtype.kind not in "bifu":
-        raise Unsupported("Three-index assignment requires an existing real numeric or logical tensor")
-    keys = tensor_indices(value.shape, row, column, page)
+    if not isinstance(value, np.ndarray) or value.ndim not in (2, 3) or value.dtype.kind not in "bifu":
+        raise Unsupported("Three-index assignment requires an existing real numeric or logical matrix or tensor")
+    tensor = value[:, :, None] if value.ndim == 2 else value
+    keys = tensor_indices(tensor.shape, row, column, page)
     shape = tuple(key.size for key in keys)
     data = np.asarray(replacement)
     if value.dtype.kind in "biu" and data.dtype != value.dtype:
         raise Unsupported("Three-index assignment into integer or logical tensors requires matching classes")
     if data.size != 1 and matlab_shape(data) != matlab_shape(np.broadcast_to(0, shape)):
         raise NumericalError("The indexed tensor and replacement must have matching dimensions.")
-    updated = value.copy()
+    updated = tensor.copy()
     updated[keys] = data.reshape(shape, order="F") if data.size != 1 else data.item()
-    return updated
+    return updated[:, :, 0] if value.ndim == 2 else updated
 
 
 def assign_index2(value, row, column, replacement):
+    if isinstance(value, Text):
+        value = np.asarray([[value]], dtype=str)
     if isinstance(value, Cell):
         if not isinstance(replacement, Cell):
             raise Unsupported("Parenthesis assignment to a cell array requires a cell array")
@@ -3652,8 +3679,11 @@ def replace_string(value, old, new):
 
 
 def sprintf(template, *values):
-    values = tuple(value.item() if isinstance(value, np.ndarray) and value.size == 1 else value
-                   for value in values)
+    values = tuple(chain.from_iterable(
+        value.ravel(order="F") if isinstance(value, np.ndarray) and value.dtype.kind in "biuf"
+        else (value.item() if isinstance(value, np.ndarray) and value.size == 1 else value,)
+        for value in values
+    ))
     if template == "%.*f" and len(values) == 2:
         precision, value = values
         if not isinstance(precision, Real) or int(precision) != precision or not 0 <= precision <= 15:
@@ -3923,6 +3953,24 @@ def reduction_axis(value, dim):
     return int(dim) - 1
 
 
+def cumulative_sum(value, dim=None):
+    data = np.asarray(value)
+    if data.dtype.kind not in "biuf":
+        raise Unsupported("cumsum currently links real numeric and logical inputs")
+    shape = matlab_shape(value)
+    if dim is None:
+        axis = next((index for index, extent in enumerate(shape) if extent != 1), 0)
+    elif isinstance(dim, Real) and np.isfinite(dim) and dim >= 1 and int(dim) == dim:
+        axis = int(dim) - 1
+    else:
+        raise Unsupported("cumsum requires a positive integer dimension")
+    if data.dtype.kind in "biu":
+        data = data.astype(float)
+    if axis < len(shape):
+        data = np.cumsum(data.reshape(shape), axis=axis)
+    return data.reshape(np.shape(value))[()]
+
+
 def sum_values(value, dim=None, mode=None):
     if isinstance(dim, str) and mode is None:
         if dim not in ("omitnan", "includenan"):
@@ -4049,12 +4097,18 @@ def repeat_cell(values, rows, columns=None, *extra):
                for n in (rows, columns)):
             raise NumericalError("Repetition dimensions must be nonnegative integers")
         return np.full((int(rows), int(columns)), str(values) if isinstance(values, Text) else values)
-    if isinstance(values, dict) and not isinstance(values, Table):
-        if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0 for n in (rows, columns)):
+    if isinstance(values, (dict, StructVector)) and not isinstance(values, Table):
+        if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
+               for n in (rows, columns)):
             raise NumericalError("Structure repetition dimensions must be nonnegative integers")
-        if rows > 1 and columns > 1:
+        height, width = matlab_shape(values)
+        height, width = height * int(rows), width * int(columns)
+        if height > 1 and width > 1 or (height == 0 and width > 1) or (width == 0 and height > 1):
             raise Unsupported("repmat currently links structure vectors")
-        return StructVector((clone(values) for _ in range(int(rows * columns))), fields=values, column=columns == 1)
+        records = values if isinstance(values, StructVector) else (values,)
+        fields = values.fields if isinstance(values, StructVector) else values
+        return StructVector((clone(record) for _ in range(int(rows * columns)) for record in records),
+                            fields=fields, column=width == 1)
     if isinstance(values, str):
         if columns != 1 or int(rows) != rows or rows < 0:
             raise Unsupported("Text repetition requires a nonnegative column length")
@@ -4692,6 +4746,15 @@ def flip_rows(value):
     if data.dtype.kind not in "biufcU":
         raise Unsupported("flipud requires a numeric, logical, text or staged graphics array")
     return np.flip(data, axis=0).copy() if data.ndim >= 2 else clone(value)
+
+
+def flip_columns(value):
+    if isinstance(value, Cell):
+        raise Unsupported("fliplr of cell arrays is not linked")
+    data = np.asarray(value)
+    if data.dtype.kind not in "biufc":
+        raise Unsupported("fliplr requires a numeric or logical array")
+    return np.flip(data, axis=min(1, data.ndim - 1)).copy() if data.ndim else clone(value)
 
 
 def flip_values(value):
