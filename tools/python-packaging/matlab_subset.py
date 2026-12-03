@@ -3021,6 +3021,15 @@ class CleanupScope(ExitStack):
             action()
 
 
+def write_text_characters(identifier, value, precision):
+    if not isinstance(identifier, TextFileId) or identifier.stream.closed:
+        raise NumericalError("Invalid file identifier")
+    if type(value) is not str or precision != "char":
+        raise Unsupported("fwrite currently requires a char row and char precision")
+    identifier.stream.write(value)
+    return strlength(value)
+
+
 def write_formatted(identifier, template, *values):
     if not isinstance(identifier, TextFileId) or identifier.stream.closed:
         raise NumericalError("Invalid file identifier")
@@ -3117,6 +3126,14 @@ def scalar_list_offset(value, key):
 
 
 def cell_index(value, key, column=None):
+    if isinstance(value, Table):
+        if column is None:
+            raise Unsupported("Table brace indexing requires a scalar row and column")
+        fields = tuple(value)
+        name = fields[scalar_list_offset(fields, column)]
+        data = value[name]
+        result = data[scalar_list_offset(data, key)]
+        return Text(result) if isinstance(result, np.str_) else result
     if isinstance(value, Text) or isinstance(value, np.ndarray) and value.dtype.kind == "U":
         values = np.atleast_2d(value)
         if column is None:
@@ -3181,7 +3198,19 @@ def double(value):
 
 
 def isstruct(value):
-    return isinstance(value, dict)
+    return isinstance(value, (dict, StructVector)) and not is_table(value)
+
+
+def is_table(value):
+    return isinstance(value, Table)
+
+
+def is_string(value):
+    return isinstance(value, Text) or isinstance(value, np.ndarray) and value.dtype.kind == "U"
+
+
+def is_cell(value):
+    return isinstance(value, Cell)
 
 
 def strlength(value):

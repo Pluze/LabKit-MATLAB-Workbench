@@ -22,7 +22,7 @@ BUILTINS = {
     "arrayfun": "_m_runtime.array_fun", "cellfun": "_m_runtime.cell_fun",
     "height": "_m_runtime.table_height", "pwd": "_m_runtime.pwd",
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
-    "fclose": "_m_runtime.close_text_file", "fprintf": "_m_runtime.write_formatted",
+    "fclose": "_m_runtime.close_text_file", "fwrite": "_m_runtime.write_text_characters", "fprintf": "_m_runtime.write_formatted",
     "isfile": "_m_runtime.is_file", "imread": "_m_runtime.read_image",
     "load": "_m_runtime.load_mat", "save": "_m_runtime.save_mat",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
@@ -57,7 +57,7 @@ BUILTINS = {
     "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
     "strcmpi": "_m_runtime.text_equal_ignore_case",
-    "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct",
+    "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct", "istable": "_m_runtime.is_table", "isstring": "_m_runtime.is_string", "iscell": "_m_runtime.is_cell",
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
     "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows",
@@ -78,7 +78,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "strlength"}
+ONE_INPUT = {"flip", "flipud", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "imread", "isfile", "double", "isstruct", "istable", "isstring", "iscell", "strlength"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
