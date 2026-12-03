@@ -321,3 +321,18 @@ A source-only archive assembled with both `--app-root apps/electrochem/csc`
 and `--app-root apps/electrochem/chrono_overlay` lists both Apps through
 `launch.sh --list`. Both existing bundle verifiers passed in the same
 extracted environment on macOS ARM64.
+
+The pulse workflow verifier also edits CIC area and delay, and VT Resistance
+window and pulse mode, through Qt controls. Generate
+`cic-edited-native.csv` with `areaOverride="2"` and `delayUs=20`, and
+`vt_resistance-edited-native.csv` with `steadyWindow="Center 60% median"`
+and `pulseMode="Auto from Im only"`, using the same native reference
+procedure.
+
+The archive manifest lists App-relative SHA-256 fingerprints for source
+files read by declaration evaluation and linking, the normalized input
+plan fingerprint and its origin, and fingerprints of the assembled Python
+payload and target dependency lock. A supplied reference plan records that
+plan and the linked source inputs. Its prior extraction may have read
+additional MATLAB source. The framework checkout commit remains recorded
+separately from App file contents.

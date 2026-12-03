@@ -44,7 +44,7 @@ def resolve_source(symbol, roots):
     return next(iter(matches), None)
 
 
-def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None):
+def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None):
     roots = tuple(Path(root).resolve() for root in roots)
     facade_links = LINKS | (facade_links or {})
     imported_sdk = False
@@ -151,10 +151,12 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     lines.append("ENTRIES = {" + ", ".join(f"{key!r}: {value}" for key, value in public.items()) + "}")
     output = "\n\n".join(lines) + "\n"
     compile(output, "<linked MATLAB closure>", "exec")
+    if source_files is not None:
+        source_files.update(declarations)
     return output, tuple(emitted)
 
 
-def link_declaration(references, repository, roots, facade_links=None):
+def link_declaration(references, repository, roots, facade_links=None, *, source_files=None):
     """Compile extracted roles using the exact source identified by MATLAB."""
     sources = {}
     for ref in references:
@@ -176,7 +178,8 @@ def link_declaration(references, repository, roots, facade_links=None):
             roles[role] = 0
         elif role in ("lifecycle.RefreshState", "lifecycle.OnStart") or role.startswith(("event.", "interaction.")):
             roles[role] = -1
-    return link(sources, roots, facade_links, declared_sources=sources, context_roles=roles)
+    return link(sources, roots, facade_links, declared_sources=sources, context_roles=roles,
+                source_files=source_files)
 
 
 if __name__ == "__main__":

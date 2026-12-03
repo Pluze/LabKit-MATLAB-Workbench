@@ -23,7 +23,7 @@ class DeclarationCell(list):
     """Distinguish cell literals from ordinary declaration arrays."""
 
 
-def evaluate_declaration(source_root):
+def evaluate_declaration(source_root, *, source_files=None):
     root = Path(source_root).resolve()
     entries = sorted(root.glob("labkit_*_app.m"))
     definitions = sorted(root.glob("+*/definition.m"))
@@ -39,6 +39,8 @@ def evaluate_declaration(source_root):
         raise TranslationError(f"{source}: Definition requires named options")
     if app["options"].get("Entrypoint") != entries[0].stem:
         raise TranslationError(f"{source}: declaration entrypoint does not match {entries[0].name}")
+    if source_files is not None:
+        source_files.update(evaluator.files)
     return app["options"]
 
 

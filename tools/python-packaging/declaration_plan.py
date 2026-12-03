@@ -49,8 +49,8 @@ POSITIONAL = {
 }
 
 
-def source_plan(source_root, commit):
-    definition = evaluate_declaration(source_root)
+def source_plan(source_root, commit, *, source_files=None):
+    definition = evaluate_declaration(source_root, source_files=source_files)
     workbench = definition.pop("Workbench", None)
     permitted = {"AppId", "AppVersion", "Entrypoint", "Title", "DisplayName", "Family", "Updated",
                  "Requirements", "CreateState", "RefreshState", "PresentWorkbench", "OnStart"}

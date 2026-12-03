@@ -12,6 +12,29 @@ from matlab_subset import Choice
 from workbench import Axis
 
 
+def choose(control, value):
+    control.setCurrentText(value)
+    assert control.currentText() == value, value
+    control.textActivated.emit(value)
+
+
+def edit_parameters(window, name):
+    controls = window.controls
+    if name == "cic":
+        area = controls["areaOverride"]
+        area.setText("2")
+        area.editingFinished.emit()
+        controls["delayUs"].setValue(20)
+        expected = {"areaOverride": "2", "delayUs": 20}
+    else:
+        choose(controls["steadyWindow"], "Center 60% median")
+        choose(controls["pulseMode"], "Auto from Im only")
+        expected = {"steadyWindow": "Center 60% median", "pulseMode": "Auto from Im only"}
+    assert not window.status.text(), window.status.text()
+    parameters = window.state["project"]["parameters"]
+    assert {key: parameters[key] for key in expected} == expected
+
+
 fixture, reference = (Path(path).resolve() for path in sys.argv[1:])
 application = W.QApplication([])
 for name in ("cic", "vt_resistance"):
@@ -39,7 +62,14 @@ for name in ("cic", "vt_resistance"):
                 axis.render(image)
             window.findChild(W.QPushButton, "exportResults").click()
             assert not notices and not window.status.text(), (notices, window.status.text())
-            assert target.read_bytes() == (reference / f"{name}-workflow-native.csv").read_bytes()
+            baseline = target.read_bytes()
+            assert baseline == (reference / f"{name}-workflow-native.csv").read_bytes()
+            edit_parameters(window, name)
+            window.findChild(W.QPushButton, "exportResults").click()
+            assert not notices and not window.status.text(), (notices, window.status.text())
+            updated = target.read_bytes()
+            assert updated != baseline
+            assert updated == (reference / f"{name}-edited-native.csv").read_bytes()
         finally:
             window.close()
-        print(f"PASS {name}: import, results, annotated plots, and native CSV bytes")
+        print(f"PASS {name}: import, results, annotated plots, and default/edited native CSV bytes")

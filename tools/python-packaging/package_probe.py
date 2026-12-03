@@ -1,5 +1,6 @@
 """Build a deterministic, selected-App experiment archive from generated artifacts."""
 import argparse
+from hashlib import sha256
 from importlib.metadata import distribution
 import json
 from pathlib import Path
@@ -38,22 +39,31 @@ from translate_ast import TranslationError
 
 for declaration_path, source_root in [*args.declared, *((None, folder) for folder in args.app_root)]:
     source_root = Path(source_root).resolve()
+    source_files = set()
     try:
         document = (json.loads(Path(declaration_path).read_text(encoding="utf-8"))
-                    if declaration_path is not None else source_plan(source_root, source))
+                    if declaration_path is not None else source_plan(source_root, source, source_files=source_files))
         if document["commit"] != source:
             parser.error("Re-extract the declaration for this LabKit source commit")
-        app, declaration, code, closure = compile_declared(document, source_root)
+        app, declaration, code, closure = compile_declared(document, source_root, source_files=source_files)
     except TranslationError as error:
         parser.error(str(error))
     if app in manifest["apps"]:
         parser.error(f"Duplicate App identifier: {app}")
     name, module = f"{app}.json", f"compiled_{app}"
+    plan_bytes = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
     manifest["apps"][app] = {"version": declaration["definition"]["AppVersion"], "declaration": name,
-                            "module": module, "mode": "declared", "functions": len(closure)}
+                            "module": module, "mode": "declared", "functions": len(closure),
+                            "planOrigin": "reference" if declaration_path is not None else "source",
+                            "planSha256": sha256(plan_bytes).hexdigest(),
+                            "sourceSha256": {path.relative_to(source_root).as_posix():
+                                             sha256(path.read_bytes()).hexdigest()
+                                             for path in sorted(source_files)}}
     compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
     compiled_entries[f"{module}.py"] = code.encode()
-if any(b"_m_sdk.load_dta_file(" in code for code in compiled_entries.values()):
+dta_calls = (b"_m_sdk.load_dta_file(", b"_m_sdk.get_dta_column(",
+             b"_m_sdk.get_main_dta_curve(", b"_m_sdk.detect_dta_pulses(")
+if any(call in code for call in dta_calls for code in compiled_entries.values()):
     runtime.update(chrono_runtime)
 entries = {name: (folder / name).read_bytes() for name in runtime}
 entries.update(compiled_entries)
@@ -77,6 +87,8 @@ if args.with_runtime:
     manifest["embeddedRuntime"] = {"target": RUNTIME_TARGET, "python": PYTHON,
                                    "entrypoint": "runtime/bin/python3.14"}
     suffix = f"-{RUNTIME_TARGET}"
+manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
+                             for name, contents in entries.items()}
 entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
 destination = args.output_dir / f"LabKit-Python-{slug}-experiment{suffix}.zip"
 destination.parent.mkdir(parents=True, exist_ok=True)
