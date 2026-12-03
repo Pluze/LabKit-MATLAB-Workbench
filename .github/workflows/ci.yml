@@ -327,13 +327,26 @@ jobs:
           tasks: docsCheck
 
   python-packaging:
-    name: Python-only source package / macOS
+    name: Python-only source package / ${{ matrix.platform }}
     needs: policy
     if: github.event_name == 'push' || needs.policy.outputs.python-packaging == 'true'
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS ARM64
+            runner: macos-15
+          - platform: Ubuntu ARM64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+      - name: Install Linux Qt system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core
       - name: Install the verified uv version
         shell: bash
         env:

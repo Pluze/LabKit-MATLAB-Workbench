@@ -133,6 +133,17 @@ class WorkflowContracts(unittest.TestCase):
                 paths = [path]
                 self.assertEqual(needs_python_packaging(paths, validation_scope(paths)), expected)
 
+    def test_python_packaging_runs_on_verified_arm_targets(self):
+        job = workflow("ci")["jobs"]["python-packaging"]
+        self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
+        self.assertEqual({item["runner"] for item in job["strategy"]["matrix"]["include"]},
+                         {"macos-15", "ubuntu-24.04-arm"})
+        steps = job["steps"]
+        linux = next(step for step in steps if step.get("name") == "Install Linux Qt system libraries")
+        smoke = next(step for step in steps if "coverage/smoke_source_bundle.sh" in step.get("run", ""))
+        self.assertEqual(linux["if"], "runner.os == 'Linux'")
+        self.assertLess(steps.index(linux), steps.index(smoke))
+
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):
         selector = ROOT / ".github/scripts/pr_scope.py"
         with tempfile.TemporaryDirectory() as folder:

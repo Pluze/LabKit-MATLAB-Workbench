@@ -78,9 +78,17 @@ the native reference procedures. Chrono Overlay checks import and both plot
 axes. The optional release build uses the same four-App checks for both
 the source-only archive and the relocated macOS ARM64 archive with its embedded runtime.
 
-The CI job runs this check on macOS for main pushes, for PRs that touch any
+The CI job runs this check on macOS ARM64 and Ubuntu 24.04 ARM64 for main
+pushes, for PRs that touch any
 of the four covered Apps or their tests, and when full validation is
 required. When scheduled, the existing CI Gate requires it to pass.
+
+The four-App source package also passed a cold build and first launch on
+Ubuntu 24.04 ARM64 with uv 0.13.10. The tested headless Linux host had
+`libegl1`, `libgl1`, `libxkbcommon0`, `libdbus-1-3`, `libfontconfig1` and
+`fonts-dejavu-core` installed. After initialization, it passed the same
+checks with an offline uv environment in a network namespace with only a
+loopback interface. The Linux check uses the source ZIP.
 
 ### Chrono Overlay standalone verification
 
