@@ -7,11 +7,12 @@ import json
 import os
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, ROUND_HALF_UP
-from itertools import chain
+from itertools import chain, dropwhile
 from math import gcd, isfinite, prod
 from numbers import Integral, Real
 from pathlib import Path
 import re
+import sys
 from zlib import error as CompressionError
 from tempfile import NamedTemporaryFile, gettempdir
 from time import perf_counter
@@ -141,6 +142,18 @@ def invoke_handle(handle, outputs, *args):
             raise NumericalError("Too many output arguments.", identifier="MATLAB:maxlhs")
         return invoke_anonymous(handle, *args)
     return invoke_nested(handle, outputs, *args)
+
+
+def ismac():
+    return sys.platform == "darwin"
+
+
+def ispc():
+    return sys.platform == "win32"
+
+
+def isunix():
+    return os.name == "posix"
 
 
 def tic():
@@ -1847,6 +1860,7 @@ def validate_argument(value, cls, shape, validators):
         value = (Text(str(array.item())) if cls == "string" else array.item()) if array.ndim == 0 else array
     elif cls:
         classes = {"struct": (dict, StructVector), "table": (Table,),
+                   "function_handle": (AnonymousFunction, NestedFunction),
                    "labkit.app.CallbackContext": (CallbackContext,), "labkit.app.event.ListSelection": (dict,),
                    "labkit.app.event.TableCellSelection": (dict,), "labkit.app.event.TableCellEdit": (dict,),
                    "labkit.app.event.IntervalScroll": (dict,)}
@@ -2067,6 +2081,10 @@ def read_text_file(path):
             return stream.read()
     except (OSError, UnicodeError) as error:
         raise NumericalError(f"Unable to read text file: {error}") from error
+
+
+def read_text_lines(path):
+    return np.asarray(read_text_file(path).splitlines(), dtype=str).reshape(-1, 1)
 
 
 def json_decode(source):
@@ -2527,7 +2545,7 @@ NUMERIC_DTYPES = {
     "double": np.dtype("float64"), "single": np.dtype("float32"),
     "int8": np.dtype("int8"), "uint8": np.dtype("uint8"),
     "int16": np.dtype("int16"), "uint16": np.dtype("uint16"),
-    "int32": np.dtype("int32"), "uint32": np.dtype("uint32"),
+    "int32": np.dtype("int32"), "uint32": np.dtype("uint32"), "uint64": np.dtype("uint64"),
 }
 
 
@@ -2561,7 +2579,15 @@ def cast_numeric(value, target):
     if not isinstance(target, str) or target not in NUMERIC_DTYPES or data.dtype.kind not in "bifu":
         raise Unsupported("cast requires real data and a supported numeric class")
     dtype = NUMERIC_DTYPES[target]
-    if dtype.kind in "iu":
+    if dtype == np.dtype("uint64"):
+        if data.dtype.kind == "f":
+            rounded = round_scalar(data.astype(float))
+            overflow = rounded >= float(2**64)
+            safe = np.where(np.isfinite(rounded) & ~overflow, np.maximum(0, rounded), 0).astype(dtype)
+            data = np.where(overflow, np.iinfo(dtype).max, safe)
+        elif data.dtype.kind == "i":
+            data = np.maximum(0, data)
+    elif dtype.kind in "iu":
         bounds = np.iinfo(dtype)
         data = np.clip(data.astype(float), bounds.min, bounds.max)
         fraction, integral = np.modf(np.where(np.isnan(data), 0, data))
@@ -3462,6 +3488,16 @@ def member_locations(query, reference):
 
 def is_member(query, reference):
     return member_locations(query, reference)[0]
+
+
+def set_difference(first, second, order="sorted"):
+    unique = unique_values(first, order)
+    values = np.asarray(unique)
+    keep = ~is_member(values, second)
+    result = values[keep]
+    if values.ndim == 2:
+        return result.reshape(-1, 1) if values.shape[1] == 1 and values.shape[0] != 1 else result.reshape(1, -1)
+    return result
 
 
 def sind(values):
@@ -4762,6 +4798,14 @@ def pwd():
     return str(Path.cwd())
 
 
+def tempname(folder=None):
+    if folder is None:
+        folder = gettempdir()
+    if not isinstance(folder, str):
+        raise Unsupported("tempname requires a scalar directory path")
+    return str(Path(folder) / f"labkit-{os.urandom(16).hex()}")
+
+
 def tempdir():
     return os.path.join(gettempdir(), "")
 
@@ -4892,13 +4936,16 @@ _CSV_REAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|"
                        r"\.[0-9]+(?:[eE][+-]?[0-9]+)?|Inf|NaN)", re.IGNORECASE)
 
 
-def read_csv_table(path, *, TextType, VariableNamingRule):
+def read_csv_table(path, *, TextType, VariableNamingRule, FileType="text", CommentStyle=None):
     if (not isinstance(path, str) or Path(path).suffix.lower() != ".csv"
-            or TextType != "string" or VariableNamingRule != "preserve"):
+            or TextType != "string" or VariableNamingRule != "preserve"
+            or FileType != "text" or CommentStyle not in (None, "#")):
         raise Unsupported("readtable links CSV with TextType=string and VariableNamingRule=preserve")
     try:
         with open(path, encoding="utf-8-sig", newline="") as stream:
-            rows = [row for row in csv.reader(stream, strict=True) if row]
+            lines = stream if CommentStyle is None else dropwhile(
+                lambda line: not line.strip() or line.lstrip().startswith(CommentStyle), stream)
+            rows = [row for row in csv.reader(lines, strict=True) if row]
     except (OSError, UnicodeError, csv.Error) as error:
         raise NumericalError(str(error)) from error
     if not rows:

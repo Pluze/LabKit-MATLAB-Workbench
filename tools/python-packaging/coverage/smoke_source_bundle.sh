@@ -10,7 +10,7 @@ if [ "$#" -eq 0 ]; then
     echo "Building five verified Apps from source"
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
         "${workflow_roots[@]}" --output-dir "$stage/build"
-    for check in app_selection drawnow mat_save renderer_factory rectangle point_slots startup value_equality plot_markers biosignal_link eis_groups table_json table_selection table_edit rhs_index image_records image_renderer dic_registration; do
+    for check in app_selection drawnow mat_save renderer_factory rectangle point_slots startup value_equality plot_markers biosignal_link eis_groups table_json table_selection table_edit rhs_index image_records image_renderer dic_registration video_marker_values; do
         QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
             uv run --project "$tool" --locked python "$coverage/verify_$check.py"
     done

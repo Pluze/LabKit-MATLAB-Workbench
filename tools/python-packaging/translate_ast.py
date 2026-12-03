@@ -19,6 +19,8 @@ SCIPY_BUILTINS = {
 
 BUILTINS = {
     **SCIPY_BUILTINS,
+    "tempname": "_m_runtime.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
+    "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
     "inpolygon": "_m_runtime.in_polygon",
     "det": "_m_runtime.determinant", "norm": "_m_runtime.euclidean_norm",
     "optimset": "_m_runtime.simplex_options",
@@ -104,7 +106,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"sign", "readlines", "det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -282,7 +284,7 @@ class Emitter:
                     fail(constraint, "semantic", "Arguments block must match the function signature")
                 cls = str(constraint.n_class_name) if constraint.n_class_name else ""
                 validators = tuple(str(item) for item in constraint.l_fun_constraint)
-                if cls not in ("", "double", "logical", "string", "struct", "table", "labkit.app.CallbackContext", "labkit.app.event.ListSelection", "labkit.app.event.TableCellSelection", "labkit.app.event.TableCellEdit", "labkit.app.event.IntervalScroll"):
+                if cls not in ("", "double", "logical", "string", "struct", "table", "function_handle", "labkit.app.CallbackContext", "labkit.app.event.ListSelection", "labkit.app.event.TableCellSelection", "labkit.app.event.TableCellEdit", "labkit.app.event.IntervalScroll"):
                     fail(constraint, "semantic", f"unlinked arguments class {cls}")
                 if any(item not in ("mustBeFinite", "mustBePositive", "mustBeNonnegative", "mustBeInteger", "mustBeReal", "mustBeNonempty")
                        for item in validators):
@@ -469,7 +471,9 @@ class Emitter:
                 if self.lambda_captures is not None:
                     self.lambda_captures.add(name)
                 return name
-            if name in ("newline", "pwd", "tic", "tempdir"):
+            if name in ("ismac", "ispc", "isunix"):
+                return f"_m_runtime.{name}()"
+            if name in ("newline", "pwd", "tic", "tempdir", "tempname"):
                 return f"_m_runtime.{name}()"
             if name in constants:
                 return constants[name]
@@ -707,7 +711,7 @@ class Emitter:
         while isinstance(head, (a.Selection, a.Dynamic_Selection, a.Reference, a.Cell_Reference)):
             head = head.n_ident if isinstance(head, (a.Reference, a.Cell_Reference)) else head.n_prefix
         if isinstance(head, a.Identifier) and ident(head) in self.locals:
-            if not node.l_args or isinstance(callee, a.Identifier) and outputs != 1:
+            if not node.l_args or outputs != 1:
                 if any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
                     fail(node, "semantic", "Named arguments on a stored function handle are not linked")
                 args = [self.expression(callee), repr(outputs)]
@@ -821,7 +825,7 @@ class Emitter:
             if name == "delete" and len(args) == 1:
                 return f"_m_runtime.graphics_delete({args[0]})"
             fail(node, "semantic", f"Unsupported graphics call signature: {name}")
-        if (name in ("single", "int8", "uint8", "int16", "uint16", "int32", "uint32")
+        if (name in ("single", "int8", "uint8", "int16", "uint16", "int32", "uint32", "uint64")
                 and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
             if len(node.l_args) != 1 or outputs > 1 or isinstance(node.l_args[0], a.Name_Value_Pair):
@@ -897,10 +901,26 @@ class Emitter:
             fail(node, "semantic", "fillmissing links linear vector interpolation with nearest endpoints")
         if target == "_m_runtime.read_csv_table":
             args = node.l_args
-            options = [str(arg.n_name) for arg in args[1:] if isinstance(arg, a.Name_Value_Pair)]
-            if (outputs != 1 or len(args) != 3 or isinstance(args[0], a.Name_Value_Pair)
-                    or set(options) != {"TextType", "VariableNamingRule"}):
-                fail(node, "semantic", "readtable requires a CSV path, TextType and VariableNamingRule")
+            required = {"TextType", "VariableNamingRule"}
+            allowed = required | {"FileType", "CommentStyle"}
+            if outputs != 1 or not args or isinstance(args[0], a.Name_Value_Pair):
+                fail(node, "semantic", "readtable requires one CSV path and named options")
+            options = {}
+            remaining = iter(args[1:])
+            for option in remaining:
+                if isinstance(option, a.Name_Value_Pair):
+                    key, value = ident(option.n_name), option.n_value
+                elif isinstance(option, (a.String_Literal, a.Char_Array_Literal)):
+                    key, value = option.t_string.value, next(remaining, None)
+                else:
+                    fail(option, "semantic", "readtable options require literal names")
+                if key not in allowed or key in options or value is None or isinstance(value, a.Name_Value_Pair):
+                    fail(option, "semantic", f"Unsupported readtable option {key}")
+                options[key] = self.expression(value)
+            if not required <= options.keys():
+                fail(node, "semantic", "readtable requires TextType and VariableNamingRule")
+            rendered = [self.expression(args[0]), *(f"{key}={value}" for key, value in options.items())]
+            return f"_m_runtime.read_csv_table({', '.join(rendered)})"
         if target == "_m_runtime.logical_reduce":
             if not 1 <= len(node.l_args) <= 2:
                 fail(node, "semantic", f"{name} requires values and an optional dimension")
@@ -967,7 +987,7 @@ class Emitter:
             elif isinstance(arg, a.Name_Value_Pair):
                 if (str(arg.n_name) not in self.named_targets.get(target, ()) and name not in
                         ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun",
-                         "table", "readtable", "labkit.image.resizeToFit")):
+                         "table", "labkit.image.resizeToFit")):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")

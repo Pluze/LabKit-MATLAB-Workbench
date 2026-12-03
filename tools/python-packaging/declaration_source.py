@@ -403,13 +403,24 @@ class DeclarationEvaluator:
                     continue
                 values = []
                 for item in row.l_items:
-                    if isinstance(node, a.Cell_Expression) and isinstance(item, a.Selection):
+                    if isinstance(item, a.Selection):
                         record = self.expression(source, scope, item.n_prefix)
+                        key = str(item.n_field)
                         if isinstance(record, DeclarationEmptyStruct):
-                            if str(item.n_field) not in record.fields:
-                                fail(item, "declaration", f"unresolved field {item.n_field}")
+                            if key not in record.fields:
+                                fail(item, "declaration", f"unresolved field {key}")
                             continue
-                    value = self.expression(source, scope, item)
+                        if type(record) is list and record and all(isinstance(entry, dict) for entry in record):
+                            if any(key not in entry for entry in record):
+                                fail(item, "declaration", f"unresolved field {key}")
+                            values.extend(entry[key] for entry in record)
+                            continue
+                        if isinstance(record, dict) and key in record:
+                            value = record[key]
+                        else:
+                            value = self.expression(source, scope, item)
+                    else:
+                        value = self.expression(source, scope, item)
                     if isinstance(node, a.Matrix_Expression) and isinstance(value, DeclarationStringRow):
                         values.extend(value)
                     else:

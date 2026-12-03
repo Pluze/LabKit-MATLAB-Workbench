@@ -1,0 +1,65 @@
+"""Check source-compiled Video Marker declarations, CSV and frame-cache behavior."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from declaration_plan import source_plan
+from link_matlab import link
+from matlab_subset import AnonymousFunction, Text, cast_numeric, invoke_handle, struct
+
+root = Path(__file__).resolve().parents[3] / "apps" / "image_measurement" / "video_marker"
+nodes = source_plan(root, "fixture")["nodes"]
+preset_choice = next(node for node in nodes if node["Id"] == "skeletonPreset")
+assert preset_choice["Configuration"]["Choices"] == [
+    "Hindlimb (5 points)", "Three-point chain", "Five-point chain",
+]
+
+symbols = ["markerCsv.readFile", "markerCsv.writeFile",
+           "frameAnnotations.emptyAnnotations", "frameAnnotations.setFramePoints",
+           "videoSource.createDecodedFrameCache"]
+entries = ["video_marker." + name for name in symbols]
+code, _ = link(entries, [root])
+scope = {}
+exec(code, scope)
+read, write, empty, set_points, create_cache = (
+    scope["ENTRIES"][entry] for entry in entries)
+
+with TemporaryDirectory(prefix="LabKit Video Marker CSV ") as folder:
+    target = Path(folder) / "markers.csv"
+    names = np.array([["hip"], ["knee"]])
+    skeleton = struct(schemaVersion=1, pointIds=names, pointNames=names, edges=np.array([[1, 2]]))
+    annotations = set_points(empty(2, 2), 1, np.array([[10., 20.], [30., 40.]]), Text("confirmed"))
+    video = struct(path=Text("synthetic.avi"), frameCount=2, frameRate=10, duration=.2, height=72, width=96)
+    calibration = struct(referencePixels=40, referenceLength=2, unit=Text("mm"), pixelsPerUnit=20,
+                         isCalibrated=True, referenceLine=np.empty((0, 0)))
+    write(str(target), annotations, skeleton, video, calibration)
+    assert target.read_text().splitlines()[2:] == [
+        "frame_index,time_s,frame_status,hip__x_px,hip__y_px,knee__x_px,knee__y_px",
+        "1,0,confirmed,10,20,30,40",
+        "2,0.1,empty,,,,",
+    ]
+    restored = read(str(target))
+    np.testing.assert_array_equal(restored["skeleton"]["pointNames"], [["hip"], ["knee"]])
+    for key in ("coords", "frameStatus", "frameSource", "anchorRevision", "trackingConfidence"):
+        np.testing.assert_array_equal(restored["annotations"][key], annotations[key])
+    assert restored["annotations"]["anchorRevision"].dtype == np.uint64
+
+decoded = []
+
+
+def decode(index):
+    decoded.append(index)
+    return np.full((2, 3), index)
+
+
+cache = create_cache(AnonymousFunction(decode, 1), 2)
+for index in (1, 2, 1, 3, 2):
+    np.testing.assert_array_equal(invoke_handle(cache["readFrame"], 1, index), np.full((2, 3), index))
+assert decoded == [1, 2, 3, 2]
+invoke_handle(cache["reset"], 0, 1, np.full((2, 3), 11))
+np.testing.assert_array_equal(invoke_handle(cache["readFrame"], 1, 1), np.full((2, 3), 11))
+assert decoded == [1, 2, 3, 2]
+np.testing.assert_array_equal(cast_numeric([-1., .5, np.inf, np.nan], "uint64"),
+                               np.array([0, 1, 2**64 - 1, 0], dtype=np.uint64))
+print("PASS Video Marker preset choices, marker CSV round trip and decoded-frame cache")
