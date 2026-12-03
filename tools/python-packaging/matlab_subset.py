@@ -2076,6 +2076,8 @@ def assign_index(value, key, replacement):
         raise Unsupported("Unlinked cell or struct array assignment")
     if isinstance(value, np.ndarray) and value.ndim in (2, 3):
         if isinstance(replacement, np.ndarray) and replacement.size == 0 and 1 not in value.shape:
+            if isinstance(key, np.ndarray) and key.dtype.kind == "b" and not np.any(key):
+                return value.copy()
             raise NumericalError("Unable to assign arrays with a different number of elements.",
                                  identifier="MATLAB:matrix:singleSubscriptNumelMismatch")
         updated = assign_index(flatten(value), flatten(key) if np.ndim(key) else key, replacement)
@@ -2198,6 +2200,9 @@ def vector(value):
 
 
 def median(value, mode=None):
+    if isinstance(mode, Real):
+        data = np.atleast_2d(value)
+        return np.median(data, axis=reduction_axis(data, mode), keepdims=True)
     values = vector(value)
     if mode == "omitnan":
         values = values[~np.isnan(values)]
@@ -2229,16 +2234,14 @@ def extremum(value, other, option, mode, omit, include):
         if option is not None or mode is not None:
             raise Unsupported("Unsupported elementwise extrema options")
         return omit(data, other)
-    if data.ndim > 2:
-        raise Unsupported("Extrema reductions currently link up to two dimensions")
     if option == "all" and mode in (None, "omitnan", "omitmissing", "includenan", "includemissing"):
         reducer = include if mode in ("includenan", "includemissing") else omit
         return reducer.reduce(data, axis=None).item() if data.size else data
     axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
-    if isinstance(option, Real) and option in (1, 2):
+    if isinstance(option, Real):
         if data.ndim < 2:
             data = np.atleast_2d(data)
-        axis, option = int(option) - 1, mode
+        axis, option = reduction_axis(data, option), mode
     elif mode is not None:
         raise Unsupported("Extrema mode requires an explicit dimension")
     if option not in (None, "omitnan", "omitmissing", "includenan", "includemissing"):
@@ -2246,8 +2249,8 @@ def extremum(value, other, option, mode, omit, include):
     if data.ndim == 0 or data.shape[axis] == 0:
         return data.item() if data.ndim == 0 else data
     reducer = include if option in ("includenan", "includemissing") else omit
-    result = reducer.reduce(data, axis=axis, keepdims=data.ndim == 2)
-    return result.item() if result.size == 1 else result
+    result = reducer.reduce(data, axis=axis, keepdims=data.ndim >= 2)
+    return result.item() if result.size == 1 and data.ndim < 3 else result
 
 
 def minimum(value, other=None, option=None, mode=None):
@@ -2450,15 +2453,13 @@ def pairwise(op, left, right):
         limits = np.iinfo(left.dtype)
         result = int(left) + int(right) if op == "add" else int(left) - int(right)
         return type(left)(max(limits.min, min(limits.max, result)))
-    if {np.ndim(left), np.ndim(right)} == {1, 2}:
+    if np.ndim(left) and np.ndim(right) and np.shape(left) != np.shape(right):
         left, right = np.atleast_2d(left), np.atleast_2d(right)
-    if np.ndim(left) == np.ndim(right) == 3 and np.shape(left) != np.shape(right):
+        rank = max(left.ndim, right.ndim)
+        left = left.reshape(left.shape + (1,) * (rank - left.ndim))
+        right = right.reshape(right.shape + (1,) * (rank - right.ndim))
         if not all(a == b or a == 1 or b == 1 for a, b in zip(left.shape, right.shape, strict=True)):
-            raise Unsupported("Tensor dimensions must match or be singleton")
-    elif np.ndim(left) and np.ndim(right) and np.shape(left) != np.shape(right) and not (
-            np.ndim(left) == np.ndim(right) == 2
-            and all(a == b or a == 1 or b == 1 for a, b in zip(left.shape, right.shape))):
-        raise Unsupported("Vector shapes must match")
+            raise Unsupported("Array dimensions must match or be singleton")
     if op == "divide":
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.divide(left, right)
@@ -2704,6 +2705,9 @@ def flatten(value):
 
 
 def linear_column(value):
+    if isinstance(value, Cell):
+        items = cell_spread(value)
+        return Cell(items, shape=(len(items), 1))
     if type(value) is str:
         return np.array([char_from_units(unit) for unit in char_units(value)], dtype=str)[:, None]
     result = flatten(value)
@@ -3679,8 +3683,8 @@ def logical_reduce(operation, value, dimension=None):
 
 
 def reduction_axis(value, dim):
-    if np.ndim(value) != 2 or dim not in (1, 2):
-        raise Unsupported("Explicit numeric dimensions are linked for matrices")
+    if not isinstance(dim, Real) or not np.isfinite(dim) or not 1 <= dim <= np.ndim(value) or int(dim) != dim:
+        raise Unsupported("Reduction requires an existing positive integer dimension")
     return int(dim) - 1
 
 
@@ -3703,14 +3707,20 @@ def sum_values(value, dim=None, mode=None):
 
 
 def mean(value, dim=None, mode=None):
-    if isinstance(dim, Real):
-        axis = reduction_axis(value, dim)
+    if isinstance(dim, (Real, np.ndarray)):
+        data = np.atleast_2d(value)
+        if isinstance(dim, Real):
+            axis = reduction_axis(data, dim)
+        else:
+            axis = tuple(reduction_axis(data, d) for d in vector(dim))
+            if not axis or len(set(axis)) != len(axis):
+                raise Unsupported("Mean dimension vector must contain unique axes")
         if mode is None:
-            return np.mean(value, axis=axis, keepdims=True)
+            return np.mean(data, axis=axis, keepdims=True)
         if mode != "omitnan":
             raise Unsupported("Unsupported matrix mean mode")
-        total = np.nansum(value, axis=axis, keepdims=True)
-        count = np.count_nonzero(~np.isnan(value), axis=axis, keepdims=True)
+        total = np.nansum(data, axis=axis, keepdims=True)
+        count = np.count_nonzero(~np.isnan(data), axis=axis, keepdims=True)
         return np.divide(total, count, out=np.full_like(total, nan, dtype=float), where=count != 0)
     if mode is not None:
         raise Unsupported("Explicit mean mode requires a numeric dimension")
