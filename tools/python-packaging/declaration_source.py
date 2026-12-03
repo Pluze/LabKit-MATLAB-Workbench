@@ -3,6 +3,7 @@ import argparse
 from dataclasses import dataclass
 import json
 from pathlib import Path
+from sys import float_info
 
 from miss_hit_core import m_ast as a
 
@@ -23,6 +24,10 @@ class DeclarationString(str):
 
 class DeclarationCell(list):
     """Distinguish cell literals from ordinary declaration arrays."""
+
+    def __init__(self, values, *, is_row=True):
+        super().__init__(values)
+        self.is_row = is_row
 
 
 class DeclarationStringRow(list):
@@ -146,25 +151,36 @@ class DeclarationEvaluator:
                 return scope[name]
             if name in ("true", "false"):
                 return name == "true"
+            if name in ("eps", "realmax"):
+                return float_info.epsilon if name == "eps" else float_info.max
             fail(node, "declaration", f"unresolved name {name}")
         if isinstance(node, a.Unary_Operation) and node.t_op.value in ("+", "-"):
             value = self.expression(source, scope, node.n_expr)
             if type(value) not in (int, float):
                 fail(node, "declaration", "expected a signed numeric scalar")
             return -value if node.t_op.value == "-" else value
-        if isinstance(node, a.Selection):
+        if isinstance(node, (a.Selection, a.Dynamic_Selection)):
             record = self.expression(source, scope, node.n_prefix)
-            key = str(node.n_field)
-            if not isinstance(record, dict) or key not in record:
+            key = (str(node.n_field) if isinstance(node, a.Selection)
+                   else self.expression(source, scope, node.n_field))
+            if not isinstance(record, dict) or not isinstance(key, str) or key not in record:
                 fail(node, "declaration", f"unresolved field {key}")
             return record[key]
         if isinstance(node, a.Binary_Operation) and node.t_op.value == "+":
             left = self.expression(source, scope, node.n_lhs)
             right = self.expression(source, scope, node.n_rhs)
+            if isinstance(left, DeclarationStringRow) and isinstance(right, DeclarationStringRow):
+                if len(left) != len(right):
+                    fail(node, "declaration", "incompatible string row lengths")
+                return DeclarationStringRow(DeclarationString(a + b) for a, b in zip(left, right, strict=True))
+            if isinstance(left, DeclarationStringRow) and isinstance(right, str):
+                return DeclarationStringRow(DeclarationString(item + right) for item in left)
+            if isinstance(right, DeclarationStringRow) and isinstance(left, str):
+                return DeclarationStringRow(DeclarationString(left + item) for item in right)
             if isinstance(left, str) and isinstance(right, str) and (
                     isinstance(left, DeclarationString) or isinstance(right, DeclarationString)):
                 return DeclarationString(left + right)
-            fail(node, "declaration", "expected scalar string concatenation")
+            fail(node, "declaration", "expected scalar or row string concatenation")
         if isinstance(node, (a.Cell_Expression, a.Matrix_Expression)):
             rows = []
             for row in node.n_content.l_items:
@@ -182,6 +198,12 @@ class DeclarationEvaluator:
                     else:
                         values.append(value)
                 rows.append(values)
+            if isinstance(node, a.Matrix_Expression) and any(
+                    isinstance(value, DeclarationCell) for row in rows for value in row):
+                if len(rows) != 1 or not all(isinstance(value, DeclarationCell) and value.is_row
+                                             for value in rows[0]):
+                    fail(node, "declaration", "only horizontal concatenation of cell rows is supported")
+                return DeclarationCell(item for value in rows[0] for item in value)
             if len(rows) <= 1:
                 values = rows[0] if rows else []
             elif all(len(row) == 1 for row in rows):
@@ -189,7 +211,7 @@ class DeclarationEvaluator:
             else:
                 values = rows
             if isinstance(node, a.Cell_Expression):
-                return DeclarationCell(values)
+                return DeclarationCell(values, is_row=len(rows) <= 1)
             if len(rows) == 1 and all(isinstance(value, DeclarationString) for value in values):
                 return values[0] if len(values) == 1 else DeclarationStringRow(values)
             return values
@@ -221,10 +243,20 @@ class DeclarationEvaluator:
                     args.append(self.expression(source, scope, arg))
             if symbol in scope:
                 helper = scope[symbol]
-                if not isinstance(helper, DeclarationLambda) or options or len(args) != len(helper.parameters):
-                    fail(node, "declaration", f"unsupported local call {symbol}")
-                bindings = dict(zip(helper.parameters, args, strict=True))
-                return self.expression(helper.source, helper.captures | bindings, helper.expression)
+                if isinstance(helper, DeclarationLambda) and not options and len(args) == len(helper.parameters):
+                    bindings = dict(zip(helper.parameters, args, strict=True))
+                    return self.expression(helper.source, helper.captures | bindings, helper.expression)
+                if isinstance(helper, list) and not options and len(args) == 1:
+                    if (isinstance(helper, DeclarationCell) and not helper.is_row
+                            or not isinstance(helper, DeclarationCell) and any(
+                                isinstance(item, list) for item in helper)):
+                        fail(node, "declaration", f"only scalar indexing of declaration rows is supported: {symbol}")
+                    key = args[0]
+                    if type(key) not in (int, float) or not 1 <= key <= len(helper) or int(key) != key:
+                        fail(node, "declaration", f"invalid scalar index for {symbol}")
+                    item = helper[int(key) - 1]
+                    return DeclarationCell([item]) if isinstance(helper, DeclarationCell) else item
+                fail(node, "declaration", f"unsupported local call {symbol}")
             if symbol == "labkit.contract.requirements":
                 if options or len(args) % 2 or not all(isinstance(arg, str) for arg in args):
                     fail(node, "declaration", "requirements need text name/version pairs")
@@ -248,8 +280,10 @@ class DeclarationEvaluator:
                 return dict(zip(fields, values, strict=True))
             if symbol in ("hex2dec", "char", "string") and not options and len(args) == 1:
                 value = args[0]
+                if symbol == "string" and isinstance(value, DeclarationStringRow):
+                    return value
                 if symbol == "string" and isinstance(value, DeclarationCell):
-                    if not all(isinstance(item, str) for item in value):
+                    if not value.is_row or not all(isinstance(item, str) for item in value):
                         fail(node, "declaration", "string requires a cell row of scalar text")
                     return DeclarationStringRow(DeclarationString(item) for item in value)
                 operation = {"hex2dec": hex2dec, "char": char, "string": string_array}[symbol]

@@ -384,3 +384,9 @@ layout helpers. Compare those values with
 `PYTHONPATH=. uv run --locked python coverage/verify_declaration_values.py EIS_SOURCE_ROOT REFERENCE_JSON`.
 The EIS source-only build currently reports the nested renderer closure in
 `styleAwareRenderer` as unsupported.
+
+Declaration evaluation supports scalar indexing and concatenation of cell
+rows, dynamic scalar struct fields, string row operations, and the
+`eps` and `realmax` constants. DIC Postprocess now matches its complete
+MATLAB PlatformPlan under `verify_declaration_source.py --plan-only`.
+Its source-only bundle still needs additional runtime linking.
