@@ -54,7 +54,10 @@ def prepare_snapshot(workbench, operations, renderers):
                 allowed = choices.get(target, [widget.itemText(i) for i in range(widget.count())])
                 if value not in allowed:
                     raise Unsupported(f"Snapshot choice value is unavailable: {target}/{value}")
-                apply = widget.setCurrentText
+                if node["Kind"] == "plotArea":
+                    apply = lambda value, target=target: workbench.set_plot_mode(target, value)
+                else:
+                    apply = widget.setCurrentText
             elif isinstance(widget, W.QCheckBox) and type(value) is bool:
                 apply = widget.setChecked
             elif isinstance(widget, (W.QLineEdit, W.QLabel)) and isinstance(value, str):

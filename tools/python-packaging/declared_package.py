@@ -47,7 +47,7 @@ def compile_declared(document, source_root, *, source_files=None):
         renderer = node.get("Renderer")
         if kind == "plotArea":
             if (not renderer or renderer.get("unlinked") or config["Layout"] not in ("single", "stack", "pair")
-                    or config.get("Interactions") or config.get("ViewModes")):
+                    or config.get("Interactions")):
                 raise TranslationError(f"{app}: unsupported renderer or plot layout {node_id}")
             role = f"renderer.{node_id}"
             references.append({**renderer, "owner": role})
@@ -61,7 +61,7 @@ def compile_declared(document, source_root, *, source_files=None):
             raise TranslationError(f"{app}: unsupported file panel options for {node_id}")
         for signal in node["Signals"]:
             role = f"event.{node_id}.{signal['Signal']}"
-            expected = {"button": "pressed", "field": "valueChanged", "slider": "valueChanged",
+            expected = {"button": "pressed", "field": "valueChanged", "slider": "valueChanged", "plotArea": "valueChanged",
                         "fileList": "listSelectionChanged"}.get(kind)
             payload = "labkit.app.event.ListSelection" if kind == "fileList" else ""
             if signal["Signal"] != expected or signal.get("PayloadClass", "") != payload:

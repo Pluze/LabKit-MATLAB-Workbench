@@ -27,7 +27,7 @@ DEFAULTS = {
                  "PathFilterDescription": "supported", "Bind": "", "SelectionBind": "", "SourceRole": "",
                  "SourceIdPrefix": "", "OnSelectionChanged": None},
     "plotArea": {"Title": "", "Layout": "single", "AxisIds": ["main"], "AxisTitles": [], "XLabels": [],
-                 "YLabels": [], "ColumnWidths": [], "ScrollZoomAxes": [], "ViewModes": [], "Interactions": []},
+                 "YLabels": [], "ColumnWidths": [], "ScrollZoomAxes": [], "ViewModes": [], "OnValueChanged": None, "Interactions": []},
     "button": {"BusyMessage": "", "Enabled": True, "Tooltip": ""},
     "dataTable": {"Title": "", "Columns": [], "RowNames": [], "ColumnEditable": False},
     "statusPanel": {"Title": "Status", "Text": [], "Lines": 5, "Presentation": "text"},
@@ -91,7 +91,9 @@ def layout_nodes(layout):
                 config[key] = default
     children = list(values.get("children", []))
     axes, signals = [], []
-    if kind in ("field", "slider", "fileList"):
+    if kind in ("field", "slider", "fileList", "plotArea"):
+        if kind == "plotArea" and config["ViewModes"] and not config["OnValueChanged"]:
+            raise TranslationError("Plot view modes require an OnValueChanged callback")
         if kind == "fileList":
             handler = config.pop("OnSelectionChanged")
             signal, payload = "listSelectionChanged", "labkit.app.event.ListSelection"

@@ -200,7 +200,23 @@ class Workbench(W.QWidget):
                 if config["Layout"] not in ("single", "stack", "pair"):
                     raise Unsupported(f"Plot layout: {config['Layout']}")
                 widget = W.QWidget()
-                layout = W.QHBoxLayout(widget) if config["Layout"] == "pair" else W.QVBoxLayout(widget)
+                view_modes = config.get("ViewModes", [])
+                axes_layout_type = W.QHBoxLayout if config["Layout"] == "pair" else W.QVBoxLayout
+                if view_modes:
+                    layout = W.QVBoxLayout(widget)
+                    selector = W.QComboBox(widget)
+                    selector.setObjectName(node_id + "_viewMode")
+                    selector.addItems([view_modes] if isinstance(view_modes, str) else view_modes)
+                    selector.setToolTip("Choose a plot view")
+                    selector.setProperty("committedMode", selector.currentText())
+                    selector.textActivated.connect(partial(self.activate_plot_mode, node))
+                    self.controls[node_id] = selector
+                    layout.addWidget(selector)
+                    axes_layout = axes_layout_type()
+                    axes_layout.setContentsMargins(0, 0, 0, 0)
+                    layout.addLayout(axes_layout)
+                else:
+                    axes_layout = axes_layout_type(widget)
                 titles = config["AxisTitles"]
                 if isinstance(titles, str):
                     titles = [titles]
@@ -209,7 +225,7 @@ class Workbench(W.QWidget):
                 for name, title in zip(node["AxisIds"], titles, strict=True):
                     axis = Axis(title)
                     axis.setObjectName(name)
-                    layout.addWidget(axis)
+                    axes_layout.addWidget(axis)
             case "dataTable":
                 if config["ColumnEditable"] or node["Signals"]:
                     raise Unsupported(f"Editable table: {node_id}")
@@ -381,6 +397,20 @@ class Workbench(W.QWidget):
             self.writers[config["Bind"]] = (control, write)
         return wrapper
 
+    def set_plot_mode(self, node_id, value):
+        selector = self.controls[node_id]
+        selector.setCurrentText(value)
+        selector.setProperty("committedMode", value)
+
+    def activate_plot_mode(self, node, value):
+        node_id = node["Id"]
+        selector = self.controls[node_id]
+        previous = selector.property("committedMode")
+        if self.commit(node, "valueChanged", value):
+            self.set_plot_mode(node_id, selector.currentText())
+        else:
+            self.set_plot_mode(node_id, previous)
+
     def set_choices(self, node_id, choices):
         control = self.controls[node_id]
         if not isinstance(control, W.QComboBox):
@@ -434,6 +464,7 @@ class Workbench(W.QWidget):
             if self.prepare_view:
                 self.prepare_view(self, self.state, self.view_model)()
             self.status.setText(str(exc))
+            return False
         else:
             self.state = candidate
             self.view_model = view_model
@@ -442,3 +473,4 @@ class Workbench(W.QWidget):
                 apply()
             self.status.clear()
             self.committed.emit(node["Id"], value)
+            return True

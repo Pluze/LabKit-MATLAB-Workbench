@@ -2,10 +2,14 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import QApplication, QWidget
 
+from declaration_plan import _constructor, layout_nodes
 from declaration_source import DeclarationEvaluator
-from link_matlab import link_declaration
+from declared_runtime import declared_window
+from link_matlab import link_declaration, resolve_source
+from matlab_subset import NumericalError, Snapshot, snapshot_operation
 from plot_runtime import renderer_for_callback
 from workbench import Axis
 
@@ -51,3 +55,54 @@ for renderer, expected in ((first, 11), (first, 12), (second, 11), (first, 13)):
     assert axis.plot_view.spec.lines[0].y == (0, expected)
 parent.close()
 print("PASS compiled renderer factory, captured handle and independent Qt renderer instances")
+
+repository = Path(__file__).resolve().parents[3]
+consumers = (
+    ("apps/image_measurement/image_match", "image_match.imagePreview.changeMode", ["Matched", "Original", "Before | After"]),
+    ("apps/neurophysiology/nerve_response_analysis", "nerve_response_analysis.analysisRun.changePreviewMode", ["Counts", "Issues"]),
+)
+for path, handler, modes in consumers:
+    app_root = repository / path
+    source = resolve_source(handler, [app_root]).relative_to(app_root)
+    role = "event.preview.valueChanged"
+    reference = {"kind": "simple", "symbol": handler, "file": str(source), "owner": role}
+    code, _ = link_declaration([reference], app_root, [app_root])
+    namespace = {}
+    exec(code, namespace)
+    update = namespace["ENTRIES"][role]
+    plot = _constructor("plotArea", ["preview", {"symbol": "renderer.preview"}],
+                        {"ViewModes": [*modes, "Rejected"], "OnValueChanged": {"symbol": "event.preview.valueChanged"}})
+    document = {"schema": 1, "definition": {"Title": "View modes"},
+                "nodes": layout_nodes(_constructor("workbench", [[]],
+                                                   {"Workspace": _constructor("workspace", [plot])}))}
+
+    def change(state, value, context):
+        if value == "Rejected":
+            raise NumericalError("Synthetic rejection")
+        return update(state, value, context)
+
+    def present(state):
+        mode = state["session"]["view"]["previewMode"]
+        return snapshot_operation(Snapshot(), "value", "preview", mode)
+
+    window = declared_window(document, {
+        "lifecycle.CreateState": lambda *_: {"project": {}, "session": {"view": {"previewMode": modes[0]}}},
+        "lifecycle.PresentWorkbench": present,
+        "event.preview.valueChanged": change,
+        "renderer.preview": lambda *_: None,
+    })
+    try:
+        commits = QSignalSpy(window.committed)
+        selector = window.controls["preview"]
+        assert selector.currentText() == modes[0]
+        selector.setCurrentText(modes[1])
+        selector.textActivated.emit(modes[1])
+        assert window.state["session"]["view"]["previewMode"] == modes[1]
+        assert selector.currentText() == modes[1] and commits.count() == 1
+        selector.setCurrentText("Rejected")
+        selector.textActivated.emit("Rejected")
+        assert selector.currentText() == modes[1] and commits.count() == 1
+        assert window.status.text() == "Synthetic rejection"
+    finally:
+        window.close()
+print("PASS compiled plot mode callbacks from Image Match and Nerve Response Analysis with Qt rollback")
