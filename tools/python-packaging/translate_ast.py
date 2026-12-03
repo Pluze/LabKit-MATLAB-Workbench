@@ -19,7 +19,7 @@ BUILTINS = {
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_text_file",
     "fclose": "_m_runtime.close_text_file", "fprintf": "_m_runtime.write_formatted",
     "isfile": "_m_runtime.is_file", "imread": "_m_runtime.read_image",
-    "load": "_m_runtime.load_mat",
+    "load": "_m_runtime.load_mat", "save": "_m_runtime.save_mat",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
     "strrep": "_m_runtime.replace_text",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
@@ -692,6 +692,23 @@ class Emitter:
                     or options not in (("nocallbacks",), ("limitrate", "nocallbacks"))):
                 fail(node, "semantic", "drawnow requires literal nocallbacks with optional limitrate")
             return f"_m_runtime.drawnow(rate_limited={options[0] == 'limitrate'!r})"
+        if target == "_m_runtime.save_mat":
+            selectors = node.l_args[1:]
+            if outputs or not selectors or any(not isinstance(arg, (a.Char_Array_Literal, a.String_Literal))
+                                              for arg in selectors):
+                fail(node, "semantic", "save requires a destination and literal local variable names")
+            names = [arg.t_string.value for arg in selectors]
+            if names[-1] == "-mat":
+                names.pop()
+            if not names or len(set(names)) != len(names):
+                fail(node, "semantic", "save requires distinct named variables")
+            pairs = []
+            for arg, name in zip(selectors, names):
+                local = f"_m_kw_{name}" if keyword.iskeyword(name) else name
+                if not name.isidentifier() or not name.isascii() or not name[0].isalpha() or local not in self.locals:
+                    fail(arg, "semantic", "save requires a statically bound MATLAB variable")
+                pairs.append(f"{name!r}: {local}")
+            return f"_m_runtime.save_mat({self.expression(node.l_args[0])}, {{{', '.join(pairs)}}})"
         if target == "_m_runtime.load_mat" and (outputs != 1 or len(node.l_args) < 2):
             fail(node, "semantic", "load currently requires a returned struct and named variables")
         if name in ONE_INPUT and len(node.l_args) != 1:

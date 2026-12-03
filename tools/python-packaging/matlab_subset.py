@@ -2281,6 +2281,53 @@ def load_mat(filename, *variables):
     return {name: mat_value(result[name]) for name in variables if name in result}
 
 
+def mat_write_value(value):
+    if type(value) is str and all(ord(letter) <= 0xffff for letter in value):
+        return value
+    if isinstance(value, (bool, np.bool_)):
+        return np.bool_(value)
+    if type(value) in (int, float):
+        return float(value)
+    if isinstance(value, (np.ndarray, np.number)):
+        data = np.asarray(value)
+        # The target also uses int64 for untyped MATLAB literals and indices.
+        # Until those representations are distinguished, refuse ambiguous arrays.
+        if data.dtype.kind in "bifu" and data.dtype != np.dtype("int64"):
+            return data.reshape(matlab_shape(data))
+    if isinstance(value, Cell):
+        data = np.empty(value.shape, dtype=object, order="F")
+        for index, item in enumerate(cell_spread(value)):
+            data.ravel(order="F")[index] = mat_write_value(item)
+        return data
+    if type(value) is dict and value and all(
+            isinstance(key, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", key) for key in value):
+        return {key: mat_write_value(item) for key, item in value.items()}
+    raise NumericalError("MAT export cannot preserve the class or shape of this value.",
+                         identifier="labkit:python:UnsupportedMatValue")
+
+
+def save_mat(filename, variables):
+    from scipy.io import savemat
+
+    if not isinstance(filename, str) or not filename or "\x00" in filename:
+        raise NumericalError("MAT export requires a file path.")
+    path = Path(filename)
+    if not path.suffix:
+        path = path.with_suffix(".mat")
+    contents = {name: mat_write_value(value) for name, value in variables.items()}
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+        savemat(temporary, contents, appendmat=False, long_field_names=True)
+        temporary.replace(path)
+    except (OSError, ValueError, OverflowError) as error:
+        raise NumericalError("Unable to write the selected MAT file.") from error
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def read_image(filename):
     from PySide6.QtGui import QImage, QImageReader
 
