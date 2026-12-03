@@ -10,6 +10,7 @@ from ast_probe import parse
 
 BUILTINS = {
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
+    "drawnow": "_m_runtime.drawnow",
     "jet": "_m_runtime.jet",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics",
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "lines": "_m_runtime.graphics_lines",
@@ -322,7 +323,9 @@ class Emitter:
                 else:
                     lines.append(pad + "except _m_runtime.NumericalError:")
                 lines.extend(self.statements(node.n_handler, depth + 1) if node.n_handler else [pad + "    pass"])
-            elif isinstance(node, a.Naked_Expression_Statement) and isinstance(node.n_expr, a.Reference):
+            elif (isinstance(node, a.Naked_Expression_Statement)
+                  and (isinstance(node.n_expr, a.Reference)
+                       or isinstance(node.n_expr, a.Function_Call) and node.n_expr.variant == "command")):
                 lines.append(pad + self.call(node.n_expr, outputs=0))
 
             elif isinstance(node, a.Return_Statement):
@@ -476,22 +479,23 @@ class Emitter:
 
 
     def call(self, node, outputs=1):
-        name = str(node.n_ident)
+        callee = node.n_name if isinstance(node, a.Function_Call) else node.n_ident
+        name = str(callee)
         if name == "labkit.app.view.Snapshot" and node.l_args:
             fail(node, "semantic", "Snapshot constructor takes no inputs")
         simple = {"include": "snapshot_include", "windowSubtitle": "snapshot_subtitle"}
         options_by_method = {"renderPlot": ("ViewRevision", "WindowRequest"),
                              "tableData": ("Columns", "RowNames", "ColumnEditable")}
         snapshot_methods = ("text", "enabled", "value", "choices", "limits", *simple, *options_by_method)
-        if (isinstance(node.n_ident, a.Selection)
-                and (snapshot_expression(node.n_ident.n_prefix, self.snapshots)
-                     or isinstance(node.n_ident.n_prefix, a.Reference)
-                     and str(node.n_ident.n_field) in snapshot_methods)):
-            method = str(node.n_ident.n_field)
+        if (isinstance(callee, a.Selection)
+                and (snapshot_expression(callee.n_prefix, self.snapshots)
+                     or isinstance(callee.n_prefix, a.Reference)
+                     and str(callee.n_field) in snapshot_methods)):
+            method = str(callee.n_field)
             if method in simple:
                 if outputs != 1 or len(node.l_args) != 1 or isinstance(node.l_args[0], a.Name_Value_Pair):
                     fail(node, "semantic", f"Unsupported Snapshot.{method} signature")
-                receiver = self.expression(node.n_ident.n_prefix)
+                receiver = self.expression(callee.n_prefix)
                 argument = self.expression(node.l_args[0])
                 return f"_m_runtime.{simple[method]}({receiver}, {argument})"
             if method not in snapshot_methods:
@@ -504,15 +508,15 @@ class Emitter:
             names = [str(option.n_name) for option in options]
             if len(set(names)) != len(names):
                 fail(node, "semantic", f"Duplicate Snapshot.{method} option")
-            receiver = self.expression(node.n_ident.n_prefix)
+            receiver = self.expression(callee.n_prefix)
             args = [receiver, repr(method), *(self.expression(arg) for arg in fixed)]
             args.extend(f"{name}={self.expression(option.n_value)}"
                         for name, option in zip(names, options, strict=True))
             return f"_m_runtime.snapshot_operation({', '.join(args)})"
-        if (self.context and isinstance(node.n_ident, a.Selection)
-                and isinstance(node.n_ident.n_prefix, a.Identifier)
-                and ident(node.n_ident.n_prefix) == self.context):
-            method = str(node.n_ident.n_field)
+        if (self.context and isinstance(callee, a.Selection)
+                and isinstance(callee.n_prefix, a.Identifier)
+                and ident(callee.n_prefix) == self.context):
+            method = str(callee.n_field)
             if method in ("chooseOption", "chooseInputFile", "chooseOutputFile",
                           "chooseInputFolder", "chooseOutputFolder"):
                 count = 1 if method.endswith("Folder") else 2
@@ -553,16 +557,16 @@ class Emitter:
             target, arity = self.nested[name]
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.invoke_nested(_m_runtime.NestedFunction({target}, {arity}), {outputs}, {args})"
-        head = node.n_ident
+        head = callee
         while isinstance(head, (a.Selection, a.Dynamic_Selection, a.Reference)):
             head = head.n_ident if isinstance(head, a.Reference) else head.n_prefix
         if isinstance(head, a.Identifier) and ident(head) in self.locals:
-            if isinstance(node.n_ident, a.Identifier) and (outputs != 1 or not node.l_args):
+            if isinstance(callee, a.Identifier) and (outputs != 1 or not node.l_args):
                 args = ", ".join(self.expression(arg) for arg in node.l_args)
-                return f"_m_runtime.invoke_nested({ident(node.n_ident)}, {outputs}, {args})"
+                return f"_m_runtime.invoke_nested({ident(callee)}, {outputs}, {args})"
             if outputs != 1 or not 1 <= len(node.l_args) <= 3:
                 fail(node, "semantic", f"unsupported subscript for local {name}")
-            target = self.expression(node.n_ident)
+            target = self.expression(callee)
             if len(node.l_args) == 1:
                 if isinstance(node.l_args[0], a.Reshape):
                     self.features.add("Reshape")
@@ -681,6 +685,13 @@ class Emitter:
             if len(node.l_args) != 1:
                 fail(node, "semantic", "multiple size outputs require one input")
             return f"_m_runtime.size({self.expression(node.l_args[0])}, outputs={outputs})"
+        if target == "_m_runtime.drawnow":
+            options = tuple(arg.t_string.value for arg in node.l_args
+                            if isinstance(arg, a.Char_Array_Literal))
+            if (outputs or len(options) != len(node.l_args)
+                    or options not in (("nocallbacks",), ("limitrate", "nocallbacks"))):
+                fail(node, "semantic", "drawnow requires literal nocallbacks with optional limitrate")
+            return f"_m_runtime.drawnow(rate_limited={options[0] == 'limitrate'!r})"
         if target == "_m_runtime.load_mat" and (outputs != 1 or len(node.l_args) < 2):
             fail(node, "semantic", "load currently requires a returned struct and named variables")
         if name in ONE_INPUT and len(node.l_args) != 1:

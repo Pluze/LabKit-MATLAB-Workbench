@@ -125,6 +125,27 @@ def toc(start):
     return perf_counter() - start
 
 
+_last_graphics_flush = float("-inf")
+
+
+def drawnow(*, rate_limited):
+    from PySide6.QtCore import QCoreApplication, QEvent, QThread
+    from PySide6.QtWidgets import QApplication
+
+    global _last_graphics_flush
+    app = QApplication.instance()
+    if not isinstance(app, QApplication):
+        return
+    if QThread.currentThread() != app.thread():
+        raise Unsupported("drawnow must run on the Qt application thread")
+    now = perf_counter()
+    if rate_limited and now - _last_graphics_flush < 0.05:
+        return
+    _last_graphics_flush = now
+    # Deliver widget paint requests without pumping input, timers or queued signals.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.UpdateRequest)
+
+
 class CallbackContext:
     """Notification capabilities offered by the current target platform."""
 
