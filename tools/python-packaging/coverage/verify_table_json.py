@@ -51,4 +51,20 @@ matrix = json_decode("[[1,2,3],[4,5,6]]")
 np.testing.assert_array_equal(matrix, [[1, 2, 3], [4, 5, 6]])
 mixed = json_decode('[true,null,"name"]')
 assert mixed.shape == (3, 1) and mixed[0] is True and mixed[1].shape == (0, 0) and type(mixed[2]) is str
-print("PASS compiled Nerve Response Analysis Unicode JSON export and session import")
+with TemporaryDirectory(prefix="LabKit table order ") as folder:
+    source = Path(folder) / "orderProbe.m"
+    source.write_text(
+        "function [T,peak,idx] = orderProbe(T)\n"
+        "T = movevars(T,[\"D\",\"B\"],\"Before\",1);\n"
+        "T = T([true;false],[\"D\",\"A\"]);\n"
+        "peak = zeros(2,1);\n"
+        "[peak(2),idx] = max([1 4 2]);\n"
+        "end\n"
+    )
+    code, _ = link(["orderProbe"], [source.parent])
+    exec(code, scope)
+table = Table((name, np.array([column, column + 10])) for column, name in enumerate("ABCD", 1))
+ordered, peaks, index = scope["ENTRIES"]["orderProbe"](table)
+assert tuple(ordered) == ("D", "A") and ordered["D"].tolist() == [4] and ordered["A"].tolist() == [1]
+assert peaks.tolist() == [[0], [4]] and index == 2 and tuple(table) == tuple("ABCD")
+print("PASS compiled JSON workflows, table selection and indexed multi-output assignment")

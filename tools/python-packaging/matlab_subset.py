@@ -2029,6 +2029,8 @@ def assign_scalar_field(record, key, value):
 
 
 def assign_index(value, key, replacement):
+    if isinstance(value, Text):
+        return assign_index(np.asarray([value], dtype=str), key, replacement)
     if type(value) is str:
         units = char_units(value)
         if isinstance(replacement, np.ndarray) and not replacement.size:
@@ -2447,7 +2449,10 @@ def row(values):
 
 
 def column(values):
-    return np.concatenate([np.atleast_2d(value) for value in values], axis=0)
+    if values and all(isinstance(value, Table) for value in values):
+        return vertcat(*values)
+    parts = [np.atleast_2d(value) for value in values if np.shape(value) not in ((0,), (0, 0))]
+    return np.concatenate(parts, axis=0) if parts else np.empty((0, 0))
 
 
 def matrix(rows):
@@ -2620,6 +2625,8 @@ def flatten(value):
 
 
 def linear_column(value):
+    if type(value) is str:
+        return np.array([char_from_units(unit) for unit in char_units(value)], dtype=str)[:, None]
     result = flatten(value)
     return result[:, None] if isinstance(result, np.ndarray) else result
 
@@ -2648,6 +2655,20 @@ def matrix_indices(value, row, column):
 
 
 def index2(value, row, column):
+    if isinstance(value, Table):
+        names = tuple(value)
+        columns = range(len(names)) if isinstance(column, slice) and column == slice(None) else table_variable_positions(names, column)
+        if len(set(columns)) != len(columns):
+            raise NumericalError("Table variables must be unique")
+        axis = np.arange(table_height(value))
+        key = flatten(row) if isinstance(row, np.ndarray) else row
+        indices = np.atleast_1d(axis[subscript(axis, key)])
+        result = Table()
+        for position in columns:
+            name = names[position]
+            data = value[name]
+            result[name] = Cell(clone(data[i]) for i in indices) if isinstance(data, Cell) else data[indices]
+        return result
     if isinstance(value, NestedFunction):
         return invoke_nested(value, 1, row, column)
     if isinstance(value, NearestScattered):
@@ -3132,6 +3153,25 @@ def extract_after(value, position):
     return map_text(value, extract)
 
 
+def extract_before(value, position):
+    if isinstance(position, str):
+        def extract(item):
+            prefix, match, _ = item.partition(position) if position else ("", True, item)
+            return prefix if match else None if isinstance(item, Text) else ""
+    elif isinstance(position, Real) and np.isfinite(position) and int(position) == position and position >= 1:
+        def extract(item):
+            units = char_units(item)
+            if position > len(units) + 1:
+                raise NumericalError("Position exceeds the text length.", identifier="MATLAB:string:PositionOutOfRange")
+            return char_from_units(units[:int(position) - 1])
+    elif isinstance(position, Real):
+        raise NumericalError("Position must be a positive integer.",
+                             identifier="MATLAB:string:PositionMustBePositiveInteger")
+    else:
+        raise Unsupported("extractBefore requires a scalar text pattern or position")
+    return map_text(value, extract)
+
+
 def strtrim(value):
     return strip_text(value)
 
@@ -3232,6 +3272,16 @@ def replace_text(value, old, new):
     if not all(isinstance(item, str) for item in (value, old, new)) or not old:
         raise Unsupported("strrep requires scalar text with a nonempty pattern")
     return type(value)(value.replace(old, new))
+
+
+def replace_string(value, old, new):
+    if not isinstance(old, str) or not old or not isinstance(new, str):
+        raise Unsupported("replace requires scalar text replacement and a nonempty scalar pattern")
+    if isinstance(value, str):
+        return type(value)(value.replace(old, new))
+    if isinstance(value, np.ndarray) and value.dtype.kind == "U":
+        return np.char.replace(value, old, new)
+    raise Unsupported("replace requires scalar text or a string array")
 
 
 def sprintf(template, *values):
@@ -3498,6 +3548,14 @@ def reduction_axis(value, dim):
 
 
 def sum_values(value, dim=None, mode=None):
+    if isinstance(dim, str) and mode is None:
+        if dim not in ("omitnan", "includenan"):
+            raise Unsupported("Unsupported sum mode")
+        summation = np.nansum if dim == "omitnan" else np.sum
+        if np.ndim(value) <= 2 and (np.ndim(value) <= 1 or 1 in np.shape(value)):
+            return summation(value)
+        axis = next((i for i, extent in enumerate(np.shape(value)) if extent != 1), 0)
+        return summation(value, axis=axis, keepdims=True)
     if dim is None:
         return np.sum(value)
     axis = reduction_axis(value, dim)
@@ -3647,6 +3705,8 @@ def table(*values):
 
 
 def table_column_storage(column):
+    if isinstance(column, (Text, Real, np.bool_)):
+        return np.atleast_1d(column)
     if isinstance(column, np.ndarray) and column.ndim == 2 and column.shape[1] == 1:
         return column[:, 0]
     return column
@@ -3714,6 +3774,42 @@ def table_to_array(value):
         # and ranges. Mixed default-class numeric table values remain doubles.
         return np.column_stack(columns).astype(float, copy=False)
     raise Unsupported("table2array does not link these mixed variable classes")
+
+
+def table_variable_positions(names, selector):
+    if isinstance(selector, Cell):
+        selector = cell_spread(selector)
+    data = np.asarray(selector)
+    if data.ndim > 2 or data.ndim == 2 and 1 not in data.shape:
+        raise NumericalError("Expected a vector of table variables")
+    flat = data.ravel(order="F")
+    if data.dtype.kind == "U":
+        try:
+            return [names.index(name) for name in flat]
+        except ValueError as error:
+            raise NumericalError("Unknown table variable") from error
+    if data.dtype.kind == "b" and flat.size == len(names):
+        return np.flatnonzero(flat).tolist()
+    if data.dtype.kind in "iuf" and np.all(np.isfinite(flat) & (flat == np.floor(flat))
+                                           & (flat >= 1) & (flat <= len(names))):
+        return (flat.astype(np.intp) - 1).tolist()
+    raise NumericalError("Invalid table variable selector")
+
+
+
+def move_table_variables(table, selection, placement, anchor):
+    if not isinstance(table, Table) or not isinstance(placement, str) or placement.lower() not in ("before", "after"):
+        raise Unsupported("movevars requires a table and a Before or After position")
+    names = tuple(table)
+
+    selected, target = table_variable_positions(names, selection), table_variable_positions(names, anchor)
+    if len(target) != 1 or len(set(selected)) != len(selected):
+        raise NumericalError("movevars requires distinct variables and one placement anchor")
+    remaining = [index for index in range(len(names)) if index not in selected]
+    stop = target[0] + (placement.lower() == "after")
+    insertion = sum(index < stop for index in remaining)
+    order = [*remaining[:insertion], *selected, *remaining[insertion:]]
+    return Table((names[index], clone(table[names[index]])) for index in order)
 
 
 def table_width(value):
@@ -3979,9 +4075,10 @@ def upper_text(value):
 
 
 def regex_replace(value, pattern, replacement):
-    if not all(isinstance(item, str) for item in (value, pattern, replacement)):
-        raise Unsupported("regexprep currently requires scalar text")
-    return re.sub(pattern, replacement, value)
+    if not isinstance(pattern, str) or not isinstance(replacement, str):
+        raise Unsupported("regexprep requires a scalar pattern and replacement")
+    expression = re.compile(pattern)
+    return map_text(value, lambda item: expression.sub(replacement, item))
 
 
 def regex_match(value, pattern, *options):

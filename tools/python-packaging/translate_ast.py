@@ -27,9 +27,9 @@ BUILTINS = {
     "isfile": "_m_runtime.is_file", "imread": "_m_runtime.read_image",
     "load": "_m_runtime.load_mat", "save": "_m_runtime.save_mat",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
-    "strrep": "_m_runtime.replace_text",
+    "strrep": "_m_runtime.replace_text", "replace": "_m_runtime.replace_string",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
-    "table2array": "_m_runtime.table_to_array",
+    "table2array": "_m_runtime.table_to_array", "movevars": "_m_runtime.move_table_variables",
     "struct2cell": "_m_runtime.struct_to_cell",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
@@ -40,7 +40,7 @@ BUILTINS = {
     "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
-    "extractAfter": "_m_runtime.extract_after",
+    "extractAfter": "_m_runtime.extract_after", "extractBefore": "_m_runtime.extract_before",
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "strip": "_m_runtime.strip_text", "sprintf": "_m_runtime.sprintf",
     "tic": "_m_runtime.tic", "toc": "_m_runtime.toc",
     "compose": "_m_runtime.compose",
@@ -184,6 +184,7 @@ class Emitter:
         self.output = ", ".join(outputs) or "None"
         self.switch_count = 0
         self.catch_count = 0
+        self.multi_count = 0
         self.scoped_cleanup = set()
         variadic = bool(inputs and inputs[-1] == "varargin")
         fixed = inputs[:-1] if variadic else inputs
@@ -268,36 +269,23 @@ class Emitter:
                         and len(node.n_rhs.l_args) == 2):
                     dims = ", ".join(self.expression(arg) for arg in node.n_rhs.l_args)
                     right = f"_m_runtime.nan_matrix({dims})"
-                if isinstance(target, a.Reference) and len(target.l_args) in (2, 3):
-                    left = self.expression(target.n_ident)
-                    keys = self.subscripts(left, target.l_args)
-                    lines.append(f"{pad}{left} = _m_runtime.assign_index{len(target.l_args)}({left}, {keys}, {right})")
-                elif isinstance(target, a.Reference) and len(target.l_args) == 1:
-                    left = self.expression(target.n_ident)
-                    key = self.subscripts(left, target.l_args)
-                    lines.append(f"{pad}{left} = _m_runtime.assign_index({left}, {key}, {right})")
-                elif isinstance(target, a.Cell_Reference) and len(target.l_args) in (1, 2):
-                    left = self.expression(target.n_ident)
-                    keys = self.subscripts(left, target.l_args)
-                    lines.append(f"{pad}{left} = _m_runtime.assign_cell({left}, {right}, {keys})")
-                elif (isinstance(target, (a.Selection, a.Dynamic_Selection))
-                      and isinstance(target.n_prefix, a.Identifier)):
-                    root = ident(target.n_prefix)
-                    field = (repr(str(target.n_field)) if isinstance(target, a.Selection)
-                             else f"_m_runtime.field({self.expression(target.n_field)})")
-                    lines.append(f"{pad}{root} = _m_runtime.assign_scalar_field("
-                                 f"locals().get({root!r}, _m_runtime.MISSING), {field}, {right})")
-                elif isinstance(target, (a.Identifier, a.Selection, a.Dynamic_Selection)):
-                    left = self.expression(target)
-                    lines.append(f"{pad}{left} = _m_runtime.clone({right})")
-                else:
-                    fail(node, "semantic", "unlinked assignment target")
+                lines.append(pad + self.assignment(target, right))
             elif isinstance(node, a.Compound_Assignment_Statement):
                 ref = node.n_rhs
                 if not isinstance(ref, a.Reference):
                     fail(node, "semantic", "multi-output assignment requires a linked call")
-                names = ["_m_discard" if str(var) == "~" else self.expression(var) for var in node.l_lhs]
-                lines.append(f"{pad}{', '.join(names)} = {self.call(ref, len(names))}")
+                targets = node.l_lhs
+                right = self.call(ref, len(targets))
+                if all(isinstance(target, a.Identifier) for target in targets):
+                    names = ["_m_discard" if str(target) == "~" else ident(target) for target in targets]
+                    lines.append(f"{pad}{', '.join(names)} = {right}")
+                else:
+                    self.multi_count += 1
+                    names = [f"_m_multi_{self.multi_count}_{index}" for index in range(len(targets))]
+                    lines.append(f"{pad}{', '.join(names)} = {right}")
+                    for target, name in zip(targets, names, strict=True):
+                        if str(target) != "~":
+                            lines.append(pad + self.assignment(target, name))
             elif isinstance(node, a.If_Statement):
                 for action in node.l_actions:
                     kind = action.kind()
@@ -353,14 +341,39 @@ class Emitter:
                 fail(node, "code generation", type(node).__name__)
         return lines or [pad + "pass"]
 
+    def assignment(self, target, right):
+        if isinstance(target, a.Reference) and 1 <= len(target.l_args) <= 3:
+            left = self.expression(target.n_ident)
+            keys = self.subscripts(left, target.l_args)
+            dimension = "" if len(target.l_args) == 1 else len(target.l_args)
+            return f"{left} = _m_runtime.assign_index{dimension}({left}, {keys}, {right})"
+        if isinstance(target, a.Cell_Reference) and len(target.l_args) in (1, 2):
+            left = self.expression(target.n_ident)
+            keys = self.subscripts(left, target.l_args)
+            return f"{left} = _m_runtime.assign_cell({left}, {right}, {keys})"
+        if isinstance(target, (a.Selection, a.Dynamic_Selection)) and isinstance(target.n_prefix, a.Identifier):
+            root = ident(target.n_prefix)
+            field = (repr(str(target.n_field)) if isinstance(target, a.Selection)
+                     else f"_m_runtime.field({self.expression(target.n_field)})")
+            return (f"{root} = _m_runtime.assign_scalar_field("
+                    f"locals().get({root!r}, _m_runtime.MISSING), {field}, {right})")
+        if isinstance(target, (a.Identifier, a.Selection, a.Dynamic_Selection)):
+            left = self.expression(target)
+            return f"{left} = _m_runtime.clone({right})"
+        fail(target, "semantic", "unlinked assignment target")
+
     @staticmethod
     def is_cell_spread(node):
         return (isinstance(node, a.Cell_Reference) and len(node.l_args) == 1
-                and isinstance(node.l_args[0], a.Reshape))
+                and isinstance(node.l_args[0], (a.Reshape, a.Range_Expression, a.Matrix_Expression)))
 
     def spread(self, node):
         self.features.add("CellSpread")
-        return f"*_m_runtime.cell_spread({self.expression(node.n_ident)})"
+        target = self.expression(node.n_ident)
+        if not isinstance(node.l_args[0], a.Reshape):
+            key = self.subscripts(target, node.l_args)
+            target = f"_m_runtime.index_cell({target}, {key})"
+        return f"*_m_runtime.cell_spread({target})"
 
     def concatenation_item(self, item):
         if isinstance(item, a.Selection):
@@ -440,7 +453,7 @@ class Emitter:
             stride = self.expression(node.n_stride) if node.n_stride else "1"
             return f"_m_runtime.colon({first}, {last}, {stride})"
         if isinstance(node, a.Cell_Expression):
-            rows = node.n_content.l_items
+            rows = [row for row in node.n_content.l_items if row.l_items]
             if len(rows) > 1:
                 rendered = [", ".join(self.concatenation_item(item) for item in row.l_items) for row in rows]
                 return "_m_runtime.cell_literal_rows([" + ", ".join(f"[{row}]" for row in rendered) + "])"
