@@ -1124,6 +1124,8 @@ def end_index(value, axis=None):
 def subscript(vector, key):
     if not isinstance(vector, np.ndarray) or vector.ndim != 1:
         raise Unsupported("Expected vector for indexing")
+    if isinstance(key, slice) and key == slice(None):
+        return key
     if isinstance(key, np.ndarray) and key.dtype.kind == "b":
         if key.shape != vector.shape:
             raise Unsupported("Mask size must match vector size")
@@ -1220,7 +1222,7 @@ def index(value, key):
         if isinstance(value, StructVector):
             return StructVector(selected, fields=value.fields)
         return type(value)(selected)
-    if isinstance(value, np.ndarray) and value.ndim == 2:
+    if isinstance(value, np.ndarray) and value.ndim in (2, 3):
         return index(flatten(value), flatten(key) if np.ndim(key) else key)
     return value[subscript(value, key)]
 
@@ -1309,13 +1311,13 @@ def assign_index(value, key, replacement):
                 updated[scalar_list_offset(value, key)] = clone(replacement)
             return updated
         raise Unsupported("Unlinked cell or struct array assignment")
-    if isinstance(value, np.ndarray) and value.ndim == 2:
+    if isinstance(value, np.ndarray) and value.ndim in (2, 3):
         if isinstance(replacement, np.ndarray) and replacement.size == 0 and 1 not in value.shape:
             raise Unsupported("Linear deletion requires a vector")
         updated = assign_index(flatten(value), flatten(key) if np.ndim(key) else key, replacement)
         if updated.size == value.size:
             return updated.reshape(value.shape, order="F")
-        if 1 not in value.shape:
+        if value.ndim == 3 or 1 not in value.shape:
             raise Unsupported("Linear growth requires a vector")
         if value.shape == (1, 1) and updated.size == 0:
             return updated.reshape(1, 0)
@@ -1349,6 +1351,16 @@ def zeros(rows, columns):
            for n in (rows, columns)):
         raise Unsupported("zeros requires two nonnegative integer dimensions")
     return np.zeros(int(columns) if rows == 1 else (int(rows), int(columns)))
+
+
+def ones(*dimensions):
+    if len(dimensions) == 1:
+        shape = dimensions[0]
+        dimensions = tuple(shape.flat) if isinstance(shape, np.ndarray) else (shape, shape)
+    if len(dimensions) not in (2, 3) or any(
+            not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0 for n in dimensions):
+        raise Unsupported("ones requires two or three nonnegative integer dimensions")
+    return np.ones(tuple(map(int, dimensions)))
 
 
 def for_columns(value):
@@ -1701,11 +1713,11 @@ def flatten(value):
     return np.asarray(value).ravel(order="F")
 
 
-def transpose_vector(value):
+def transpose_vector(value, *, matrix=False):
     data = np.asarray(value)
     if data.dtype.kind not in "bifu" or data.ndim > 2:
         raise Unsupported("Transpose requires a real numeric or logical array")
-    return data.T if data.ndim == 2 else value
+    return np.atleast_2d(data).T if data.ndim == 2 or matrix and data.ndim == 1 else value
 
 
 def matrix_indices(value, row, column):
@@ -2838,3 +2850,69 @@ def hsv_to_rgb(image):
     distance = np.mod(sector + offsets, 6)
     chroma = np.clip(np.minimum(distance, 4 - distance), 0, 1)
     return (value[..., None] * (1 - saturation[..., None] * chroma)).astype(data.dtype)
+
+
+def mesh_grid(x, y):
+    axes = [np.asarray(axis).ravel(order="F") for axis in (x, y)]
+    if any(axis.dtype.kind not in "iuf" for axis in axes):
+        raise Unsupported("meshgrid currently links two real coordinate vectors")
+    return tuple(np.meshgrid(*axes))
+
+
+def interpolate_grid(x, y, values, x_query, y_query, method, outside):
+    if method != "linear" or not isinstance(outside, Real):
+        raise Unsupported("interp2 currently links bilinear coordinates with scalar extrapolation")
+    x, y = (np.asarray(axis, dtype=float).ravel(order="F") for axis in (x, y))
+    grid = np.asarray(values)
+    if (grid.shape != (y.size, x.size) or grid.dtype.kind not in "iuf" or
+            any(axis.size < 2 or not np.isfinite(axis).all() or not np.all(np.diff(axis) > 0)
+                for axis in (x, y))):
+        raise NumericalError("Interpolation requires a matrix and two increasing sample axes.")
+    qx, qy = np.asarray(x_query), np.asarray(y_query)
+    if qx.shape != qy.shape:
+        raise Unsupported("interp2 query grids must have matching shapes")
+
+    def intervals(axis, query):
+        lower = np.clip(np.searchsorted(axis, query, side="right") - 1, 0, axis.size - 2)
+        weight = (query - axis[lower]) / (axis[lower + 1] - axis[lower])
+        valid = (query >= axis[0]) & (query <= axis[-1])
+        return lower, weight, valid
+
+    def blend(first, last, weight):
+        with np.errstate(invalid="ignore", over="ignore"):
+            mixed = (1 - weight) * first + weight * last
+        return np.where(weight == 0, first, np.where(weight == 1, last, mixed))
+
+    cols, wx, valid_x = intervals(x, qx)
+    rows, wy, valid_y = intervals(y, qy)
+    above = blend(grid[rows, cols], grid[rows, cols + 1], wx)
+    below = blend(grid[rows + 1, cols], grid[rows + 1, cols + 1], wx)
+    return np.where(valid_x & valid_y, blend(above, below, wy), outside)
+
+
+def convolve_same(value, kernel, shape):
+    data = np.asarray(value)
+    weights = np.atleast_2d(kernel)
+    if (shape != "same" or data.ndim != 2 or weights.ndim != 2 or 1 not in weights.shape
+            or not weights.size or data.dtype.kind not in "iuf" or weights.dtype.kind not in "iuf"):
+        raise Unsupported("conv2 currently links same-size convolution with a row or column kernel")
+    if not data.size:
+        return np.empty(data.shape)
+    axis = 1 if weights.shape[0] == 1 else 0
+    weights = weights.ravel()
+    start = weights.size // 2
+    return np.apply_along_axis(
+        lambda line: np.convolve(line, weights, mode="full")[start:start + line.size], axis, data)
+
+
+def indexed_rgb(indices, palette):
+    values = np.atleast_2d(indices)
+    colors = np.asarray(palette)
+    if (values.ndim != 2 or values.dtype.kind not in "iuf" or colors.ndim != 2
+            or colors.shape[1] != 3 or not len(colors)):
+        raise Unsupported("ind2rgb requires a 2-D indexed image and a nonempty three-column map")
+    shift = 1 if values.dtype in (np.dtype("uint8"), np.dtype("uint16")) else 0
+    clipped = np.clip(values.astype(float) + shift, 1, len(colors))
+    if np.any(~np.isfinite(clipped)) or np.any(clipped != np.trunc(clipped)):
+        raise NumericalError("Color indices must be integers.")
+    return colors[clipped.astype(np.intp) - 1].astype(float)

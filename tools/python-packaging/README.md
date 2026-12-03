@@ -399,7 +399,8 @@ message, and omits stack data. MATLAB R2025a and the compiled fixture in
 `coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
 messages. The compiler also links `join` for nonmissing string arrays
 with scalar delimiters and `newline` as a char scalar. The DIC Postprocess
-source-only build now reaches `ones` in `+analysisRun/strainToRgb.m`.
+source-only build now reaches the two-output `find` in
+`+analysisRun/extendStrainMapToRoi.m`.
 The linker supports single-output `regexp` start offsets and token captures
 with optional `once` for scalar text in the tested regex subset. It also
 supports scalar brace reads from string arrays, which return char rows.
@@ -463,3 +464,8 @@ The compiler also links normalized floating-point RGB/HSV conversion,
 numeric tensor reshape/repetition, floating-point page assignment and the
 observed scalar integer saturation behavior. The original DIC reference
 enhancement is checked by `coverage/verify_image_enhancement.py`.
+
+The shared runtime links matching rectilinear bilinear query grids,
+same-size 2-D convolution with a row or column kernel, and indexed RGB
+conversion for sampled matrix inputs. `coverage/verify_grid_math.py` compares
+the original DIC linear resize and Gaussian smoothing with MATLAB.

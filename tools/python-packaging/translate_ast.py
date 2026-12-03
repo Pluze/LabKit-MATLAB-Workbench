@@ -37,6 +37,9 @@ BUILTINS = {
     "ismatrix": "_m_runtime.is_matrix", "intmin": "_m_runtime.integer_min",
     "isa": "_m_runtime.numeric_class", "rgb2hsv": "_m_runtime.rgb_to_hsv", "hsv2rgb": "_m_runtime.hsv_to_rgb",
     "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
+    "ones": "_m_runtime.ones", "conv2": "_m_runtime.convolve_same",
+    "interp2": "_m_runtime.interpolate_grid", "ind2rgb": "_m_runtime.indexed_rgb",
+    "meshgrid": "_m_runtime.mesh_grid", "exp": "_m_np.exp", "ceil": "_m_np.ceil",
     "linspace": "_m_runtime.linear_space",
     "size": "_m_runtime.size", "reshape": "_m_runtime.reshape", "diff": "_m_np.diff",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
@@ -617,7 +620,7 @@ class Emitter:
                 fail(node, "semantic", f"multiple CallbackContext arguments for {name}")
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot) if self.resolve else None
-            target, arity = resolved or (BUILTINS.get(name), 3 if name == "fileparts" else 1)
+            target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2}.get(name, 1))
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
         if target == "_m_runtime.size" and outputs > 1:
@@ -631,8 +634,12 @@ class Emitter:
         if outputs > arity:
             fail(node, "semantic", f"output contract for {name} has {arity}, requested {outputs}")
         args = []
-        for arg in node.l_args:
-            if self.is_cell_spread(arg):
+        for index, arg in enumerate(node.l_args):
+            if (target == "_m_runtime.convolve_same" and index == 1
+                    and isinstance(arg, a.Unary_Operation) and arg.t_op.value == ".'"):
+                # The convolution axis depends on the orientation of an implicit row.
+                args.append(f"_m_runtime.transpose_vector({self.expression(arg.n_expr)}, matrix=True)")
+            elif self.is_cell_spread(arg):
                 args.append(self.spread(arg))
             elif isinstance(arg, a.Name_Value_Pair):
                 if name not in ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun"):
