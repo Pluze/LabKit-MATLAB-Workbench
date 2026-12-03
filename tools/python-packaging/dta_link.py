@@ -1,11 +1,11 @@
-"""Explicit public-DTA link adapter for the supported chrono subset."""
+"""Explicit public-DTA link adapter for the supported chrono and CV/CT items."""
 from math import nan
 from pathlib import Path
 import re
 
 import numpy as np
 
-from dta_tables import _number, detect_type, detection_lines, table_sections
+from dta_tables import _number, cvct_sections, detect_type, detection_lines, table_sections
 
 from chrono import Chrono, detect, phase, gap, timed_window
 from matlab_subset import Cell, NumericalError, StructVector, Text, Unsupported, vector
@@ -120,6 +120,19 @@ def _chrono_item(filepath, opts):
                 tAligned_s=np.array([]), analysis={}, pulse=pulse, pulseMessage=pulse_message)
 
 
+def _cvct_item(filepath):
+    rate, sections, logs = cvct_sections(filepath)
+    if not sections:
+        raise ValueError("No CV/CT curve section was parsed from this DTA file.")
+    curves = StructVector()
+    for name, headers, units, rows in sections:
+        data = np.asarray(rows, dtype=float)
+        curves.append(dict(name=name, headers=Cell(headers), units=Cell(units), data=data,
+                           numericMask=np.any(~np.isnan(data), axis=0)))
+    return dict(type=Text("cvct"), filepath=filepath, name=Path(filepath).name, scanRate=rate,
+                scanRate_V_per_s=rate, curves=curves, logmsg=Cell(logs, shape=(len(logs), 1)), analysis={})
+
+
 def load_file(filepath, expected_kind="auto", opts=None):
     if not isinstance(expected_kind, str):
         raise NumericalError("labkit:dta:InvalidKind: Expected kind must be a character vector or scalar string.")
@@ -134,12 +147,12 @@ def load_file(filepath, expected_kind="auto", opts=None):
         status.update(ok=False, code="kind_mismatch", message=f"Expected {expected} DTA, detected {detected}.")
         return StructVector(), status
     kind = detected if expected == "auto" else expected
-    if kind != "chrono":
+    if kind not in ("chrono", "cvct"):
         raise Unsupported(f"DTA loadFile target does not yet link the {kind} item contract")
     if opts is not None and not isinstance(opts, dict):
         raise Unsupported("DTA loadFile expects a scalar options struct")
     try:
-        item = _chrono_item(filepath, opts or {})
+        item = _chrono_item(filepath, opts or {}) if kind == "chrono" else _cvct_item(filepath)
     except (ValueError, OSError) as error:
         status.update(ok=False, kind=Text(kind), code="parse_failure", message=str(error))
         return StructVector(), status

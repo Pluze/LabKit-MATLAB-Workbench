@@ -55,9 +55,16 @@ def read_table(tokens, start, stop):
             "data": [tuple(map(float, row)) for row in rows]}
 
 
+def _source_lines(path):
+    return Path(path).read_text(encoding="utf-8-sig").replace("\r", "").split("\n")
+
+
+def _line_tokens(line):
+    return list(filter(None, line.split("\t")))
+
+
 def detection_lines(path):
-    return [row for line in Path(path).read_text(encoding="utf-8-sig").split("\n")
-            if (row := list(filter(None, line.replace("\r", "").split("\t"))))]
+    return [row for line in _source_lines(path) if (row := _line_tokens(line))]
 
 
 def table_sections(lines, width):
@@ -72,21 +79,60 @@ def _number(token):
         return float("nan")
 
 
-def _numeric_sections(lines, marker, *, cvct=False):
+def _numeric_sections(lines, marker, *, cvct=False, log=None, line_numbers=None):
     starts = [index for index, row in enumerate(lines) if marker(row)]
+    if log is not None:
+        log.append(f"Detected {len(starts)} CURVE section(s)." if starts else "No CURVE line found.")
     for start, stop in zip(starts, starts[1:] + [len(lines)]):
+        name = lines[start][0]
         body = lines[start + 1:stop]
+        if log is not None:
+            log.append(f"Parsing {name} at line {line_numbers[start]}")
+            if body:
+                log.append(f"  Header: {', '.join(body[0])}")
         if len(body) < (3 if cvct else 2):
+            if log is not None:
+                reason = ("no header" if not body else "no unit/data line" if len(body) == 1 else "no data lines")
+                log.append(f"  {name} skipped: {reason}.")
             continue
         headers = body[0]
         include_units = all(isnan(_number(token)) for token in body[1])
+        if log is not None:
+            position = line_numbers[start + 2]
+            log.append(f"  Unit line detected at {position}." if include_units else
+                       f"  No separate unit line detected; data starts at line {position}.")
         rows = []
         for row in body[1 + include_units:]:
             values = [_number(token) for token in row[:len(headers)]]
             if any(not isnan(value) for value in values):
                 rows.append(values + [float("nan")] * (len(headers) - len(values)))
+        if log is not None:
+            suffix = f"{len(rows)} rows x {len(headers)} cols." if rows else "0 rows."
+            log.append(f"  {name} parsed {suffix}")
         if rows:
-            yield lines[start][0], headers, ([] if include_units else body[1]), rows
+            yield name, headers, (body[1] if include_units else [""] * len(headers)), rows
+
+
+def _scan_rate(lines):
+    return next(((index, value / 1000) for index, row in enumerate(lines)
+                 if len(row) >= 3 and row[0].lower() == "scanrate"
+                 and not isnan(value := _number(row[2]))), (None, float("nan")))
+
+
+def _is_curve(row):
+    return bool(row and row[0].lower().startswith("curve"))
+
+
+def cvct_sections(path):
+    raw = _source_lines(path)
+    indexed = [(index, row) for index, line in enumerate(raw, 1) if (row := _line_tokens(line))]
+    line_numbers, lines = zip(*indexed) if indexed else ((), ())
+    log = [f"Total lines in file: {len(raw)}"]
+    rate_index, rate = _scan_rate(lines)
+    if rate_index is not None:
+        log.append(f"Found SCANRATE at line {line_numbers[rate_index]}: {rate:.6f} V/s")
+    sections = list(_numeric_sections(lines, _is_curve, cvct=True, log=log, line_numbers=line_numbers))
+    return rate, sections, log
 
 
 def _select(tables, preferred, columns):
@@ -116,10 +162,8 @@ def detect_type(filepath):
     eis = table_sections(lines, 2)
     if _select(eis, {"zcurve"}, ("freq", "zreal", "zimag")):
         return detected("eis")
-    scan_rate = next((value for row in lines if len(row) >= 3 and row[0].lower() == "scanrate"
-                      if not isnan(value := _number(row[2]))), float("nan"))
-    if isfinite(scan_rate) and next(_numeric_sections(
-            lines, lambda row: row[0].lower().startswith("curve"), cvct=True), None):
+    _, scan_rate = _scan_rate(lines)
+    if isfinite(scan_rate) and next(_numeric_sections(lines, _is_curve, cvct=True), None):
         return detected("cvct")
     chrono = table_sections(lines, 3)
     required = ("t", "vf", "im")

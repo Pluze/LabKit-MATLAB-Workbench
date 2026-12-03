@@ -202,9 +202,7 @@ MATLAB R2025a reference by adding `coverage` to the path and running
 CSC now builds from its own declaration and initializes the empty Qt
 workbench from the extracted archive on macOS ARM64. The launcher's
 `--verify-events` option accepts a JSON file containing `[]` for that smoke
-check. Importing a public synthetic CV/CT file reaches the shared loader,
-which reports that the CV/CT item contract is unavailable and leaves
-the source list empty. This is a build and startup result. CSC analysis,
+check. The shared loader accepts the public synthetic CV/CT fixture. CSC analysis,
 plotting on imported data and CSV export still need workflow validation.
 
 ## Python-only declaration evaluation
@@ -223,3 +221,19 @@ against Chrono Overlay. It checks the entire normalized plan and independently v
 selected explicit layout options, and callback references. It
 also re-evaluates a temporary App copy after a source edit. No MATLAB
 process is used during this check.
+
+## CV/CT loader reference
+
+The linked `labkit.dta.loadFile` returns CV/CT items as well as chrono
+items. The differential covers scan rate in V/s, all curve headers, units,
+numeric data and masks, parser logs, and status. MATLAB R2025a generates
+the fixtures with `cvctLoadReference(root, outputDirectory)` after adding
+`coverage` to the path. Then run
+`PYTHONPATH=. uv run --locked python coverage/verify_cvct_load.py REFERENCE_DIRECTORY`.
+Seven reference cases exercise automatic and explicit selection, missing
+scan rate, kind mismatch, invalid content, and missing file.
+
+The standalone CSC import now passes the shared loader and reaches
+its presenter. The transaction currently rolls back when the presenter
+calls the target `find` with a two-dimensional logical vector. CSC
+scientific workflow and CSV validation remain open.
