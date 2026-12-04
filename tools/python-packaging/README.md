@@ -1147,7 +1147,10 @@ display-name adapter uses the shared `fileparts` semantics.
 Stack empty-state presenter. Focus Stack uses the shared Turbo palette for
 its index and confidence maps and builds directly from the MATLAB source. The
 source bundle test checks folder import, exact-tie fusion, the fused image, the
-index image and the summary CSV. Focus Stack remains outside the verified release catalog pending focus-index parity
+index image and the summary CSV. It also replaces the source folder with two
+synthetic planes of complementary detail and checks the full focus-index
+map and exported coverage against MATLAB R2025a. Focus Stack remains
+outside the verified release catalog pending focus-index parity
 for nearly tied scores. To reproduce the selection sensitivity, add the repository root, Focus Stack App root and
 `coverage` to the MATLAB path and call `focusNearTieReference(output)`.
 Pass the resulting JSON to `verify_focus_presentation.py --near-tie` in
