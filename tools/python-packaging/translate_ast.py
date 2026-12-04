@@ -15,7 +15,8 @@ BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
 LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_video": "video_runtime", "_m_graphics": "graphics_export",
                   "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime",
-                  "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime"}
+                  "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime",
+                  "_m_background": "background_runtime"}
 
 AXES_INTERACTIONS = {"panInteraction": "pan", "zoomInteraction": "zoom",
                      "dataTipInteraction": "dataTip"}
@@ -43,6 +44,11 @@ BUILTINS = {
     **{name: function for name, (function, _, _) in OPTIONAL_BUILTINS.items()},
     "validateattributes": "_m_runtime.validate_attributes",
     "inputParser": "_m_runtime.InputParser",
+    "backgroundPool": "_m_background.background_pool",
+    "parallel.pool.PollableDataQueue": "_m_background.PollableDataQueue",
+    "parfeval": "_m_background.parfeval", "poll": "_m_background.poll",
+    "send": "_m_background.send", "fetchOutputs": "_m_background.fetch_outputs",
+    "cancel": "_m_background.cancel", "pause": "_m_background.pause",
     "warning": "_m_runtime.warning_state",
     "VideoReader": "_m_video.VideoReader", "VideoWriter": "_m_video.VideoWriter",
     "read": "_m_video.read_video", "readFrame": "_m_video.read_video",
@@ -526,6 +532,8 @@ class Emitter:
         target = self.nested.get(name) or self.links.get(name)
         if target is None and self.resolve is not None:
             target = self.resolve(name, None)
+        if target is None and name in ("backgroundPool", "parallel.pool.PollableDataQueue"):
+            return f"{BUILTINS[name]}()"
         if target is None:
             return None
         function, arity = target
@@ -1035,6 +1043,9 @@ class Emitter:
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot) if self.resolve else None
             target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
+        if target in ("_m_background.send", "_m_background.fetch_outputs",
+                      "_m_background.cancel", "_m_background.pause"):
+            arity = 0
         if target == "_m_runtime.function_input_count":
             if outputs > 1 or len(node.l_args) > 1 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
                 fail(node, "semantic", "nargin links the current call or one function handle")

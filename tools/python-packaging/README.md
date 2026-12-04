@@ -99,6 +99,11 @@ preserves the time-zone name, display format, NaT, and submillisecond values in
 scalars and columns. For `TimeZone="local"`, the runtime resolves the system
 zone through Qt and uses the time-zone database available to Python.
 
+The target links explicit `parfeval(backgroundPool, ...)` calls with zero worker
+outputs and a single worker. Pollable queues carry copied values and preserve
+opaque handle identity. Cancellation is cooperative at linked `pause` and
+`poll` calls. Workers own their own resources and run cleanup on exit.
+
 The graphics runtime supports `colormap(ax, rgb)` with an explicit RGB
 matrix and `colormap(ax)` on axes with an initialized target palette.
 Returned RGB matrices are independent values and can be applied to
