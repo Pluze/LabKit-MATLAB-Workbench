@@ -211,6 +211,17 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert record["diagnostic"].startswith(record["location"] + ": parse:")
     selected_entry.write_bytes(entry_source)
     definition_source = definition.read_text(encoding="utf-8")
+    definition.write_text(definition_source.replace('AppId="selection_fixture",',
+                                                    'AppId="selection_fixture", AppId="duplicate",'),
+                          encoding="utf-8")
+    rejected_options = subprocess.run([*source_check, "--each"], cwd=root, env=environment,
+                                      capture_output=True, text=True)
+    assert rejected_options.returncode == 1, rejected_options.stderr
+    records = {row["app"]: row for row in map(json.loads, rejected_options.stdout.splitlines())}
+    rejected_option = records[command]
+    assert (rejected_option["phase"], rejected_option["code"], rejected_option["symbol"]) == (
+        "declaration", "duplicate-named-option", "AppId"), rejected_option
+    assert rejected_option["location"].startswith(f"{definition.resolve()}:"), rejected_option
     missing_handle = "fixtureMissingStateFactory"
     definition.write_text(definition_source.replace("@createInitialState", "@" + missing_handle), encoding="utf-8")
     unlinked_handle = subprocess.run([*source_check, "--each"], cwd=root, env=environment,

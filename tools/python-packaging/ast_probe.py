@@ -28,6 +28,17 @@ def fail(node, phase, reason, *, code=None, symbol=None):
     raise source_error(node.loc(), phase, reason, code=code, symbol=symbol)
 
 
+def require_unique_named_options(arguments, phase):
+    """Reject repeated Name=Value options at the original source argument."""
+    seen = set()
+    for arg in arguments:
+        if isinstance(arg, m_ast.Name_Value_Pair):
+            key = str(arg.n_name)
+            if key in seen:
+                fail(arg, phase, f"duplicate Name=Value option {key}", code="duplicate-named-option", symbol=key)
+            seen.add(key)
+
+
 def literal_number(node, phase, *, allow_complex=False):
     token = str(node)
     imaginary = token.endswith(("i", "j"))

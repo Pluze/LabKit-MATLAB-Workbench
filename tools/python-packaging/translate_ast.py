@@ -7,7 +7,7 @@ import sys
 
 from miss_hit_core import m_ast as a
 
-from ast_probe import TranslationError, fail, literal_number, literal_text, parse
+from ast_probe import TranslationError, fail, literal_number, literal_text, parse, require_unique_named_options
 
 # Base imports are available in every generated module. Additional target
 # namespaces are imported only when the linker finds a reference.
@@ -19,6 +19,24 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_background": "background_runtime", "_m_serial": "serial_runtime",
                   "_m_nidmm": "nidmm_runtime", "_m_mat": "mat_archive",
                   "_m_image_files": "image_files"}
+
+# Target functions with explicit keyword contracts outside MATLAB arguments blocks.
+TARGET_OPTIONS = {
+    "_m_runtime.timetable": {"VariableNames"},
+    "_m_serial.open_port": {"Timeout"},
+    "_m_runtime.read_cells": {"FileType", "Delimiter", "Sheet"},
+    "_m_runtime.staged_axes": {"Parent", "Units", "Position"},
+    "_m_runtime.staged_figure": {"Visible", "Color", "Units", "MenuBar", "ToolBar", "HandleVisibility"},
+    "_m_runtime.create_map": {"KeyType", "ValueType"},
+    "_m_runtime.datetime_now": {"TimeZone", "Format"},
+    "_m_runtime.not_a_time": {"TimeZone", "Format"},
+    "_m_graphics.copy_figure_image": {"ContentType", "Resolution"},
+    "_m_graphics.export_figure_graphics": {"Resolution", "ContentType", "BackgroundColor", "Padding"},
+    "_m_runtime.contains_text": {"IgnoreCase"},
+    "_m_runtime.make_valid_name": {"ReplacementStyle"},
+}
+OPEN_NAMED_CALLS = {"struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun", "table"}
+
 
 # Literal MATLAB presence tests for facilities unavailable in Python bundles.
 ABSENT_MATLAB_FUNCTIONS = {("assignin", "builtin"): 5, ("parula", "file"): 2}
@@ -1332,6 +1350,7 @@ class Emitter:
             outputs = 0
         if outputs > arity:
             fail(node, "semantic", f"output contract for {name} has {arity}, requested {outputs}")
+        require_unique_named_options(node.l_args, "semantic")
         args = []
         for arg in node.l_args:
             if target == "_m_runtime.vertcat":
@@ -1343,25 +1362,9 @@ class Emitter:
                     self.features.add("Name_Value_Pair")
                     args.extend((repr(str(arg.n_name)), self.expression(arg.n_value)))
                     continue
-                if (str(arg.n_name) not in self.named_targets.get(target, ()) and name not in
-                        ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun",
-                         "table") and not (
-                                     target == "_m_runtime.timetable" and str(arg.n_name) == "VariableNames")
-                                 and not (target == "_m_serial.open_port" and str(arg.n_name) == "Timeout")
-                                 and not (target == "_m_runtime.read_cells"
-                                     and str(arg.n_name) in ("FileType", "Delimiter", "Sheet"))
-                                 and not (target == "_m_runtime.staged_axes" and str(arg.n_name) in ("Parent", "Units", "Position"))
-                                 and not (target == "_m_runtime.staged_figure" and str(arg.n_name) in
-                                          ("Visible", "Color", "Units", "MenuBar", "ToolBar", "HandleVisibility"))
-                                 and not (target == "_m_runtime.create_map" and str(arg.n_name) in ("KeyType", "ValueType"))
-                                 and not (target in ("_m_runtime.datetime_now", "_m_runtime.not_a_time") and str(arg.n_name) in ("TimeZone", "Format"))
-                                 and not (target == "_m_graphics.copy_figure_image" and str(arg.n_name) in
-                                          ("ContentType", "Resolution"))
-                                 and not (target == "_m_graphics.export_figure_graphics" and str(arg.n_name) in
-                                          ("Resolution", "ContentType", "BackgroundColor", "Padding"))
-                                 and not (target == "_m_runtime.contains_text" and str(arg.n_name) == "IgnoreCase")
-                                 and not (target == "_m_runtime.make_valid_name"
-                                          and str(arg.n_name) == "ReplacementStyle")):
+                key = str(arg.n_name)
+                if (key not in self.named_targets.get(target, ()) and name not in OPEN_NAMED_CALLS
+                        and key not in TARGET_OPTIONS.get(target, ())):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")

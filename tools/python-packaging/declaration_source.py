@@ -11,7 +11,7 @@ import numpy as np
 
 from miss_hit_core import m_ast as a
 
-from ast_probe import ParsedSources, TranslationError, fail, literal_number, literal_text
+from ast_probe import ParsedSources, TranslationError, fail, literal_number, literal_text, require_unique_named_options
 from facade_requirements import SDK_ROOT, check_facade_requirements, require_facade
 from link_matlab import resolve_private_source, resolve_source
 from matlab_subset import InputParser, char, colon, hex2dec, pairwise, reshape, string_array
@@ -496,15 +496,12 @@ class DeclarationEvaluator:
                     "kind": "scopedfunction" if target == source and "." not in symbol else "simple"}
         if isinstance(node, a.Reference):
             symbol = str(node.n_ident)
+            require_unique_named_options(node.l_args, "declaration")
             args, options = [], {}
             for arg in node.l_args:
                 if isinstance(arg, a.Name_Value_Pair):
                     key = str(arg.n_name)
-                    if key in options:
-                        fail(arg, "declaration", f"duplicate option {key}")
                     options[key] = self.expression(source, scope, arg.n_value)
-                elif options:
-                    fail(arg, "declaration", "positional argument after named options")
                 elif isinstance(arg, a.Cell_Reference):
                     args.extend(self.arguments(source, scope, (arg,)))
                 else:

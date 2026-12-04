@@ -102,6 +102,17 @@ end
     else:
         raise AssertionError("An overflowing numeric literal unexpectedly linked")
 
+    (root / "optionProbe.m").write_text(
+        'function value = optionProbe()\nvalue = table(1, VariableNames=["A"], VariableNames=["B"]);\nend\n',
+        encoding="utf-8")
+    try:
+        link(["optionProbe"], [root])
+    except TranslationError as error:
+        assert error.phase == "semantic" and error.code == "duplicate-named-option", error
+        assert error.symbol == "VariableNames" and "optionProbe.m:2" in error.location, error
+    else:
+        raise AssertionError("Repeated named options unexpectedly linked")
+
     code, _ = link(["truthProbe", "availabilityProbe", "shadowProbe"], [root])
     scope = {}
     exec(code, scope)

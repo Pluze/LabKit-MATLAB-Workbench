@@ -99,7 +99,8 @@ diagnostic. Source-located diagnostics also include separate `phase` and
 `location` fields for automation. Diagnostics for unsupported calls and
 unresolved function handles also provide a `symbol` and a stable `code`,
 such as `unlinked-call`, `matlab-workspace-required`, or
-`unresolved-function-handle`. For an unresolved function handle, check that
+`unresolved-function-handle`. Use each `Name=Value` key once per call.
+For `duplicate-named-option`, keep a single value for the reported key. For an unresolved function handle, check that
 the named function exists in the declaration's scope. Use its qualified
 package name when it is defined in a package function file. The inventory
 scans the checkout's public `apps/` directory.
