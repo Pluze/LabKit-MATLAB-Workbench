@@ -11,10 +11,9 @@ import numpy as np
 
 from miss_hit_core import m_ast as a
 
-from ast_probe import ParsedSources
+from ast_probe import ParsedSources, TranslationError, fail
 from link_matlab import resolve_source
 from matlab_subset import Unsupported, char, colon, hex2dec, pairwise, reshape, string_array
-from translate_ast import TranslationError, fail
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
 DECLARATION_FACADES = {"labkit.image.fileDialogFilter", "labkit.thermal.fileDialogFilter"}

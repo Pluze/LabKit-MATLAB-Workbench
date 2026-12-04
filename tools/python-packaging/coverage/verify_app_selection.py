@@ -181,8 +181,13 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
                           encoding="utf-8")
     failed = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
     assert failed.returncode == 2 and "unlinked call missingHelper" in failed.stderr, failed
-    assert "definition.m,l=" in failed.stderr
+    assert "definition.m:23: semantic:" in failed.stderr
     assert not failed.stdout
+    definition.write_text(original.replace("project = initialInput;", "project = @;"),
+                          encoding="utf-8")
+    malformed = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+    assert malformed.returncode == 2 and "definition.m:23: parse:" in malformed.stderr, malformed
+    assert "Traceback" not in malformed.stderr and not malformed.stdout
     definition.write_text(original.replace(
         "project = initialInput;", 'project = struct("message", "_m_runtime.load_mat(");'),
         encoding="utf-8")

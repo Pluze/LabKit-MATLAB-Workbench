@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ast_probe import TranslationError
 from PySide6 import QtWidgets as W
 
 from declaration_plan import source_plan
@@ -11,7 +12,6 @@ from declared_runtime import declared_window
 from matlab_subset import NumericalError
 from snapshot_runtime import prepare_snapshot
 from workbench import Unsupported
-from translate_ast import TranslationError
 
 
 SOURCE = """function app = definition()

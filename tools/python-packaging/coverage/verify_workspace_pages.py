@@ -4,13 +4,13 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+from ast_probe import TranslationError
 from PySide6 import QtWidgets as W
 
 from declaration_plan import layout_nodes, source_plan
 from declaration_source import DeclarationEvaluator
 from declared_runtime import presenter
 from matlab_subset import Snapshot, snapshot_operation
-from translate_ast import TranslationError
 from workbench import Workbench
 
 repository = Path(__file__).resolve().parents[3]

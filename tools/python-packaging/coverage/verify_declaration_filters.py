@@ -4,8 +4,8 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+from ast_probe import TranslationError
 from declaration_source import DeclarationEvaluator
-from translate_ast import TranslationError
 
 reference = json.loads(Path(sys.argv[1]).read_text())
 with TemporaryDirectory() as directory:

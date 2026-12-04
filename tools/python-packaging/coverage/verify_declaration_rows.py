@@ -4,8 +4,8 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+from ast_probe import TranslationError
 from declaration_source import DeclarationEvaluator
-from translate_ast import TranslationError
 
 reference = Path(sys.argv[1])
 with TemporaryDirectory(prefix="LabKit declaration rows ") as folder:

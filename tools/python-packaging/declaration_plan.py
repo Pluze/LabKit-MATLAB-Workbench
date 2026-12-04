@@ -2,8 +2,8 @@
 from copy import deepcopy
 from math import isfinite
 
+from ast_probe import TranslationError
 from declaration_source import evaluate_declaration
-from translate_ast import TranslationError
 
 # R2025a default lines palette, verified against the native reference.
 PALETTE = [[.066, .443, .745], [.866, .329, 0], [.929, .694, .125],

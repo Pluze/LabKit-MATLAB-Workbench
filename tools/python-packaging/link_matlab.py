@@ -4,8 +4,8 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-from ast_probe import ParsedSources
-from translate_ast import SCIPY_BUILTINS, Emitter, TranslationError, named_constraints
+from ast_probe import ParsedSources, TranslationError
+from translate_ast import SCIPY_BUILTINS, Emitter, named_constraints
 
 
 @dataclass(frozen=True)

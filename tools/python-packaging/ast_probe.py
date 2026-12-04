@@ -6,13 +6,28 @@ import sys
 from miss_hit_core import config, errors, m_ast, m_lexer, m_parser
 
 
+class TranslationError(ValueError):
+    """Source rejected by the Python build."""
+
+
+def source_error(location, phase, reason):
+    return TranslationError(f"{location.short_string()}: {phase}: {reason}")
+
+
+def fail(node, phase, reason):
+    raise source_error(node.loc(), phase, reason)
+
+
 def parse(path, source=None):
     handler = errors.Message_Handler("debug")
     handler.register_file(str(path))
     if source is None:
         source = path.read_text(encoding="utf-8")
-    lexer = m_lexer.MATLAB_Lexer(handler, source, str(path))
-    return m_parser.MATLAB_Parser(handler, lexer, config.Config()).parse_file()
+    try:
+        lexer = m_lexer.MATLAB_Lexer(handler, source, str(path))
+        return m_parser.MATLAB_Parser(handler, lexer, config.Config()).parse_file()
+    except errors.Error as error:
+        raise source_error(error.location, "parse", error.message) from error
 
 
 def parse_functions(path, source=None):

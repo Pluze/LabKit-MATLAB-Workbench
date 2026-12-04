@@ -6,7 +6,7 @@ import sys
 
 from miss_hit_core import m_ast as a
 
-from ast_probe import parse
+from ast_probe import TranslationError, fail, parse
 
 SCIPY_BUILTINS = {
     "betainc": "_m_runtime.incomplete_beta",
@@ -136,14 +136,6 @@ OPS = {
     ">=": "greater_equal", "<=": "less_equal", "<": "less", ">": "greater",
     "==": "equal", "~=": "not_equal", "&": "logical_and", "|": "logical_or",
 }
-
-
-class TranslationError(ValueError):
-    pass
-
-
-def fail(node, phase, reason):
-    raise TranslationError(f"{node.loc()}: {phase}: {reason}")
 
 
 def ident(node):

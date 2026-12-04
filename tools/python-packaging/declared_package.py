@@ -2,8 +2,8 @@
 from copy import deepcopy
 import re
 
+from ast_probe import TranslationError
 from link_matlab import ANCHOR_RUNTIME_ENTRIES, link_declaration
-from translate_ast import TranslationError
 
 NODE_KINDS = {"workbench", "tab", "workspace", "workspacePage", "group", "section",
               "statusPanel", "button", "field", "rangeField", "slider", "fileList", "plotArea", "dataTable"}
