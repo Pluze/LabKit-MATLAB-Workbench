@@ -1168,6 +1168,8 @@ def staged_axes(*pairs, **named):
 
 
 def copy_plot_child(child, owner):
+    if isinstance(child, GraphicsBoxChart):
+        return replace(child, owner=owner, parts=tuple(copy_plot_child(part, owner) for part in child.parts))
     values = {item.name: deepcopy(getattr(child, item.name)) for item in fields(child)
               if item.name not in ("owner", "data_tip_template")}
     if hasattr(child, "owner"):
@@ -1189,6 +1191,9 @@ def copy_graphics_object(source, parent):
                   if item.name not in context}
         copied = GraphicsAxis(figure=parent, **values)
         children = {id(child): copy_plot_child(child, copied) for child in source.paint_order}
+        for chart in source.paint_order:
+            if isinstance(chart, GraphicsBoxChart):
+                children.update((id(old), new) for old, new in zip(chart.parts, children[id(chart)].parts, strict=True))
         for field_name in ("paint_order", "vectors", "annotations", "guides"):
             setattr(copied, field_name, [children[id(child)] for child in getattr(source, field_name)])
         if source.raster_handle is not None:
@@ -1201,14 +1206,16 @@ def copy_graphics_object(source, parent):
     vector = isinstance(source, GraphicsHandles)
     items = source if vector else (source,)
     if len({id(item) for item in items}) != len(items) or not all(
-            isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea, AxesAnnotation)) and is_graphics(item)
+            isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea, GraphicsBoxChart, AxesAnnotation)) and is_graphics(item)
             for item in items):
-        raise Unsupported("copyobj links distinct line, patch, bar, area and annotation handles")
+        raise Unsupported("copyobj links distinct supported plot handles")
     copied = [copy_plot_child(item, parent) for item in items]
     # MATLAB child handles are front-to-back while the renderer paints back-to-front.
     paint_order = list(reversed(copied))
     parent.paint_order.extend(paint_order)
-    parent.vectors.extend(child for child in paint_order if isinstance(child, GraphicsLine))
+    for child in paint_order:
+        parent.vectors.extend(part for part in (child.parts if isinstance(child, GraphicsBoxChart) else (child,))
+                              if isinstance(part, GraphicsLine))
     parent.annotations.extend(child for child in paint_order if isinstance(child, AxesAnnotation))
     return GraphicsHandles(copied, column=source.column) if vector else copied[0]
 
@@ -1571,24 +1578,56 @@ def graphics_scatter(axis, x, y, *options):
     return line
 
 
+@dataclass(eq=False)
+class GraphicsBoxChart(GraphicsHandle):
+    owner: GraphicsAxis
+    x: tuple
+    y: tuple
+    parts: tuple
+    display_name: str
+    handle_visible: bool = True
+
+    def __getitem__(self, key):
+        if key in ("XData", "YData"):
+            return np.asarray(self.x if key == "XData" else self.y)
+        if key == "DisplayName":
+            return Text(self.display_name)
+        raise Unsupported(f"Unlinked boxchart property {key}")
+
+
 BOXCHART_OPTIONS = ("BoxWidth", "BoxFaceColor", "BoxFaceAlpha", "BoxEdgeColor",
                     "BoxMedianLineColor", "WhiskerLineColor", "MarkerStyle",
-                    "MarkerColor", "LineWidth", "HitTest")
+                    "MarkerColor", "LineWidth", "HitTest", "DisplayName")
 
 
 def graphics_boxchart(axis, x, y, *options):
     axis = graphics_axis(axis)
-    settings = dict(zip(BOXCHART_OPTIONS, (.5, "k", .3, "k", "k", "k", "o", "k", .5, "off"), strict=True))
-    settings.update({name: value for name, value in named_arguments(options, {}, BOXCHART_OPTIONS).items()
-                     if value is not MISSING})
+    if axis.right_y is not None:
+        raise Unsupported("Box charts require a single Y ruler")
+    groups, samples = map(np.asarray, graphics_line_vectors(x, y))
+    if np.isinf(samples).any() or not np.isfinite(groups).all():
+        raise Unsupported("boxchart requires finite groups and finite or NaN samples")
+    unique_groups = np.unique(groups)
+    color = graphics_series_color(axis)
+    width = np.min(np.diff(unique_groups)) / 2 if unique_groups.size > 1 else .5
+    supplied = {name: value for name, value in named_arguments(options, {}, BOXCHART_OPTIONS).items()
+                if value is not MISSING}
+    face = supplied.get("BoxFaceColor", color)
+    edge = supplied.get("BoxEdgeColor", face)
+    whisker = (33 / 255,) * 3
+    defaults = (width, face, .2, edge, edge, whisker, "o", color, 1., "off", "")
+    settings = dict(zip(BOXCHART_OPTIONS, defaults, strict=True)) | supplied
     width = settings["BoxWidth"]
     if not isinstance(width, Real) or not isfinite(width) or width <= 0:
         raise NumericalError("BoxWidth must be positive and finite")
     if settings["MarkerStyle"] not in ("o", "none") or settings["HitTest"] != "off":
         raise Unsupported("boxchart links passive circles or hidden outlier markers")
-    groups, samples = map(np.asarray, graphics_line_vectors(x, y))
-    if np.isinf(samples).any() or not np.isfinite(groups).all():
-        raise Unsupported("boxchart requires finite groups and finite or NaN samples")
+    alpha = settings["BoxFaceAlpha"]
+    if not isinstance(alpha, Real) or not 0 <= alpha <= 1 or not isinstance(settings["DisplayName"], str):
+        raise NumericalError("Box chart requires a valid BoxFaceAlpha and text DisplayName")
+    graphics_line_sizes(settings["LineWidth"], 1)
+    for name in ("BoxFaceColor", "BoxEdgeColor", "BoxMedianLineColor", "WhiskerLineColor", "MarkerColor"):
+        settings[name] = graphics_rgb(settings[name])
 
     def stroke(x_data, y_data, color, style="-"):
         graphics_plot(axis, x_data, y_data, "Color", settings[color],
@@ -1598,9 +1637,10 @@ def graphics_boxchart(axis, x, y, *options):
     held, axis_width = axis.held, axis.line_width
     if not held:
         graphics_clear(axis)
+    first_part = len(axis.paint_order)
     axis.held = True
     try:
-        for group in np.unique(groups):
+        for group in unique_groups:
             values = samples[(groups == group) & ~np.isnan(samples)]
             if not values.size:
                 continue
@@ -1622,6 +1662,10 @@ def graphics_boxchart(axis, x, y, *options):
                 stroke(np.full(np.count_nonzero(~inside), group), values[~inside], "MarkerColor", "none")
     finally:
         axis.held, axis.line_width = held, axis_width
+    chart = GraphicsBoxChart(axis, tuple(groups), tuple(samples),
+                             tuple(axis.paint_order[first_part:]), settings["DisplayName"])
+    axis.paint_order[first_part:] = [chart]
+    return chart
 
 
 def graphics_errorbar(axis, x, y, lower, *options):
@@ -1813,6 +1857,8 @@ def graphics_type(handle):
         return "patch"
     if isinstance(handle, GraphicsArea):
         return "area"
+    if isinstance(handle, GraphicsBoxChart):
+        return "boxchart"
     if isinstance(handle, GraphicsPanel):
         return "uipanel"
     if isinstance(handle, GraphicsImage):
@@ -1831,7 +1877,7 @@ def is_graphics(handles, kind=None):
         return handles in handles.owner.y_limit_listeners
     if isinstance(handles, GraphicsLine):
         return handles.owner is not None and handles in handles.owner.vectors
-    if isinstance(handles, (GraphicsPatch, GraphicsBar, GraphicsArea)):
+    if isinstance(handles, (GraphicsPatch, GraphicsBar, GraphicsArea, GraphicsBoxChart)):
         return handles in handles.owner.paint_order
     if isinstance(handles, GraphicsImage):
         return handles.owner.raster_handle is handles
@@ -1951,7 +1997,7 @@ def graphics_find(root, *options, include_hidden=False):
                 or not isinstance(options[index + 1], str)):
             raise Unsupported(f"{operation} requires supported graphics property clauses")
         expected = options[index + 1]
-        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "errorbar", "image", "text"):
+        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "boxchart", "errorbar", "image", "text"):
             raise Unsupported(f"Unlinked {operation} graphics type {expected!r}")
         if key.lower() == "handlevisibility" and expected not in ("on", "off"):
             raise Unsupported(f"{operation} HandleVisibility requires on or off")
@@ -1976,7 +2022,7 @@ def graphics_find(root, *options, include_hidden=False):
         return getattr(item, "tag", None) == expected
 
     return GraphicsHandles(item for item in candidates
-                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea, AxesAnnotation))
+                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea, GraphicsBoxChart, AxesAnnotation))
                            and (include_hidden or getattr(item, "handle_visible", True))
                            and any(all(matches(item, *clause) for clause in group) for group in predicates))
 
@@ -2007,7 +2053,7 @@ def graphics_delete(handles):
     if isinstance(handles, GraphicsChildren):
         graphics_clear(handles.axis)
         return
-    if isinstance(handles, (GraphicsLine, GraphicsPatch, GraphicsImage, GraphicsArea, AxesAnnotation)):
+    if isinstance(handles, (GraphicsLine, GraphicsPatch, GraphicsImage, GraphicsArea, GraphicsBoxChart, AxesAnnotation)):
         handles = GraphicsHandles([handles])
     if not isinstance(handles, GraphicsHandles) or not all(is_graphics(line) for line in handles):
         raise Unsupported("delete requires valid staged graphics handles")
@@ -2019,6 +2065,8 @@ def graphics_delete(handles):
             axis.paint_order.remove(item)
             if isinstance(item, GraphicsLine):
                 axis.vectors.remove(item)
+            elif isinstance(item, GraphicsBoxChart):
+                axis.vectors[:] = [line for line in axis.vectors if line not in item.parts]
             elif isinstance(item, AxesAnnotation):
                 axis.annotations.remove(item)
 

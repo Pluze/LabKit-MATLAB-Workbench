@@ -6,7 +6,7 @@ from weakref import ref
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE, GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE, GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -624,7 +624,9 @@ def fit(spec):
 def paint_order(axis):
     indices = {line: index for index, line in enumerate(axis.vectors)}
     return tuple(indices[item] if isinstance(item, GraphicsLine) else item
-                 for item in axis.paint_order if isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea)))
+                 for child in axis.paint_order
+                 for item in (child.parts if isinstance(child, GraphicsBoxChart) else (child,))
+                 if isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea)))
 
 
 def prepare_axes(axes, specs, revision):

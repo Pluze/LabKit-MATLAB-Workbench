@@ -13,7 +13,7 @@ from ast_probe import TranslationError
 from declaration_plan import PALETTE
 from interaction_runtime import Interval
 from link_matlab import link
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback, staged_plot_spec
 from workbench import Axis
 
@@ -420,9 +420,9 @@ print("PASS compiled axes label FontSize changes rendered label ink and plot mar
 
 with TemporaryDirectory(prefix="LabKit boxchart ") as folder:
     source = Path(folder, "boxProbe.m")
-    source.write_text("""function boxProbe(ax, marker)
-boxchart(ax,ones(1,11),[0:8 50 NaN],BoxWidth=.4,BoxFaceColor=[0 0 1], ...
-    BoxFaceAlpha=.6,BoxMedianLineColor=[1 0 0],MarkerStyle=marker,HitTest='off');
+    source.write_text("""function h = boxProbe(ax, marker)
+h = boxchart(ax,ones(1,11),[0:8 50 NaN],BoxWidth=.4,BoxFaceColor=[0 0 1], ...
+    BoxFaceAlpha=.6,BoxMedianLineColor=[1 0 0],MarkerStyle=marker,HitTest='off',DisplayName='Samples');
 end
 """, encoding="utf-8")
     code, _ = link(["boxProbe"], [source.parent])
@@ -430,14 +430,16 @@ end
     exec(code, scope)
     axis = GraphicsAxis()
     draw_box = scope["ENTRIES"]["boxProbe"]
-    draw_box(axis, "o")
-    patch, border, median, whiskers, outlier = axis.paint_order
+    chart = draw_box(axis, "o")
+    assert axis["Children"] == [chart] and chart["DisplayName"] == "Samples"
+    assert graphics_find(axis, "Type", "boxchart") == [chart]
+    patch, border, median, whiskers, outlier = chart.parts
     assert patch.alpha == .6 and patch.color == (0, 0, 1)
     assert border.y == [2, 2, 7, 7, 2] and median.y == [4.5, 4.5]
     assert min(whiskers.y) == 0 and max(whiskers.y) == 8
     assert outlier.y == [50] and outlier.appearance.marker == "o"
-    draw_box(axis, "none")
-    assert len(axis.paint_order) == 4
+    chart = draw_box(axis, "none")
+    assert len(chart.parts) == 4
     view = PlotView(staged_plot_spec(axis), None, (.5, 1.5, 0, 9))
     image.fill(G.QColor("white"))
     with G.QPainter(image) as painter:
@@ -445,6 +447,11 @@ end
     area = view.plot_area(image.rect())
     pixel = image.pixelColor(round(area.center().x()), round(area.bottom() - 3 * area.height() / 9))
     assert pixel.blue() == 255 and pixel.red() == pixel.green() < 200
+    destination = GraphicsAxis()
+    replica = copy_graphics_object(chart, destination)
+    assert destination["Children"] == [replica] and len(destination.vectors) == 3
+    graphics_delete(chart)
+    assert not axis["Children"] and not axis.vectors and destination["Children"] == [replica]
 print("PASS boxchart quartiles, median, whiskers, optional outliers and painted fill")
 
 with TemporaryDirectory(prefix="LabKit axes listeners ") as folder:
