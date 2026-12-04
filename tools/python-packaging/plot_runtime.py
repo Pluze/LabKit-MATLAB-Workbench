@@ -6,7 +6,7 @@ from weakref import ref
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE, GraphicsAxis, GraphicsBar, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE, GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -425,6 +425,18 @@ class PlotView:
                     painter.setPen(G.QColor("#555555"))
                     painter.drawLine(position(left, 0), position(right, 0))
                 continue
+            if isinstance(item, GraphicsArea):
+                if item.x:
+                    ordered = sorted(zip(item.x, item.y, strict=True), key=lambda point: point[0])
+                    points = [position(ordered[0][0], item.base)]
+                    points.extend(position(x, y) for x, y in ordered)
+                    points.append(position(ordered[-1][0], item.base))
+                    painter.setPen(C.Qt.PenStyle.NoPen if item.edge is None
+                                   else G.QPen(G.QColor.fromRgbF(*item.edge), item.width))
+                    painter.setBrush(G.QColor.fromRgbF(*item.color, item.alpha))
+                    painter.drawPolygon(G.QPolygonF(points))
+                    painter.setBrush(C.Qt.BrushStyle.NoBrush)
+                continue
             if isinstance(item, GraphicsPatch):
                 if ((self.spec.log_x and min(item.x) <= 0) or (self.spec.log_y and min(item.y) <= 0)):
                     continue
@@ -596,6 +608,9 @@ def fit(spec):
     points = [(point, line.right_axis) for line in spec.lines for segment in spec.segments(line) for point in segment]
     points.extend((point, line.right_axis) for line in spec.lines for bar in spec.bars(line) for point in bar)
     for item in spec.paint_order:
+        if isinstance(item, GraphicsArea) and item.x:
+            points.extend((point, False) for point in zip(item.x, item.y, strict=True))
+            points.append(((item.x[0], item.base), False))
         if isinstance(item, GraphicsBar):
             points.extend((point, False) for lo, hi, height, _ in item.rectangles() for point in ((lo, 0), (hi, height)))
     if not points:
@@ -609,7 +624,7 @@ def fit(spec):
 def paint_order(axis):
     indices = {line: index for index, line in enumerate(axis.vectors)}
     return tuple(indices[item] if isinstance(item, GraphicsLine) else item
-                 for item in axis.paint_order if isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar)))
+                 for item in axis.paint_order if isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea)))
 
 
 def prepare_axes(axes, specs, revision):
@@ -647,6 +662,8 @@ def staged_plot_spec(axis):
     log_x, log_y = axis.x_scale == "log", axis.y_scale == "log"
     if (log_x or log_y) and (raster is not None or axis.equal_data_units):
         raise Unsupported("Logarithmic raster and equal-data-unit plots are not linked")
+    if (log_x or log_y) and any(isinstance(item, GraphicsArea) for item in axis.paint_order):
+        raise Unsupported("Area plots require linear axes")
     bars = [item for item in axis.paint_order if isinstance(item, GraphicsBar)]
     if bars and ((log_x or log_y) or any(item.baseline["LineStyle"] not in ("-", "none") for item in bars)):
         raise Unsupported("Bar plots require linear axes and a solid or hidden baseline")

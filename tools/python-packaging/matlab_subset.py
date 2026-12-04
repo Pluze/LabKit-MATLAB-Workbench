@@ -916,6 +916,68 @@ class GraphicsPatch(GraphicsHandle):
 
 
 @dataclass(eq=False)
+class GraphicsArea(GraphicsHandle):
+    owner: GraphicsAxis
+    x: tuple
+    y: tuple
+    base: float
+    color: tuple
+    edge: tuple | None
+    alpha: float
+    width: float
+    display_name: str
+    handle_visible: bool = True
+
+    def __getitem__(self, key):
+        if key in ("XData", "YData"):
+            return np.asarray(self.x if key == "XData" else self.y)
+        if key == "BaseValue":
+            return self.base
+        raise Unsupported(f"Unlinked area property {key}")
+
+
+def graphics_area(axis, x, y, *options):
+    axis = graphics_axis(axis)
+    if axis.right_y is not None or axis.x_scale != "linear" or axis.y_scale != "linear":
+        raise Unsupported("Area plots require a single linear axes")
+    xs, ys = graphics_line_vectors(x, y)
+    if not np.all(np.isfinite(xs)) or not np.all(np.isfinite(ys)):
+        raise Unsupported("Area plots require finite coordinates")
+    base = 0
+    if options and not isinstance(options[0], str):
+        base, *options = options
+    if not isinstance(base, Real) or not np.isfinite(base):
+        raise NumericalError("Area BaseValue must be a finite scalar")
+    names = options[::2]
+    allowed = {"FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "DisplayName"}
+    if len(options) % 2 or any(not isinstance(name, str) or name not in allowed for name in names) or len(set(names)) != len(names):
+        raise Unsupported("Unsupported or duplicate area option")
+    settings = dict(zip(names, options[1::2], strict=True))
+    alpha = settings.get("FaceAlpha", 1)
+    label = settings.get("DisplayName", "")
+    if not isinstance(alpha, Real) or not 0 <= alpha <= 1 or not isinstance(label, str):
+        raise NumericalError("Area requires a valid FaceAlpha and text DisplayName")
+    width, _ = graphics_line_sizes(settings.get("LineWidth", .5), 1)
+    palette = GRAPHICS_PALETTE.get()
+    series = len(axis.paint_order) if axis.held else 0
+    if palette is None:
+        color_hex = DEFAULT_STAGE_LINE_COLORS[series % len(DEFAULT_STAGE_LINE_COLORS)]
+        default_color = tuple(int(color_hex[index:index + 2], 16) / 255 for index in (1, 3, 5))
+    else:
+        default_color = palette[series % len(palette)]
+    color = settings.get("FaceColor", default_color)
+    edge = settings.get("EdgeColor", (0., 0., 0.))
+    item = GraphicsArea(axis, tuple(xs), tuple(ys),
+                        float(base), graphics_rgb(color),
+                        None if isinstance(edge, str) and edge == "none" else graphics_rgb(edge),
+                        float(alpha), width, label)
+    if not axis.held:
+        graphics_clear(axis)
+    axis.paint_order.append(item)
+    return item
+
+
+@dataclass(eq=False)
 class GraphicsBar(GraphicsHandle):
     owner: GraphicsAxis
     x: tuple
@@ -1145,9 +1207,9 @@ def copy_graphics_object(source, parent):
     vector = isinstance(source, GraphicsHandles)
     items = source if vector else (source,)
     if len({id(item) for item in items}) != len(items) or not all(
-            isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, AxesAnnotation)) and is_graphics(item)
+            isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea, AxesAnnotation)) and is_graphics(item)
             for item in items):
-        raise Unsupported("copyobj links distinct line, patch, bar and annotation handles")
+        raise Unsupported("copyobj links distinct line, patch, bar, area and annotation handles")
     copied = [copy_plot_child(item, parent) for item in items]
     # MATLAB child handles are front-to-back while the renderer paints back-to-front.
     paint_order = list(reversed(copied))
@@ -1727,6 +1789,8 @@ def graphics_type(handle):
         return "line" if handle.cap_size is None else "errorbar"
     if isinstance(handle, GraphicsPatch):
         return "patch"
+    if isinstance(handle, GraphicsArea):
+        return "area"
     if isinstance(handle, GraphicsPanel):
         return "uipanel"
     if isinstance(handle, GraphicsImage):
@@ -1745,7 +1809,7 @@ def is_graphics(handles, kind=None):
         return handles in handles.owner.y_limit_listeners
     if isinstance(handles, GraphicsLine):
         return handles.owner is not None and handles in handles.owner.vectors
-    if isinstance(handles, (GraphicsPatch, GraphicsBar)):
+    if isinstance(handles, (GraphicsPatch, GraphicsBar, GraphicsArea)):
         return handles in handles.owner.paint_order
     if isinstance(handles, GraphicsImage):
         return handles.owner.raster_handle is handles
@@ -1890,7 +1954,7 @@ def graphics_find(root, *options, include_hidden=False):
         return getattr(item, "tag", None) == expected
 
     return GraphicsHandles(item for item in candidates
-                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, AxesAnnotation))
+                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea, AxesAnnotation))
                            and (include_hidden or getattr(item, "handle_visible", True))
                            and any(all(matches(item, *clause) for clause in group) for group in predicates))
 
@@ -1921,7 +1985,7 @@ def graphics_delete(handles):
     if isinstance(handles, GraphicsChildren):
         graphics_clear(handles.axis)
         return
-    if isinstance(handles, (GraphicsLine, GraphicsPatch, GraphicsImage, AxesAnnotation)):
+    if isinstance(handles, (GraphicsLine, GraphicsPatch, GraphicsImage, GraphicsArea, AxesAnnotation)):
         handles = GraphicsHandles([handles])
     if not isinstance(handles, GraphicsHandles) or not all(is_graphics(line) for line in handles):
         raise Unsupported("delete requires valid staged graphics handles")

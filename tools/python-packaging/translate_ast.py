@@ -829,6 +829,7 @@ class Emitter:
                          ("BoxWidth", "BoxFaceColor", "BoxFaceAlpha", "BoxEdgeColor", "BoxMedianLineColor",
                           "WhiskerLineColor", "MarkerStyle", "MarkerColor", "LineWidth", "HitTest")),
             "scatter": ("graphics_scatter", 6, 0, ("MarkerFaceAlpha", "MarkerEdgeColor", "MarkerEdgeAlpha", "LineWidth", "HitTest")),
+            "area": ("graphics_area", 3, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "DisplayName")),
             "bar": ("graphics_bar", 2, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "HitTest", "DisplayName")),
             "errorbar": ("graphics_errorbar", 4, 1, ("LineWidth", "Color", "Marker", "MarkerSize", "LineStyle", "CapSize", "DisplayName")),
             "xline": ("graphics_guide", 2, 0, guide_options),

@@ -687,3 +687,30 @@ with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
     assert PlotView.prepare(view, view.spec, 1).right_viewport == view.right_viewport
     assert PlotView.prepare(view, view.spec, 2).right_viewport == (2, 3)
 print("PASS compiled dual Y line plot retains separate limits, labels, rulers and scales")
+
+with TemporaryDirectory(prefix="LabKit area fill ") as directory:
+    root = Path(directory)
+    (root / "areaProbe.m").write_text(
+        'function h = areaProbe(ax)\n'
+        'h = area(ax,[4 2 3],[5 5 7],2,FaceColor=[1 0 0],EdgeColor="none");\n'
+        'end\n', encoding="utf-8")
+    code, _ = link(["areaProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    handle = scope["ENTRIES"]["areaProbe"](axis)
+    np.testing.assert_array_equal(handle["XData"], [4, 2, 3])
+    np.testing.assert_array_equal(handle["YData"], [5, 5, 7])
+    assert handle["BaseValue"] == 2
+    view = PlotView.prepare(None, staged_plot_spec(axis), 1)
+    image = G.QImage(350, 240, G.QImage.Format.Format_RGB32)
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    try:
+        plot = view.plot_area(image.rect(), painter.fontMetrics())
+        view.paint(painter, image.rect())
+    finally:
+        painter.end()
+    assert image.pixelColor(view.point_position(plot, 2.5, 3).toPoint()) == G.QColor("red")
+    assert image.pixelColor(view.point_position(plot, 3, 1.9).toPoint()) != G.QColor("red")
+print("PASS compiled single-series area fill uses sorted coordinates and the explicit baseline")
