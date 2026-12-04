@@ -34,8 +34,10 @@ def handler(state, node, event):
     state['session']['cells'] = observed[-1]
     return state
 
+instant = datetime(2025, 2, 3, 4, 5, 6, tzinfo=UTC)
+
 def present(window, state, _):
-    data = CellRows([[DateTimeValue(datetime(2025, 2, 3, 4, 5, 6, tzinfo=UTC), "yyyyMMdd_HHmmss"),
+    data = CellRows([[DateTimeValue(instant, "yyyyMMdd_HHmmss"),
                       not_a_time(1, TimeZone="UTC"), 2, 3],
                      [4, 5, 6, 7]], shape=(2, 4))
     view = snapshot_operation(Snapshot(), 'tableData', 'stepTable', data)
@@ -48,7 +50,7 @@ window = Workbench(plan, {callback: handler}, prepare_view=present)
 try:
     widget = window.findChild(W.QTableWidget, 'stepTable')
     assert widget.rowCount() == 2 and not observed
-    assert widget.item(0, 0).text() == "20250203_040506"
+    assert widget.item(0, 0).text() == instant.strftime("%Y%m%d_%H%M%S")
     assert widget.item(0, 1).text() == "NaT"
     assert window.findChild(W.QLabel, 'poseFile_status').text() == 'No pose file loaded'
     widget.item(1, 2).setSelected(True)

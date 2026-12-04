@@ -492,6 +492,24 @@ selected explicit layout options, and callback references. It
 also re-evaluates a temporary App copy after a source edit. No MATLAB
 process is used during this check.
 
+## Independent Force Impulse workflows
+
+Run `python coverage/verify_independent_app.py` with the locked builder
+interpreter to build and test the fixture as an external App. Supplying a
+temporary App root as the first argument writes the baseline MATLAB sources
+there for native comparison. From LabKit's root, run the following with
+`LABKIT_GUI_TEST_MODE=hidden` and replace `APP_ROOT` with that folder:
+
+```matlab
+set(groot, "DefaultFigureVisible", "off");
+addpath(fullfile(pwd, "tools", "python-packaging", "coverage"));
+verifyIndependentAppNative("APP_ROOT", 3, [0 0.5 1]);
+```
+
+To reproduce the source update, change the time vector in
+`+force_impulse/+analysisRun/measure.m` to `[0 1 2]`. Repeat the native
+probe with expected impulse `6` and time vector `[0 1 2]`.
+
 ## CV/CT loader reference
 
 The linked `labkit.dta.loadFile` returns CV/CT items as well as chrono

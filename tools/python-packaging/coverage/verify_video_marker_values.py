@@ -110,7 +110,7 @@ end
     assert valid.shape == unique.shape == (5, 1)
     language = scope["ENTRIES"]["languageProbe"]
     for name, expected in (("alpha", True), ("a_9", True), ("arguments", True), ("End", True),
-                           ("end", False), ("é", False), ("x\u0301", False), ("9name", False),
+                           ("end", False), ("\u00e9", False), ("x\u0301", False), ("9name", False),
                            ("a" * 63, True), ("a" * 64, False), ("", False), (1, False)):
         valid, values, left, right = language(name, [[3, 2, 3, 1]], [[1, 3, 3]], "stable")
         assert valid == expected

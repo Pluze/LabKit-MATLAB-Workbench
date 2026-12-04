@@ -98,9 +98,10 @@ with TemporaryDirectory(prefix="LabKit datetime JSON ") as folder:
     with patch("matlab_subset.datetime") as clock:
         clock.now.return_value = instant
         encoded, local, plain = scope["ENTRIES"]["dateProbe"](_m_nargout=3)
+    expected_display = instant.strftime("%Y%m%d_%H%M%S")
     assert json.loads(encoded) == {
-        "stamp": "03-Feb-2025 04:05:06", "display": "20250203_040506",
-        "formatted": "20250203_040506", "valid": True,
+        "stamp": "03-Feb-2025 04:05:06", "display": expected_display,
+        "formatted": expected_display, "valid": True,
     }
     assert local.value == instant.astimezone() and local.value.tzinfo is not None
     assert plain.value == instant.astimezone().replace(tzinfo=None)
