@@ -35,6 +35,8 @@ Create additional packages only for concrete workflows that need them, for examp
 
 The complete field tables, callback signatures, state boundary, presenter shape, and renderer contract are documented in [Runtime and Lifecycle](../framework/runtime.md#definition-and-launch). For a complete file-by-file implementation, follow [Build a Complete App](complete-app.md).
 
+For an App intended for both targets, apply the [Python deployment source contract](python-deployment.md) when choosing data representations, public capabilities, and workflow tests. Run source preflight for the intended package and verify its delivered behavior.
+
 The framework owns:
 
 - startup, readiness, and busy state

@@ -24,6 +24,18 @@ Use the same MATLAB App source for the MATLAB and Python targets. The Python com
 
 These conventions apply across Apps. The executable boundary is the compiler for the selected sources and target. A language construct or SDK component can compile while a particular data type, shape, archive property, or platform workflow still needs runtime validation.
 
+## Language and capability boundaries
+
+| Area | Use in a portable App |
+| --- | --- |
+| Calls and control flow | Use fixed package calls, private helpers, local functions, and supported function handles. Preflight checks reachable branches, loops, exception handling, argument blocks, named options, and requested output counts. Use an explicit capability guard around a MATLAB-only outcome such as workspace export. |
+| Array semantics | Preserve MATLAB dimensions, one-based indices, column-major linear order, and the distinction between matrix and elementwise operators. Validate empty and missing data alongside ordinary arrays. Use the public facade where the operation already has a documented scientific contract. |
+| Data values | Pass domain values and explicit records across callbacks and renderers. Verify shapes, cell indexing, text forms, table columns, and archive types against the actual workflow. Platform resources enter the App through shared SDK or facade contracts. |
+| UI and graphics | Express product structure with Definition and layout nodes. Keep render-time data in the prepared model and bind events through public SDK signatures. Graphics operations need a linked implementation for their specific axes, inputs, and options. |
+| Files and devices | Resolve assets within the App source root. Preflight checks the selected dependency profile, while package tests verify import and export formats, target initialization, and device diagnostics. Check device availability through its public facade. |
+
+A supported operation can still reject a particular argument form. For example, a function name alone does not establish support for every option, result class, graphics object, or serialized data type. The [packaging manual](../../../tools/python-packaging/README.md) documents implemented cases and their verification commands.
+
 ## Check the intended build
 
 Run `buildtool codecheck` from the LabKit checkout in MATLAB for the repository's MATLAB source rules. Run the Python preflight from a shell at the checkout root with uv installed. The checks share the App source contract. MATLAB Codecheck runs within Base MATLAB, and Python preflight uses the same compiler and linker as packaging.

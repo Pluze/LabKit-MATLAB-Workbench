@@ -61,6 +61,12 @@ using `labkit-test-planner`; a static reference App verifies displayed content
 without inventing import or calculation. Keep relevant native dialog, pointer,
 visual, and scientific checks explicit; clean construction is insufficient.
 
+When the App is intended for Python delivery, use the
+[Python deployment source contract](../../../docs/develop/app-authoring/python-deployment.md).
+Run native Codecheck and target preflight for the owning App root and selected
+package form. Exercise the delivered package with the same canonical inputs,
+scientific expectations, and observable workflow as the MATLAB App.
+
 Use `labkit-boundary-guard` before changing a public facade,
 `labkit-scientific-change-guard` when scientific meaning changes, and
 `labkit-test-planner` for evidence. Report preserved science, changed flow,
