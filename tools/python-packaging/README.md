@@ -371,18 +371,19 @@ also exercises Video Marker from its source archive, including frame
 marking, CSV export and MAT session restore. On macOS the check also
 exercises MP4 export. Video Marker is currently a source-only catalog entry.
 
-The CI job runs on macOS ARM64 and Ubuntu 24.04 ARM64 and Ubuntu 26.04 x86-64 for main pushes,
-PRs touching cataloged Apps or their tests, and full validation. On these
-platforms CI also builds a Chrono Overlay archive with the embedded runtime
-and exercises it after relocation with an empty HOME and no uv on PATH.
-Windows x64 has a separate source-package check in the same CI matrix.
-It invokes `launch.ps1` from outside the extracted package, then runs a
-hidden Chrono Overlay import and verifies CIC and VT Resistance workflows
-against native CSV references. The same archive checks DIC registration,
-crop, mask, image export and reset through the linked numerical runtime.
-The Windows embedded check relocates the archive, launches without uv,
-and opens, closes, and exercises the workflows of all standard release Apps.
-The existing CI Gate requires the job to pass when scheduled.
+The shared CI matrix runs on macOS ARM64, Ubuntu ARM64 and x86-64, and
+Windows x64. CI Gate requires this matrix for main pushes, full PR validation,
+and PR changes affecting cataloged Apps or their tests. Each platform
+validates a source package and a relocated standard embedded release package.
+The embedded checks use the bundled interpreter with uv absent from PATH.
+
+For a task-branch rehearsal, run the Development Feedback workflow with
+`python_packaging=true`. This runs the same matrix on the selected branch
+without the MATLAB feedback job or a release operation:
+
+```sh
+gh workflow run development-feedback.yml --ref BRANCH -f python_packaging=true
+```
 
 At source commit `0e159668218a5b6a49ad42cd4a47d23e8dbfcf97`, an Ubuntu
 24.04.5 ARM64 guest with no MATLAB, Octave, or host directory mounts passed
