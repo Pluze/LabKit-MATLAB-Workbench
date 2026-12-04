@@ -537,16 +537,26 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         label_helper.unlink()
         label_helper.write_text(label_source, encoding="utf-8")
     original = definition.read_text()
-    for name, version_range, diagnostic in (
-        ("app", ">=999", "does not satisfy"),
-        ("fixture_unknown", ">=1", "unknown LabKit facade"),
-        ("app", "not-a-range", "Invalid facade version constraint"),
-        ("labkit.DTA", ">=1", "duplicate facade requirement: dta"),
+    for name, version_range, diagnostic, code in (
+        ("app", ">=999", "does not satisfy", "incompatible-facade"),
+        ("fixture_unknown", ">=1", "unknown LabKit facade", "unknown-facade"),
+        ("app", "not-a-range", "Invalid facade version constraint", "invalid-facade-range"),
+        ("labkit.DTA", ">=1", "duplicate facade requirement: dta", None),
     ):
         definition.write_text(original.replace('"app", ">=3.7 <4"', f'"{name}", "{version_range}"'),
                               encoding="utf-8")
         rejected = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
         assert rejected.returncode == 2 and diagnostic in rejected.stderr and not rejected.stdout
+        if code is not None:
+            rejected_each = subprocess.run([*source_check, "--each"], cwd=root, env=environment,
+                                           capture_output=True, text=True)
+            assert rejected_each.returncode == 1, rejected_each.stderr
+            records = {row["app"]: row for row in map(json.loads, rejected_each.stdout.splitlines())}
+            record = records[command]
+            assert records[public_command]["status"] == "pass"
+            assert (record["phase"], record["code"], record["symbol"]) == (
+                "requirements", code, f"labkit.{name}")
+            assert record["location"].startswith(f"{definition.resolve()}:"), record
     definition.write_text(original.replace('"app", ">=3.7 <4"', '" LABKIT.APP ", ">=3.7 <4"'), encoding="utf-8")
     normalized = subprocess.run(source_check, cwd=root, env=environment, check=True, capture_output=True, text=True)
     assert json.loads(normalized.stdout) == json.loads(checked.stdout)

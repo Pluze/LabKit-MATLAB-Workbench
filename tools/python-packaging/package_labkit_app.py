@@ -170,7 +170,6 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
     from declared_package import compile_declared
-    from facade_requirements import check_facade_requirements
     from link_matlab import runtime_requirements
 
     source = source_commit()
@@ -188,8 +187,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
         document = source_plan(source_root, source, source_files=source_files,
                                parsed_sources=parsed_sources)
         definition = document["definition"]
-        required_facades = check_facade_requirements(
-            definition.get("Requirements"), definition["AppId"], parsed_sources, source_files)
+        required_facades = frozenset(entry["facade"] for entry in definition["Requirements"]["facades"])
         target_references = set()
         app, declaration, code, closure = compile_declared(
             document, source_root, source_files=source_files, target_references=target_references,

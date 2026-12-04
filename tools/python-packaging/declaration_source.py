@@ -12,7 +12,7 @@ import numpy as np
 from miss_hit_core import m_ast as a
 
 from ast_probe import ParsedSources, TranslationError, fail, literal_number, literal_text
-from facade_requirements import SDK_ROOT, require_facade
+from facade_requirements import SDK_ROOT, check_facade_requirements, require_facade
 from link_matlab import resolve_private_source, resolve_source
 from matlab_subset import InputParser, char, colon, hex2dec, pairwise, reshape, string_array
 from matlab_values import NestedFunction, NumericalError, Text, Unsupported
@@ -28,6 +28,12 @@ LAYOUT_CONSTRUCTORS = {
 
 class DeclarationStruct(dict):
     """Scalar MATLAB structure in the pure declaration evaluator."""
+
+
+class DeclarationRequirements(dict):
+    def __init__(self, origin):
+        super().__init__()
+        self.origin = origin
 
 
 class DeclarationCell(list):
@@ -90,8 +96,11 @@ def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None)
         json.dumps(app["options"])
     except TypeError as error:
         fail(definition, "declaration", f"declaration contains an unevaluated value: {error}")
+    requirements = app["options"].get("Requirements", {})
+    check_facade_requirements(requirements, getattr(requirements, "origin", definition),
+                              evaluator.parsed_sources, evaluator.sdk_files)
     for symbol, node in evaluator.facade_calls.items():
-        require_facade(node, symbol, app["options"].get("Requirements", {}), "declaration")
+        require_facade(node, symbol, requirements, "declaration")
     if source_files is not None:
         source_files.update(evaluator.files)
         source_files.update(evaluator.sdk_files)
@@ -561,7 +570,7 @@ class DeclarationEvaluator:
             if symbol == "labkit.contract.requirements":
                 if options or len(args) % 2 or not all(isinstance(arg, str) for arg in args):
                     fail(node, "declaration", "requirements need text name/version pairs")
-                result = {}
+                result = DeclarationRequirements(node)
                 for name, version_range in zip(args[::2], args[1::2], strict=True):
                     name = name.strip().lower().removeprefix("labkit.")
                     if not re.fullmatch(r"[a-z0-9_]+", name) or not version_range.strip():

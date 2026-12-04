@@ -46,49 +46,48 @@ def bounds(text):
     return lower, upper
 
 
-def check_facade_requirements(requirements, app, parsed_sources, source_files):
+def check_facade_requirements(requirements, node, parsed_sources, source_files):
     from declaration_source import DeclarationEvaluator
 
-    if not isinstance(requirements, dict) or requirements.get("type") != "labkit.requirements":
-        raise TranslationError(f"{app}: invalid LabKit Requirements")
-    entries = requirements.get("facades")
-    if isinstance(entries, dict):  # MATLAB JSON encoding of a scalar struct.
-        entries = [entries]
-    if not isinstance(entries, list):
-        raise TranslationError(f"{app}: invalid facade requirements")
+    if not isinstance(requirements, dict):
+        fail(node, "requirements", "invalid LabKit Requirements", code="invalid-requirements")
     evaluator = DeclarationEvaluator(SDK_ROOT, parsed_sources)
-    seen = set()
-    for entry in entries:
-        name = entry.get("facade") if isinstance(entry, dict) else None
-        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_]+", name) or name in seen:
-            raise TranslationError(f"{app}: invalid or duplicate facade requirement: {name!r}")
-        seen.add(name)
+    for name, required in requirements.items():
+        symbol = f"labkit.{name}"
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_]+", name):
+            fail(node, "requirements", f"invalid facade requirement: {name!r}",
+                 code="invalid-facade", symbol=symbol)
         source = SDK_ROOT / "+labkit" / f"+{name}" / "version.m"
         if not source.is_file():
-            raise TranslationError(f"{app}: unknown LabKit facade {name!r}")
+            fail(node, "requirements", f"unknown LabKit facade {name!r}",
+                 code="unknown-facade", symbol=symbol)
         try:
-            required = entry.get("range")
             lower, upper = bounds(required)
-            info = evaluator.function(source, "version")
+        except TranslationError as error:
+            fail(node, "requirements", str(error), code="invalid-facade-range", symbol=symbol)
+
+        info = evaluator.function(source, "version")
+        version_node = evaluator.functions(source)["version"]
+        try:
             if not isinstance(info, dict) or info.get("facade") != name:
-                raise TranslationError(f"{source}: mismatched facade version metadata")
+                raise TranslationError("mismatched facade version metadata")
             current = version_tuple(info.get("current"))
             advertised = info.get("compatible")
             if isinstance(advertised, str):
                 advertised = [advertised]
             if not isinstance(advertised, list) or not advertised:
-                raise TranslationError(f"{source}: missing advertised facade ranges")
+                raise TranslationError("missing advertised facade ranges")
             overlaps = False
             for item in advertised:
                 offered_lower, offered_upper = bounds(item)
                 start, excluded = max(lower, offered_lower)
                 stop, included = min(upper, offered_upper)
                 overlaps |= start < stop or (start == stop and not excluded and included)
-            if lower > (current, False) or upper < (current, True) or not overlaps:
-                raise TranslationError(
-                    f"labkit.{name} current {info['current']} does not satisfy {required!r} "
-                    f"with advertised ranges {advertised!r}")
         except TranslationError as error:
-            raise TranslationError(f"{app}: {error}") from error
+            fail(version_node, "requirements", str(error), code="invalid-facade-metadata", symbol=symbol)
+        if lower > (current, False) or upper < (current, True) or not overlaps:
+            fail(node, "requirements",
+                 f"{symbol} current {info['current']} does not satisfy {required!r} "
+                 f"with advertised ranges {advertised!r}",
+                 code="incompatible-facade", symbol=symbol)
     source_files.update(evaluator.files)
-    return frozenset(seen)
