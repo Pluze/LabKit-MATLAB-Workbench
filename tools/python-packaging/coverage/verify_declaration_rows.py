@@ -32,7 +32,8 @@ labels = string(2 .^ (3:-1:1));
 before = labels;
 labels(1) = "changed";
 value = struct("row",reshape(labels,1,[]),"original",before, ...
-    "flattened",reshape([1 2;3 4],1,[]),"flags",true(1,3));
+    "flattened",reshape([1 2;3 4],1,[]),"flags",true(1,3), ...
+    "expanded",[2] .^ [1 2 3],"scalar",2 .^ 3);
 end
 """)
     multiple = root / "outputsProbe.m"
@@ -67,6 +68,7 @@ end
     assert evaluator.function(arrays, "arrayProbe") == {
         "row": ["changed", "4", "2"], "original": ["8", "4", "2"],
         "flattened": [1, 3, 2, 4], "flags": [True, True, True],
+        "expanded": [2, 4, 8], "scalar": 8,
     }
 assert result == json.loads(reference.read_text(encoding="utf-8")), result
 print("PASS MATLAB scalar field selection, cell indexing and concatenation, string rows, numeric constants and multiple outputs")

@@ -13,7 +13,7 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import ParsedSources
 from link_matlab import resolve_source
-from matlab_subset import Unsupported, char, colon, hex2dec, reshape, string_array
+from matlab_subset import Unsupported, char, colon, hex2dec, pairwise, reshape, string_array
 from translate_ast import TranslationError, fail
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
@@ -381,8 +381,9 @@ class DeclarationEvaluator:
                     fail(node, "declaration", "elementwise power requires real scalars or rows")
             try:
                 with np.errstate(invalid="raise", over="raise", divide="raise"):
-                    return np.float_power(left, right).tolist()
-            except (ValueError, FloatingPointError) as error:
+                    result = pairwise("float_power", left, right)
+                    return result.item() if result.ndim == 0 else result.ravel().tolist()
+            except (Unsupported, ValueError, FloatingPointError) as error:
                 fail(node, "declaration", str(error))
         if isinstance(node, a.Binary_Operation) and node.t_op.value in ("&&", "||"):
             left = self.condition(source, scope, node.n_lhs)
