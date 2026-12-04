@@ -100,6 +100,9 @@ def write_editable_figure(figure, filename):
             "TickLabelInterpreter": axis.tick_label_interpreter,
             "XAxisLocation": axis.x_axis_location, "YAxisLocation": axis.y_axis_location,
         }
+        if axis.color_order is not None:
+            properties["ColorOrder"] = axis["ColorOrder"]
+            properties["ColorOrderIndex"] = axis["ColorOrderIndex"]
         if axis.tag:
             properties["Tag"] = str(axis.tag)
         if axis.pixel_position is not None:

@@ -105,6 +105,8 @@ first.ZGrid = "on";
 first.ZMinorGrid = "on";
 first.MinorGridAlpha = .45;
 first.DataAspectRatio = [2 1 1];
+first.ColorOrder = [.1 .3 .5; .8 .2 .4];
+first.ColorOrderIndex = 1;
 second.PlotBoxAspectRatio = [3 2 1];
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
@@ -199,6 +201,9 @@ end
         assert back["DataAspectRatioMode"] == "manual"
         assert front["PlotBoxAspectRatioMode"] == "manual"
         assert staged_plot_spec(back).data_aspect == (2., 1.)
+        np.testing.assert_array_equal(back["ColorOrder"], [[.1, .3, .5], [.8, .2, .4]])
+        assert back["ColorOrderIndex"] == 1
+        assert tuple(line.color for line in back.vectors) == ((.1, .3, .5), (.8, .2, .4))
         assert staged_plot_spec(front).box_aspect == 1.5
         assert staged_plot_spec(back).x_tick_labels == ("x_0", "x_1")
         back["TickLabelInterpreter"] = "tex"

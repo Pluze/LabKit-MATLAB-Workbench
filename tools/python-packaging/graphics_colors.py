@@ -27,13 +27,25 @@ def graphics_rgb(value):
 GRAPHICS_PALETTE = ContextVar("graphics_palette", default=None)
 
 
-def graphics_series_color(axis):
-    series = len(axis.paint_order) if axis.held else 0
+def graphics_color_order(axis):
+    if axis.color_order is not None:
+        return axis.color_order
     palette = GRAPHICS_PALETTE.get()
     if palette is not None:
-        return palette[series % len(palette)]
-    color_hex = DEFAULT_STAGE_LINE_COLORS[series % len(DEFAULT_STAGE_LINE_COLORS)]
-    return tuple(int(color_hex[index:index + 2], 16) / 255 for index in (1, 3, 5))
+        return palette
+    return np.asarray([[int(color[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+                       for color in DEFAULT_STAGE_LINE_COLORS])
+
+
+def graphics_series_color(axis):
+    if not axis.held:
+        series = 0
+    elif axis.color_order is not None:
+        series = axis.color_order_index - 1
+    else:
+        series = len(axis.paint_order)
+    palette = graphics_color_order(axis)
+    return tuple(palette[series % len(palette)])
 
 
 def graphics_lines(count):

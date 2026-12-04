@@ -149,7 +149,7 @@ def read_legacy_axes(figure, node):
     require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
                              "Box Visible Layer XGrid YGrid ZGrid XMinorGrid YMinorGrid ZMinorGrid GridAlpha MinorGridAlpha TickDir XTickLabelRotation YTickLabelRotation "
                              "TickLabelInterpreter XAxisLocation YAxisLocation FontSize FontName LineWidth XLim YLim XTick YTick "
-                             "TickLength XTickLabel YTickLabel Color DataAspectRatio DataAspectRatioMode PlotBoxAspectRatio PlotBoxAspectRatioMode View Colormap CLim ZLim")
+                             "TickLength XTickLabel YTickLabel Color ColorOrder ColorOrderIndex DataAspectRatio DataAspectRatioMode PlotBoxAspectRatio PlotBoxAspectRatioMode View Colormap CLim ZLim")
     if "Position" in values:
         axis = staged_axes(figure, "Units", legacy_text(values, "Units"), "Position", values["Position"])
     else:
@@ -204,6 +204,10 @@ def read_legacy_axes(figure, node):
             axis[name] = Cell(str(np.asarray(item).item()) for item in np.asarray(values[name]).flat)
     if "Color" in values:
         axis["Color"] = legacy_color(values["Color"])
+    if "ColorOrder" in values:
+        axis["ColorOrder"] = values["ColorOrder"]
+    if "ColorOrderIndex" in values:
+        axis["ColorOrderIndex"] = scalar(values, "ColorOrderIndex", 1)
     for name in ("DataAspectRatio", "PlotBoxAspectRatio"):
         if name in values:
             axis[name] = values[name]
@@ -266,6 +270,8 @@ def read_hidden_figure(path, visibility):
         axis = (staged_axes(figure, "Units", "pixels", "Position", axis_position)
                 if axis_position is not None and units == "pixels" else staged_axes(figure))
         axis["Tag"] = scalar(source_axes, "Tag_I", "")
+        if "ColorOrder_I" in source_axes:
+            axis["ColorOrder"] = source_axes["ColorOrder_I"]
         for name in ("FontName", "FontSize"):
             if f"{name}_I" in source_axes:
                 axis[name] = scalar(source_axes, f"{name}_I", None)
@@ -308,6 +314,8 @@ def read_hidden_figure(path, visibility):
             if len(children) != 1:
                 raise Unsupported("FIG surface import requires one mesh without mixed plot objects")
             read_surface(axis, source_axes, children[0])
+            if "ColorOrder_I" in source_axes:
+                axis["ColorOrderIndex"] = scalar(source_axes, "ColorOrderIndex_I", 1)
             return figure
         image = any(isinstance(child, MatlabOpaque) and child.classname == IMAGE_CLASS for child in children)
         if image:
@@ -350,6 +358,8 @@ def read_hidden_figure(path, visibility):
                           "Visible", scalar(line, "Visible_I", "on"),
                           "HandleVisibility", scalar(line, "HandleVisibility_I", "on"))
         axis.held = False
+        if "ColorOrder_I" in source_axes:
+            axis["ColorOrderIndex"] = scalar(source_axes, "ColorOrderIndex_I", 1)
     except Unsupported:
         raise
     except (KeyError, ValueError, TypeError) as error:

@@ -20,7 +20,7 @@ from time import perf_counter
 
 import numpy as np
 
-from graphics_colors import cool, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
+from graphics_colors import cool, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
 from matlab_datetime import DateTimeValue, MissingDateTimes, datetime_string, is_datetime, is_not_a_time
 from matlab_values import (
     Cell, CellRows, MISSING, NumericalError, StructVector, Text, Unsupported,
@@ -651,7 +651,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
     title: str = ""
     x_label: str = ""
@@ -733,6 +733,8 @@ class GraphicsAxis(GraphicsHandle):
     z_tick_labels: tuple = ()
     z_tick_rotation: float = 0.
     tick_label_interpreter: str = "tex"
+    color_order: np.ndarray | None = None
+    color_order_index: int = 1
     x_axis_location: str = "bottom"
     y_axis_location: str = "left"
 
@@ -781,6 +783,10 @@ class GraphicsAxis(GraphicsHandle):
             return np.ones(3)
         if property_name == "PlotBoxAspectRatioMode":
             return Text(self.plot_box_aspect_mode)
+        if property_name == "ColorOrder":
+            return np.array(graphics_color_order(self), copy=True)
+        if property_name == "ColorOrderIndex":
+            return self.color_order_index
         if property_name == "TickLength":
             return np.asarray(self.tick_lengths if self.tick_lengths is not None else (.01, .025))
         if property_name == "Color":
@@ -893,6 +899,20 @@ class GraphicsAxis(GraphicsHandle):
             self.tick_direction = str(value)
         elif property_name == "Layer" and value in ("top", "bottom"):
             self.axes_layer = value
+        elif property_name == "ColorOrder":
+            colors = np.asarray(value)
+            if (colors.ndim != 2 or not len(colors) or colors.shape[1] != 3 or colors.dtype.kind not in "iuf"
+                    or not np.all((colors >= 0) & (colors <= 1))):
+                raise NumericalError("ColorOrder requires a nonempty matrix of normalized RGB rows")
+            self.color_order = colors.copy()
+            self.color_order_index = (self.color_order_index - 1) % len(colors) + 1
+        elif property_name == "ColorOrderIndex":
+            palette = graphics_color_order(self)
+            if not isinstance(value, Real) or not np.isfinite(value) or int(value) != value or not 1 <= value <= len(palette):
+                raise NumericalError("ColorOrderIndex must identify a palette row")
+            if self.color_order is None:
+                self.color_order = np.array(palette, copy=True)
+            self.color_order_index = int(value)
         elif property_name == "Color":
             transparent = isinstance(value, str) and value == "none"
             self.background = None if transparent else (1, 1, 1) if isinstance(value, str) and value == "white" else graphics_rgb(value)
@@ -1292,6 +1312,7 @@ def graphics_area(axis, x, y, *options):
     if not axis.held:
         graphics_clear(axis)
     axis.paint_order.append(item)
+    advance_graphics_color(axis)
     return item
 
 
@@ -1833,7 +1854,7 @@ def graphics_rectangle(axis, *options):
     return line
 
 
-def graphics_plot(axis, x, y, *options):
+def graphics_plot(axis, x, y, *options, advance_color=True):
     axis = graphics_axis(axis)
     style, marker, color = "-", "", None
     if len(options) % 2:
@@ -1872,6 +1893,8 @@ def graphics_plot(axis, x, y, *options):
     if visible not in ("on", "off") or marker not in ("none", "o", "s", ".") or style not in ("-", "--", "-.", ":", "none"):
         raise Unsupported("Unlinked plot visibility, marker or line style")
     x_values, y_values = graphics_line_vectors(x, y)
+    if color is None and axis.color_order is not None:
+        color = graphics_series_color(axis)
     if not axis.held:
         graphics_clear_active(axis)
     axis.line_width = width
@@ -1880,7 +1903,14 @@ def graphics_plot(axis, x, y, *options):
                         appearance, visibility == "on", display_name, visible == "on", y_side=axis.active_y_side)
     axis.vectors.append(line)
     axis.paint_order.append(line)
+    if advance_color:
+        advance_graphics_color(axis)
     return line
+
+
+def advance_graphics_color(axis):
+    if axis.color_order is not None:
+        axis.color_order_index = axis.color_order_index % len(axis.color_order) + 1
 
 
 def graphics_line(axis, x, y, *options):
@@ -1888,7 +1918,7 @@ def graphics_line(axis, x, y, *options):
     held, width = axis.held, axis.line_width
     axis.held = True
     try:
-        return graphics_plot(axis, x, y, *options)
+        return graphics_plot(axis, x, y, *options, advance_color=False)
     finally:
         axis.held, axis.line_width = held, width
 
@@ -1991,7 +2021,7 @@ def graphics_boxchart(axis, x, y, *options):
     def stroke(x_data, y_data, color, style="-"):
         graphics_plot(axis, x_data, y_data, "Color", settings[color],
                       "LineWidth", settings["LineWidth"], "HandleVisibility", "off",
-                      "LineStyle", style, "Marker", "o" if style == "none" else "none")
+                      "LineStyle", style, "Marker", "o" if style == "none" else "none", advance_color=False)
 
     held, axis_width = axis.held, axis.line_width
     if not held:
@@ -2024,6 +2054,7 @@ def graphics_boxchart(axis, x, y, *options):
     chart = GraphicsBoxChart(axis, tuple(groups), tuple(samples),
                              tuple(axis.paint_order[first_part:]), settings["DisplayName"])
     axis.paint_order[first_part:] = [chart]
+    advance_graphics_color(axis)
     return chart
 
 
@@ -2653,6 +2684,7 @@ def graphics_mode(axis, name, mode):
 
 def graphics_clear(axis):
     axis = graphics_axis(axis)
+    axis.color_order_index = 1
     axis.vectors.clear()
     axis.paint_order.clear()
     axis.annotations.clear()
