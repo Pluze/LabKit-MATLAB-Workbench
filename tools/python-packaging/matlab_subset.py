@@ -2984,6 +2984,15 @@ def is_missing(value):
     return result.item() if result.ndim == 0 else result
 
 
+def decode_native_text(value, encoding):
+    if not isinstance(encoding, str) or encoding.casefold() != "utf-8":
+        raise Unsupported("native2unicode links an explicit UTF-8 encoding")
+    data = np.asarray(value)
+    if data.dtype != np.dtype("uint8") or data.ndim > 2 or (data.ndim == 2 and data.size and 1 not in data.shape):
+        raise Unsupported("native2unicode requires a uint8 vector")
+    return data.ravel(order="F").tobytes().decode("utf-8", errors="replace")
+
+
 def split_text(value, delimiter):
     if not isinstance(value, Text) or not isinstance(delimiter, str) or not delimiter:
         raise Unsupported("split links a scalar string and a nonempty scalar delimiter")
@@ -5703,13 +5712,23 @@ def power(base, exponent):
     return float(base) ** float(exponent)
 
 
-def contains_text(value, pattern, *options):
+def count_text(value, pattern):
+    if not isinstance(value, str) or not isinstance(pattern, str) or not pattern:
+        raise Unsupported("count currently links scalar text with a nonempty literal pattern")
+    return value.count(pattern)
+
+
+def contains_text(value, pattern, *options, IgnoreCase=MISSING):
     if not isinstance(value, str) or not isinstance(pattern, str):
         raise Unsupported("contains currently requires scalar text inputs")
     if options:
-        if len(options) != 2 or options[0] != "IgnoreCase" or not isinstance(options[1], (bool, np.bool_)):
+        if len(options) != 2 or options[0] != "IgnoreCase" or IgnoreCase is not MISSING:
             raise Unsupported("contains currently links the logical IgnoreCase option")
-        if options[1]:
+        IgnoreCase = options[1]
+    if IgnoreCase is not MISSING:
+        if not isinstance(IgnoreCase, (bool, np.bool_)):
+            raise Unsupported("contains currently links the logical IgnoreCase option")
+        if IgnoreCase:
             value, pattern = value.casefold(), pattern.casefold()
     return pattern in value
 
@@ -6659,12 +6678,12 @@ def regex_match(value, pattern, *options):
         raise Unsupported("regexp currently links scalar text and char rows")
     if not all(isinstance(option, str) for option in options):
         raise Unsupported("regexp requires scalar text options")
-    if len(set(options)) != len(options) or set(options) - {"once", "tokens", "start"}:
-        raise Unsupported("regexp currently supports start, tokens and once")
+    if len(set(options)) != len(options) or set(options) - {"once", "tokens", "start", "ignorecase"}:
+        raise Unsupported("regexp currently supports start, tokens, once and ignorecase")
     if "tokens" in options and "start" in options:
         raise Unsupported("regexp currently links one output kind")
     try:
-        pattern = re.compile(pattern, re.DOTALL)
+        pattern = re.compile(pattern, re.DOTALL | (re.IGNORECASE if "ignorecase" in options else 0))
     except re.error as error:
         raise Unsupported("regexp pattern is outside the linked regular-expression dialect") from error
     matches = (match for match in pattern.finditer(value) if match.start() != match.end())

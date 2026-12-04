@@ -107,6 +107,7 @@ BUILTINS = {
     "ismissing": "_m_runtime.is_missing",
     "split": "_m_runtime.split_text",
     "strjoin": "_m_runtime.join_text_vector",
+    "native2unicode": "_m_runtime.decode_native_text",
     "join": "_m_runtime.join_strings", "newline": "_m_runtime.newline",
     "jsonencode": "_m_runtime.json_encode", "jsondecode": "_m_runtime.json_decode",
     "fileread": "_m_runtime.read_text_file",
@@ -134,7 +135,7 @@ BUILTINS = {
     "ismember": "_m_runtime.is_member",
     "intersect": "_m_runtime.set_intersection",
     "find": "_m_runtime.find", "log10": "_m_np.log10", "floor": "_m_np.floor", "fix": "_m_np.trunc",
-    "contains": "_m_runtime.contains_text", "regexp": "_m_runtime.regex_match",
+    "count": "_m_runtime.count_text", "contains": "_m_runtime.contains_text", "regexp": "_m_runtime.regex_match",
     "lower": "_m_runtime.lower_text", "upper": "_m_runtime.upper_text", "regexprep": "_m_runtime.regex_replace",
     "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
     "Inf": "_m_runtime.inf_array", "inf": "_m_runtime.inf_array",
@@ -1144,6 +1145,10 @@ class Emitter:
             fail(node, "semantic", "datetime requires one output and literal now mode")
         if target == "_m_numeric.minimize_simplex" and len(node.l_args) not in (2, 3):
             fail(node, "semantic", "fminsearch requires an objective, initial values and optional settings")
+        if target == "_m_runtime.decode_native_text" and (
+                outputs != 1 or len(node.l_args) != 2
+                or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", "native2unicode links a byte vector and an explicit UTF-8 encoding")
         if target == "_m_numeric.matrix_rank" and (
                 outputs != 1 or len(node.l_args) not in (1, 2)
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
@@ -1188,6 +1193,7 @@ class Emitter:
                                           ("ContentType", "Resolution"))
                                  and not (target == "_m_graphics.export_figure_graphics" and str(arg.n_name) in
                                           ("Resolution", "ContentType", "BackgroundColor", "Padding"))
+                                 and not (target == "_m_runtime.contains_text" and str(arg.n_name) == "IgnoreCase")
                                  and not (target == "_m_runtime.make_valid_name"
                                           and str(arg.n_name) == "ReplacementStyle")):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")

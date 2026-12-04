@@ -74,16 +74,18 @@ ANCHOR_RUNTIME_ENTRIES = {
 # Public data and scientific facades may link their generic MATLAB source.
 # App SDK calls cross the target runtime boundary unless explicitly shared.
 SOURCE_FACADES = frozenset({"biosignal", "dta", "image", "rhs", "thermal"})
-SHARED_SDK_SYMBOLS = frozenset({
+SHARED_SOURCE_SYMBOLS = frozenset({
     "labkit.app.interaction.interpolateAnchorPath",
     "labkit.app.interaction.scaleBarGeometry",
     "labkit.app.interaction.scaleCalibration",
+    "labkit.mark10.decodeSample",
+    "labkit.mark10.decodeSettings",
 })
 
 
 def is_shared_source_symbol(name):
     parts = name.split(".")
-    return (name in SHARED_SDK_SYMBOLS
+    return (name in SHARED_SOURCE_SYMBOLS
             or (len(parts) == 3 and parts[0] == "labkit" and parts[1] in SOURCE_FACADES
                 and parts[2] != "version"))
 
