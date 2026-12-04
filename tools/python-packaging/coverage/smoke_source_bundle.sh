@@ -7,9 +7,22 @@ trap 'rm -rf "$stage"' EXIT
 
 unset PYTHONPATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT UV_NO_SYNC
 if [ "$#" -eq 0 ]; then
-    echo "Building five verified Apps from source"
-    UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
-        "${workflow_roots[@]}" --bundle-label "$workflow_slug" --output-dir "$stage/build"
+    echo "Building verified Apps from a LabKit source archive"
+    exported="$stage/LabKit source"
+    source_commit=$(git -C "$root" rev-parse HEAD)
+    mkdir "$exported"
+    git -C "$root" archive "$source_commit" | tar -x -C "$exported"
+    exported_tool="$exported/tools/python-packaging"
+    exported_roots=()
+    for arg in "${workflow_roots[@]}"; do
+        case "$arg" in
+            "$root"/*) exported_roots+=("$exported/${arg#"$root"/}") ;;
+            *) exported_roots+=("$arg") ;;
+        esac
+    done
+    UV_PROJECT_ENVIRONMENT="$stage/build-env" uv sync --project "$exported_tool" --locked
+    PATH="$stage/no-tools" "$stage/build-env/bin/python" "$exported_tool/package_probe.py" \
+        "${exported_roots[@]}" --bundle-label "$workflow_slug" --output-dir "$stage/build"
     for check in app_selection drawnow mat_save renderer_factory rectangle point_slots startup value_equality plot_markers dta_column biosignal_link ecg_peaks ecg_preparation ecgnext eis_groups table_json table_selection table_edit rhs_index image_records image_renderer png_export dic_registration video_marker_values thermal_region binary_file cell_index focus_presentation ttest_categories readcell ttest_statistics ttest_plot; do
         QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
             uv run --project "$tool" --locked python "$coverage/verify_$check.py"
@@ -117,6 +130,17 @@ if [ "$suite" = release ]; then
     while IFS= read -r app; do expected_apps+=("$app"); done <<< "$(release_app_list "$bundle/manifest.json")"
     verify_packaged_list "$listed" "${expected_apps[@]}"
 elif [ "$suite" = all ]; then
+    if [ "$#" -eq 0 ]; then
+        python3 - "$bundle/manifest.json" "$source_commit" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+if manifest["sourceCommit"] != sys.argv[2]:
+    raise SystemExit("Bundle sourceCommit does not match the exported LabKit revision")
+PYTHON
+    fi
     verify_packaged_list "$listed" "${workflow_apps[@]}"
 else
     verify_packaged_list "$listed" chrono_overlay
