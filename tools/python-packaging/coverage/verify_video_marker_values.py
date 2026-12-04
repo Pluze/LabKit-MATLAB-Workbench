@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from declaration_plan import source_plan
-from link_matlab import link
+from link_matlab import link, runtime_requirements
 from matlab_subset import (AnonymousFunction, NumericalError, StructVector, Text, cast_numeric, index_tensor,
                            invoke_handle, scalar, sort_vector_with_indices, struct)
 
@@ -15,6 +15,11 @@ preset_choice = next(node for node in nodes if node["Id"] == "skeletonPreset")
 assert preset_choice["Configuration"]["Choices"] == [
     "Hindlimb (5 points)", "Three-point chain", "Five-point chain",
 ]
+
+# A standalone callback can receive a reader created outside its own closure.
+targets = set()
+link(["video_marker.videoSource.readFrame"], [root], target_references=targets)
+assert runtime_requirements(targets) == ({"video_runtime.py"}, ["video"])
 
 symbols = ["markerCsv.readFile", "markerCsv.writeFile",
            "frameAnnotations.emptyAnnotations", "frameAnnotations.setFramePoints",

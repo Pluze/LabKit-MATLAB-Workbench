@@ -67,6 +67,8 @@ def runtime_requirements(target_references, *, mat_objects=False):
             groups.update(link.groups)
     modules.update(module + ".py" for alias, module in LINKED_IMPORTS.items()
                    if any(target.startswith(alias + ".") for target in target_references))
+    if "video_runtime.py" in modules:
+        groups.add("video")
     needs_timetable_writer = {BUILTINS["timetable"], BUILTINS["save"]} <= target_references
     if needs_timetable_writer or (mat_objects and BUILTINS["load"] in target_references):
         groups.add("mat-objects")

@@ -11,7 +11,8 @@ from ast_probe import TranslationError, fail, parse
 # Base imports are available in every generated module. Additional target
 # namespaces are imported only when the linker finds a reference.
 BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
-LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime"}
+LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
+                  "_m_video": "video_runtime"}
 
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
@@ -24,8 +25,6 @@ OPTIONAL_BUILTINS = {
     "scatteredInterpolant": ("scattered_nearest", None, "mat"),
     "fminsearch": ("minimize_simplex", None, "mat"),
     "filter": ("filter_values", None, "mat"),
-    "VideoReader": ("video_reader", "video_runtime.py", "video"),
-    "VideoWriter": ("video_writer", "video_runtime.py", "video"),
     "turbo": ("turbo", "turbo_colors.py", None),
     "sheetnames": ("workbook_sheet_names", "workbook_runtime.py", "workbooks"),
     "readcell": ("read_cells", "workbook_runtime.py", "workbooks"),
@@ -37,9 +36,10 @@ BUILTINS = {
     **{name: f"_m_runtime.{function}" for name, (function, _, _) in OPTIONAL_BUILTINS.items()},
     "validateattributes": "_m_runtime.validate_attributes",
     "warning": "_m_runtime.warning_state",
-    "read": "_m_runtime.read_video", "readFrame": "_m_runtime.read_video",
-    "hasFrame": "_m_runtime.has_video_frame", "open": "_m_runtime.open_video_writer",
-    "writeVideo": "_m_runtime.write_video_frame", "movefile": "_m_runtime.replace_file",
+    "VideoReader": "_m_video.VideoReader", "VideoWriter": "_m_video.VideoWriter",
+    "read": "_m_video.read_video", "readFrame": "_m_video.read_video",
+    "hasFrame": "_m_video.has_video_frame", "open": "_m_video.open_video_writer",
+    "writeVideo": "_m_video.write_video_frame", "movefile": "_m_runtime.replace_file",
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
     "hot": "_m_runtime.hot",
     "datetime": "_m_runtime.datetime_now",

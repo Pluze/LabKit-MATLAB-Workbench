@@ -22,7 +22,7 @@ import numpy as np
 
 from matlab_values import (
     Cell, CellRows, MISSING, NumericalError, StructVector, Text, Unsupported,
-    cell_literal_rows, strlength, text,
+    VideoHandle, cell_literal_rows, strlength, text,
 )
 
 
@@ -502,37 +502,6 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         raise NumericalError(f"labkit:app:contract:InvalidValue: Invalid Snapshot {kind} value.")
     return Snapshot(snapshot.operations + ({"target": target, "kind": kind, "value": value},),
                     snapshot.subtitle)
-
-
-class VideoHandle:
-    def __deepcopy__(self, memo):
-        return self
-
-
-def video_reader(path):
-    from video_runtime import VideoReader
-    return VideoReader(path)
-
-
-def video_writer(path, profile):
-    from video_runtime import VideoWriter
-    return VideoWriter(path, profile)
-
-
-def read_video(reader, index=None):
-    return reader.read(index)
-
-
-def has_video_frame(reader):
-    return reader.has_frame()
-
-
-def open_video_writer(writer):
-    writer.open()
-
-
-def write_video_frame(writer, frame):
-    writer.write(frame)
 
 
 def replace_file(source, destination, mode):

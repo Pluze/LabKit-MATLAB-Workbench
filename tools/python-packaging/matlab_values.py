@@ -28,6 +28,13 @@ class Unsupported(TypeError):
     pass
 
 
+class VideoHandle:
+    """Reference identity shared by video readers and writers."""
+
+    def __deepcopy__(self, memo):
+        return self
+
+
 class Text(str):
     """MATLAB scalar string, distinguished from a char row for concatenation."""
 

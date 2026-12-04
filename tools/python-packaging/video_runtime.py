@@ -2,15 +2,15 @@
 from fractions import Fraction
 from itertools import islice
 
-import av
 import numpy as np
 
-from matlab_subset import VideoHandle
-from matlab_values import NumericalError
+from matlab_values import NumericalError, VideoHandle
 
 
 class VideoReader(VideoHandle):
     def __init__(self, path):
+        import av
+
         self.path = str(path)
         self._closed = False
         self._container = None
@@ -32,6 +32,8 @@ class VideoReader(VideoHandle):
         return value
 
     def has_frame(self):
+        import av
+
         if self._closed:
             raise NumericalError("Video reader is closed.")
         try:
@@ -46,6 +48,8 @@ class VideoReader(VideoHandle):
             raise NumericalError("Unable to decode the video.") from error
 
     def read(self, index=None):
+        import av
+
         if self._closed:
             raise NumericalError("Video reader is closed.")
         try:
@@ -89,6 +93,8 @@ class VideoWriter(VideoHandle):
         self.rate = float(value)
 
     def open(self):
+        import av
+
         if self._container is not None:
             raise NumericalError("Video writer is already open.")
         try:
@@ -97,6 +103,8 @@ class VideoWriter(VideoHandle):
             raise NumericalError("Unable to open the video destination.") from error
 
     def write(self, image):
+        import av
+
         if self._container is None or image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3:
             raise NumericalError("Writing video requires an open writer and an RGB uint8 frame.")
         height, width = image.shape[:2]
@@ -114,6 +122,8 @@ class VideoWriter(VideoHandle):
             raise NumericalError("Unable to encode an H.264 video frame.") from error
 
     def close(self):
+        import av
+
         if self._container is None:
             return
         container, stream = self._container, self._stream
@@ -125,3 +135,19 @@ class VideoWriter(VideoHandle):
                         container.mux(packet)
         except (av.FFmpegError, OSError, ValueError) as error:
             raise NumericalError("Unable to finalize the annotated video.") from error
+
+
+def read_video(reader, index=None):
+    return reader.read(index)
+
+
+def has_video_frame(reader):
+    return reader.has_frame()
+
+
+def open_video_writer(writer):
+    writer.open()
+
+
+def write_video_frame(writer, frame):
+    writer.write(frame)
