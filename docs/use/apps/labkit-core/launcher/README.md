@@ -45,7 +45,9 @@ In a source checkout with the Python packaging tool, check the apps and choose *
 uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --request "path/to/file.python-package.json"
 ```
 
-**Python with Runtime** includes the interpreter and dependencies for the host running the builder. The verified embedded runtime targets are macOS ARM64 and Ubuntu ARM64. The independent builder checks whether the selected apps can be compiled and reports unsupported source with a diagnostic.
+**Python** creates a ZIP with locked dependencies. On first launch, uv prepares the environment and may need network access. **Python with Runtime** includes the interpreter and dependencies for the host running the builder. Verified platforms are macOS ARM64, Ubuntu ARM64, Ubuntu x86-64, and Windows x64. App and target compatibility are checked at build time.
+
+Extract the ZIP on the destination machine. On macOS or Linux, run `./launch.sh --check` to verify the package and `./launch.sh --list` to list its App IDs. On Windows, use PowerShell 7 and run `./launch.ps1 --check` or `./launch.ps1 --list`. Replace the option with an App ID to launch that App. An embedded runtime package can launch without uv.
 
 Double-clicking an app row is equivalent to selecting it and opening it normally. The checkbox column controls package membership; ordinary launch selection does not change the checked set. Click any column heading to sort it and click again to reverse the order. Selection and double-click actions continue to address the underlying App after sorting. The application table places **Family** immediately before **App** so related tools remain visually grouped while their individual names stay easy to scan.
 
