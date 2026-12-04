@@ -36,7 +36,6 @@ LINKS = {
     "labkit.image.displayName": FacadeLink("image_display_name", 1),
     "labkit.image.im2double": FacadeLink("image_to_double", 1),
     "labkit.image.ensureRgb": FacadeLink("ensure_rgb", 1),
-    "labkit.image.rgb2gray": FacadeLink("rgb_to_gray", 1),
     "labkit.dta.loadFile": FacadeLink("load_dta_file", 2, modules=("chrono.py", "dta_link.py")),
     "labkit.dta.detectPulses": FacadeLink("detect_dta_pulses", 2, modules=("chrono.py", "dta_link.py")),
     "labkit.dta.getMainCurve": FacadeLink("get_main_dta_curve", 3, modules=("chrono.py", "dta_link.py")),

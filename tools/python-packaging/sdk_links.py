@@ -301,24 +301,6 @@ def ensure_rgb(image):
     return data[:, :, :3].copy()
 
 
-def rgb_to_gray(image):
-    data = np.atleast_2d(np.asarray(image))
-    if not (is_float(data) and data.dtype.kind != "c" or
-            data.dtype in (np.dtype("uint8"), np.dtype("uint16"), np.dtype("int16"))):
-        raise NumericalError("Expected supported real numeric RGB data.")
-    if data.ndim not in (2, 3) or data.shape[-1] != 3:
-        raise NumericalError("Input must be an M-by-N-by-3 RGB image or an M-by-3 colormap.",
-                             identifier="labkit:image:rgb2gray:InvalidShape")
-    # ITU-R BT.601 weights match the public MATLAB facade.
-    red, green, blue = np.moveaxis(data.astype(float), -1, 0)
-    gray = 0.2989 * red + 0.5870 * green + 0.1140 * blue
-    if not is_float(data):
-        gray = np.copysign(np.floor(np.abs(gray) + 0.5), gray).astype(data.dtype)
-    elif data.dtype.kind == "f":
-        gray = gray.astype(data.dtype)
-    return np.repeat(gray[:, None], 3, axis=1) if data.ndim == 2 else gray
-
-
 def image_display_name(path):
     value = string_array(path)
     if isinstance(value, np.ndarray):

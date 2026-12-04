@@ -2456,6 +2456,16 @@ def missing_argument():
     raise NumericalError("Not enough input arguments.", identifier="MATLAB:minrhs")
 
 
+def check_nargin(count, lower, upper):
+    if any(not isinstance(bound, Real) or not np.isfinite(bound) or bound < 0 or int(bound) != bound
+           for bound in (lower, upper)) or lower > upper:
+        raise Unsupported("narginchk requires ordered nonnegative integer bounds")
+    if count < lower:
+        raise NumericalError("Not enough input arguments.", identifier="MATLAB:narginchk:notEnoughInputs")
+    if count > upper:
+        raise NumericalError("Too many input arguments.", identifier="MATLAB:narginchk:tooManyInputs")
+
+
 def named_arguments(positional, named, keys):
     supplied = {}
     if len(positional) % 2:
@@ -2468,7 +2478,11 @@ def named_arguments(positional, named, keys):
     return {key: supplied.get(key, MISSING) for key in keys}
 
 
-def validate_attributes(value, classes, attributes):
+def validate_attributes(value, classes, attributes, function="", argument=""):
+    if not isinstance(function, str) or not isinstance(argument, str):
+        raise Unsupported("validateattributes diagnostic names must be scalar text")
+    prefix = f"MATLAB:{function}:" if function else "MATLAB:"
+    label = f"Input {argument}" if argument else "Input"
     if not isinstance(classes, Cell) or not isinstance(attributes, Cell):
         raise Unsupported("validateattributes requires cell lists of classes and attributes")
     class_names = list(cell_spread(classes))
@@ -2482,7 +2496,7 @@ def validate_attributes(value, classes, attributes):
               else values.dtype.name if supported else "")
     actual = {"float64": "double", "float32": "single", "bool": "logical"}.get(actual, actual)
     if actual not in class_names and not (numeric and "numeric" in class_names):
-        raise NumericalError("Input does not match the requested classes.", identifier="MATLAB:invalidType")
+        raise NumericalError(f"{label} does not match the requested classes.", identifier=prefix + "invalidType")
 
     checks = {
         "scalar": (lambda: values.size == 1, "expectedScalar", "a scalar"),
@@ -2500,13 +2514,13 @@ def validate_attributes(value, classes, attributes):
                 raise Unsupported("validateattributes <= requires a finite real scalar bound")
             if not (values <= bound).all():
                 raise NumericalError(f"Expected input to have value <= {bound}.",
-                                     identifier="MATLAB:notLessEqual")
+                                     identifier=prefix + "notLessEqual")
             continue
         if not isinstance(name, str) or name not in checks:
             raise Unsupported(f"Unlinked validateattributes attribute: {name!r}")
         check, identifier, expectation = checks[name]
         if not check():
-            raise NumericalError(f"Expected input to be {expectation}.", identifier=f"MATLAB:{identifier}")
+            raise NumericalError(f"Expected {label.lower()} to be {expectation}.", identifier=prefix + identifier)
 
 
 def validate_argument(value, cls, shape, validators):
@@ -3494,6 +3508,10 @@ def cast_numeric(value, target):
         data = integral + np.where(np.abs(fraction) >= .5, np.sign(fraction), 0)
     result = data.astype(dtype)
     return result[()] if result.ndim == 0 else result
+
+
+def cast_like(value, prototype):
+    return cast_numeric(value, class_of_numeric(prototype))
 
 
 def zeros(rows, columns=None, *options):

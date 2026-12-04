@@ -288,7 +288,7 @@ class Emitter:
             body.append(f"    varargin = _m_runtime.Cell(_m_runtime.argument(v) for v in _m_args[{len(fixed)}:])")
         elif not options_var:
             body.extend([f"    if _m_nargin > {len(fixed)}:",
-                         "        raise TypeError('Too many input arguments')"])
+                         "        raise _m_runtime.NumericalError('Too many input arguments.', identifier='MATLAB:TooManyInputs')"])
         for k, var in enumerate(fixed):
             if var is None:
                 continue
@@ -510,6 +510,9 @@ class Emitter:
                 if self.lambda_captures is not None:
                     self.lambda_captures.add(name)
                 return name
+            if name == "mfilename" and name not in self.nested and (
+                    self.resolve is None or self.resolve(name, None) is None):
+                return repr(Path(node.loc().filename).stem)
             if name in ("ismac", "ispc", "isunix"):
                 return f"_m_runtime.{name}()"
             if name in ("newline", "pwd", "tic", "tempdir", "tempname"):
@@ -944,6 +947,11 @@ class Emitter:
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot) if self.resolve else None
             target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
+        if target is None and name == "narginchk":
+            if outputs or len(node.l_args) != 2 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                fail(node, "semantic", "narginchk requires two bounds and no output")
+            limits = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.check_nargin(_m_nargin, {limits})"
         if target is None and name == "get" and len(node.l_args) == 2:
             root, prop = node.l_args
             if isinstance(root, a.Identifier) and str(root) == "groot" and "groot" not in self.locals:
@@ -959,9 +967,9 @@ class Emitter:
                 len(node.l_args) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", f"{name} links three scalar inputs")
         if target == "_m_runtime.validate_attributes" and (
-                outputs or len(node.l_args) != 3
+                outputs or len(node.l_args) not in (3, 4, 5)
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
-            fail(node, "semantic", "validateattributes links three inputs and no outputs")
+            fail(node, "semantic", "validateattributes links classes, attributes and optional diagnostic names")
         if target in ("_m_runtime.minimum", "_m_runtime.maximum") and outputs == 2 and len(node.l_args) == 3:
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.dimension_extremum({args}, high={target.endswith('maximum')!r})"
@@ -1055,7 +1063,11 @@ class Emitter:
                 pairs.append(f"{name!r}: {local}")
             return f"_m_runtime.save_mat({self.expression(node.l_args[0])}, {{{', '.join(pairs)}}})"
         if target == "_m_runtime.cast_numeric" and len(node.l_args) != 2:
-            fail(node, "semantic", "cast currently requires a value and a numeric class name")
+            args = node.l_args
+            if (len(args) == 3 and isinstance(args[1], (a.String_Literal, a.Char_Array_Literal))
+                    and args[1].t_string.value == "like"):
+                return f"_m_runtime.cast_like({self.expression(args[0])}, {self.expression(args[2])})"
+            fail(node, "semantic", "cast requires a numeric class or a literal like prototype")
         if target in ("_m_runtime.mat_inventory", "_m_runtime.mat_details"):
             args = node.l_args
             if (outputs != 1 or len(args) != 2 or
