@@ -6414,51 +6414,56 @@ def repeat_elements(value, count):
 
 
 def repeat_cell(values, rows, columns=None, *extra):
-    if extra:
-        if any(not isinstance(n, Real) for n in (rows, columns, *extra)):
-            raise Unsupported("Expected numeric repetition dimensions")
-        return repeat_cell(values, np.asarray([rows, columns, *extra]))
-    if isinstance(values, np.ndarray) and columns is not None:
-        return repeat_cell(values, np.asarray([rows, columns]))
-    if isinstance(values, (np.ndarray, Real, np.bool_)) and isinstance(rows, np.ndarray) and columns is None:
-        values = np.asarray(values)
-        if values.dtype.kind not in "bifu":
-            raise Unsupported("Vector repetitions currently link real numeric or logical arrays")
-        if rows.ndim != 1 or rows.size < 2 or rows.dtype.kind not in "iuf":
-            raise Unsupported("Expected a vector of repetition dimensions")
-        if np.any(~np.isfinite(rows)) or np.any(rows < 0) or np.any(rows != np.trunc(rows)):
-            raise NumericalError("Repetition dimensions must be nonnegative integers")
+    if columns is None and isinstance(rows, np.ndarray):
+        dimensions = tuple(rows.flat) if rows.ndim == 1 or rows.ndim == 2 and rows.shape[0] == 1 else ()
+    elif columns is None:
+        dimensions = (rows, rows)
+    else:
+        dimensions = (rows, columns, *extra)
+    if not dimensions or any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n for n in dimensions):
+        raise NumericalError("Replication factors must be a row vector of integers or integer scalars.",
+                             identifier="MATLAB:repmat:invalidReplications")
+    repeats = tuple(max(0, int(n)) for n in dimensions)
+    if len(repeats) == 1:
+        repeats *= 2
+
+    if isinstance(values, (np.ndarray, Real, np.bool_, Text)):
+        data = np.asarray(values)
+        if (data.dtype.kind not in "bifuU" and not
+                (data.dtype.kind == "O" and all(item is None or isinstance(item, str) for item in data.flat))):
+            raise Unsupported("repmat requires a linked numeric, logical or string array")
         shape = matlab_shape(values)
-        dimensions = max(len(shape), rows.size)
-        data = values.reshape((*shape, *((1,) * (dimensions - len(shape)))))
-        repeats = (*map(int, rows), *((1,) * (dimensions - rows.size)))
-        return np.tile(data, repeats)
-    if columns is None:
-        raise Unsupported("Expected explicit row and column repetitions")
-    if isinstance(values, (Real, np.bool_, Text)):
-        if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
-               for n in (rows, columns)):
-            raise NumericalError("Repetition dimensions must be nonnegative integers")
-        return np.full((int(rows), int(columns)), str(values) if isinstance(values, Text) else values)
+        rank = max(len(shape), len(repeats))
+        data = data.reshape((*shape, *((1,) * (rank - len(shape)))))
+        return np.tile(data, (*repeats, *((1,) * (rank - len(repeats)))))
+
+    if len(repeats) > 2 and any(count != 1 for count in repeats[2:]):
+        raise Unsupported("This repmat value currently links two dimensions")
+    rows, columns = repeats[:2]
     if isinstance(values, (dict, StructVector)) and not isinstance(values, Table):
-        if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
-               for n in (rows, columns)):
-            raise NumericalError("Structure repetition dimensions must be nonnegative integers")
         height, width = matlab_shape(values)
-        height, width = height * int(rows), width * int(columns)
+        height, width = height * rows, width * columns
         if height > 1 and width > 1 or (height == 0 and width > 1) or (width == 0 and height > 1):
             raise Unsupported("repmat currently links structure vectors")
         records = values if isinstance(values, StructVector) else (values,)
         fields = values.fields if isinstance(values, StructVector) else values
-        return StructVector((clone(record) for _ in range(int(rows * columns)) for record in records),
+        return StructVector((clone(record) for _ in range(rows * columns) for record in records),
                             fields=fields, column=width == 1, empty_square=height == width == 0)
     if isinstance(values, str):
-        if columns != 1 or int(rows) != rows or rows < 0:
-            raise Unsupported("Text repetition requires a nonnegative column length")
-        return Cell((values for _ in range(int(rows))), shape=(int(rows), 1))
-    if not isinstance(values, Cell) or rows != 1 or int(columns) != columns or columns < 0:
-        raise Unsupported("Only repeated cell rows are linked")
-    return clone(Cell(values * int(columns)))
+        if columns != 1:
+            raise Unsupported("Character repetition currently links one column")
+        return Cell((values for _ in range(rows)), shape=(rows, 1))
+    if isinstance(values, Cell):
+        height, width = values.shape
+        source = np.empty((height, width), dtype=object, order="F")
+        slots = source.ravel(order="F")
+        for i, item in enumerate(cell_spread(values)):
+            slots[i] = item
+        result = np.tile(source, (rows, columns))
+        if not result.size or 1 in result.shape:
+            return Cell((clone(item) for item in result.ravel(order="F")), shape=result.shape)
+        return CellRows(([clone(item) for item in row] for row in result), shape=result.shape)
+    raise Unsupported("repmat value type is not linked")
 
 
 def cell2struct(values, names, dimension):
