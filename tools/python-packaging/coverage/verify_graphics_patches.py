@@ -6,7 +6,7 @@ from PySide6 import QtGui as G, QtWidgets as W
 
 from link_matlab import link
 from matlab_subset import GraphicsAxis, graphics_clear, graphics_find
-from plot_runtime import Line, PlotSpec, PlotView, paint_order
+from plot_runtime import Line, PlotSpec, PlotView, paint_order, staged_plot_spec
 
 with TemporaryDirectory(prefix="LabKit patch ") as folder:
     Path(folder, "patchProbe.m").write_text(
@@ -50,3 +50,45 @@ assert image.pixelColor(round(area.left()) + 4, y + 12) == G.QColor("white")
 graphics_clear(axis)
 assert not axis.paint_order
 print("PASS linked polygon, hidden handles, bottom stacking and offscreen alpha")
+
+with TemporaryDirectory(prefix="LabKit mixed legend ") as folder:
+    root = Path(folder)
+    (root / "mixedLegendProbe.m").write_text("""function result = mixedLegendProbe(ax)
+trace = plot(ax,[0 1],[0 1],DisplayName="Trace");
+hold(ax,"on");
+band = patch(ax,[.2 .8 .8 .2],[0 0 1 1],[0 0 1], ...
+    FaceAlpha=.25,EdgeColor="none",DisplayName="Window",Tag="window");
+guide = xline(ax,.6,":",Color=[.7 .1 .7],DisplayName="Reference",Tag="reference");
+title(ax,{"Mixed legend","Synthetic data"});
+result = legend(ax,[band gobjects(0) guide trace],Location="eastoutside", ...
+    Interpreter="none",FontSize=8);
+end
+""", encoding="utf-8")
+    code, _ = link(["mixedLegendProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    legend = scope["ENTRIES"]["mixedLegendProbe"](axis)
+    assert legend["String"].tolist() == [["Window", "Reference", "Trace"]]
+    assert legend["FontSize"] == 8
+    spec = staged_plot_spec(axis)
+    assert spec.legend == ("Window", "Reference", "Trace")
+    assert spec.title == "Mixed legend\nSynthetic data"
+    assert spec.legend_symbols == (axis.paint_order[1], axis.guides[0], None)
+    assert spec.legend_symbols[0].alpha == .25 and spec.legend_symbols[1].style == ":"
+    assert list(graphics_find(axis, "Tag", "window")) == [spec.legend_symbols[0]]
+    assert list(graphics_find(axis, "Tag", "reference")) == [spec.legend_symbols[1]]
+    assert spec.legend_font_size == 8 and spec.legend_order[-1] == 0
+    view = PlotView.prepare(None, spec, 0)
+    image = G.QImage(420, 260, G.QImage.Format.Format_RGB32)
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    area = view.plot_area(image.rect(), painter.fontMetrics())
+    font = painter.font()
+    font.setPointSizeF(8)
+    height = G.QFontMetricsF(font).height()
+    view.paint(painter, image.rect())
+    painter.end()
+    swatch = image.pixelColor(round(area.right() + 17), round(area.top() + 8 + height / 2))
+    assert 190 <= swatch.red() <= 192 and swatch.green() == swatch.red() and swatch.blue() == 255
+print("PASS compiled mixed legend order, alpha, line style and point size")

@@ -880,10 +880,10 @@ class Emitter:
                 return result + "[0]" if outputs == 1 else result
             return f"_m_runtime.{function}({args})"
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
-                         "LabelVerticalAlignment", "HandleVisibility", "DisplayName")
+                         "LabelVerticalAlignment", "HandleVisibility", "DisplayName", "Tag")
         plot_helpers = {
             "legend": ("graphics_legend", 1, 1, ("Interpreter", "Location", "Box", "AutoUpdate",
-                                                      "Orientation", "NumColumns")),
+                                                      "Orientation", "NumColumns", "FontSize")),
             "set": ("graphics_set", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color", "Units")),
             "imagesc": ("graphics_scaled_image", 2, 1, ()),
             "clim": ("graphics_set_color_limits", 2, 0, ()),
@@ -894,7 +894,7 @@ class Emitter:
             "image": ("graphics_image", 1, 1, ("CData", "XData", "YData", "HitTest", "PickableParts", "CDataMapping")),
             "box": ("graphics_box", 2, 0, ()),
             "rectangle": ("graphics_rectangle", 1, 1, ("Position", "Curvature", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts", "HandleVisibility")),
-            "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts")),
+            "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts", "DisplayName", "Tag")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
                                              "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle", "HitTest", "PickableParts")),

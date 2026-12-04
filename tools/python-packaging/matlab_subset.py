@@ -1202,7 +1202,7 @@ class AxesAnnotation(GraphicsHandle):
 
 @dataclass(eq=False)
 class AxesGuide(GraphicsHandle):
-    properties = frozenset({"Label", "DisplayName", "HandleVisibility"})
+    properties = frozenset({"Label", "DisplayName", "HandleVisibility", "Tag"})
 
     owner: GraphicsAxis
     dimension: str
@@ -1215,12 +1215,15 @@ class AxesGuide(GraphicsHandle):
     vertical: str
     handle_visible: bool = True
     display_name: str = ""
+    tag: str = ""
 
     def __getitem__(self, key):
         if key == "Label":
             return Text(self.label)
         if key == "DisplayName":
             return Text(self.display_name)
+        if key == "Tag":
+            return Text(self.tag)
         if key == "HandleVisibility":
             return Text("on" if self.handle_visible else "off")
         raise Unsupported(f"Unlinked reference line property {key}")
@@ -1230,6 +1233,8 @@ class AxesGuide(GraphicsHandle):
             self.label = value
         elif key == "DisplayName" and isinstance(value, str):
             self.display_name = value
+        elif key == "Tag" and isinstance(value, str):
+            self.tag = value
         elif key == "HandleVisibility" and isinstance(value, str) and value in ("on", "off"):
             self.handle_visible = value == "on"
         else:
@@ -1246,7 +1251,7 @@ def graphics_guide(axis, dimension, value, *arguments):
         style, *arguments = arguments
     settings = {"Color": (.15, .15, .15), "LineWidth": .5,
                 "LabelHorizontalAlignment": "right", "LabelVerticalAlignment": "top",
-                "HandleVisibility": "on", "DisplayName": ""}
+                "HandleVisibility": "on", "DisplayName": "", "Tag": ""}
     label = ""
     if arguments and isinstance(arguments[0], str) and arguments[0] not in settings:
         label, *arguments = arguments
@@ -1267,11 +1272,11 @@ def graphics_guide(axis, dimension, value, *arguments):
     if (horizontal not in ("left", "center", "right") or vertical not in ("top", "middle", "bottom")
             or settings["HandleVisibility"] not in ("on", "off")):
         raise Unsupported("Unlinked reference line alignment or visibility")
-    if not isinstance(settings["DisplayName"], str):
-        raise Unsupported("Reference line DisplayName requires scalar text")
+    if not all(isinstance(settings[name], str) for name in ("DisplayName", "Tag")):
+        raise Unsupported("Reference line DisplayName and Tag require scalar text")
     guide = AxesGuide(axis, dimension, float(value), style, str(label),
                       tuple(color.tolist()), float(width), horizontal, vertical,
-                      settings["HandleVisibility"] == "on", settings["DisplayName"])
+                      settings["HandleVisibility"] == "on", settings["DisplayName"], settings["Tag"])
     axis.guides.append(guide)
     axis.paint_order.append(guide)
     return guide
@@ -1363,6 +1368,7 @@ class GraphicsLine(GraphicsHandle):
 
 @dataclass(frozen=True, eq=False)
 class GraphicsPatch(GraphicsHandle):
+    properties = frozenset({"DisplayName", "Tag"})
     owner: GraphicsAxis
     x: tuple
     y: tuple
@@ -1370,6 +1376,15 @@ class GraphicsPatch(GraphicsHandle):
     alpha: float
     handle_visible: bool
     edge: tuple | None = None
+    display_name: str = ""
+    tag: str = ""
+
+    def __getitem__(self, key):
+        if key == "DisplayName":
+            return Text(self.display_name)
+        if key == "Tag":
+            return Text(self.tag)
+        return super().__getitem__(key)
 
 
 @dataclass(frozen=True, eq=False)
@@ -1598,7 +1613,7 @@ def graphics_patch(axis, x, y, color, *options):
     axis = graphics_axis(axis)
     names = options[::2]
     if (len(options) % 2 or any(not isinstance(name, str) or name not in
-            ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts") for name in names)
+            ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts", "DisplayName", "Tag") for name in names)
             or len(set(names)) != len(names)):
         raise Unsupported("Unsupported or duplicate patch option")
     settings = dict(zip(names, options[1::2], strict=True))
@@ -1623,7 +1638,11 @@ def graphics_patch(axis, x, y, color, *options):
     face = graphics_rgb(color)
     if face is None:
         raise Unsupported("Patch requires a solid RGB face color")
-    patch = GraphicsPatch(axis, xs, ys, face, float(alpha), visibility == "on")
+    display_name = settings.get("DisplayName", "")
+    tag = settings.get("Tag", "")
+    if not isinstance(display_name, str) or not isinstance(tag, str):
+        raise Unsupported("Patch DisplayName and Tag require scalar text")
+    patch = GraphicsPatch(axis, xs, ys, face, float(alpha), visibility == "on", display_name=display_name, tag=tag)
     axis.paint_order.append(patch)
     return patch
 
@@ -2722,8 +2741,9 @@ class GraphicsLegend(GraphicsHandle):
     reverse: bool = False
     orientation: str = "vertical"
     columns: int | None = None
+    font_size: float | None = None
     properties = frozenset({"String", "Visible", "Direction", "Location", "Box", "Interpreter", "AutoUpdate",
-                            "Orientation", "NumColumns"})
+                            "Orientation", "NumColumns", "FontSize"})
 
     def __getitem__(self, key):
         if not is_graphics(self):
@@ -2738,6 +2758,7 @@ class GraphicsLegend(GraphicsHandle):
             "Box": Text("on" if self.owner.legend_box else "off"),
             "Interpreter": Text("none"),
             "AutoUpdate": Text("off"),
+            "FontSize": 9 if self.font_size is None else self.font_size,
         }
         if key not in values:
             raise Unsupported(f"Unlinked legend property: {key}")
@@ -2758,6 +2779,8 @@ class GraphicsLegend(GraphicsHandle):
             self.orientation = str(value)
         elif key == "NumColumns":
             self.columns = legend_columns(value)
+        elif key == "FontSize":
+            self.font_size = graphics_font_size(value)
         elif key == "Box" and isinstance(value, str) and value in ("on", "off"):
             axis.legend_box = value == "on"
         elif key == "Visible" and isinstance(value, str) and value in ("on", "off"):
@@ -2805,11 +2828,11 @@ def graphics_legend(axis, labels=None, *options):
     showing = isinstance(labels, str) and labels == "show"
     current = axis.legend_handle if labels is None or showing else None
     settings = {"Interpreter": "none", "Location": "best", "Box": "on", "AutoUpdate": "off",
-                "Orientation": "vertical", "NumColumns": None}
+                "Orientation": "vertical", "NumColumns": None, "FontSize": None}
     handles = None
     if current is not None:
         settings.update(Location=axis.legend_location, Box="on" if axis.legend_box else "off",
-                        Orientation=current.orientation, NumColumns=current.columns)
+                        Orientation=current.orientation, NumColumns=current.columns, FontSize=current.font_size)
         labels, handles = axis.legend, axis.legend_handles
         automatic = False
     else:
@@ -2818,14 +2841,16 @@ def graphics_legend(axis, labels=None, *options):
             if labels is not None and not showing:
                 options = (labels, *options)
             labels = GraphicsHandles(line for line in axis.vectors if line.handle_visible and line.kind != "rectangle")
-    if isinstance(labels, GraphicsLine):
+    legend_types = (GraphicsLine, GraphicsPatch, AxesGuide)
+    if isinstance(labels, legend_types):
         labels = GraphicsHandles([labels])
     if isinstance(labels, GraphicsHandles):
         handles = tuple(labels)
-        if (not handles and not automatic) or not all(isinstance(line, GraphicsLine) and line.owner is axis and is_graphics(line)
-                                  for line in handles):
-            raise NumericalError("Expected live lines from the legend axes")
-        labels = tuple(line.display_name or f"data{index}" for index, line in enumerate(handles, 1))
+        if (not handles and not automatic) or not all(
+            isinstance(item, legend_types) and item.owner is axis and is_graphics(item) for item in handles
+        ):
+            raise NumericalError("Expected live lines, patches or guides from the legend axes")
+        labels = tuple(item.display_name or f"data{index}" for index, item in enumerate(handles, 1))
         if options and isinstance(options[0], (Cell, np.ndarray)):
             labels, *options = options
     labels = legend_labels(labels)
@@ -2843,6 +2868,7 @@ def graphics_legend(axis, labels=None, *options):
     if orientation not in ("horizontal", "vertical"):
         raise Unsupported("Legend Orientation must be horizontal or vertical")
     columns = legend_columns(settings["NumColumns"]) if settings["NumColumns"] is not None else None
+    font_size = graphics_font_size(settings["FontSize"]) if settings["FontSize"] is not None else None
     axis.legend = tuple(labels)
     axis.legend_handles = handles
     axis.legend_location = settings["Location"]
@@ -2851,6 +2877,7 @@ def graphics_legend(axis, labels=None, *options):
         axis.legend_handle = GraphicsLegend(axis)
     axis.legend_handle.orientation = orientation
     axis.legend_handle.columns = columns
+    axis.legend_handle.font_size = font_size
     if showing:
         axis.legend_handle.visible = True
     return axis.legend_handle
@@ -2866,6 +2893,10 @@ def graphics_text(axis, name, text, *options):
     if (name == "title" and isinstance(text, np.ndarray) and text.dtype.kind == "U"
             and (text.ndim == 1 or text.ndim == 2 and 1 in text.shape)):
         text = "\n".join(text.flat)
+    if name == "title" and isinstance(text, Cell) and 1 in text.shape:
+        parts = cell_spread(text)
+        if all(isinstance(part, str) for part in parts):
+            text = "\n".join(parts)
     if not isinstance(text, str):
         raise NumericalError("Axes labels must be scalar text")
     properties = ("Interpreter", "FontSize", "FontName", "FontWeight")

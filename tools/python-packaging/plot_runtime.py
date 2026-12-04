@@ -8,7 +8,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
-from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, qt_image, mapped_raster, image_pixels
+from matlab_subset import AxesGuide, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, qt_image, mapped_raster, image_pixels, is_graphics
 from matlab_values import RendererFactory
 from workbench import Axis, Unsupported
 
@@ -111,6 +111,8 @@ class PlotSpec:
     legend_box: bool = True
     legend_orientation: str = "vertical"
     legend_columns: int | None = None
+    legend_symbols: tuple = ()
+    legend_font_size: float | None = None
     raster_domain: tuple | None = None
     background: tuple | None = None
     x_grid: bool | None = None
@@ -310,7 +312,13 @@ class PlotView:
             right_margin = max(48, 26 + label_width)
         legend_bottom = 0
         if self.spec.legend and self.spec.legend_location != "best":
-            _, _, widths, heights = self.legend_layout(rect, metrics or G.QFontMetricsF(G.QGuiApplication.font()))
+            if self.spec.legend_font_size is not None:
+                font = G.QFont(G.QGuiApplication.font())
+                font.setPointSizeF(self.spec.legend_font_size)
+                legend_metrics = G.QFontMetricsF(font)
+            else:
+                legend_metrics = metrics or G.QFontMetricsF(G.QGuiApplication.font())
+            _, _, widths, heights = self.legend_layout(rect, legend_metrics)
             if self.spec.legend_location == "southoutside":
                 legend_bottom = sum(heights) + 16
             else:
@@ -736,6 +744,11 @@ class PlotView:
         if self.spec.axes_visible and self.spec.axes_layer == "top":
             self.paint_axis_marks(painter, area)
         if self.spec.legend:
+            painter.save()
+            if self.spec.legend_font_size is not None:
+                font = painter.font()
+                font.setPointSizeF(self.spec.legend_font_size)
+                painter.setFont(font)
             metrics = painter.fontMetrics()
             labels, positions, widths, heights = self.legend_layout(rect, metrics)
             width, height = sum(widths), metrics.height()
@@ -749,7 +762,6 @@ class PlotView:
                      else area.right() - width - 4)
                 y = area.top() + 4
             box = C.QRectF(x, y, width, sum(heights) + 8)
-            painter.save()
             painter.setClipRect(box)
             painter.fillRect(box, G.QColor("#ffffff"))
             painter.setPen(G.QColor("#161616"))
@@ -759,10 +771,20 @@ class PlotView:
                 x = box.left() + sum(widths[:column])
                 y = box.top() + 4 + sum(heights[:row])
                 line_index = index if self.spec.legend_order is None else self.spec.legend_order[index]
-                line_width = self.spec.lines[line_index].width if line_index < len(self.spec.lines) else None
-                painter.setPen(G.QPen(line_color(line_index), line_width or self.spec.line_width))
-                painter.drawLine(C.QPointF(x + 5, y + height / 2),
-                                 C.QPointF(x + min(25, widths[column] - 1), y + height / 2))
+                symbol = self.spec.legend_symbols[index] if self.spec.legend_symbols else None
+                marker_width = min(20, widths[column] - 6)
+                if isinstance(symbol, GraphicsPatch):
+                    color = G.QColor.fromRgbF(*symbol.color, symbol.alpha)
+                    painter.fillRect(C.QRectF(x + 5, y + height / 4, marker_width, height / 2), color)
+                else:
+                    if isinstance(symbol, AxesGuide):
+                        pen = G.QPen(G.QColor.fromRgbF(*symbol.color), symbol.width, styles[symbol.style])
+                    else:
+                        line_width = self.spec.lines[line_index].width if line_index < len(self.spec.lines) else None
+                        pen = G.QPen(line_color(line_index), line_width or self.spec.line_width)
+                    painter.setPen(pen)
+                    painter.drawLine(C.QPointF(x + 5, y + height / 2),
+                                     C.QPointF(x + 5 + marker_width, y + height / 2))
                 painter.setPen(G.QColor("#161616"))
                 for label in label_lines:
                     display = metrics.elidedText(label, C.Qt.TextElideMode.ElideRight, max(0, round(widths[column] - 35)))
@@ -928,18 +950,20 @@ def staged_plot_spec(axis):
         right_ruler = PlotYRuler(bounds, log_right, right_y.reverse_y, ticks, labels, right_y.y_label,
                                 right_y.y_color, right_y.label_sizes.get("y_label"), right_y.y_tick_rotation,
                                 right_y.label_fonts.get("y_label", {}).copy())
-    labels, legend_order = axis.legend, None
+    labels, legend_order, legend_symbols = axis.legend, None, ()
     if axis.legend_handles is not None:
         indices = {line: index for index, line in enumerate(axis.vectors)}
-        entries = [(label, indices[line]) for label, line in zip(labels, axis.legend_handles, strict=True)
-                   if line in indices]
+        entries = [(label, handle) for label, handle in zip(labels, axis.legend_handles, strict=True)
+                   if is_graphics(handle)]
         labels = tuple(label for label, _ in entries)
-        legend_order = tuple(index for _, index in entries)
+        legend_order = tuple(indices.get(handle, 0) for _, handle in entries)
+        legend_symbols = tuple(None if handle in indices else handle for _, handle in entries)
     if axis.legend_handle is not None:
         if not axis.legend_handle.visible:
-            labels, legend_order = (), None
+            labels, legend_order, legend_symbols = (), None, ()
         elif axis.legend_handle.reverse:
             labels = labels[::-1]
+            legend_symbols = legend_symbols[::-1]
             legend_order = (tuple(range(len(labels) - 1, -1, -1))
                             if legend_order is None else legend_order[::-1])
     return PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
@@ -955,6 +979,8 @@ def staged_plot_spec(axis):
                        legend_location=axis.legend_location, legend_box=axis.legend_box,
                        legend_orientation=axis.legend_handle.orientation if axis.legend_handle is not None else "vertical",
                        legend_columns=axis.legend_handle.columns if axis.legend_handle is not None else None,
+                       legend_symbols=legend_symbols,
+                       legend_font_size=axis.legend_handle.font_size if axis.legend_handle is not None else None,
                        annotations=tuple(replace(note, owner=None) for note in axis.annotations),
                        equal_data_units=axis.equal_data_units,
                        data_aspect=axis.data_aspect_ratio[:2] if axis.data_aspect_mode == "manual" else None,
