@@ -68,7 +68,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(jobs["python-assets"]["needs"], "validate-request")
         self.assertEqual(jobs["python-assets"]["if"], "inputs.include_python")
         self.assertEqual({row["platform"] for row in jobs["python-assets"]["strategy"]["matrix"]["include"]},
-                         {"macos-arm64", "linux-arm64"})
+                         {"macos-arm64", "linux-arm64", "linux-x64"})
         draft = jobs["create-draft"]
         self.assertIn("python-assets", draft["needs"])
         self.assertIn("needs.python-assets.result == 'success'", draft["if"])
@@ -157,6 +157,7 @@ class WorkflowContracts(unittest.TestCase):
 
             archive("")
             archive("-macOS-arm64", target="macos-arm64")
+            archive("-Linux-x64", target="linux-x64")
             subprocess_options = {"cwd": folder, "capture_output": True,
                                   "env": {**os.environ, "RELEASE_TAG": "v1.2.3", "RELEASE_SHA": "expected",
                                           "RUNNER_TEMP": folder}}
@@ -194,13 +195,19 @@ class WorkflowContracts(unittest.TestCase):
                     else:
                         self.assertEqual(published, [])
 
+            archive("-Linux-arm64", target="linux-arm64")
+            (output / "LabKit-Python-v1.2.3-Linux-x64.zip").unlink()
+            missing_runtime = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
+            self.assertNotEqual(missing_runtime.returncode, 0)
+            self.assertIn(b"LabKit-Python-v1.2.3-Linux-x64.zip", missing_runtime.stderr)
+
             for edited, diagnostic in (
                 ({"numpy": "2.4.3"}, "Release dependencies differ from the source lock"),
                 ({"lock_override": b"foreign lockfile"}, "Archived uv.lock differs from the release source"),
                 ({"altered_sdk": True}, "cic: Invalid payload fingerprint: +labkit/+app/version.m"),
             ):
                 for suffix, runtime in (("", None), ("-macOS-arm64", "macos-arm64"),
-                                        ("-Linux-arm64", "linux-arm64")):
+                                        ("-Linux-arm64", "linux-arm64"), ("-Linux-x64", "linux-x64")):
                     archive(suffix, target=runtime, **edited)
                 result = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
                 self.assertNotEqual(result.returncode, 0)
@@ -208,6 +215,7 @@ class WorkflowContracts(unittest.TestCase):
 
             archive("", include_gait=True, mat_objects=True)
             archive("-macOS-arm64", target="macos-arm64", include_gait=True, mat_objects=True)
+            archive("-Linux-x64", target="linux-x64", include_gait=True, mat_objects=True)
             for include_gait, mat_objects in ((True, True), (False, True), (True, False)):
                 with self.subTest(mat_objects=mat_objects, include_gait=include_gait):
                     archive("-Linux-arm64", target="linux-arm64", include_gait=include_gait,
@@ -286,7 +294,8 @@ class WorkflowContracts(unittest.TestCase):
         job = workflow("ci")["jobs"]["python-packaging"]
         self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
         self.assertEqual({item["runner"]: item.get("target") for item in job["strategy"]["matrix"]["include"]},
-                         {"macos-15": "macos-arm64", "ubuntu-24.04-arm": "linux-arm64", "windows-2025": None})
+                         {"macos-15": "macos-arm64", "ubuntu-24.04-arm": "linux-arm64",
+                          "ubuntu-26.04": "linux-x64", "windows-2025": None})
         steps = job["steps"]
         linux = next(step for step in steps if step.get("name") == "Install Linux Qt system libraries")
         smoke = next(step for step in steps if "coverage/smoke_source_bundle.sh" in step.get("run", ""))

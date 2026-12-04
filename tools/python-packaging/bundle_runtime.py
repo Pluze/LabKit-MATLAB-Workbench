@@ -17,6 +17,7 @@ HOST_TARGETS = {
 RELEASE_ARCHIVE_LABELS = {
     "macos-arm64": "macOS-arm64",
     "linux-arm64": "Linux-arm64",
+    "linux-x64": "Linux-x64",
 }
 
 

@@ -340,6 +340,9 @@ jobs:
           - platform: Ubuntu ARM64
             runner: ubuntu-24.04-arm
             target: linux-arm64
+          - platform: Ubuntu x64
+            runner: ubuntu-26.04
+            target: linux-x64
           - platform: Windows x64
             runner: windows-2025
     runs-on: ${{ matrix.runner }}

@@ -292,7 +292,7 @@ start on a cache miss.
 ### Bundles with an embedded runtime
 
 Add `--with-runtime` to the source build command on macOS ARM64 or Ubuntu
-24.04 ARM64. It assembles an archive for the build host's platform with
+24.04 ARM64 or Ubuntu 26.04 x86-64. It assembles an archive for the build host's platform with
 uv-managed CPython 3.14.4 and locked binary wheels. Building can download
 the interpreter and dependencies. macOS builds also use Command Line
 Tools to normalize the packaged Python library path. On Ubuntu, the
@@ -307,8 +307,8 @@ to check an extracted and moved bundle from another working directory
 with an empty HOME and no uv on PATH. Four-App archives run the same
 focused checks in both formats. The Linux ARM64 runtime was verified in
 a no-MATLAB Ubuntu guest with no external network interfaces. The optional
-release workflow prepares both the macOS ARM64 and Linux ARM64 runtime
-artifacts when enabled.
+release workflow prepares runtime archives for macOS ARM64, Linux ARM64
+and Linux x86-64 when enabled.
 
 ### Python-only CI smoke
 
@@ -345,8 +345,8 @@ also exercises Video Marker from its source archive, including frame
 marking, CSV export and MAT session restore. On macOS the check also
 exercises MP4 export. Video Marker is currently a source-only catalog entry.
 
-The CI job runs on macOS ARM64 and Ubuntu 24.04 ARM64 for main pushes,
-PRs touching cataloged Apps or their tests, and full validation. On both
+The CI job runs on macOS ARM64 and Ubuntu 24.04 ARM64 and Ubuntu 26.04 x86-64 for main pushes,
+PRs touching cataloged Apps or their tests, and full validation. On these
 platforms CI also builds a Chrono Overlay archive with the embedded runtime
 and exercises it after relocation with an empty HOME and no uv on PATH.
 Windows x64 has a separate source-package check in the same CI matrix.
