@@ -86,6 +86,7 @@ BUILTINS = {
     "isscalar": "_m_runtime.scalar", "isempty": "_m_runtime.empty",
     "string": "_m_runtime.string_array", "hex2dec": "_m_runtime.hex2dec", "char": "_m_runtime.char",
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
+    "orderfields": "_m_runtime.order_fields",
     "extractAfter": "_m_runtime.extract_after", "extractBefore": "_m_runtime.extract_before",
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "strip": "_m_runtime.strip_text", "sprintf": "_m_runtime.sprintf",
     "tic": "_m_runtime.tic", "toc": "_m_runtime.toc",
@@ -857,8 +858,9 @@ class Emitter:
             if name in ("xline", "yline"):
                 args.insert(1, repr(name[0]))
             return f"_m_runtime.{helper}({', '.join(args)})"
-        graphics = {"title": ("graphics_text", "title"), "xlabel": ("graphics_text", "x_label"),
-                    "ylabel": ("graphics_text", "y_label"), "grid": ("graphics_mode", "grid"),
+        axis_labels = {"title": "title", "xlabel": "x_label", "ylabel": "y_label", "zlabel": "z_label"}
+        graphics = {**{key: ("graphics_text", value) for key, value in axis_labels.items()},
+                    "grid": ("graphics_mode", "grid"),
                     "hold": ("graphics_mode", "held"), "xlim": ("graphics_limits", "x_bounds"),
                     "ylim": ("graphics_limits", "y_bounds")}
         if ((name in graphics or name in ("cla", "delete"))
@@ -871,14 +873,14 @@ class Emitter:
             args = []
             for arg in node.l_args:
                 if isinstance(arg, a.Name_Value_Pair):
-                    if name not in ("title", "xlabel", "ylabel") or ident(arg.n_name) not in ("Interpreter", "FontSize"):
+                    if name not in axis_labels or ident(arg.n_name) not in ("Interpreter", "FontSize"):
                         fail(arg, "semantic", f"Unsupported graphics option for {name}")
                     args.extend((repr(ident(arg.n_name)), self.expression(arg.n_value)))
                 else:
                     args.append(self.expression(arg))
             if outputs:
                 fail(node, "semantic", f"Unsupported graphics call signature: {name}")
-            label_options = name in ("title", "xlabel", "ylabel") and len(args) >= 2 and len(args) % 2 == 0
+            label_options = name in axis_labels and len(args) >= 2 and len(args) % 2 == 0
             if name in graphics and (len(args) == 2 or label_options):
                 function, attribute = graphics[name]
                 return f"_m_runtime.{function}({args[0]}, {attribute!r}, {', '.join(args[1:])})"
@@ -1074,6 +1076,12 @@ class Emitter:
                 fail(node, "semantic", "intersect requires two vectors, optional order and one to three outputs")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.set_intersection({args}, outputs={outputs})"
+        if target == "_m_runtime.order_fields":
+            if outputs not in (1, 2) or len(node.l_args) not in (1, 2) or any(
+                    isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                fail(node, "semantic", "orderfields requires a structure, optional order and up to two outputs")
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.order_fields({args}, outputs={outputs})"
         if target == "_m_runtime.datetime_now" and (
                 outputs != 1 or not node.l_args or not isinstance(node.l_args[0], (a.String_Literal, a.Char_Array_Literal))
                 or node.l_args[0].t_string.value != "now"):

@@ -660,6 +660,7 @@ class GraphicsAxis(GraphicsHandle):
     title: str = ""
     x_label: str = ""
     y_label: str = ""
+    z_label: str = ""
     label_sizes: dict = field(default_factory=dict)
     grid: bool = False
     held: bool = False
@@ -722,8 +723,8 @@ class GraphicsAxis(GraphicsHandle):
             return np.asarray(self.pixel_position)
         if property_name in ("XScale", "YScale"):
             return Text(self.x_scale if property_name == "XScale" else self.y_scale)
-        if property_name in ("XLabel", "YLabel", "Title"):
-            attribute = {"XLabel": self.x_label, "YLabel": self.y_label, "Title": self.title}
+        if property_name in ("XLabel", "YLabel", "ZLabel", "Title"):
+            attribute = {"XLabel": self.x_label, "YLabel": self.y_label, "ZLabel": self.z_label, "Title": self.title}
             return {"String": Text(attribute[property_name])}
         if property_name == "Legend":
             return {"String": np.asarray(self.legend, dtype=str)[None, :]} if self.legend else np.array([])
@@ -4618,6 +4619,52 @@ def fieldnames(value):
     if not isinstance(value, dict):
         raise Unsupported("Expected scalar struct for fieldnames")
     return Cell(value, shape=(len(value), 1))
+
+
+def order_fields(value, order=MISSING, *, outputs=1):
+    def structure_fields(record):
+        if isinstance(record, StructVector):
+            return record.fields
+        if isinstance(record, dict) and not isinstance(record, Table):
+            return tuple(record)
+        raise NumericalError("orderfields requires a structure.", identifier="MATLAB:orderfields:InvalidArg1")
+
+    fields = structure_fields(value)
+    positions = {name: index for index, name in enumerate(fields, 1)}
+    mismatch = "MATLAB:orderfields:CellStrMismatchFieldnames"
+    if order is MISSING:
+        keys = sorted(fields)
+    elif isinstance(order, (StructVector, dict)) and not isinstance(order, Table):
+        keys = structure_fields(order)
+        mismatch = "MATLAB:orderfields:StructFieldMismatch"
+    elif isinstance(order, Cell):
+        keys = cell_spread(order)
+    elif isinstance(order, Text) or isinstance(order, np.ndarray) and order.dtype.kind == "U":
+        keys = np.asarray(order).ravel(order="F").tolist()
+    else:
+        vector = np.asarray(order)
+        if vector.dtype.kind not in "iuf" or vector.ndim > 2 or (
+                vector.ndim == 2 and vector.size and 1 not in vector.shape):
+            raise NumericalError("Invalid orderfields selector.", identifier="MATLAB:orderfields:InvalidArg2")
+        permutation = vector.ravel(order="F")
+        if permutation.size != len(fields):
+            raise NumericalError("Permutation must include each field.", identifier="MATLAB:orderfields:InvalidPermLength")
+        if (not np.isfinite(permutation).all() or np.any(permutation != np.trunc(permutation))
+                or np.any(permutation < 1) or np.any(permutation > len(fields))):
+            raise NumericalError("Field permutation contains an invalid index.", identifier="MATLAB:badsubscript")
+        if len(set(permutation)) != len(fields):
+            raise NumericalError("Field permutation contains a duplicate.", identifier="MATLAB:DuplicateFieldName")
+        keys = [fields[int(index) - 1] for index in permutation]
+    if (not all(isinstance(name, str) for name in keys) or len(keys) != len(fields)
+            or set(keys) != set(fields)):
+        raise NumericalError("Field names must match the source structure.", identifier=mismatch)
+
+    def reorder(record):
+        return {name: clone(record[name]) for name in keys}
+
+    result = (StructVector((reorder(record) for record in value), fields=keys, column=value.column)
+              if isinstance(value, StructVector) else reorder(value))
+    return (result, np.asarray([positions[name] for name in keys], dtype=int).reshape(-1, 1)) if outputs == 2 else result
 
 
 def remove_fields(value, names):

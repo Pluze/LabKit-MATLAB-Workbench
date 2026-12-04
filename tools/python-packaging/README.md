@@ -57,6 +57,9 @@ logical, and string vectors with one-based first-occurrence indices.
 The linked `containers.Map` operations preserve handle aliases and copy
 value-shaped entries on reads and writes. They support `char` and
 `int32` keys, `char`, `double`, and `any` values, and `isKey`.
+`orderfields` preserves the structure vector orientation and can return its
+one-based field permutation. It accepts alphabetical order, a template
+structure, an explicit list of names, or a numeric permutation.
 
 Command selection searches the public `apps/` tree and configured private App
 roots under `private_apps/apps/`, `LABKIT_PRIVATE_APP_ROOTS`, or repeatable

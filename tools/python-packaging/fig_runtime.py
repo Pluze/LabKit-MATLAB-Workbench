@@ -54,6 +54,9 @@ def read_hidden_figure(path, visibility):
         figure = staged_figure("Visible", "off", "Color", background)
         axis = staged_axes(figure)
         axis.title = label(source_axes.get("Title_IS"))
+        z_ruler = source_axes.get("ZRuler_I")
+        if isinstance(z_ruler, MatlabOpaque) and z_ruler.classname == "matlab.graphics.axis.decorator.NumericRuler":
+            axis.z_label = label(properties(z_ruler, z_ruler.classname).get("Label_IS"))
         for dimension in ("X", "Y"):
             ruler = properties(source_axes[f"{dimension}Ruler_I"], "matlab.graphics.axis.decorator.NumericRuler")
             axis[f"{dimension}Scale"] = scalar(ruler, "Scale_I", "linear")

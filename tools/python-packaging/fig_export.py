@@ -34,7 +34,7 @@ def line_properties(line, index):
         "Marker": appearance.marker or "none", "MarkerSize": appearance.marker_size,
         "MarkerEdgeColor": np.asarray(appearance.marker_edge, dtype=float) if appearance.marker_edge is not None else "auto",
         "MarkerFaceColor": np.asarray(appearance.marker_face, dtype=float) if appearance.marker_face is not None else "none",
-        "DisplayName": line.display_name, "Tag": line.tag,
+        "DisplayName": str(line.display_name), "Tag": str(line.tag),
         "Visible": on_off(line.visible), "HandleVisibility": on_off(line.handle_visible),
     }
 
@@ -56,8 +56,9 @@ def write_editable_figure(figure, filename):
         lines = [node("graph2d.lineseries", line_properties(line, indices[id(line)]))
                  for line in reversed(axis.paint_order)]
         labels = []
-        for name, text in (("title", axis.title), ("xlabel", axis.x_label), ("ylabel", axis.y_label)):
-            label = {"String": text, "Interpreter": "none"}
+        for name in ("title", "x_label", "y_label", "z_label"):
+            text = getattr(axis, name)
+            label = {"String": str(text), "Interpreter": "none"}
             if name in axis.label_sizes:
                 label["FontSize"] = axis.label_sizes[name]
             labels.append(node("text", label))
@@ -68,7 +69,7 @@ def write_editable_figure(figure, filename):
             "YGrid": on_off(axis.grid if axis.y_grid is None else axis.y_grid),
             "GridAlpha": axis.grid_alpha, "TickDir": axis.tick_direction,
             "XTickLabelRotation": axis.x_tick_rotation,
-            "Title": labels[0][1], "XLabel": labels[1][1], "YLabel": labels[2][1],
+            "Title": labels[0][1], "XLabel": labels[1][1], "YLabel": labels[2][1], "ZLabel": labels[3][1],
             "TickLabelInterpreter": "none",
         }
         if axis.pixel_position is not None:
@@ -86,7 +87,7 @@ def write_editable_figure(figure, filename):
                 properties[name] = value
         if axis.equal_data_units:
             properties["DataAspectRatio"] = [1., 1., 1.]
-        special = [len(lines) + 1, len(lines) + 2, len(lines) + 3, 0]
+        special = list(range(len(lines) + 1, len(lines) + 5))
         return node("axes", properties, [*lines, *labels], special)
 
     axes = [plot_panel(axis) for axis in reversed(figure.axes)]

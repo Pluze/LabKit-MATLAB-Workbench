@@ -148,6 +148,7 @@ with TemporaryDirectory(prefix="LabKit multi-panel export ") as directory:
         'plot(ax,[0 1],[0 1],"r",LineWidth=5);\n'
         'other = axes(Parent=fig,Units="pixels",Position=[21 21 360 140]);\n'
         'plot(other,[0 1],[1 0],Color=[0 0 1],LineWidth=5);\n'
+        'zlabel(other,"Synthetic depth",Interpreter="none",FontSize=12);\n'
         'first = ax.Position; second = other.Position;\n'
         'children = findobj(fig,"Type","axes");\n'
         'exportgraphics(fig,path,"Resolution",96);\n'
@@ -180,5 +181,7 @@ with TemporaryDirectory(prefix="LabKit multi-panel export ") as directory:
         line = panel["children"][0]
         assert line["type"] == "graph2d.lineseries"
         assert line["properties"]["Color"].dtype.kind == "f" and line["properties"]["Color"].tolist() == color
+    assert bottom["children"][-1]["properties"]["String"] == "Synthetic depth"
+    assert bottom["children"][-1]["properties"]["FontSize"] == 12
     assert not app.topLevelWidgets()
 print("PASS hidden multi-panel figure preserves layout and both series in PNG and editable FIG")

@@ -105,3 +105,40 @@ with TemporaryDirectory(prefix="LabKit datetime JSON ") as folder:
     assert local.value == instant.astimezone() and local.value.tzinfo is not None
     assert plain.value == instant.astimezone().replace(tzinfo=None)
 print("PASS compiled datetime now, zone semantics and native JSON display strings")
+
+with TemporaryDirectory(prefix="LabKit structure field order ") as folder:
+    source = Path(folder) / "orderFieldsProbe.m"
+    source.write_text(
+        'function [out,p,defaultOrder] = orderFieldsProbe(value,selector)\n'
+        '[out,p] = orderfields(value,selector);\n'
+        'defaultOrder = orderfields(value);\nend\n',
+        encoding="utf-8",
+    )
+    code, _ = link(["orderFieldsProbe"], [source.parent])
+    exec(code, scope)
+    order_fields = scope["ENTRIES"]["orderFieldsProbe"]
+    record = {"z": np.array([3, 4]), "beta": 2, "Alpha": 1}
+    for selector, fields, permutation in (
+        ({"beta": 0, "Alpha": 0, "z": 0}, ("beta", "Alpha", "z"), [2, 3, 1]),
+        (np.array([["Alpha"], ["z"], ["beta"]]), ("Alpha", "z", "beta"), [3, 1, 2]),
+        (np.array([[3], [2], [1]]), ("Alpha", "beta", "z"), [3, 2, 1]),
+    ):
+        out, indices, default = order_fields(record, selector, _m_nargout=3)
+        assert tuple(out) == fields and tuple(default) == ("Alpha", "beta", "z")
+        np.testing.assert_array_equal(indices, np.asarray(permutation)[:, None])
+        out["z"][0] = 99
+        assert record["z"][0] == 3
+    for records in ([], [record, record]):
+        original = StructVector(records, fields=tuple(record), column=True)
+        out, _, _ = order_fields(original, [3, 2, 1], _m_nargout=3)
+        assert len(out) == len(original) and out.column and out.fields == ("Alpha", "beta", "z")
+    for selector, identifier in (({"z": 0}, "MATLAB:orderfields:StructFieldMismatch"),
+                                 ([1, 1, 2], "MATLAB:DuplicateFieldName"),
+                                 ([1, 2], "MATLAB:orderfields:InvalidPermLength")):
+        try:
+            order_fields(record, selector, _m_nargout=3)
+        except NumericalError as error:
+            assert error.identifier == identifier
+        else:
+            raise AssertionError("Accepted an invalid field order")
+print("PASS compiled orderfields preserves structure shape, values and native permutation diagnostics")
