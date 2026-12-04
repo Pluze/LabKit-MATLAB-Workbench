@@ -5,12 +5,12 @@ from pathlib import Path
 
 CATALOG = Path(__file__).resolve().parent / "coverage" / "workflow_apps.tsv"
 RELEASE_SUITES = {"combined", "standalone"}
-SOURCE_ONLY_SUITES = {"video-source"}
+NON_RELEASE_SUITES = {"video-source", "candidate"}
 
 
 def release_app_paths(*, mat_objects=False):
     release_suites = RELEASE_SUITES | ({"mat-objects"} if mat_objects else set())
-    known_suites = RELEASE_SUITES | SOURCE_ONLY_SUITES | {"mat-objects"}
+    known_suites = RELEASE_SUITES | NON_RELEASE_SUITES | {"mat-objects"}
     paths = []
     for line in CATALOG.read_text(encoding="utf-8").splitlines():
         suite, path, _ = line.split("\t")

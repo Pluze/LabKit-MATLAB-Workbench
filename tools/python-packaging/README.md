@@ -1084,8 +1084,9 @@ vector formatting for supported printf conversions. The image SDK
 display-name adapter uses the shared `fileparts` semantics.
 `coverage/verify_focus_presentation.py` also runs the original Focus
 Stack empty-state presenter. Focus Stack uses the shared Turbo palette for
-its index and confidence maps and builds directly from the MATLAB source. It
-remains outside the verified release catalog pending focus-index parity
+its index and confidence maps and builds directly from the MATLAB source. The
+source bundle test checks folder import, exact-tie fusion, the fused image, the
+index image and the summary CSV. Focus Stack remains outside the verified release catalog pending focus-index parity
 for nearly tied scores. To reproduce the selection sensitivity, add the repository root, Focus Stack App root and
 `coverage` to the MATLAB path and call `focusNearTieReference(output)`.
 Pass the resulting JSON to `verify_focus_presentation.py --near-tie` in

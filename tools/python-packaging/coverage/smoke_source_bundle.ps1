@@ -90,22 +90,32 @@ try {
 
     foreach ($row in Get-Content -LiteralPath "$PSScriptRoot/workflow_apps.tsv") {
         $suite, $path, $probe = $row -split "`t"
-        if ($suite -notin @("mat-objects", "video-source")) { continue }
+        if ($suite -notin @("candidate", "mat-objects", "video-source")) { continue }
         $slug = (($path -split '/')[-1] -replace '_', '-').ToUpperInvariant()
-        $extra = @()
-        if ($suite -eq "video-source") { $extra = @("--group", "video") }
+        $profileOptions = @()
+        $builderOptions = @()
+        $runtimeGroups = @()
+        $suffix = ""
+        $env:UV_PROJECT_ENVIRONMENT = $foreignEnvironment
+        if ($suite -ne "candidate") {
+            $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "object-build-env"
+            $profileOptions = @("--python", "3.13.18", "--no-build", "--group", "mat-objects")
+            $builderOptions = @("--mat-objects")
+            $runtimeGroups = @("--group", "mat")
+            $suffix = "-mat-objects"
+        }
+        if ($suite -eq "video-source") { $profileOptions += @("--group", "video") }
         Write-Host "Verifying the $slug source bundle"
-        $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "object-build-env"
-        uv run --project $sourceTool --locked --python 3.13.18 --no-build --group mat-objects @extra `
-            python "$sourceTool/package_labkit_app.py" --app-root "$sourceTree/apps/$path" --mat-objects --output-dir $stage
-        Expand-Archive -LiteralPath "$stage/LabKit-Python-$slug-mat-objects.zip" -DestinationPath $stage
-        $objectBundle = Join-Path $stage "LabKit Python $slug"
-        & "$objectBundle/launch.ps1" --check
+        uv run --project $sourceTool --locked @profileOptions python "$sourceTool/package_labkit_app.py" `
+            --app-root "$sourceTree/apps/$path" @builderOptions --output-dir $stage
+        Expand-Archive -LiteralPath "$stage/LabKit-Python-$slug$suffix.zip" -DestinationPath $stage
+        $standaloneBundle = Join-Path $stage "LabKit Python $slug"
+        & "$standaloneBundle/launch.ps1" --check
         if ($LASTEXITCODE -ne 0) { throw "$slug launcher integrity check failed" }
-        $env:UV_PROJECT_ENVIRONMENT = Join-Path $objectBundle ".venv"
-        Push-Location -LiteralPath $objectBundle
+        $env:UV_PROJECT_ENVIRONMENT = Join-Path $standaloneBundle ".venv"
+        Push-Location -LiteralPath $standaloneBundle
         try {
-            uv run --locked --python 3.13.18 --no-build --group mat --group mat-objects @extra `
+            uv run --locked @profileOptions @runtimeGroups `
                 python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
                 (Join-Path $PSScriptRoot $probe)
         } finally {

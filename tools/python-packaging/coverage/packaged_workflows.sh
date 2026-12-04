@@ -36,7 +36,7 @@ while IFS=$'\t' read -r suite path _; do
             workflow_apps+=("$app")
             workflow_roots+=(--app-root "$root/apps/$path")
             ;;
-        standalone) standalone_workflow_apps+=("$app") ;;
+        standalone|candidate) standalone_workflow_apps+=("$app") ;;
         mat-objects) object_workflow_apps+=("$app") ;;
         video-source) video_workflow_apps+=("$app") ;;
         *) echo "Invalid Python workflow suite: $suite" >&2; return 2 ;;
