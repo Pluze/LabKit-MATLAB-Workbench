@@ -1,6 +1,7 @@
 """Exercise source-linked Mark-10 protocol decoding without opening a serial port."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from warnings import catch_warnings, simplefilter
 
 import numpy as np
 
@@ -106,3 +107,37 @@ assert gauge.tobytes() == b"*10\r\n" and gauge_status == "ERROR_RESPONSE"
 assert transport.commands == [b"n", b"/", b"?C\r", b"\\"]
 assert transport.flushes == 4
 print("PASS source-linked requests preserve bound transport identity and protocol framing")
+
+with TemporaryDirectory(prefix="LabKit service values ") as folder:
+    root = Path(folder)
+    (root / "serviceValues.m").write_text("""function result = serviceValues()
+counts = [nargin(@(left,right) left+right), nargin(@fixed), nargin(@variable)];
+responses = containers.Map("KeyType","char","ValueType","any");
+responses("first") = 1;
+responses("second") = 2;
+alias = responses;
+remove(responses,"first");
+assert(~isKey(alias,"first"));
+before = alias("second");
+remove(alias,{"second","missing"});
+result = [counts, before, isKey(responses,"second")];
+end
+
+function result = fixed(first, second)
+result = first + second;
+end
+
+function result = variable(first, varargin)
+result = first;
+end
+""", encoding="utf-8")
+    code, _ = link(["serviceValues"], [root])
+    scope = {}
+    exec(code, scope)
+    with catch_warnings(record=True) as diagnostics:
+        simplefilter("always")
+        np.testing.assert_array_equal(scope["ENTRIES"]["serviceValues"](), [2, 2, -2, 2, 0])
+    assert [str(item.message) for item in diagnostics] == [
+        "The specified key is not present in this container.",
+    ]
+print("PASS generated callable input counts and aliased response removal")

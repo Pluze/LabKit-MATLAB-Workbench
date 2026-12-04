@@ -157,7 +157,8 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "isvarname": "_m_runtime.is_variable_name",
     "containers.Map": "_m_runtime.create_map",
-    "isKey": "_m_runtime.map_has_key",
+    "isKey": "_m_runtime.map_has_key", "remove": "_m_runtime.map_remove",
+    "nargin": "_m_runtime.function_input_count",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
 ONE_INPUT = {"isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "cool", "turbo", "log1p", "sign", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
@@ -364,7 +365,7 @@ class Emitter:
                     *("    " + line for line in code),
                     f"    return {function_name}",
                     f"{function_name} = {factory}()"]
-        code.append(f"{function_name}._m_inputs = {len(inputs) if not variadic else None!r}")
+        code.append(f"{function_name}._m_inputs = {-len(inputs) if variadic else len(inputs)}")
         return "\n".join(code)
 
     def statements(self, body, depth):
@@ -1016,6 +1017,13 @@ class Emitter:
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot) if self.resolve else None
             target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
+        if target == "_m_runtime.function_input_count":
+            if outputs > 1 or len(node.l_args) > 1 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                fail(node, "semantic", "nargin links the current call or one function handle")
+            return f"_m_runtime.function_input_count({self.expression(node.l_args[0])})" if node.l_args else "_m_nargin"
+        if target == "_m_runtime.map_remove" and (outputs or len(node.l_args) != 2 or any(
+                isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", "remove requires a Map and keys without outputs")
         if target is None and name == "narginchk":
             if outputs or len(node.l_args) != 2 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
                 fail(node, "semantic", "narginchk requires two bounds and no output")

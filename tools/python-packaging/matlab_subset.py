@@ -17,6 +17,7 @@ import sys
 from zlib import error as CompressionError
 from tempfile import NamedTemporaryFile, gettempdir
 from time import perf_counter
+from warnings import warn
 
 import numpy as np
 
@@ -3202,6 +3203,16 @@ class InputParser:
         results[name] = clone(value)
 
 
+def function_input_count(handle):
+    if isinstance(handle, AnonymousFunction):
+        return handle.arity
+    if isinstance(handle, NestedFunction):
+        count = getattr(handle.function, "_m_inputs", None)
+        if isinstance(count, int):
+            return count
+    raise Unsupported("nargin requires a linked function handle with known inputs")
+
+
 def check_nargin(count, lower, upper):
     if any(not isinstance(bound, Real) or not np.isfinite(bound) or bound < 0 or int(bound) != bound
            for bound in (lower, upper)) or lower > upper:
@@ -3786,6 +3797,8 @@ def array_fun(function, *inputs, _outputs=1, **named):
         callback = function.function
     else:
         raise Unsupported("arrayfun requires a linked function and compatible outputs")
+    if count is None or count < 1:
+        raise Unsupported("arrayfun requires a fixed positive input count")
     arrays, pairs = inputs[:count], inputs[count:]
     uniform = map_uniform_option(pairs, named)
     if not arrays or len(arrays) != count:
@@ -3938,6 +3951,17 @@ def create_map(*pairs, **named):
     options = named_arguments(pairs, named, ("KeyType", "ValueType"))
     return MatlabMap("char" if options["KeyType"] is MISSING else options["KeyType"],
                      "any" if options["ValueType"] is MISSING else options["ValueType"])
+
+
+def map_remove(mapping, keys):
+    if not isinstance(mapping, MatlabMap):
+        raise Unsupported("remove requires a Map")
+    identifier = "MATLAB:Containers:Map:NoKeyToRemove"
+    for key in cell_spread(keys) if isinstance(keys, Cell) else (keys,):
+        if mapping.has_key(key):
+            del mapping.entries[mapping.key(key)]
+        elif warning_state("query", identifier)["state"] == "on":
+            warn("The specified key is not present in this container.", stacklevel=2)
 
 
 def map_has_key(mapping, keys):

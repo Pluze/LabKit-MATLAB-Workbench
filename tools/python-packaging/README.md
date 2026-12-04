@@ -163,7 +163,10 @@ the target's `namelengthmax`. `intersect` links sorted or stable numeric,
 logical, and string vectors with one-based first-occurrence indices.
 The linked `containers.Map` operations preserve handle aliases and copy
 value-shaped entries on reads and writes. They support `char` and
-`int32` keys, `char`, `double`, and `any` values, and `isKey`.
+`int32` keys and `char`, `double`, and `any` values. Use `isKey` to test
+membership and `remove` with a key or cell array of keys to delete entries.
+`nargin(handle)` reports the declared input count for linked function
+handles, with MATLAB's negative count for a trailing `varargin`.
 `orderfields` preserves the structure vector orientation and can return its
 one-based field permutation. It accepts alphabetical order, a template
 structure, an explicit list of names, or a numeric permutation.
