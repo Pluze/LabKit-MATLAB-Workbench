@@ -1,5 +1,6 @@
 """Build a deterministic Python archive from selected LabKit MATLAB Apps."""
 import argparse
+import ast
 from contextlib import ExitStack
 from hashlib import sha256
 import json
@@ -19,8 +20,7 @@ from workflow_catalog import release_app_paths
 
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
-shared = {"graphics_colors.py", "workbench.py", "snapshot_runtime.py", "plot_runtime.py",
-          "matlab_subset.py", "matlab_values.py", "matlab_datetime.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py", "interaction_runtime.py"}
+runtime_root = "declared_runtime.py"
 target_files = (".python-version", "README.md", "bundle_manifest.py", "launch.ps1",
                 "launch.sh", "launcher.py", "pyproject.toml", "uv.lock")
 
@@ -96,6 +96,33 @@ def source_commit():
     return commit
 
 
+def runtime_import_closure(roots):
+    """Follow eager local imports from the launcher and linked runtime modules.
+
+    Function-local imports stay optional and are selected by the linker.
+    """
+    runtime = set()
+    pending = set(roots)
+    while pending:
+        name = pending.pop()
+        runtime.add(name)
+        source = folder / name
+        if not source.is_file():
+            continue  # The package file check reports missing explicit roots.
+        for node in ast.parse(source.read_bytes(), filename=str(source)).body:
+            if isinstance(node, ast.Import):
+                imports = [item.name for item in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                imports = [node.module]
+            else:
+                continue
+            for module in imports:
+                filename = f"{module}.py"
+                if filename not in runtime and (folder / filename).is_file():
+                    pending.add(filename)
+    return runtime
+
+
 def package_files(runtime, dependency_groups):
     """Map archive members to the static inputs required by checks and builds."""
     files = {name: folder / name for name in runtime}
@@ -137,7 +164,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
     source = source_commit()
     manifest = {"schema": 1, "sourceCommit": source, "apps": {},
                 "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
-    runtime = set(shared)
+    runtime = {runtime_root}
     compiled_entries = {}
     dependency_groups = set()
     parsed_sources = ParsedSources()
@@ -176,6 +203,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
         compiled_entries[f"{module}.py"] = code.encode()
     if not compiled_entries:
         raise ValueError("Select one or more Apps to build")
+    runtime = runtime_import_closure(runtime)
     files = package_files(runtime, dependency_groups)
     missing = sorted(path.relative_to(folder if path.is_relative_to(folder) else root).as_posix()
                      for path in files.values() if not path.is_file())

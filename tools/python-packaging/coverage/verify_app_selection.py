@@ -18,7 +18,7 @@ from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, loc
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
 from package_probe import build_package, check_public_sources, compile_selection, main
-from verify_release import verify_app_assets, verify_source_fingerprints
+from verify_release import verify_app_assets, verify_source_fingerprints, verify_static_inputs
 
 tool = Path(__file__).resolve().parents[1]
 repository = tool.parents[1]
@@ -228,6 +228,14 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         manifest = bundle.read(manifest_name)
         decoded = json.loads(manifest)
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
+        payload = decoded["payloadSha256"]
+        verify_static_inputs(payload, ())
+        try:
+            verify_static_inputs({name: digest for name, digest in payload.items() if name != "chrono.py"}, ())
+        except ValueError as error:
+            assert "Archived chrono.py differs" in str(error)
+        else:
+            raise AssertionError("Release verification accepted a missing eager runtime dependency")
         assert json.loads(checked.stdout) == {app_id: item["functions"] for app_id, item in decoded["apps"].items()}
         assert decoded["apps"]["cic"]["displayName"] == "CIC"
         cic_sources = {"cic": decoded["apps"]["cic"]}

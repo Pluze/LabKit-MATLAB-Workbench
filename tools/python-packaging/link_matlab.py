@@ -29,8 +29,8 @@ LINKS = {
     "labkit.rhs.readWindow": FacadeLink("read_rhs_window", 2, modules=("rhs_link.py",)),
     "labkit.biosignal.readRecording": FacadeLink(
         "read_biosignal_recording", 2, modules=("biosignal_link.py",), groups=("mat",)),
-    "labkit.dta.loadFile": FacadeLink("load_dta_file", 2, modules=("chrono.py", "dta_link.py", "dta_tables.py")),
-    "labkit.dta.detectPulses": FacadeLink("detect_dta_pulses", 2, modules=("chrono.py", "dta_link.py", "dta_tables.py")),
+    "labkit.dta.loadFile": FacadeLink("load_dta_file", 2, modules=("dta_link.py",)),
+    "labkit.dta.detectPulses": FacadeLink("detect_dta_pulses", 2, modules=("dta_link.py",)),
     "labkit.dta.detectType": FacadeLink("detect_dta_type", 2, modules=("dta_tables.py",)),
     "labkit.app.source.emptyRecords": FacadeLink("empty_records", 1),
     "labkit.app.source.paths": FacadeLink("source_paths", 1),

@@ -6,7 +6,7 @@ import stat
 from zipfile import BadZipFile, ZipFile
 
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, locked_versions, runtime_entrypoint
-from package_probe import package_file_bytes, package_files, shared
+from package_probe import package_file_bytes, package_files, runtime_import_closure, runtime_root
 from target.bundle_manifest import decode_manifest, payload_entries, verify_payload
 from workflow_catalog import release_app_paths
 
@@ -56,8 +56,9 @@ def verify_app_assets(payload, app_roots):
 
 def verify_static_inputs(payload, groups):
     """Verify the packaged target and runtime files against the release checkout."""
-    runtime = shared | {name for name in payload
-                        if "/" not in name and name.endswith(".py") and (TOOL / name).is_file()}
+    runtime = runtime_import_closure({runtime_root} | {
+        name for name in payload if "/" not in name and name.endswith(".py") and (TOOL / name).is_file()
+    })
     for name, source in package_files(runtime, groups).items():
         if name in (".python-version", "uv.lock"):
             continue
