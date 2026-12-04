@@ -83,9 +83,11 @@ uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
   python tools/python-packaging/package_labkit_app.py --all-public --mat-objects
 ```
 
-This is the uv-managed source form that includes Video Marker. Run the
-catalog-backed `--verified --with-runtime` selection when building the
-embedded release form.
+This is the uv-managed source form that includes Video Marker. Its CI
+smoke test checks the extracted archive, then opens and closes every
+included App with hidden Qt windows. Use the App workflow tests for
+scientific and interaction coverage. Run the catalog-backed
+`--verified --with-runtime` selection when building the embedded release form.
 
 For an independent check of every public App, use:
 
