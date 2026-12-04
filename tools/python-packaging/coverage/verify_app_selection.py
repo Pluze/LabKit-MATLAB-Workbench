@@ -183,6 +183,15 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     selected_entry.write_bytes(entry_source.replace(command.encode(), b"wrongEntry", 1))
     malformed_entry = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
     assert malformed_entry.returncode == 2 and f"{command}.m:1: declaration:" in malformed_entry.stderr
+    per_app = subprocess.run([*source_check, "--each", "--app", "labkit_missing_fixture_app"],
+                             cwd=root, env=environment, capture_output=True, text=True)
+    records = {row["app"]: row for row in map(json.loads, per_app.stdout.splitlines())}
+    assert per_app.returncode == 1
+    assert records[public_command]["status"] == "pass"
+    assert records[command]["status"] == "fail" and "primary function" in records[command]["diagnostic"]
+    assert records["labkit_missing_fixture_app"]["status"] == "fail"
+    assert "No App entry point" in records["labkit_missing_fixture_app"]["diagnostic"]
+    assert set(root.rglob("*")) == files_before
     assert f"primary function must match {command}" in malformed_entry.stderr
     selected_entry.write_text("function [", encoding="utf-8")
     inventory = StringIO()
@@ -193,6 +202,11 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert record["phase"] == "parse" and record["location"].endswith(f"{command}.m:1")
     assert record["diagnostic"].startswith(record["location"] + ": parse:")
     selected_entry.write_bytes(entry_source)
+    explicit = subprocess.run([sys.executable, str(tool / "package_probe.py"), "--check-source", "--each",
+                               "--app-root", str(app)], cwd=root, env=environment, check=True,
+                              capture_output=True, text=True)
+    explicit_record = json.loads(explicit.stdout)
+    assert explicit_record["status"] == "pass" and explicit_record["sourceRoot"] == str(app)
     first = root / "first"
     build("--app", public_command, "--app", command, "--private-root", str(independent), output=first)
     first_zip, = first.glob("*.zip")

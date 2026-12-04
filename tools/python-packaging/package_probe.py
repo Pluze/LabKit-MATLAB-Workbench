@@ -307,28 +307,38 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     return destination, members
 
 
-def check_public_sources(*, mat_objects=False):
-    """Check each public App independently and report all source diagnostics."""
+def check_sources_independently(commands, candidates, source_roots=(), *, mat_objects=False, with_runtime=False):
+    """Report each selected App using the normal single-App compiler path."""
     from ast_probe import TranslationError
 
-    candidates = app_candidates(root, (), public_only=True)
-    if not candidates:
-        raise ValueError("No public App entry points found")
     failed = False
-    for command in sorted(candidates):
+    selections = [(command, None) for command in dict.fromkeys(commands)]
+    selections.extend((source.name, source) for source in dict.fromkeys(source_roots))
+    for label, explicit_root in selections:
         try:
-            source, = app_sources([command], candidates)
-            manifest, _, _, _ = compile_selection([source], mat_objects=mat_objects)
+            source = explicit_root
+            if source is None:
+                source, = app_sources([label], candidates)
+            manifest, _, _, _ = compile_selection([source], mat_objects=mat_objects, with_runtime=with_runtime)
             details, = manifest["apps"].values()
-            result = {"app": command, "status": "pass", "functions": details["functions"]}
+            result = {"app": label, "status": "pass", "functions": details["functions"]}
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             failed = True
-            result = {"app": command, "status": "fail", "diagnostic": str(error).replace(str(root) + os.sep, "")}
+            result = {"app": label, "status": "fail", "diagnostic": str(error).replace(str(root) + os.sep, "")}
             if isinstance(error, TranslationError) and error.phase is not None:
                 result["phase"] = error.phase
                 result["location"] = error.location.removeprefix(str(root) + os.sep)
+        if explicit_root is not None:
+            result["sourceRoot"] = str(explicit_root)
         print(json.dumps(result, sort_keys=True), flush=True)
     return int(failed)
+
+
+def check_public_sources(*, mat_objects=False):
+    candidates = app_candidates(root, (), public_only=True)
+    if not candidates:
+        raise ValueError("No public App entry points found")
+    return check_sources_independently(sorted(candidates), candidates, mat_objects=mat_objects)
 
 
 def main(argv=None):
@@ -337,6 +347,8 @@ def main(argv=None):
     parser.add_argument("--list-apps", action="store_true", help="list discoverable MATLAB App commands")
     parser.add_argument("--check-source", action="store_true",
                         help="check declaration, translation and linking without writing an archive")
+    parser.add_argument("--each", action="store_true",
+                        help="report one independent source check per selected App")
     parser.add_argument("--all-public", action="store_true",
                         help="report an independent source check for every public App")
     parser.add_argument("--verified", action="store_true",
@@ -357,6 +369,8 @@ def main(argv=None):
                         help="archive destination directory (defaults to a new system temporary directory)")
     args = parser.parse_args(argv)
     try:
+        if args.each and (not args.check_source or args.all_public):
+            parser.error("--each requires --check-source and an explicit selection")
         if args.all_public:
             if (not args.check_source or args.list_apps or args.request or args.verified or args.app
                     or args.app_root or args.private_root or args.with_runtime
@@ -369,6 +383,7 @@ def main(argv=None):
             parser.error("--list-apps only supports source discovery options")
         if args.check_source and (args.bundle_label or args.release_version or args.output_dir):
             parser.error("--check-source requires source selection and accepts no archive output options")
+        candidates = {}
         if args.app or args.list_apps:
             configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
                                 if path]
@@ -390,6 +405,9 @@ def main(argv=None):
             parser.error("Select Apps via --verified, --request, --app, --app-root")
         if args.private_root and not args.app:
             parser.error("--private-root requires --app or --list-apps")
+        if args.each:
+            return check_sources_independently(args.app, candidates, args.app_root,
+                                               mat_objects=args.mat_objects, with_runtime=args.with_runtime)
         if args.app:
             discovered = app_sources(args.app, candidates)
             args.app_root = list(dict.fromkeys(path.resolve() for path in [*args.app_root, *discovered]))

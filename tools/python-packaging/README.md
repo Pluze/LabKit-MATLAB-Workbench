@@ -75,6 +75,13 @@ diagnostic. Source-located diagnostics also include separate `phase` and
 `location` fields for automation. The inventory only scans the checkout's public `apps/` directory.
 Use the workflow tests to verify behavior in a delivered package.
 
+Add `--each` to `--check-source` with a selected set of Apps to report
+each one's result, including trusted external roots. The command checks
+the remaining selections after a failure and exits with status 1 if any
+selection failed. Selections by path also include `sourceRoot` in the local
+report. The ordinary combined preflight still checks whether the selection
+can share one archive.
+
 Scalar `datetime("now", ...)` supports an unzoned clock, `TimeZone="local"`,
 and `TimeZone="UTC"`. The default display and `Format="yyyyMMdd_HHmmss"`
 flow through both `string` and `jsonencode`. `NaT` constructs shaped missing
