@@ -73,7 +73,16 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     entrypoint.rename(app / f"{command}.m")
     definition = app / "+chrono_overlay" / "definition.m"
     definition.write_text(definition.read_text().replace("labkit_ChronoOverlay_app", command)
-                          .replace('AppId="chrono_overlay"', 'AppId="selection_fixture"'), encoding="utf-8")
+                          .replace('AppId="chrono_overlay"', 'AppId="selection_fixture"')
+                          .replace('DisplayName="Chrono Overlay"', 'DisplayName=fixtureLabel()')
+                          .replace("if isempty(initialInput)",
+                                   'if isempty(initialInput) && fixtureLabel() == "Chrono Overlay"'),
+                          encoding="utf-8")
+    private_helpers = definition.parent / "private"
+    private_helpers.mkdir()
+    label_helper = private_helpers / "fixtureLabel.m"
+    label_source = 'function label = fixtureLabel()\nlabel = "Chrono Overlay";\nend\n'
+    label_helper.write_text(label_source, encoding="utf-8")
     public_command = "labkit_CIC_app"
     source_check = [sys.executable, str(tool / "package_probe.py"), "--check-source",
                     "--app", public_command, "--app", command, "--private-root", str(independent)]
@@ -93,6 +102,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert json.loads(checked.stdout) == {app_id: item["functions"] for app_id, item in decoded["apps"].items()}
         assert decoded["apps"]["cic"]["displayName"] == "CIC"
         assert decoded["apps"]["selection_fixture"]["displayName"] == "Chrono Overlay"
+        assert decoded["apps"]["selection_fixture"]["sourceSha256"][label_helper.relative_to(app).as_posix()] == (
+            sha256(label_helper.read_bytes()).hexdigest())
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
         assert not any(name.endswith("/biosignal_link.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
@@ -176,6 +187,15 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
     assert f"{command}\tambiguous" in listed.stdout.splitlines()
     error = build("--app", command, *private_options, output=first, env=env, valid=False)
     assert "Multiple App entry points" in error.stderr
+    if os.name != "nt":
+        outside_helper = root / label_helper.name
+        outside_helper.write_text(label_source, encoding="utf-8")
+        label_helper.unlink()
+        label_helper.symlink_to(outside_helper)
+        escaped = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+        assert escaped.returncode == 2 and "resolves outside its owning folder" in escaped.stderr, escaped
+        label_helper.unlink()
+        label_helper.write_text(label_source, encoding="utf-8")
     original = definition.read_text()
     definition.write_text(original.replace("project = initialInput;", "project = missingHelper(initialInput);"),
                           encoding="utf-8")

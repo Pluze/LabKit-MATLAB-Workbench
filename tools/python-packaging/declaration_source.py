@@ -12,7 +12,7 @@ import numpy as np
 from miss_hit_core import m_ast as a
 
 from ast_probe import ParsedSources, TranslationError, fail
-from link_matlab import resolve_source
+from link_matlab import resolve_private_source, resolve_source
 from matlab_subset import Unsupported, char, colon, hex2dec, pairwise, reshape, string_array
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
@@ -101,6 +101,16 @@ class DeclarationEvaluator:
     def functions(self, source):
         self.files.add(source)
         return self.parsed_sources.functions(source)
+
+    def resolve(self, symbol, caller):
+        if "." not in symbol:
+            if symbol in self.functions(caller):
+                return caller
+            if caller.is_relative_to(self.root):
+                private = resolve_private_source(symbol, caller)
+                if private is not None:
+                    return private
+        return resolve_source(symbol, (self.root,))
 
     def function(self, source, name, arguments=(), *, requested=1):
         function = self.functions(source).get(name)
@@ -468,12 +478,11 @@ class DeclarationEvaluator:
             return DeclarationLambda(source, parameters, node.n_body, scope.copy())
         if isinstance(node, a.Function_Pointer):
             symbol = str(node.n_name)
-            local = "." not in symbol and symbol in self.functions(source)
-            target = source if local else resolve_source(symbol, (self.root,))
+            target = self.resolve(symbol, source)
             if target is None:
                 fail(node, "declaration", f"unresolved callback {symbol}")
             return {"symbol": symbol, "file": target.relative_to(self.root).as_posix(),
-                    "kind": "scopedfunction" if local else "simple"}
+                    "kind": "scopedfunction" if target == source and "." not in symbol else "simple"}
         if isinstance(node, a.Reference):
             symbol = str(node.n_ident)
             args, options = [], {}
@@ -495,8 +504,7 @@ class DeclarationEvaluator:
             if requested > 1:
                 if options or not all(part.isidentifier() for part in symbol.split(".")) or symbol in scope or local_field:
                     fail(node, "declaration", "multiple outputs require a static positional declaration helper")
-                local = "." not in symbol and symbol in self.functions(source)
-                target = source if local else resolve_source(symbol, (self.root,))
+                target = self.resolve(symbol, source)
                 if target is None:
                     fail(node, "declaration", f"unresolved multi-output declaration helper {symbol}")
                 return self.function(target, symbol.rsplit(".", 1)[-1], args, requested=requested)
@@ -553,8 +561,7 @@ class DeclarationEvaluator:
                           "labkit.app.interaction.pointSlots", "labkit.app.interaction.regionSelection") or (
                     symbol.startswith("labkit.app.layout.") and symbol.rsplit(".", 1)[-1] in LAYOUT_CONSTRUCTORS):
                 return {"constructor": symbol, "arguments": args, "options": options}
-            local = "." not in symbol and symbol in self.functions(source)
-            target = source if local else resolve_source(symbol, (self.root,))
+            target = self.resolve(symbol, source)
             if target is not None and not options:
                 factory = self.nested_factory(target, symbol, args)
                 if factory is not None:

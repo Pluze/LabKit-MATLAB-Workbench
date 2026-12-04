@@ -122,6 +122,30 @@ def resolve_source(symbol, roots):
     return next(iter(matches), None)
 
 
+def resolve_private_source(symbol, caller):
+    name, = qualified_parts(symbol)
+    parent = caller.parent
+    private = parent if parent.name == "private" else parent / "private"
+    candidate = private / (name + ".m")
+    if not candidate.is_file():
+        return None
+    resolved = candidate.resolve()
+    if resolved.parent != private:
+        raise TranslationError(f"MATLAB private symbol {name} resolves outside its owning folder")
+    return resolved
+
+
+def source_owner(source, roots):
+    parents = [root for root in roots if source.is_relative_to(root)]
+    if not parents or not source.is_file() or source.suffix != ".m":
+        raise TranslationError(f"Declared source outside the configured roots: {source}")
+    relative = source.relative_to(max(parents, key=lambda root: len(root.parts)))
+    qualifiers = [part[1:] for part in relative.parts[:-1] if part.startswith("+")]
+    if relative.parent.name == "private":
+        qualifiers.append("private")
+    return ".".join([*qualifiers, source.stem])
+
+
 def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None,
          target_references=None, parsed_sources=None, runtime_entries=()):
     roots = tuple(Path(root).resolve() for root in roots)
@@ -178,12 +202,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         if entry in declared_sources:
             raw_source, function = declared_sources[entry]
             source = Path(raw_source).resolve()
-            parents = [root for root in roots if source.is_relative_to(root)]
-            if not parents or not source.is_file() or source.suffix != ".m":
-                raise TranslationError(f"Declared source outside the configured roots: {source}")
-            relative = source.relative_to(max(parents, key=lambda root: len(root.parts)))
-            qualifiers = [part[1:] for part in relative.parts[:-1] if part.startswith("+")]
-            owner = ".".join([*qualifiers, source.stem])
+            owner = source_owner(source, roots)
             public[entry], public_arities[entry] = schedule(owner, source, function, context_roles.get(entry))
             if entry == "lifecycle.OnStart":
                 signature = load(source)[function].n_sig
@@ -218,18 +237,10 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                     raise TranslationError(f"Missing linked SDK source: {name}")
                 return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
             if "." not in name:
-                parts = qualified_parts(name)
-                parent = source.parent.parent if source.parent.name == "private" else source.parent
-                private = parent / "private"
-                candidate = private / (parts[0] + ".m")
-                if not candidate.is_file():
+                dependency = resolve_private_source(name, source)
+                if dependency is None:
                     return None
-                resolved = candidate.resolve()
-                if resolved.parent != private:
-                    raise TranslationError(f"MATLAB private symbol {name} resolves outside its owning folder")
-                qualifiers = [part[1:] for part in parent.parts if part.startswith("+")]
-                private_owner = ".".join([*qualifiers, "private", name])
-                return schedule(private_owner, resolved, name, slot)
+                return schedule(source_owner(dependency, (*roots, SDK_ROOT)), dependency, name, slot)
             dependency = resolve_source(name, roots)
             if dependency is None:
                 return None
