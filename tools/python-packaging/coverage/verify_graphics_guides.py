@@ -9,6 +9,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 from link_matlab import link
 from matlab_subset import GraphicsAxis, graphics_clear, graphics_delete, graphics_find, graphics_find_all, graphics_guide, is_graphics
 from plot_runtime import PlotSpec, PlotView, staged_plot_spec
+from workbench import Axis
 
 axis = GraphicsAxis()
 graphics_guide(axis, "y", 0.5, "--", "Guide", "Color", [1, 0, 0],
@@ -122,3 +123,44 @@ assert note.message.splitlines() == [
     "approach and clear initial loading.",
 ]
 print("PASS linked Mark-10 diagnostic guide and multiline contact instructions")
+
+entry = "mark10_monitor.livePlots.draw"
+code, _ = link([entry], [root])
+scope = {}
+exec(code, scope)
+axes = {"timeSeries": GraphicsAxis(), "forceTravel": GraphicsAxis()}
+scope["ENTRIES"][entry](axes, {
+    "time_s": np.asarray([[0.], [1.], [2.]]),
+    "force_N": np.asarray([[0.], [1.], [3.]]),
+    "travel_mm": np.asarray([[0.], [.5], [.5]]),
+})
+axis_widget = Axis("")
+axis_widget.resize(560, 400)
+spec = staged_plot_spec(axes["timeSeries"])
+axis_widget.plot_view = view = PlotView.prepare(None, spec, revision=1)
+area = view.plot_area(axis_widget.rect(), axis_widget.fontMetrics())
+point = view.point_position(area, spec.lines[0].x[1], spec.lines[0].y[1])
+assert "X: 1" in view.data_tip(axis_widget.rect(), axis_widget.fontMetrics(), point)
+start = area.center()
+end = start + C.QPointF(area.width() / 10, area.height() / 5)
+left_button = C.Qt.MouseButton.LeftButton
+no_button = C.Qt.MouseButton.NoButton
+for kind, point, button, held in (
+    (C.QEvent.Type.MouseButtonPress, start, left_button, left_button),
+    (C.QEvent.Type.MouseMove, end, no_button, left_button),
+    (C.QEvent.Type.MouseButtonRelease, end, left_button, no_button),
+):
+    W.QApplication.sendEvent(axis_widget, G.QMouseEvent(
+        kind, point, point, button, held, C.Qt.KeyboardModifier.NoModifier))
+assert axis_widget.pan_origin is None
+initial = PlotView.prepare(None, spec, revision=1)
+x0, x1, y0, y1 = initial.viewport
+np.testing.assert_allclose(view.viewport, [x0 - .1 * (x1 - x0), x1 - .1 * (x1 - x0),
+                                          y0 + .2 * (y1 - y0), y1 + .2 * (y1 - y0)])
+r0, r1 = initial.right_viewport
+np.testing.assert_allclose(view.right_viewport, [r0 + .2 * (r1 - r0), r1 + .2 * (r1 - r0)])
+axis_widget.toolbar_zoom(1)
+assert view.viewport[1] - view.viewport[0] < x1 - x0
+axis_widget.restore_plot_limits()
+np.testing.assert_allclose(view.viewport, initial.viewport)
+print("PASS linked Mark-10 live plot navigation, dual rulers, data tips and reset")

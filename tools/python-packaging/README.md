@@ -549,6 +549,10 @@ the offscreen and minimal Qt platforms.
 `disableDefaultInteractivity` turns off the target's built-in plot zoom
 and data tips for that axes. Declared App interactions remain available.
 The toolbar adapter supports the hidden state requested by renderers.
+Staged axes accept the zero-argument `panInteraction`, `zoomInteraction`
+and `dataTipInteraction` constructors in `Interactions`. The Qt plot
+implements drag panning, wheel zoom and point tooltips, including independent
+ranges for dual Y rulers. Line and axes clipping use the plot rectangle.
 
 With `coverage` on the MATLAB R2025a path, run `taggedLinesProbe(ax)`
 on a fresh hidden axes. Write the result as JSON field `out`, and include

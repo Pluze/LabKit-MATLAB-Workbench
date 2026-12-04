@@ -8,7 +8,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
-from matlab_subset import AxesGuide, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, qt_image, mapped_raster, image_pixels, is_graphics
+from matlab_subset import AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, qt_image, mapped_raster, image_pixels, is_graphics
 from matlab_values import RendererFactory
 from workbench import Axis, Unsupported
 
@@ -144,6 +144,7 @@ class PlotSpec:
     axes_layer: str = "bottom"
     axis_stroke_width: float | None = None
     default_interactivity: bool = True
+    interactions: tuple[AxisInteraction, ...] | None = None
     right_y: PlotYRuler | None = None
     x_color: tuple | str | None = None
     y_color: tuple | str | None = None
@@ -193,6 +194,30 @@ class PlotView:
             right_bounds = previous.right_viewport
         return cls(spec, revision, bounds, right_viewport=right_bounds)
 
+    @property
+    def pan_enabled(self):
+        return self.spec.default_interactivity and AxisInteraction.PAN in (self.spec.interactions or ())
+
+    @property
+    def zoom_enabled(self):
+        return self.spec.default_interactivity and (self.spec.interactions is None
+                                                     or AxisInteraction.ZOOM in self.spec.interactions)
+
+    def pan(self, fraction_x, fraction_y):
+        left, right, bottom, top = self.viewport
+
+        def shifted_y(limits, reversed_axis):
+            lower, upper = limits
+            offset = fraction_y * (upper - lower) * (-1 if reversed_axis else 1)
+            return lower + offset, upper + offset
+
+        if self.spec.right_y is not None:
+            self.right_viewport = shifted_y(self.right_viewport or self.spec.right_y.limits,
+                                            self.spec.right_y.reversed)
+        offset_x = -fraction_x * (right - left)
+        self.set_limits((left + offset_x, right + offset_x),
+                        shifted_y((bottom, top), self.spec.reverse_y))
+
     def zoom(self, fraction_x, fraction_y, steps):
         left, right, bottom, top = self.viewport
         factor = 1.2 ** max(-10, min(10, -steps))
@@ -235,14 +260,15 @@ class PlotView:
                          area.bottom() - area.height() * fraction)
 
     def data_tip(self, rect, metrics, point):
-        if not self.spec.default_interactivity:
+        explicit = self.spec.interactions is not None
+        if not self.spec.default_interactivity or explicit and AxisInteraction.DATA_TIP not in self.spec.interactions:
             return ""
         area = self.plot_area(rect, metrics)
         if not area.contains(point):
             return ""
         nearest, text = 8 ** 2, ""
         for line in self.spec.lines:
-            if not line.visible or not line.data_tip_rows:
+            if not line.visible or not (line.data_tip_rows or explicit):
                 continue
             log_y = self.spec.log_y_for(line)
             for index, (x, y) in enumerate(zip(line.x, line.y, strict=True)):
@@ -255,6 +281,8 @@ class PlotView:
                 if distance < nearest and area.contains(pixel):
                     nearest = distance
                     text = "\n".join(f"{row.label}: {row.values[index]:g}" for row in line.data_tip_rows)
+                    if not text:
+                        text = f"X: {x:g}\nY: {y:g}"
         return text
 
     def legend_layout(self, rect, metrics):
@@ -311,7 +339,7 @@ class PlotView:
             label_width = self.y_tick_width(metrics, ruler.labels, ruler.tick_rotation)
             right_margin = max(48, 26 + label_width)
         legend_bottom = 0
-        if self.spec.legend and self.spec.legend_location != "best":
+        if self.spec.legend and self.spec.legend_location.endswith("outside"):
             if self.spec.legend_font_size is not None:
                 font = G.QFont(G.QGuiApplication.font())
                 font.setPointSizeF(self.spec.legend_font_size)
@@ -966,7 +994,7 @@ def staged_plot_spec(axis):
             labels = tuple(format(10 ** tick if log_right else tick, "g") for tick in ticks)
         if (labels and len(labels) != len(ticks)) or not all(isfinite(tick) for tick in ticks):
             raise Unsupported("Right Y ticks require finite coordinates and matching labels")
-        right_ruler = PlotYRuler(bounds, log_right, right_y.reverse_y, ticks, labels, right_y.y_label,
+        right_ruler = PlotYRuler(tuple(bounds), log_right, right_y.reverse_y, ticks, labels, right_y.y_label,
                                 right_y.y_color, right_y.label_sizes.get("y_label"), right_y.y_tick_rotation,
                                 right_y.label_fonts.get("y_label", {}).copy())
     labels, legend_order, legend_symbols = axis.legend, None, ()
@@ -1022,7 +1050,7 @@ def staged_plot_spec(axis):
                        tick_length=axis.tick_lengths[0] if axis.tick_lengths is not None else 0,
                        tick_direction=axis.tick_direction,
                        axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width,
-                       default_interactivity=axis.default_interactivity, right_y=right_ruler,
+                       default_interactivity=axis.default_interactivity, interactions=axis.interactions, right_y=right_ruler,
                        x_color=axis.x_color, y_color=axis.y_color)
 
 

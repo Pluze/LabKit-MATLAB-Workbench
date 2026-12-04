@@ -8,6 +8,7 @@ import os
 from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime
 from decimal import Decimal, ROUND_HALF_UP
+from enum import Enum
 from itertools import chain, dropwhile
 from math import gcd, isfinite, prod
 from numbers import Integral, Real
@@ -313,10 +314,16 @@ class GraphicsAxisLayout(GraphicsHandle):
         self.end = last
 
 
+class AxisInteraction(Enum):
+    PAN = "pan"
+    ZOOM = "zoom"
+    DATA_TIP = "dataTip"
+
+
 @dataclass(eq=False)
 class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
-        "Layout", "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XLimMode", "YLimMode", "SizeChangedFcn", "XScale", "YScale",
+        "Layout", "Toolbar", "NextPlot", "Clipping", "ClippingStyle", "Interactions", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XLimMode", "YLimMode", "SizeChangedFcn", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "XTickLabelMode", "YTickLabelMode", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "Colorbar", "XTick", "YTick",
         "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "TightInset", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
@@ -400,6 +407,7 @@ class GraphicsAxis(GraphicsHandle):
     axis_stroke_width: float | None = None
     toolbar: GraphicsToolbar = field(default_factory=GraphicsToolbar)
     default_interactivity: bool = True
+    interactions: tuple[AxisInteraction, ...] | None = None
     active_y_side: str = "left"
     right_y: SecondaryY | None = None
     x_color: tuple | str | None = None
@@ -431,6 +439,12 @@ class GraphicsAxis(GraphicsHandle):
         return self.right_y if side == "right" else self
 
     def __getitem__(self, property_name):
+        if property_name == "Clipping":
+            return Text("on")
+        if property_name == "ClippingStyle":
+            return Text("rectangle")
+        if property_name == "Interactions":
+            return np.asarray(self.interactions or (), dtype=object)
         if property_name == "Layout" and self.layout is not None:
             return self.layout
         if property_name == "Type":
@@ -562,6 +576,20 @@ class GraphicsAxis(GraphicsHandle):
         raise Unsupported(f"Unlinked axes property: {property_name}")
 
     def __setitem__(self, property_name, value):
+        if property_name in ("Clipping", "ClippingStyle"):
+            expected = "on" if property_name == "Clipping" else "rectangle"
+            if not isinstance(value, str) or value != expected:
+                raise Unsupported(f"Staged axes require {property_name}={expected}")
+            return
+        if property_name == "Interactions":
+            values = np.asarray(value, dtype=object)
+            if values.ndim > 2 or values.ndim == 2 and values.size and 1 not in values.shape:
+                raise Unsupported("Axes Interactions requires a vector")
+            interactions = tuple(values.flat)
+            if not all(isinstance(item, AxisInteraction) for item in interactions):
+                raise Unsupported("Unsupported axes interaction")
+            self.interactions = interactions
+            return
         if property_name == "Position" and isinstance(self.figure, StagedFigure):
             self.pixel_position = pixel_rectangle(value)
         elif property_name == "Units" and isinstance(self.figure, StagedFigure) and value == "pixels":
@@ -1347,7 +1375,7 @@ def copy_graphics_object(source, parent):
         if not is_graphics(source) or not isinstance(parent, StagedFigure) or parent.closed or parent.axes:
             raise Unsupported("copyobj requires a valid axes and an empty staged figure")
         context = {"figure", "panel", "geometry", "linked_x_axes", "linked_y_axes", "y_limit_listeners",
-                   "toolbar", "default_interactivity", "layout",
+                   "toolbar", "default_interactivity", "interactions", "layout",
                    "legend", "legend_handles", "legend_handle", "colorbar", "vectors", "paint_order",
                    "annotations", "guides", "raster_handle", "labels", "rulers", "resize_callback"}
         values = {item.name: deepcopy(getattr(source, item.name)) for item in fields(source)
@@ -1639,12 +1667,14 @@ def graphics_plot(axis, x, y, *options, advance_color=True):
         marker = match[3] or match[4] or ""
         style = match[2] or match[5] or ("none" if marker else "-")
     names = options[::2]
-    valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle", "HitTest", "PickableParts"}
+    valid = {"LineWidth", "Color", "Tag", "MarkerFaceColor", "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle", "HitTest", "PickableParts", "Clipping"}
     if any(not isinstance(name, str) or name not in valid for name in names) or len(set(names)) != len(names):
         raise Unsupported("Unsupported or duplicate plot option")
     settings = dict(zip(names, options[1::2], strict=True))
     if settings.get("HitTest", "off") != "off" or settings.get("PickableParts", "none") != "none":
         raise Unsupported("Staged lines support only passive hit testing")
+    if settings.get("Clipping", "on") != "on":
+        raise Unsupported("Staged lines require rectangular axes clipping")
     width = settings.get("LineWidth", 1.25)
     tag = settings.get("Tag", "")
     display_name = settings.get("DisplayName", "")
@@ -1686,6 +1716,15 @@ def advance_graphics_color(axis):
 
 
 def graphics_line(axis, x, y, *options, primitive=True):
+    if isinstance(x, str) and x in ("XData", "YData"):
+        pairs = (x, y, *options)
+        names = pairs[::2]
+        if (len(pairs) % 2 or any(not isinstance(name, str) for name in names)
+                or len(set(names)) != len(names) or not {"XData", "YData"}.issubset(names)):
+            raise Unsupported("Line data properties require both XData and YData")
+        data = dict(zip(names, pairs[1::2], strict=True))
+        x, y = data.pop("XData"), data.pop("YData")
+        options = tuple(item for pair in data.items() for item in pair)
     axis = graphics_axis(axis)
     held, width = axis.held, axis.line_width
     axis.held = True
@@ -2393,7 +2432,7 @@ class GraphicsLegend(GraphicsHandle):
             raise Unsupported(f"Unlinked legend property assignment: {key}")
 
 
-LEGEND_LOCATIONS = ("best", "eastoutside", "northeastoutside", "southoutside")
+LEGEND_LOCATIONS = ("best", "northeast", "eastoutside", "northeastoutside", "southoutside")
 
 
 def legend_columns(value):

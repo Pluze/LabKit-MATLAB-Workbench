@@ -16,6 +16,9 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime",
                   "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime"}
 
+AXES_INTERACTIONS = {"panInteraction": "pan", "zoomInteraction": "zoom",
+                     "dataTipInteraction": "dataTip"}
+
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
     "betainc": ("_m_numeric.incomplete_beta", None, "mat"),
@@ -580,6 +583,8 @@ class Emitter:
             target = self.bare_call(node)
             if target is not None:
                 return target
+            if name in AXES_INTERACTIONS:
+                return f"_m_runtime.AxisInteraction({AXES_INTERACTIONS[name]!r})"
             fail(node, "semantic", f"unresolved variable {name}")
         if isinstance(node, a.Function_Pointer):
             name = str(node.n_name)
@@ -899,7 +904,7 @@ class Emitter:
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts", "DisplayName", "Tag")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
-                                             "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle", "HitTest", "PickableParts")),
+                                             "MarkerEdgeColor", "MarkerSize", "HandleVisibility", "DisplayName", "Visible", "Marker", "LineStyle", "HitTest", "PickableParts", "Clipping")),
             "line": ("graphics_line", 3, 1, ("Color", "LineWidth", "LineStyle", "HandleVisibility", "HitTest")),
             "boxchart": ("graphics_boxchart", 3, 1,
                          ("BoxWidth", "BoxFaceColor", "BoxFaceAlpha", "BoxEdgeColor", "BoxMedianLineColor",
@@ -1039,6 +1044,10 @@ class Emitter:
                 fail(node, "semantic", "narginchk requires two bounds and no output")
             limits = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.check_nargin(_m_nargin, {limits})"
+        if target is None and name in AXES_INTERACTIONS:
+            if outputs != 1 or node.l_args:
+                fail(node, "semantic", f"{name} links its zero-input constructor")
+            return f"_m_runtime.AxisInteraction({AXES_INTERACTIONS[name]!r})"
         if target is None and name == "isMATLABReleaseOlderThan":
             args = node.l_args
             if (outputs != 1 or len(args) != 1 or not isinstance(args[0], a.String_Literal)

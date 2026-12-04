@@ -91,6 +91,7 @@ class Axis(W.QWidget):
         self.title = title
         self.series = None
         self.plot_view = None
+        self.pan_origin = None
         self.editors = []
         self.toolbar = None
 
@@ -114,7 +115,7 @@ class Axis(W.QWidget):
             self.toolbar.move(max(0, self.width() - self.toolbar.width() - 4), 0)
 
     def toolbar_zoom(self, steps):
-        if self.plot_view is not None:
+        if self.plot_view is not None and self.plot_view.zoom_enabled:
             self.plot_view.zoom(.5, .5, steps)
             self.update()
 
@@ -147,6 +148,11 @@ class Axis(W.QWidget):
         if (event.button() == C.Qt.MouseButton.LeftButton and editor
                 and editor.press(event.position())):
             event.accept()
+        elif (event.button() == C.Qt.MouseButton.LeftButton and self.plot_view is not None
+              and self.plot_view.pan_enabled
+              and self.plot_view.plot_area(self.rect(), self.fontMetrics()).contains(event.position())):
+            self.pan_origin = (self.plot_view.revision, event.position())
+            event.accept()
         else:
             super().mousePressEvent(event)
 
@@ -159,6 +165,19 @@ class Axis(W.QWidget):
             super().mouseDoubleClickEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self.pan_origin is not None:
+            revision, origin = self.pan_origin
+            view = self.plot_view
+            if (event.buttons() & C.Qt.MouseButton.LeftButton and view is not None
+                    and view.pan_enabled and view.revision == revision):
+                area = view.plot_area(self.rect(), self.fontMetrics())
+                delta = event.position() - origin
+                view.pan(delta.x() / area.width(), delta.y() / area.height())
+                self.pan_origin = (revision, event.position())
+                self.update()
+                event.accept()
+                return
+            self.pan_origin = None
         editor = self.active_editor()
         if editor and editor.move(event.position()):
             event.accept()
@@ -166,6 +185,10 @@ class Axis(W.QWidget):
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if self.pan_origin is not None and event.button() == C.Qt.MouseButton.LeftButton:
+            self.pan_origin = None
+            event.accept()
+            return
         editor = self.active_editor()
         if (event.button() == C.Qt.MouseButton.LeftButton and editor
                 and editor.release(event.position())):
@@ -180,7 +203,7 @@ class Axis(W.QWidget):
         if isinstance(editor, Interval) and editor.scroll(event.position(), -event.angleDelta().y() / 120):
             event.accept()
             return
-        if not self.plot_view.spec.default_interactivity:
+        if not self.plot_view.zoom_enabled:
             return super().wheelEvent(event)
         area = self.plot_view.plot_area(self.rect(), self.fontMetrics())
         if area.contains(event.position()) and event.angleDelta().y():
