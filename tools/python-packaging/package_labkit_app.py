@@ -14,7 +14,10 @@ import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, dependency_license_files, locked_versions, prepare_runtime, runtime_entrypoint, runtime_target
+from bundle_runtime import (
+    MAT_OBJECTS_PYTHON, PYTHON, dependency_license_files, license_files, locked_distributions,
+    locked_versions, prepare_runtime, runtime_entrypoint, runtime_target,
+)
 from target.bundle_manifest import app_entrypoints, package_app_key
 from workflow_catalog import release_app_paths
 
@@ -277,9 +280,6 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     object_reader = "mat-objects" in dependency_groups
     version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
     selected_groups = sorted(dependency_groups)
-    entries.update(dependency_license_files(folder / "target", manifest["dependencies"],
-                                            selected_groups, version))
-
     app_ids = sorted(manifest["apps"])
     if len(app_ids) == 1 and package_app_key(app_ids[0]) == app_ids[0]:
         slug = app_ids[0].upper().replace("_", "-")
@@ -291,10 +291,6 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     suffix = "-mat-objects" if object_reader else ""
     if with_runtime:
         suffix += f"-{manifest['embeddedRuntime']['target']}"
-    manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
-                                 for name, contents in entries.items()}
-    if not with_runtime:
-        entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
     output_dir = output_dir or Path(mkdtemp(prefix="labkit-python-bundle-"))
     destination = output_dir.resolve() / f"LabKit-Python-{slug}{suffix}.zip"
     if no_clobber and os.path.lexists(destination):
@@ -312,8 +308,16 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
         embedded = None
         if with_runtime:
             runtime_stage = Path(cleanup.enter_context(TemporaryDirectory(prefix="LabKit runtime "))).resolve()
-            embedded = prepare_runtime(folder / "target", runtime_stage, groups=selected_groups,
-                                       version=version, locked_names=manifest["dependencies"])
+            embedded, site_packages = prepare_runtime(folder / "target", runtime_stage, groups=selected_groups,
+                                                      version=version, locked_names=manifest["dependencies"])
+            entries.update(license_files(locked_distributions(manifest["dependencies"], site_packages)))
+        else:
+            entries.update(dependency_license_files(folder / "target", manifest["dependencies"],
+                                                    selected_groups, version))
+        manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
+                                     for name, contents in entries.items()}
+        if embedded is None:
+            entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
         # Publish the completed archive using one operation on the destination filesystem.
         archive_stage = Path(cleanup.enter_context(
             TemporaryDirectory(prefix="LabKit package ", dir=destination.parent)))

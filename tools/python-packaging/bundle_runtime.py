@@ -1,10 +1,9 @@
 """Assemble a host-matched runtime using uv's Python and lock."""
 import csv
-from importlib.metadata import PackageNotFoundError, distribution, distributions
+from importlib.metadata import Distribution, PackageNotFoundError, distribution
 import os
 from pathlib import Path
 import platform
-import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -63,16 +62,22 @@ def locked_versions(project, groups):
             for name, version in sorted(selected.items())}
 
 
-def locked_distributions(versions):
+def locked_distributions(versions, site_packages=None):
     """Locate matching installed distributions for packaging and license collection."""
+    environment = "Builder" if site_packages is None else "Target environment"
     wheels = {}
     for name, version in versions.items():
         try:
-            wheel = distribution(name)
+            if site_packages is None:
+                wheel = distribution(name)
+            else:
+                wheel = next(Distribution.discover(name=name, path=[site_packages]), None)
+                if wheel is None:
+                    raise PackageNotFoundError(name)
         except PackageNotFoundError as error:
-            raise ValueError(f"Builder is missing locked target package {name}=={version}") from error
+            raise ValueError(f"{environment} is missing locked target package {name}=={version}") from error
         if wheel.version != version:
-            raise ValueError(f"Builder has {name}=={wheel.version}; target uv.lock requires {version}")
+            raise ValueError(f"{environment} has {name}=={wheel.version}; target uv.lock requires {version}")
         wheels[name] = wheel
     return wheels
 
@@ -96,14 +101,7 @@ def dependency_license_files(project, versions, groups, version):
                        cwd=project, env=environment, check=True)
         site = (env / "Lib" / "site-packages" if os.name == "nt"
                 else env / "lib" / f"python{version.rsplit('.', 1)[0]}" / "site-packages")
-        installed = {re.sub(r"[-_.]+", "-", dist.metadata["Name"].lower()): dist for dist in distributions(path=[site])}
-        selected = {}
-        for name, expected in versions.items():
-            wheel = installed.get(re.sub(r"[-_.]+", "-", name.lower()))
-            if wheel is None or wheel.version != expected:
-                raise ValueError(f"Target environment is missing locked package {name}=={expected}")
-            selected[name] = wheel
-        return license_files(selected)
+        return license_files(locked_distributions(versions, site))
 
 
 def license_files(wheels):
@@ -175,7 +173,7 @@ def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON
                 rows = [row for row in csv.reader(stream) if not row[0].startswith(prefixes)]
             with record.open("w", newline="", encoding="utf-8") as stream:
                 csv.writer(stream).writerows(rows)
-    return runtime
+    return runtime, site_packages
 
 
 def normalize_interpreter(runtime, original_prefix, target, executable):
