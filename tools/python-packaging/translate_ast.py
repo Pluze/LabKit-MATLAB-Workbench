@@ -13,7 +13,7 @@ from ast_probe import TranslationError, fail, parse
 BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
 LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_video": "video_runtime", "_m_graphics": "graphics_export",
-                  "_m_numeric": "matlab_numeric"}
+                  "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime"}
 
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
@@ -70,7 +70,7 @@ BUILTINS = {
     "gray": "_m_runtime.gray",
     "jet": "_m_runtime.jet",
     "isprop": "_m_runtime.graphics_has_property",
-    "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics", "isvalid": "_m_runtime.valid_graphics_handle",
+    "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics", "isvalid": "_m_runtime.valid_handle",
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "findall": "_m_runtime.graphics_find_all",
     "linkaxes": "_m_runtime.graphics_link_axes", "dataTipTextRow": "_m_runtime.data_tip_row", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun", "cellfun": "_m_runtime.cell_fun",
@@ -87,6 +87,7 @@ BUILTINS = {
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "eye": "_m_runtime.identity_matrix", "cov": "_m_runtime.sample_covariance",
     "sqrtm": "_m_runtime.symmetric_matrix_sqrt", "real": "_m_np.real",
+    "timer": "_m_timer.fixed_spacing_timer", "start": "_m_timer.start_timer", "stop": "_m_timer.stop_timer",
     "polyfit": "_m_numeric.fit_polynomial", "polyval": "_m_numeric.evaluate_polynomial",
     "cummax": "_m_numeric.cumulative_max", "rank": "_m_numeric.matrix_rank",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "cumsum": "_m_runtime.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
@@ -1041,14 +1042,22 @@ class Emitter:
             return f"_m_runtime.sort_rows({args}, outputs={outputs})"
         if target == "_m_runtime.read_cells" and not node.l_args:
             fail(node, "semantic", "readcell requires a file path")
-        if target in ("_m_runtime.read_csv_table", "_m_runtime.read_text_lines"):
-            args = node.l_args
-            allowed = ({"EmptyLineRule"} if target == "_m_runtime.read_text_lines"
-                       else {"TextType", "VariableNamingRule", "FileType", "CommentStyle"})
-            if outputs != 1 or not args or isinstance(args[0], a.Name_Value_Pair):
-                fail(node, "semantic", f"{name} requires one file path and named options")
+        if target in ("_m_timer.start_timer", "_m_timer.stop_timer") and (
+                outputs or len(node.l_args) != 1 or isinstance(node.l_args[0], a.Name_Value_Pair)):
+            fail(node, "semantic", f"{name} requires one timer and no outputs")
+        option_names = {
+            "_m_runtime.read_csv_table": {"TextType", "VariableNamingRule", "FileType", "CommentStyle"},
+            "_m_runtime.read_text_lines": {"EmptyLineRule"},
+            "_m_timer.fixed_spacing_timer": {"ExecutionMode", "BusyMode", "Period", "StartDelay", "TimerFcn"},
+        }
+        if target in option_names:
+            fixed_count = 0 if target == "_m_timer.fixed_spacing_timer" else 1
+            fixed, rest = node.l_args[:fixed_count], node.l_args[fixed_count:]
+            if (outputs != 1 or len(fixed) != fixed_count
+                    or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed)):
+                fail(node, "semantic", f"{name} requires one output and valid positional inputs")
             options = {}
-            remaining = iter(args[1:])
+            remaining = iter(rest)
             for option in remaining:
                 if isinstance(option, a.Name_Value_Pair):
                     key, value = ident(option.n_name), option.n_value
@@ -1056,10 +1065,15 @@ class Emitter:
                     key, value = option.t_string.value, next(remaining, None)
                 else:
                     fail(option, "semantic", f"{name} options require literal names")
-                if key not in allowed or key in options or value is None or isinstance(value, a.Name_Value_Pair):
+                if (key not in option_names[target] or key in options or value is None
+                        or isinstance(value, a.Name_Value_Pair)):
                     fail(option, "semantic", f"Unsupported {name} option {key}")
-                options[key] = self.expression(value)
-            rendered = [self.expression(args[0]), *(f"{key}={value}" for key, value in options.items())]
+                if key == "TimerFcn" and (not isinstance(value, a.Lambda_Function)
+                        or len(value.l_parameters) != 2 or str(value.l_parameters[-1]) != "~"):
+                    fail(value, "semantic", "TimerFcn must accept source and ignore the event argument")
+                options[key] = self.expression(value, lambda_outputs=0 if key == "TimerFcn" else 1)
+            rendered = [*(self.expression(arg) for arg in fixed),
+                        *(f"{key}={value}" for key, value in options.items())]
             return f"{target}({', '.join(rendered)})"
         if target == "_m_runtime.logical_reduce":
             if not 1 <= len(node.l_args) <= 2:

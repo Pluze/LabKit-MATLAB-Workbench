@@ -35,6 +35,13 @@ class VideoHandle:
         return self
 
 
+class TimerHandle:
+    """Reference identity for a target timer."""
+
+    def __deepcopy__(self, memo):
+        return self
+
+
 class Text(str):
     """MATLAB scalar string, distinguished from a char row for concatenation."""
 

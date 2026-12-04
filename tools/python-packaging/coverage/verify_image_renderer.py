@@ -5,7 +5,7 @@ import numpy as np
 from PySide6 import QtGui as G, QtWidgets as W
 
 from link_matlab import link
-from matlab_subset import GraphicsAxis, graphics_find, valid_graphics_handle
+from matlab_subset import GraphicsAxis, graphics_find, valid_handle
 from plot_runtime import renderer_for_callback
 from workbench import Axis
 
@@ -77,11 +77,11 @@ preview["pointLabels"] = np.array([[7, 8]])
 draw(axes, model)
 assert stage.raster_handle is background
 assert stage.x_bounds == (3, 12)
-assert not valid_graphics_handle(overlays).any()
+assert not valid_handle(overlays).any()
 assert len(graphics_find(stage, "Type", "text")) == 1
 preview["imageData"] = data + 1
 draw(axes, model)
-assert not valid_graphics_handle(background)
+assert not valid_handle(background)
 assert stage.x_bounds == (0.5, 30.5)
 exx.setObjectName("reference")
 eyy.setObjectName("moving")

@@ -95,6 +95,12 @@ resolution and SVG with vector painting. Use `Padding="figure"` for the
 complete canvas and `BackgroundColor` for an opaque export background.
 MATLAB release-version checks require a separate target capability mapping.
 
+For timed UI updates, `timer` links `ExecutionMode="fixedSpacing"` and
+`BusyMode="drop"` with a compiled two-argument anonymous callback that
+ignores its event argument. Store the timer as a CallbackContext resource
+with a cleanup callback that stops and deletes it. Use `postEvent` with
+a fixed state/context function to refresh the workbench.
+
 Use `gobjects(n,1)` or `gobjects(1,n)` to preallocate a graphics
 vector. Scalar assignments accept staged graphics handles. Size and
 logical masks retain the orientation. Empty placeholders are valid

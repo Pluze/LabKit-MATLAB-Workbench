@@ -24,7 +24,7 @@ from graphics_colors import graphics_lines, graphics_rgb, graphics_series_color,
 from matlab_datetime import DateTimeValue, MissingDateTimes, datetime_string, is_datetime, is_not_a_time
 from matlab_values import (
     Cell, CellRows, MISSING, NumericalError, StructVector, Text, Unsupported,
-    VideoHandle, cell_literal_rows, strlength, text, vector,
+    TimerHandle, VideoHandle, cell_literal_rows, strlength, text, vector,
 )
 
 
@@ -2016,11 +2016,13 @@ def is_graphics(handles, kind=None):
     return isinstance(handles, GraphicsPanel)
 
 
-def valid_graphics_handle(handles):
+def valid_handle(handles):
+    if isinstance(handles, TimerHandle):
+        return not handles.deleted
     if isinstance(handles, GraphicsHandles):
-        return np.asarray([valid_graphics_handle(handle) for handle in handles], dtype=bool).reshape(handles.shape)
+        return np.asarray([valid_handle(handle) for handle in handles], dtype=bool).reshape(handles.shape)
     if not isinstance(handles, GraphicsHandle):
-        raise Unsupported("isvalid currently requires staged graphics handles")
+        raise Unsupported("isvalid requires a staged graphics or timer handle")
     return isinstance(handles, GraphicsPlaceholder) or is_graphics(handles)
 
 
@@ -2156,6 +2158,9 @@ def graphics_find(root, *options, include_hidden=False):
 
 
 def delete(value):
+    if isinstance(value, TimerHandle):
+        value.delete()
+        return
     if isinstance(value, VideoHandle):
         value.close()
         return
@@ -2641,7 +2646,7 @@ def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
                           GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsLabel, NumericRuler,
                           GraphicsPlaceholder, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
-                          Choice, VideoHandle, StagedFigure, MatlabMap, InputParser)):
+                          Choice, TimerHandle, VideoHandle, StagedFigure, MatlabMap, InputParser)):
         return value
     if isinstance(value, Timetable):
         return clone(value)
@@ -6761,6 +6766,8 @@ def numeric_class(value, name):
         return isinstance(value, (AnonymousFunction, NestedFunction))
     if name == "containers.Map":
         return isinstance(value, MatlabMap)
+    if name == "timer":
+        return isinstance(value, TimerHandle)
     data = np.asarray(value)
     if name == "double":
         return is_float(value) and data.dtype not in (np.dtype("float32"), np.dtype("complex64"))
