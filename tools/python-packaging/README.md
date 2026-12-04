@@ -1039,8 +1039,9 @@ at 200, 1000 and 2000 Hz. The verifier also uses the independent Butterworth
 oracle from the MATLAB scientific spec. `verify_ecgnext.py` checks the
 source-linked extraction and analysis against the independent FDA noise
 reference, including sample attribution and per-beat amplitude and SNR.
-The ECG ROI MAT callback writes a duration timetable with column units
-and metadata using the MAT object profile. Run `verify_ecg_timetable.py`
+The optional MAT object profile includes ECG Print. Its packaged workflow
+checks recording import, analysis and export of a duration timetable with
+column units and metadata. Run `verify_ecg_timetable.py`
 in the builder's MAT object environment with `--output PATH.mat`, then
 run `verifyEcgTimetable(PATH)` with `coverage` on the MATLAB path.
 The shared

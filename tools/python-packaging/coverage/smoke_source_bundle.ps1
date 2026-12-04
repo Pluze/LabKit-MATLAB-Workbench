@@ -77,22 +77,29 @@ try {
         Pop-Location
     }
 
-    Write-Host "Verifying the Video Marker source bundle"
-    $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "video-build-env"
-    uv run --project $sourceTool --locked --python 3.13.18 --no-build --group mat-objects --group video `
-        python "$sourceTool/package_probe.py" --app labkit_VideoMarker_app --mat-objects --output-dir $stage
-    Expand-Archive -LiteralPath "$stage/LabKit-Python-VIDEO-MARKER-mat-objects.zip" -DestinationPath $stage
-    $videoBundle = Join-Path $stage "LabKit Python VIDEO-MARKER"
-    & "$videoBundle/launch.ps1" --check
-    if ($LASTEXITCODE -ne 0) { throw "Video Marker launcher integrity check failed" }
-    $env:UV_PROJECT_ENVIRONMENT = Join-Path $videoBundle ".venv"
-    Push-Location -LiteralPath $videoBundle
-    try {
-        uv run --locked --python 3.13.18 --no-build --group mat --group mat-objects --group video `
-            python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
-            "$PSScriptRoot/verify_video_marker_bundle.py"
-    } finally {
-        Pop-Location
+    foreach ($row in Get-Content -LiteralPath "$PSScriptRoot/workflow_apps.tsv") {
+        $suite, $path, $probe = $row -split "`t"
+        if ($suite -notin @("mat-objects", "video-source")) { continue }
+        $slug = (($path -split '/')[-1] -replace '_', '-').ToUpperInvariant()
+        $extra = @()
+        if ($suite -eq "video-source") { $extra = @("--group", "video") }
+        Write-Host "Verifying the $slug source bundle"
+        $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "object-build-env"
+        uv run --project $sourceTool --locked --python 3.13.18 --no-build --group mat-objects @extra `
+            python "$sourceTool/package_probe.py" --app-root "$sourceTree/apps/$path" --mat-objects --output-dir $stage
+        Expand-Archive -LiteralPath "$stage/LabKit-Python-$slug-mat-objects.zip" -DestinationPath $stage
+        $objectBundle = Join-Path $stage "LabKit Python $slug"
+        & "$objectBundle/launch.ps1" --check
+        if ($LASTEXITCODE -ne 0) { throw "$slug launcher integrity check failed" }
+        $env:UV_PROJECT_ENVIRONMENT = Join-Path $objectBundle ".venv"
+        Push-Location -LiteralPath $objectBundle
+        try {
+            uv run --locked --python 3.13.18 --no-build --group mat --group mat-objects @extra `
+                python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
+                (Join-Path $PSScriptRoot $probe)
+        } finally {
+            Pop-Location
+        }
     }
 } finally {
     $env:UV_PROJECT_ENVIRONMENT = $previousEnvironment

@@ -94,9 +94,9 @@ class WorkflowContracts(unittest.TestCase):
                         "sdkSourceSha256": {sdk.relative_to(ROOT).as_posix():
                                             sha256(sdk.read_bytes()).hexdigest()}}
 
+            suites = [line.split("\t") for line in catalog.read_text(encoding="utf-8").splitlines()]
             apps = {path.rsplit("/", 1)[1]: app_fixture(path)
-                    for suite, path, _ in (row.split("\t") for row in catalog.read_text(encoding="utf-8").splitlines())
-                    if suite in {"combined", "standalone"}}
+                    for suite, path, _ in suites if suite in {"combined", "standalone"}}
 
             tool = catalog.parent.parent
             lock_data = (tool / "target/uv.lock").read_bytes()
@@ -117,7 +117,7 @@ class WorkflowContracts(unittest.TestCase):
             ], cwd=tool, text=True))
 
             def archive(suffix, *, source="expected", target=None, code=None, write=None,
-                        runtime_write=None, extra=False, omit_app=None, include_gait=False,
+                        runtime_write=None, extra=False, omit_app=None, include_object_apps=False,
                         mat_objects=False, version="v1.2.3", include_video=False, numpy=None, lock_override=None, executable=True,
                         runtime_version=None, interpreter=None, python_pin=None, altered_sdk=False,
                         launch_override=None, foreign_asset=False):
@@ -153,8 +153,9 @@ class WorkflowContracts(unittest.TestCase):
                 manifest = {"schema": 1, "sourceCommit": source, "releaseVersion": version,
                             "apps": {app: value for app, value in apps.items() if app != omit_app},
                             "dependencies": dependencies}
-                if include_gait:
-                    manifest["apps"]["gait_analysis"] = app_fixture("gait/gait_analysis", groups)
+                if include_object_apps:
+                    manifest["apps"].update({path.rsplit("/", 1)[1]: app_fixture(path, groups)
+                                             for suite, path, _ in suites if suite == "mat-objects"})
                 if altered_sdk:
                     manifest["apps"]["cic"] = {
                         **apps["cic"], "sdkSourceSha256": {"+labkit/+app/version.m": "0" * 64},
@@ -212,7 +213,7 @@ class WorkflowContracts(unittest.TestCase):
                 ({"runtime_write": b"tampered runtime"}, 1),
                 ({"extra": True}, 1),
                 ({"omit_app": "image_match"}, 1),
-                ({"include_gait": True}, 1),
+                ({"include_object_apps": True}, 1),
                 ({"include_video": True}, 1),
             ):
                 with self.subTest(edited=edited):
@@ -249,17 +250,17 @@ class WorkflowContracts(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(diagnostic, result.stderr.decode())
 
-            archive("", include_gait=True, mat_objects=True)
-            archive("-macOS-arm64", target="macos-arm64", include_gait=True, mat_objects=True)
-            archive("-Linux-x64", target="linux-x64", include_gait=True, mat_objects=True)
-            archive("-Windows-x64", target="windows-x64", include_gait=True, mat_objects=True)
-            for include_gait, mat_objects in ((True, True), (False, True), (True, False)):
-                with self.subTest(mat_objects=mat_objects, include_gait=include_gait):
-                    archive("-Linux-arm64", target="linux-arm64", include_gait=include_gait,
+            archive("", include_object_apps=True, mat_objects=True)
+            archive("-macOS-arm64", target="macos-arm64", include_object_apps=True, mat_objects=True)
+            archive("-Linux-x64", target="linux-x64", include_object_apps=True, mat_objects=True)
+            archive("-Windows-x64", target="windows-x64", include_object_apps=True, mat_objects=True)
+            for include_object_apps, mat_objects in ((True, True), (False, True), (True, False)):
+                with self.subTest(mat_objects=mat_objects, include_object_apps=include_object_apps):
+                    archive("-Linux-arm64", target="linux-arm64", include_object_apps=include_object_apps,
                             mat_objects=mat_objects)
                     result = subprocess.run(["bash", "-e", "-c", command + " --mat-objects"],
                                             **subprocess_options)
-                    self.assertEqual(result.returncode == 0, include_gait and mat_objects, result.stderr)
+                    self.assertEqual(result.returncode == 0, include_object_apps and mat_objects, result.stderr)
 
     def test_release_builder_rejects_dirty_checkout_before_staging(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -374,7 +375,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(windows["run"], windows_smoke)
         smoke_script = (ROOT / windows_smoke).read_text(encoding="utf-8")
         for check in ("launch.ps1", "--check", "--list", "unknown_app", "probe_chrono_import.py",
-                      "verify_pulse_bundle.py", "verify_video_marker_bundle.py"):
+                      "verify_pulse_bundle.py", "workflow_apps.tsv", "mat-objects", "video-source"):
             self.assertIn(check, smoke_script)
 
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):
