@@ -881,7 +881,7 @@ class Emitter:
                 return result + "[0]" if outputs == 1 else result
             return f"_m_runtime.{function}({args})"
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
-                         "LabelVerticalAlignment", "HandleVisibility", "DisplayName", "Tag")
+                         "LabelVerticalAlignment", "HandleVisibility", "DisplayName", "Tag", "LabelOrientation")
         plot_helpers = {
             "legend": ("graphics_legend", 1, 1, ("Interpreter", "Location", "Box", "AutoUpdate",
                                                       "Orientation", "NumColumns", "FontSize")),

@@ -692,6 +692,19 @@ class PlotView:
             if vertical:
                 x = area.left() + area.width() * (coordinate - left) / (right - left)
                 painter.drawLine(C.QPointF(x, area.top()), C.QPointF(x, area.bottom()))
+                if guide.label and guide.orientation == "aligned":
+                    label_x = x + {"left": -metrics.descent() - 3,
+                                   "center": (metrics.ascent() - metrics.descent()) / 2,
+                                   "right": metrics.ascent() + 3}[guide.horizontal]
+                    label_y = {"top": area.top() + label_width + 3,
+                               "middle": area.center().y() + label_width / 2,
+                               "bottom": area.bottom() - 3}[guide.vertical]
+                    painter.save()
+                    painter.translate(label_x, label_y)
+                    painter.rotate(-90)
+                    painter.drawText(C.QPointF(), guide.label)
+                    painter.restore()
+                    continue
                 label_x = {"left": x - label_width - 3, "center": x - label_width / 2,
                            "right": x + 3}[guide.horizontal]
                 label_y = {"top": area.top() + metrics.height(), "middle": area.center().y(),

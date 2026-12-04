@@ -18,7 +18,7 @@ with TemporaryDirectory(prefix="LabKit guides ") as folder:
     root = Path(folder)
     (root / "guideProbe.m").write_text(
         "function [h, name, valid] = guideProbe(ax)\n"
-        "h = xline(ax,.25,':',DisplayName=\"Anchor\");\n"
+        "h = xline(ax,.25,':',DisplayName=\"Anchor\",LabelOrientation=\"horizontal\");\n"
         "h.Label = 'Vertical';\n"
         "h.HandleVisibility = 'off';\n"
         "name = h.DisplayName;\n"
@@ -58,6 +58,31 @@ area = view.plot_area(image.rect())
 samples = [image.pixelColor(x, round(area.center().y())) for x in range(100, 260)]
 assert any(color.red() > 200 and color.green() < 30 for color in samples)
 assert any(color == G.QColor("white") for color in samples)
+assert vertical["LabelOrientation"] == "horizontal"
+assert horizontal["LabelOrientation"] == "aligned"
+
+
+def paint_guides():
+    rendered = G.QImage(320, 240, G.QImage.Format.Format_RGB32)
+    rendered.fill(G.QColor("white"))
+    brush = G.QPainter(rendered)
+    try:
+        view.paint(brush, rendered.rect())
+    finally:
+        brush.end()
+    return np.frombuffer(rendered.constBits(), dtype=np.uint32).copy().reshape(240, 320)
+
+
+horizontal_label = paint_guides()
+vertical["LabelOrientation"] = "aligned"
+vertical_label = paint_guides()
+vertical["Label"] = ""
+baseline = paint_guides()
+horizontal_rows, horizontal_columns = np.nonzero(horizontal_label != baseline)
+vertical_rows, vertical_columns = np.nonzero(vertical_label != baseline)
+assert np.ptp(horizontal_columns) > np.ptp(horizontal_rows)
+assert np.ptp(vertical_rows) > np.ptp(vertical_columns)
+
 graphics_delete(vertical)
 assert not is_graphics(vertical) and vertical not in axis.paint_order
 graphics_clear(axis)
