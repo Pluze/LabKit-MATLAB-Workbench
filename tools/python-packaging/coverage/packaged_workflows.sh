@@ -10,7 +10,6 @@ workflow_slug=""
 standalone_workflow_apps=()
 object_workflow_apps=()
 video_workflow_apps=()
-release_apps=()
 release_slug=RELEASE
 
 workflow_app_path() {
@@ -45,10 +44,6 @@ while IFS=$'\t' read -r suite path _; do
     esac
 done < "$workflow_catalog"
 
-while IFS= read -r app; do
-    release_apps+=("$app")
-done <<< "$(printf '%s\n' "${workflow_apps[@]}" "${standalone_workflow_apps[@]}" | LC_ALL=C sort)"
-
 bundle_dependency_groups() {
     python3 - "$1" <<'PYTHON'
 import json
@@ -63,9 +58,9 @@ PYTHON
 
 release_app_list() {
     if bundle_dependency_groups "$1" | grep -Fxq mat-objects; then
-        printf '%s\n' "${release_apps[@]}" "${object_workflow_apps[@]}" | LC_ALL=C sort
+        python3 "$tool/workflow_catalog.py" --mat-objects
     else
-        printf '%s\n' "${release_apps[@]}"
+        python3 "$tool/workflow_catalog.py"
     fi
 }
 

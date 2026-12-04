@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, prepare_runtime, runtime_target
+from workflow_catalog import release_app_paths
 
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
@@ -281,12 +282,8 @@ def main(argv=None):
         if args.verified:
             if args.app or args.app_root or args.declared:
                 parser.error("--verified supplies the complete App selection")
-            catalog = folder / "coverage" / "workflow_apps.tsv"
-            rows = catalog.read_text(encoding="utf-8").splitlines()
-            args.app_root = [
-                root / "apps" / path for suite, path, _ in (row.split("\t") for row in rows)
-                if suite in ("combined", "standalone") or (suite == "mat-objects" and args.mat_objects)
-            ]
+            args.app_root = [root / "apps" / path
+                             for path in release_app_paths(mat_objects=args.mat_objects)]
         if not args.declared and not args.app_root and not args.app:
             parser.error("Select Apps via --verified, --request, --app, --app-root or --declared")
         if args.private_root and not args.app:
