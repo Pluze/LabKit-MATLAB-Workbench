@@ -8,6 +8,21 @@ if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     exit 2
 fi
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+verify_source() {
+    local status
+    status=$(git -C "$root" status --porcelain --untracked-files=all)
+    if [ -n "$status" ]; then
+        echo "Python release builds require a clean source checkout." >&2
+        exit 2
+    fi
+    if [ "$(git -C "$root" rev-parse HEAD)" != "$source_commit" ]; then
+        echo "The Python release source commit changed during the build." >&2
+        exit 2
+    fi
+}
+
+source_commit=$(git -C "$root" rev-parse HEAD)
+verify_source
 tool="$root/tools/python-packaging"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/LabKit release assets.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
@@ -30,6 +45,7 @@ if [ "$target" = macos-arm64 ]; then
 fi
 "${build[@]}" --with-runtime
 bash "$tool/coverage/smoke_runtime_bundle.sh" "$embedded"
+verify_source
 mkdir -p "$destination"
 if [ "$target" = macos-arm64 ]; then
     mv "$pure" "$destination/LabKit-Python-$tag.zip"

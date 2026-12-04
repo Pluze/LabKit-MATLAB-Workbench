@@ -146,6 +146,31 @@ class WorkflowContracts(unittest.TestCase):
                                             **subprocess_options)
                     self.assertEqual(result.returncode == 0, include_gait and mat_objects, result.stderr)
 
+    def test_release_builder_rejects_dirty_checkout_before_staging(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = Path(folder) / "source checkout"
+            script = Path(".github/scripts/build_python_release_assets.sh")
+            builder = checkout / script
+            builder.parent.mkdir(parents=True)
+            builder.write_bytes((ROOT / script).read_bytes())
+            tracked = checkout / "product.m"
+            tracked.write_text("% source\n")
+            for command in (["init", "-q"], ["add", "."],
+                            ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                             "commit", "-qm", "source"]):
+                subprocess.run(["git", *command], cwd=checkout, check=True, capture_output=True)
+            output = Path(folder) / "archives"
+            for dirty in (tracked, checkout / "untracked.m"):
+                with self.subTest(dirty=dirty.name):
+                    dirty.write_text("% local change\n")
+                    result = subprocess.run(["bash", str(builder), "v0.0.0", str(output)],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("require a clean source checkout", result.stderr)
+                    self.assertFalse(output.exists())
+                if dirty == tracked:
+                    tracked.write_text("% source\n")
+
     def test_pr_scope_combines_all_changed_paths(self):
         from pr_scope import validation_scope
 
