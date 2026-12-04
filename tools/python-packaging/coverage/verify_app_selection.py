@@ -87,7 +87,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
                 raise AssertionError("Accepted an incomplete fixture runtime")
 
     with patch("bundle_runtime.distribution", side_effect=AssertionError("Source checking inspected installed packages")):
-        checked_manifest, _, _, _ = compile_selection([(None, public)])
+        checked_manifest, modules, _, _ = compile_selection([(None, public)])
+        assert "file_stream_runtime.py" not in modules
         assert checked_manifest["dependencies"] == locked_versions(tool / "target", ())
 
     independent = root / "Independent checkout"
@@ -230,6 +231,8 @@ assert ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCalibration
     direct_zip, _ = build_package([(None, repository / "apps/electrochem/cic"), (None, app)],
                                   output_dir=root / "direct build")
     assert direct_zip.read_bytes() == requested_zip.read_bytes()
+    with ZipFile(direct_zip) as bundle:
+        assert any(name.endswith("/file_stream_runtime.py") for name in bundle.namelist())
     error = build("--request", str(request), "--app", public_command, output=third, valid=False)
     assert "supplies both the App selection and target" in error.stderr
     request_data["apps"][1]["command"] = "labkit_MovedFixture_app"

@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 
 from ast_probe import ParsedSources, TranslationError, fail
-from translate_ast import BUILTINS, OPTIONAL_BUILTINS, Emitter, named_constraints
+from translate_ast import BASE_IMPORTS, BUILTINS, LINKED_IMPORTS, OPTIONAL_BUILTINS, Emitter, named_constraints
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,8 @@ def runtime_requirements(target_references, *, mat_objects=False):
         if link.target in target_references:
             modules.update(link.modules)
             groups.update(link.groups)
+    modules.update(module + ".py" for alias, module in LINKED_IMPORTS.items()
+                   if any(target.startswith(alias + ".") for target in target_references))
     needs_timetable_writer = {BUILTINS["timetable"], BUILTINS["save"]} <= target_references
     if needs_timetable_writer or (mat_objects and BUILTINS["load"] in target_references):
         groups.add("mat-objects")
@@ -150,7 +152,7 @@ def source_owner(source, roots):
 
 
 def linked_runtime_references(tree, source_functions):
-    namespaces = {"_m_runtime": "matlab_subset", "_m_np": "numpy", "_m_sdk": "sdk_links"}
+    namespaces = BASE_IMPORTS | LINKED_IMPORTS
     used = set()
     for statement in tree.body:
         for node in ast.walk(statement):
@@ -292,7 +294,8 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
             node, generated_name=python_name, context_slot=context_slots.get((owner, source, function)))
         source_functions[python_name] = node
 
-    lines = ["import numpy as _m_np", "import matlab_subset as _m_runtime"]
+    imports = [f"import {module} as {alias}" for alias, module in BASE_IMPORTS.items()]
+    lines = []
     lines.extend(emitted.values())
     for role, arguments in (renderer_factories or {}).items():
         handles = [f"_m_runtime.NestedFunction({public.pop(key)}, {public_arities[key]})"
@@ -302,10 +305,10 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     lines.append("ENTRIES = {" + ", ".join(f"{key!r}: {value}" for key, value in public.items()) + "}")
     tree = ast.parse("\n\n".join(lines), "<linked MATLAB closure>")
     used_targets = linked_runtime_references(tree, source_functions)
-    compile(tree, "<linked MATLAB closure>", "exec")
-    if any(target.startswith("_m_sdk.") for target in used_targets):
-        lines.insert(2, "import sdk_links as _m_sdk")
-    output = "\n\n".join(lines) + "\n"
+    imports.extend(f"import {module} as {alias}" for alias, module in LINKED_IMPORTS.items()
+                   if any(target.startswith(alias + ".") for target in used_targets))
+    output = "\n\n".join([*imports, *lines]) + "\n"
+    compile(output, "<linked MATLAB closure>", "exec")
     if source_files is not None:
         source_files.update(used_sources)
     if target_references is not None:

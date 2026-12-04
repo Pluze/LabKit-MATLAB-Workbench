@@ -8,6 +8,11 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import TranslationError, fail, parse
 
+# Base imports are available in every generated module. Additional target
+# namespaces are imported only when the linker finds a reference.
+BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
+LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime"}
+
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
     "betainc": ("incomplete_beta", None, "mat"),
@@ -63,8 +68,8 @@ BUILTINS = {
     "linkaxes": "_m_runtime.graphics_link_axes", "dataTipTextRow": "_m_runtime.data_tip_row", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun", "cellfun": "_m_runtime.cell_fun",
     "tempdir": "_m_runtime.tempdir", "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_runtime.pwd", "getenv": "_m_runtime.get_environment",
-    "fileparts": "_m_runtime.file_parts", "fopen": "_m_runtime.open_file",
-    "fclose": "_m_runtime.close_file", "fread": "_m_runtime.read_file", "strfind": "_m_runtime.strfind", "fwrite": "_m_runtime.write_file", "fprintf": "_m_runtime.write_formatted",
+    "fileparts": "_m_runtime.file_parts", "fopen": "_m_streams.open_file",
+    "fclose": "_m_streams.close_file", "fread": "_m_streams.read_file", "strfind": "_m_runtime.strfind", "fwrite": "_m_streams.write_file", "fprintf": "_m_streams.write_formatted",
     "dir": "_m_runtime.directory_entries", "isfile": "_m_runtime.is_file", "isfolder": "_m_runtime.is_folder",
     "imread": "_m_runtime.read_image", "imfinfo": "_m_runtime.image_dimensions",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
@@ -1151,7 +1156,8 @@ def translate(source, targets, links=None):
     signatures = {target: len(available[target].n_sig.l_outputs) for target in targets}
     emitter = Emitter(signatures, links)
     functions = [emitter.function(available[target]) for target in targets]
-    result = "\n\n".join(["import numpy as _m_np\nimport matlab_subset as _m_runtime", *functions]) + "\n"
+    imports = [f"import {module} as {alias}" for alias, module in (BASE_IMPORTS | LINKED_IMPORTS).items()]
+    result = "\n\n".join(["\n".join(imports), *functions]) + "\n"
     compile(result, str(source), "exec")
     return result, sorted(emitter.features)
 

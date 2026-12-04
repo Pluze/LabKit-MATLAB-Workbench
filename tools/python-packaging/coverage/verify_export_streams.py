@@ -5,10 +5,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from link_matlab import link
-import matlab_subset as runtime
+import file_stream_runtime as runtime
 
 repository, reference = map(Path, sys.argv[1:])
-open_file = runtime.open_text_file
+open_file = runtime.open_file
 opened = []
 
 
@@ -19,7 +19,7 @@ def track_open(*args):
     return handle
 
 
-with TemporaryDirectory(prefix="LabKit writer ") as temporary, patch.object(runtime, "open_text_file", track_open):
+with TemporaryDirectory(prefix="LabKit writer ") as temporary, patch.object(runtime, "open_file", track_open):
     folder = Path(temporary)
     for app in ("cic", "vt_resistance"):
         symbol = f"{app}.resultFiles.writeResultsCSV"

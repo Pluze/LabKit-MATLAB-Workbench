@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from link_matlab import link
-from matlab_subset import NumericalError, read_file, warning_state
+from file_stream_runtime import read_file
+from matlab_subset import NumericalError, warning_state
 
 
 SOURCE = """function [prefix, suffix, closed, missing, starts] = binaryProbe(path, absent)
