@@ -5,10 +5,10 @@ import re
 from weakref import ref
 
 import numpy as np
-from PySide6 import QtCore as C, QtGui as G
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
-from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, mapped_raster, image_pixels
+from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, mapped_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -1007,12 +1007,22 @@ def renderer_for_callback(callback, node, palette=None):
     defaults = dict(zip(node["AxisIds"], zip(labels("AxisTitles"), labels("XLabels"), labels("YLabels"), strict=True),
                         strict=True))
 
+    axis_names = tuple(defaults)
+
     def prepare(wrapper, model, revision):
         axes = {axis.objectName(): axis for axis in wrapper.findChildren(Axis)}
         if axes.keys() != defaults.keys():
             raise Unsupported("Renderer axes must match the declaration")
         staging = {name: GraphicsAxis(*titles) for name, titles in defaults.items()}
-        for name, stage in staging.items():
+        stack = None
+        if config.get("Layout") == "stack":
+            stack = next((layout for layout in wrapper.findChildren(W.QVBoxLayout)
+                          if all(layout.indexOf(axis) >= 0 for axis in axes.values())), None)
+            if stack is None:
+                raise Unsupported("Stacked renderer axes must share one vertical layout")
+        for row, (name, stage) in enumerate(staging.items(), start=1):
+            if stack is not None:
+                stage.layout = GraphicsAxisLayout(row, row, len(staging))
             stage.geometry = plot_geometry(ref(axes[name]))
             if len(axes) == 1:
                 stage.panel = GraphicsPanel()
@@ -1032,12 +1042,25 @@ def renderer_for_callback(callback, node, palette=None):
                        or dimension == "y" and peer.right_y is not None for peer in group):
                     raise Unsupported("Linked axes must belong to the same renderer and have linear linked rulers")
                 links[(name, dimension)] = tuple((peer, widgets[id(peer)]) for peer in group if peer is not stage)
+        hidden = set()
+        if stack is not None:
+            for stage in staging.values():
+                for covered_name in axis_names[stage.layout.row:stage.layout.end]:
+                    covered = staging[covered_name]
+                    if covered.axes_visible or covered.layout.end != covered.layout.row:
+                        raise Unsupported("An axis row span requires each covered axis to be off and unspanned")
+                    hidden.add(covered_name)
         specs = {name: staged_plot_spec(stage) for name, stage in staging.items()}
         apply = prepare_axes(axes, specs, revision)
 
         def commit():
             apply()
             for name, stage in staging.items():
+                if stack is not None:
+                    widget = axes[name]
+                    stretch = stage.layout.end - stage.layout.row + 1 if hidden else 0
+                    stack.setStretchFactor(widget, stretch)
+                    widget.setHidden(name in hidden)
                 if links[(name, "x")]:
                     axes[name].plot_view.x_limits_changed = (
                         lambda bounds, axis=stage, peers=links[(name, "x")]:

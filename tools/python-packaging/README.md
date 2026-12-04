@@ -121,6 +121,10 @@ The query is case-insensitive and returns a logical mask of the same
 shape for a handle vector. Use the exact property spelling for property
 access. Axes labels expose editable text, and staged lines expose their
 coordinates and linked style properties.
+In a declared stacked plot, a renderer may extend an axis into subsequent
+rows with `ax.Layout.Row = [first last]`. Keep its original first row
+and turn off the axes covered by the span. A later render with default
+rows restores the standard layout.
 
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,

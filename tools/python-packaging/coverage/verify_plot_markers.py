@@ -17,7 +17,7 @@ from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
 from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
-from workbench import Axis
+from workbench import Axis, Unsupported
 
 with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
     Path(folder, "markerProbe.m").write_text(
@@ -213,6 +213,57 @@ assert first == 1 and kept == member_axis.vectors and kept.shape == (1, 1)
 print("PASS graphics membership preserves orientation and matches the first identical handle")
 
 application = W.QApplication([])
+
+
+def verify_stacked_axes_layout():
+    with TemporaryDirectory(prefix="LabKit axes layout ") as folder:
+        Path(folder, "rowProbe.m").write_text(
+            """function rowProbe(axes,mode)
+    axes.first.Layout.Row = 1;
+    if mode > 0
+        axes.first.Layout.Row = [1 2];
+    end
+    if mode == 1
+        axes.second.Visible = 'off';
+    end
+    end
+    """, encoding="utf-8",
+        )
+        code, _ = link(["rowProbe"], [Path(folder)])
+        scope = {}
+        exec(code, scope)
+        wrapper = W.QWidget()
+        stack = W.QVBoxLayout(wrapper)
+        for name in ("first", "second", "third"):
+            axis = Axis("")
+            axis.setObjectName(name)
+            stack.addWidget(axis)
+        render = renderer_for_callback(scope["ENTRIES"]["rowProbe"], {
+            "Configuration": {"Layout": "stack"}, "AxisIds": ["first", "second", "third"],
+        })
+        first, second, third = wrapper.findChildren(Axis)
+        commit = render(wrapper, 1, 1)
+        assert not second.isHidden()
+        commit()
+        assert second.isHidden() and not third.isHidden() and stack.stretch(0) == 2
+        stack.setGeometry(C.QRect(0, 0, 300, 720))
+        assert first.height() > third.height()
+        try:
+            render(wrapper, 2, 2)
+        except Unsupported as error:
+            assert "covered axis" in str(error)
+        else:
+            raise AssertionError("Overlapping visible axes were accepted")
+        assert second.isHidden() and stack.stretch(0) == 2
+        render(wrapper, 0, 3)()
+        assert not second.isHidden() and stack.stretch(0) == 0
+        stack.setGeometry(C.QRect(0, 0, 300, 720))
+        assert abs(first.height() - third.height()) <= 1
+        wrapper.close()
+    print("PASS compiled stacked axes row span, invalid overlap and layout restoration")
+
+
+verify_stacked_axes_layout()
 with TemporaryDirectory(prefix="LabKit nested axis geometry ") as folder:
     root = Path(folder)
     (root / "pixelProbe.m").write_text("""function [local, recursive] = pixelProbe(ax)

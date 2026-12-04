@@ -696,9 +696,35 @@ class SecondaryY:
 
 
 @dataclass(eq=False)
+class GraphicsAxisLayout(GraphicsHandle):
+    row: int
+    end: int
+    row_count: int
+    properties = frozenset({"Row"})
+
+    def __getitem__(self, key):
+        if key != "Row":
+            raise Unsupported(f"Unlinked axis layout property: {key}")
+        return self.row if self.row == self.end else np.array([self.row, self.end])
+
+    def __setitem__(self, key, value):
+        if key != "Row":
+            raise Unsupported(f"Unlinked axis layout property: {key}")
+        data = np.asarray(value)
+        if (data.dtype.kind not in "iuf" or data.size not in (1, 2)
+                or data.shape not in ((), (1,), (2,), (1, 1), (1, 2))
+                or not np.all(np.isfinite(data) & (data == np.floor(data)))):
+            raise NumericalError("Axis Layout.Row requires a row or an inclusive two-row span")
+        first, last = int(data.flat[0]), int(data.flat[-1])
+        if first != self.row or not first <= last <= self.row_count:
+            raise Unsupported("Stacked axes may span subsequent declared rows without changing their first row")
+        self.end = last
+
+
+@dataclass(eq=False)
 class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
-        "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XLimMode", "YLimMode", "SizeChangedFcn", "XScale", "YScale",
+        "Layout", "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XLimMode", "YLimMode", "SizeChangedFcn", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "Colorbar", "XTick", "YTick",
         "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "TightInset", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
@@ -708,6 +734,7 @@ class GraphicsAxis(GraphicsHandle):
     z_label: str = ""
     label_sizes: dict = field(default_factory=dict)
     label_fonts: dict = field(default_factory=dict)
+    layout: GraphicsAxisLayout | None = field(default=None, repr=False, compare=False)
     labels: dict = field(default_factory=dict, repr=False, compare=False)
     rulers: dict = field(default_factory=dict, repr=False, compare=False)
     grid: bool = False
@@ -806,6 +833,8 @@ class GraphicsAxis(GraphicsHandle):
         return self.right_y if side == "right" else self
 
     def __getitem__(self, property_name):
+        if property_name == "Layout" and self.layout is not None:
+            return self.layout
         if property_name == "Type":
             return Text("axes")
         if property_name == "LineWidth":
@@ -1458,6 +1487,8 @@ def graphics_has_property(handle, key):
         return np.asarray([graphics_has_property(item, key) for item in handle], dtype=bool).reshape(handle.shape)
     key = key.casefold()
     if isinstance(handle, GraphicsAxis):
+        if key == "layout":
+            return handle.layout is not None
         if key == "position":
             return handle.geometry is not None or handle.pixel_position is not None
         if key == "innerposition":
@@ -1665,7 +1696,7 @@ def copy_graphics_object(source, parent):
         if not is_graphics(source) or not isinstance(parent, StagedFigure) or parent.closed or parent.axes:
             raise Unsupported("copyobj requires a valid axes and an empty staged figure")
         context = {"figure", "panel", "geometry", "linked_x_axes", "linked_y_axes", "y_limit_listeners",
-                   "toolbar", "default_interactivity",
+                   "toolbar", "default_interactivity", "layout",
                    "legend", "legend_handles", "legend_handle", "colorbar", "vectors", "paint_order",
                    "annotations", "guides", "raster_handle", "labels", "rulers", "resize_callback"}
         values = {item.name: deepcopy(getattr(source, item.name)) for item in fields(source)
