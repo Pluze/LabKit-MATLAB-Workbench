@@ -11,3 +11,4 @@ standalone	dic/dic_preprocess	verify_dic_preprocess_bundle.py
 standalone	image_measurement/roi_analyzer	verify_roi_analyzer_bundle.py
 standalone	neurophysiology/response_review_stats	verify_response_review_bundle.py
 standalone	statistics/ttest_wizard	verify_ttest_bundle.py
+standalone	image_measurement/image_match	verify_image_match_bundle.py
