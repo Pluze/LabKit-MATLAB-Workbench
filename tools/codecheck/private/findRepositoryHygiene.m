@@ -44,6 +44,10 @@ for file = files(:).'
             "(?<![\w.])(?:parpool\s*\(|parfor\s+|spmd\s*\(|" + ...
             "parallel\.Pool|parallel\.Cluster)");
     end
+    if ~isempty(regexp(relative, "^(?:apps/[^/]+/[^/]+/)?" + ...
+            "labkit_[A-Za-z0-9_]+_app\.m$", "once"))
+        checkAppSourceRoot(fileparts(file));
+    end
     if startsWith(relative, "apps/")
         checkPattern("native-dialog", ...
             "(?<![\w.])(?:uigetfile|uiputfile|uigetdir)\s*\(");
@@ -75,6 +79,18 @@ end
         positions = regexp(source, expression, "start");
         for position = positions
             record(category, 1 + count(string(source(1:position - 1)), newline));
+        end
+    end
+
+    function checkAppSourceRoot(folder)
+        entrypoints = dir(fullfile(folder, "labkit_*_app.m"));
+        definitions = dir(fullfile(folder, "+*", "definition.m"));
+        entryCount = nnz(~[entrypoints.isdir]);
+        definitionCount = nnz(~[definitions.isdir]);
+        if entryCount ~= 1 || definitionCount ~= 1
+            findings(end + 1, 1) = compose( ...
+                "%s:1 [app-source-root] Expected one entrypoint and one package definition.m, found %d and %d.", ...
+                relative, entryCount, definitionCount);
         end
     end
 
