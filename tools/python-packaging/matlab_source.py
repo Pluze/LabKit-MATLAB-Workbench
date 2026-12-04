@@ -1,4 +1,5 @@
 """MATLAB package, private-folder, and owning-root source resolution."""
+from os import listdir
 from pathlib import Path
 import re
 
@@ -20,6 +21,26 @@ def qualified_parts(symbol):
     return parts
 
 
+def require_portable_spelling(root, relative, symbol):
+    """Reject a lookup that would resolve differently on another filesystem."""
+    directory = root
+    for component in relative.parts:
+        folded = component.casefold()
+        matches = sorted(name for name in listdir(directory) if name.casefold() == folded)
+        if len(matches) > 1:
+            raise SourceResolutionError(
+                f"MATLAB symbol {symbol} has case-colliding source names: {matches}",
+                code="ambiguous-source-case", symbol=symbol)
+        if not matches:
+            raise SourceResolutionError(f"MATLAB symbol {symbol} changed during source lookup",
+                                        code="source-changed", symbol=symbol)
+        if matches[0] != component:
+            raise SourceResolutionError(
+                f"MATLAB symbol {symbol} requires the exact source path spelling {matches[0]!r} "
+                f"instead of {component!r}", code="source-case-mismatch", symbol=symbol)
+        directory /= component
+
+
 def resolve_source(symbol, roots):
     parts = qualified_parts(symbol)
     relative = Path(*("+" + part for part in parts[:-1]), parts[-1] + ".m")
@@ -31,6 +52,7 @@ def resolve_source(symbol, roots):
             if not resolved.is_relative_to(root):
                 raise SourceResolutionError(f"MATLAB symbol {symbol} resolves outside its declared root",
                                             code="source-outside-root", symbol=symbol)
+            require_portable_spelling(root, relative, symbol)
             matches.add(resolved)
     if len(matches) > 1:
         raise SourceResolutionError(f"Ambiguous MATLAB symbol {symbol}: {sorted(map(str, matches))}",
@@ -49,6 +71,8 @@ def resolve_private_source(symbol, caller):
     if resolved.parent != private:
         raise SourceResolutionError(f"MATLAB private symbol {name} resolves outside its owning folder",
                                     code="source-outside-root", symbol=name)
+    owning_folder = private.parent
+    require_portable_spelling(owning_folder, candidate.relative_to(owning_folder), name)
     return resolved
 
 

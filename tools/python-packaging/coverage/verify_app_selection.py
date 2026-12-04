@@ -583,6 +583,30 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         label_helper.unlink()
         label_helper.write_text(label_source, encoding="utf-8")
     original = definition.read_text()
+    definition.write_text(original.replace("DisplayName=fixtureLabel()", "DisplayName=fixturelabel()"),
+                          encoding="utf-8")
+    spelling = subprocess.run([*source_check, "--each"], cwd=root, env=environment,
+                              capture_output=True, text=True)
+    assert spelling.returncode == 1, spelling.stderr
+    records = {row["app"]: row for row in map(json.loads, spelling.stdout.splitlines())}
+    assert records[public_command]["status"] == "pass"
+    record = records[command]
+    assert record["status"] == "fail" and record["phase"] == "declaration"
+    if label_helper.with_name("fixturelabel.m").exists():
+        assert record["code"] == "source-case-mismatch", record
+    else:
+        assert "fixturelabel" in record["diagnostic"], record
+    definition.write_text(original, encoding="utf-8")
+    case_variant = label_helper.with_name("FIXTURELABEL.m")
+    if not case_variant.exists():
+        case_variant.write_text(label_source.replace("fixtureLabel", "FIXTURELABEL"), encoding="utf-8")
+        collision = subprocess.run([*source_check, "--each"], cwd=root, env=environment,
+                                   capture_output=True, text=True)
+        assert collision.returncode == 1, collision.stderr
+        records = {row["app"]: row for row in map(json.loads, collision.stdout.splitlines())}
+        assert (records[command]["phase"], records[command]["code"]) == (
+            "declaration", "ambiguous-source-case"), records[command]
+        case_variant.unlink()
     for name, version_range, diagnostic, code in (
         ("app", ">=999", "does not satisfy", "incompatible-facade"),
         ("fixture_unknown", ">=1", "unknown LabKit facade", "unknown-facade"),
