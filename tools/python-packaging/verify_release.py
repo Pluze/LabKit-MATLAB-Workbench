@@ -7,6 +7,7 @@ import sys
 from zipfile import BadZipFile, ZipFile
 
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, locked_versions, runtime_entrypoint
+from package_probe import package_files, shared
 from workflow_catalog import release_app_paths
 
 TOOL = Path(__file__).resolve().parent
@@ -35,6 +36,18 @@ def verify_source_fingerprints(apps, app_paths, repository):
                 verify_files(details["sdkSourceSha256"], repository)
         except ValueError as error:
             raise ValueError(f"{app}: {error}") from error
+
+
+def verify_static_inputs(payload, groups):
+    """Verify the packaged target and runtime files against the release checkout."""
+    runtime = shared | {name for name in payload
+                        if "/" not in name and name.endswith(".py") and (TOOL / name).is_file()}
+    for name, source in package_files(runtime, groups).items():
+        # The builder specializes the launch scripts and Python pin by profile.
+        if name in ("launch.sh", "launch.ps1", ".python-version", "uv.lock"):
+            continue
+        if payload.get(name) != sha256(source.read_bytes()).hexdigest():
+            raise ValueError(f"Archived {name} differs from the release source")
 
 
 def verify_release(archives, tag, commit, *, mat_objects=False):
@@ -106,6 +119,7 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
             payload = (executable, manifest["apps"], dependencies)
             if not executable or reference is not None and payload != reference:
                 raise ValueError("Python payload or dependency versions differ between release archives")
+            verify_static_inputs(manifest["payloadSha256"], groups)
             if reference is None:
                 verify_source_fingerprints(manifest["apps"], app_paths, TOOL.parents[1])
             reference = payload

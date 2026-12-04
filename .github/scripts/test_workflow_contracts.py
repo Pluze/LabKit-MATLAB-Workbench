@@ -105,7 +105,15 @@ class WorkflowContracts(unittest.TestCase):
                 "['mat-objects'] if objects else []) for objects in (False, True)}))",
             ], cwd=tool, text=True))
 
-            def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
+            static_profiles = json.loads(subprocess.check_output([
+                sys.executable, "-c",
+                "import json; from package_probe import package_files, shared; "
+                "print(json.dumps({str(objects): {name: str(path) for name, path in "
+                "package_files(shared, ['mat-objects'] if objects else []).items()} "
+                "for objects in (False, True)}))",
+            ], cwd=tool, text=True))
+
+            def archive(suffix, *, source="expected", target=None, code=None, write=None,
                         runtime_write=None, extra=False, omit_app=None, include_gait=False,
                         mat_objects=False, version="v1.2.3", include_video=False, numpy=None, lock_override=None, executable=True,
                         runtime_version=None, interpreter=None, python_pin=None, altered_sdk=False):
@@ -122,13 +130,16 @@ class WorkflowContracts(unittest.TestCase):
                 dependencies = locked_profiles[str(mat_objects)].copy()
                 if numpy is not None:
                     dependencies["numpy"] = numpy
+                files = {member: Path(path).read_bytes()
+                         for member, path in static_profiles[str(mat_objects)].items()}
+                files.update({"LICENSES/example.txt": license_text, "uv.lock": actual_lock,
+                              ".python-version": pin_data})
+                if code is not None:
+                    files["launcher.py"] = code
                 manifest = {"schema": 1, "sourceCommit": source, "releaseVersion": version,
                             "apps": {app: value for app, value in apps.items() if app != omit_app},
                             "dependencies": dependencies,
-                            "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
-                                              "LICENSES/example.txt": sha256(license_text).hexdigest(),
-                                              "uv.lock": sha256(actual_lock).hexdigest(),
-                                              ".python-version": sha256(pin_data).hexdigest()}}
+                            "payloadSha256": {member: sha256(data).hexdigest() for member, data in files.items()}}
                 if include_gait:
                     manifest["apps"]["gait_analysis"] = app_fixture("gait/gait_analysis", groups)
                 if altered_sdk:
@@ -145,10 +156,10 @@ class WorkflowContracts(unittest.TestCase):
                 prefix = "LabKit Python/"
                 with ZipFile(name, "w") as bundle:
                     bundle.writestr(prefix + "manifest.json", json.dumps(manifest))
-                    bundle.writestr(prefix + "launcher.py", code if write is None else write)
-                    bundle.writestr(prefix + "uv.lock", actual_lock)
-                    bundle.writestr(prefix + ".python-version", pin_data)
-                    bundle.writestr(prefix + "LICENSES/example.txt", license_text)
+                    if write is not None:
+                        files["launcher.py"] = write
+                    for member, data in files.items():
+                        bundle.writestr(prefix + member, data)
                     if target:
                         runtime_info = ZipInfo(prefix + interpreter)
                         runtime_info.create_system = 3
@@ -208,6 +219,7 @@ class WorkflowContracts(unittest.TestCase):
                 ({"numpy": "2.4.3"}, "Release dependencies differ from the source lock"),
                 ({"lock_override": b"foreign lockfile"}, "Archived uv.lock differs from the release source"),
                 ({"altered_sdk": True}, "cic: Invalid payload fingerprint: +labkit/+app/version.m"),
+                ({"code": b"foreign launcher"}, "Archived launcher.py differs from the release source"),
             ):
                 for suffix, runtime in (("", None), ("-macOS-arm64", "macos-arm64"),
                                         ("-Linux-arm64", "linux-arm64"), ("-Linux-x64", "linux-x64"),
