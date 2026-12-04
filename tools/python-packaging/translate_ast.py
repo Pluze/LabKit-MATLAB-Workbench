@@ -55,7 +55,7 @@ BUILTINS = {
     "optimset": "_m_runtime.simplex_options",
     "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
     "copyobj": "_m_runtime.copy_graphics_object",
-    "close": "_m_runtime.close_figure", "exportgraphics": "_m_runtime.export_figure_png",
+    "close": "_m_runtime.close_figure", "exportgraphics": "_m_runtime.export_figure_graphics",
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
     "drawnow": "_m_runtime.drawnow",
@@ -1162,6 +1162,8 @@ class Emitter:
                                           ("Visible", "Color", "Units", "MenuBar", "ToolBar", "HandleVisibility"))
                                  and not (target == "_m_runtime.create_map" and str(arg.n_name) in ("KeyType", "ValueType"))
                                  and not (target in ("_m_runtime.datetime_now", "_m_runtime.not_a_time") and str(arg.n_name) in ("TimeZone", "Format"))
+                                 and not (target == "_m_runtime.export_figure_graphics" and str(arg.n_name) in
+                                          ("Resolution", "ContentType", "BackgroundColor", "Padding"))
                                  and not (target == "_m_runtime.make_valid_name"
                                           and str(arg.n_name) == "ReplacementStyle")):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")

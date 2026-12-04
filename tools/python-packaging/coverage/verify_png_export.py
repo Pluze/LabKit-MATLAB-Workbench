@@ -1,11 +1,13 @@
-"""Validate compiled raster and rendered plot PNG exports."""
+"""Validate compiled pixel and staged figure exports."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree
 
 import numpy as np
 from scipy.io import loadmat
 from PySide6.QtGui import QImage
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 
 from link_matlab import link, runtime_requirements
@@ -185,3 +187,36 @@ with TemporaryDirectory(prefix="LabKit multi-panel export ") as directory:
     assert bottom["children"][-1]["properties"]["FontSize"] == 12
     assert not app.topLevelWidgets()
 print("PASS hidden multi-panel figure preserves layout and both series in PNG and editable FIG")
+
+with TemporaryDirectory(prefix="LabKit vector and JPEG export ") as directory:
+    root = Path(directory)
+    (root / "formatsProbe.m").write_text(
+        """function formatsProbe(vectorPath, imagePath)
+fig = figure(Visible="off", Units="pixels", Color=[0 0 0]);
+fig.Position(3:4) = [320 240];
+ax = axes(fig);
+plot(ax,[0 1],[0 1],"r",LineWidth=5);
+exportgraphics(fig, vectorPath, ContentType="vector", BackgroundColor="white", Padding="figure");
+exportgraphics(fig, imagePath, "Resolution", 144, "BackgroundColor", "white", "Padding", "figure");
+close(fig);
+end
+""", encoding="utf-8")
+    code, _ = link(["formatsProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    vector, raster = root / "plot with spaces.svg", root / "plot with spaces.jpg"
+    scope["ENTRIES"]["formatsProbe"](str(vector), str(raster))
+    document = ElementTree.parse(vector).getroot()
+    svg = "{http://www.w3.org/2000/svg}"
+    assert document.tag == svg + "svg" and document.get("viewBox") == "0 0 320 240"
+    assert any(node.get("stroke") == "#ff0000" for node in document.iter())
+    assert not list(document.iter(svg + "image"))
+    assert QSvgRenderer(str(vector)).isValid()
+
+    image = QImage(str(raster)).convertToFormat(QImage.Format.Format_RGB888)
+    assert (image.width(), image.height()) == (480, 360)
+    assert min(image.pixelColor(0, 0).getRgb()[:3]) >= 250
+    colors = np.frombuffer(image.constBits(), np.uint8).reshape(360, 480, 3)
+    assert np.count_nonzero((colors[:, :, 0] > 200) & (colors[:, :, 1] < 80)) > 100
+    assert not app.topLevelWidgets()
+print("PASS compiled full-canvas SVG vectors and resolution-scaled JPEG output")

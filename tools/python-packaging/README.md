@@ -90,6 +90,11 @@ reuses an existing legend, and `legend(ax,"off")` removes it.
 `eps` supports double and single precision scalars and arrays, and accepts
 `"single"` or `"double"` for spacing at one.
 
+The hidden figure exporter renders PNG and JPEG with an explicit raster
+resolution and SVG with vector painting. Use `Padding="figure"` for the
+complete canvas and `BackgroundColor` for an opaque export background.
+MATLAB release-version checks require a separate target capability mapping.
+
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,
 logical, and string vectors with one-based first-occurrence indices.

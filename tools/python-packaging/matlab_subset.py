@@ -1294,19 +1294,41 @@ def close_figure(figure):
     return True
 
 
-def export_figure_png(target, filename, *pairs):
-    if not isinstance(filename, str) or Path(filename).suffix.lower() != ".png":
-        raise Unsupported("exportgraphics currently supports PNG destinations")
-    settings = named_arguments(pairs, {}, ("Resolution",))
-    image = render_figure_image(target, settings["Resolution"])
-    save_qt_image(image, Path(filename), "PNG")
+def export_figure_graphics(target, filename, *pairs, **options):
+    from plot_runtime import render_staged_svg
+
+    if not isinstance(filename, str):
+        raise Unsupported("exportgraphics requires a PNG, JPEG or SVG destination")
+    destination = Path(filename)
+    suffix = destination.suffix.lower()
+    settings = named_arguments(pairs, options, ("Resolution", "ContentType", "BackgroundColor", "Padding"))
+    if settings["Padding"] not in (MISSING, "figure"):
+        raise Unsupported("exportgraphics supports figure canvas padding")
+    content = settings["ContentType"]
+    if suffix == ".svg":
+        if content not in (MISSING, "vector") or settings["Resolution"] is not MISSING:
+            raise Unsupported("SVG export uses vector content without a raster resolution")
+        panels, background, size = figure_export_layout(target, settings["BackgroundColor"])
+        render_staged_svg(panels, background, size, destination)
+    elif suffix in (".png", ".jpg", ".jpeg"):
+        if content not in (MISSING, "image", "auto"):
+            raise Unsupported("PNG and JPEG export require raster content")
+        image = render_figure_image(target, settings["Resolution"], settings["BackgroundColor"])
+        save_qt_image(image, destination, "PNG" if suffix == ".png" else "JPEG")
+    else:
+        raise Unsupported("exportgraphics requires a PNG, JPEG or SVG destination")
 
 
-def render_figure_image(target, dpi):
+def render_figure_image(target, dpi, background=MISSING):
     from plot_runtime import render_staged_png
 
     if not isinstance(dpi, Real) or not np.isfinite(dpi) or dpi < 1 or int(dpi) != dpi:
         raise Unsupported("Figure image output requires an explicit positive integer resolution")
+    panels, background, size = figure_export_layout(target, background)
+    return render_staged_png(panels, background, dpi, size)
+
+
+def figure_export_layout(target, background):
     figure = target.figure if isinstance(target, GraphicsAxis) else target
     if not isinstance(figure, StagedFigure) or figure.closed or not figure.axes:
         raise Unsupported("Figure image output requires a live hidden figure with axes")
@@ -1320,7 +1342,13 @@ def render_figure_image(target, dpi):
         for axis in figure.axes:
             left, bottom, w, h = axis.pixel_position or (1, 1, width, height)
             panels.append((axis, (left - 1, height - bottom - h + 1, w, h)))
-    return render_staged_png(panels, figure.background, dpi, (width, height))
+    if background is MISSING:
+        color = figure.background
+    else:
+        color = graphics_rgb(background)
+        if color is None:
+            raise Unsupported("Figure export requires an opaque RGB background")
+    return panels, color, (width, height)
 
 
 def copy_figure_image(target, *pairs):

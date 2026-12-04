@@ -759,11 +759,43 @@ def render_staged_png(panels, background, dpi, size):
     image = G.QImage(round(width * scale), round(height * scale), G.QImage.Format.Format_RGB888)
     if image.isNull():
         raise Unsupported("Unable to allocate a PNG export at the requested resolution")
-    image.fill(G.QColor.fromRgbF(*background))
-    painter = G.QPainter(image)
+    paint_figure(G.QPainter(image), panels, background, size, scale)
+    dots_per_meter = round(dpi / .0254)
+    image.setDotsPerMeterX(dots_per_meter)
+    image.setDotsPerMeterY(dots_per_meter)
+    return image
+
+
+def render_staged_svg(panels, background, size, destination):
+    from PySide6.QtSvg import QSvgGenerator
+
+    from matlab_values import NumericalError
+
+    output = C.QSaveFile(str(destination))
+    if not output.open(C.QIODevice.OpenModeFlag.WriteOnly):
+        raise NumericalError("Unable to open the selected SVG destination.")
+    width, height = size
+    generator = QSvgGenerator()
+    generator.setOutputDevice(output)
+    generator.setSize(C.QSize(round(width), round(height)))
+    generator.setViewBox(C.QRectF(0, 0, width, height))
+    generator.setResolution(96)
+    try:
+        paint_figure(G.QPainter(generator), panels, background, size, 1)
+    except BaseException:
+        output.cancelWriting()
+        raise
+    if not output.commit():
+        raise NumericalError("Unable to write the selected SVG destination.")
+
+
+def paint_figure(painter, panels, background, size, scale):
+    if not painter.isActive():
+        raise Unsupported("Unable to paint the selected figure output")
     try:
         painter.setRenderHint(G.QPainter.RenderHint.Antialiasing)
         painter.scale(scale, scale)
+        painter.fillRect(C.QRectF(0, 0, *size), G.QColor.fromRgbF(*background))
         for axis, position in panels:
             view = PlotView.prepare(None, staged_plot_spec(axis), 0)
             rectangle = C.QRectF(*position)
@@ -775,10 +807,6 @@ def render_staged_png(panels, background, dpi, size):
                 painter.restore()
     finally:
         painter.end()
-    dots_per_meter = round(dpi / .0254)
-    image.setDotsPerMeterX(dots_per_meter)
-    image.setDotsPerMeterY(dots_per_meter)
-    return image
 
 
 def plot_geometry(widget_ref):
