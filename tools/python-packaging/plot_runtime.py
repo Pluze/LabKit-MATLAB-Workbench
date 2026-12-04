@@ -8,7 +8,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
-from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, mapped_raster, image_pixels
+from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, qt_image, mapped_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -859,6 +859,10 @@ def staged_plot_spec(axis):
         raise Unsupported("Bar plots require linear axes and a solid or hidden baseline")
     if (log_x and axis.x_tick_labels) or (log_y and axis.y_tick_labels):
         raise Unsupported("Custom logarithmic tick labels are not linked")
+    x_ticks, x_labels = graphics_tick_labels(axis, "x")
+    y_ticks, y_labels = graphics_tick_labels(axis, "y", "left")
+    if axis.y_tick_label_mode is None and not y_labels:
+        y_labels = tuple(format(tick, "g") for tick in y_ticks)
     right_y = axis.right_y
     right_ruler = None
     if right_y is not None:
@@ -875,8 +879,10 @@ def staged_plot_spec(axis):
         if log_right and right_y.y_ticks and any(tick <= 0 for tick in raw_ticks):
             raise Unsupported("Logarithmic right Y ticks must be positive")
         ticks = tuple(log10(tick) for tick in raw_ticks) if log_right and right_y.y_ticks else raw_ticks
-        labels = right_y.y_tick_labels or tuple(format(10 ** tick if log_right else tick, "g") for tick in ticks)
-        if len(labels) != len(ticks) or not all(isfinite(tick) for tick in ticks):
+        _, labels = graphics_tick_labels(axis, "y", "right")
+        if right_y.y_tick_label_mode != "manual" and not labels:
+            labels = tuple(format(10 ** tick if log_right else tick, "g") for tick in ticks)
+        if (labels and len(labels) != len(ticks)) or not all(isfinite(tick) for tick in ticks):
             raise Unsupported("Right Y ticks require finite coordinates and matching labels")
         right_ruler = PlotYRuler(bounds, log_right, right_y.reverse_y, ticks, labels, right_y.y_label,
                                 right_y.y_color, right_y.label_sizes.get("y_label"), right_y.y_tick_rotation,
@@ -917,9 +923,9 @@ def staged_plot_spec(axis):
                        background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
                        grid_alpha=axis.grid_alpha, minor_grid_alpha=axis.minor_grid_alpha,
                        x_minor_grid=axis.x_minor_grid, y_minor_grid=axis.y_minor_grid,
-                       x_minor_ticks=axis.x_minor_ticks, y_minor_ticks=axis.y_minor_ticks, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels, x_tick_rotation=axis.x_tick_rotation,
+                       x_minor_ticks=axis.x_minor_ticks, y_minor_ticks=axis.y_minor_ticks, x_ticks=x_ticks, x_tick_labels=x_labels, x_tick_rotation=axis.x_tick_rotation,
                        x_axis_location=axis.x_axis_location, y_axis_location=axis.y_axis_location,
-                       y_tick_rotation=axis.y_tick_rotation, y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels or tuple(format(tick, "g") for tick in axis.y_ticks),
+                       y_tick_rotation=axis.y_tick_rotation, y_ticks=y_ticks, y_tick_labels=y_labels,
                        label_sizes=axis.label_sizes.copy(),
                        label_fonts={name: settings.copy() for name, settings in axis.label_fonts.items()},
                        title_alignment=axis.title_alignment, title_position=axis.title_position,

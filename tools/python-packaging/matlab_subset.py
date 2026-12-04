@@ -712,6 +712,7 @@ class SecondaryY:
     y_label: str = ""
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
+    y_tick_label_mode: str | None = field(default=None, kw_only=True)
     y_tick_rotation: float = 0.
     y_color: tuple | str | None = None
     label_sizes: dict = field(default_factory=dict)
@@ -748,7 +749,7 @@ class GraphicsAxisLayout(GraphicsHandle):
 class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Layout", "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XLimMode", "YLimMode", "SizeChangedFcn", "XScale", "YScale",
-        "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "Colorbar", "XTick", "YTick",
+        "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "XTickLabelMode", "YTickLabelMode", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "Colorbar", "XTick", "YTick",
         "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "TightInset", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
     title: str = ""
@@ -811,9 +812,11 @@ class GraphicsAxis(GraphicsHandle):
     y_minor_ticks: tuple = ()
     x_ticks: tuple = ()
     x_tick_labels: tuple = ()
+    x_tick_label_mode: str | None = field(default=None, kw_only=True)
     x_tick_rotation: float = 0.
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
+    y_tick_label_mode: str | None = field(default=None, kw_only=True)
     y_tick_rotation: float = 0.
     geometry: object = None
     pixel_position: tuple | None = None
@@ -957,9 +960,13 @@ class GraphicsAxis(GraphicsHandle):
             return np.asarray(self.z_bounds if self.z_bounds is not None else (-1., 1.) if self.vectors else (0., 1.))
         if property_name == "ZTick":
             return np.asarray(self.z_ticks) if self.z_ticks is not None else np.linspace(*self["ZLim"], 3)
+        if property_name in ("XTickLabelMode", "YTickLabelMode"):
+            dimension = property_name[0].lower()
+            state = self.y_state() if dimension == "y" else self
+            return Text(getattr(state, f"{dimension}_tick_label_mode") or "auto")
         if property_name in ("XTickLabel", "YTickLabel", "ZTickLabel"):
-            labels = {"XTickLabel": self.x_tick_labels, "YTickLabel": self.y_state().y_tick_labels,
-                      "ZTickLabel": self.z_tick_labels}[property_name]
+            dimension = property_name[0].lower()
+            labels = self.z_tick_labels if dimension == "z" else graphics_tick_labels(self, dimension)[1]
             return Cell(labels, shape=(len(labels), 1))
         if property_name == "YTickLabelRotation":
             return self.y_state().y_tick_rotation
@@ -1069,10 +1076,19 @@ class GraphicsAxis(GraphicsHandle):
             dimension = property_name[0].lower()
             state = self.y_state() if dimension == "y" else self
             setattr(state, f"{dimension}_tick_rotation", float(value) % 360 if dimension == "x" else float(value))
+        elif property_name in ("XTickLabelMode", "YTickLabelMode") and value in ("auto", "manual"):
+            dimension = property_name[0].lower()
+            state = self.y_state() if dimension == "y" else self
+            if value == "manual":
+                setattr(state, f"{dimension}_tick_labels", graphics_tick_labels(self, dimension)[1])
+            setattr(state, f"{dimension}_tick_label_mode", str(value))
         elif property_name in ("XTickLabel", "YTickLabel", "ZTickLabel"):
             dimension = property_name[0].lower()
             state = self.y_state() if dimension == "y" else self
-            setattr(state, f"{dimension}_tick_labels", tuple(cell_spread(cellstr(value))))
+            labels = () if empty(value) else tuple(cell_spread(cellstr(value)))
+            setattr(state, f"{dimension}_tick_labels", labels)
+            if dimension != "z":
+                setattr(state, f"{dimension}_tick_label_mode", "manual")
         elif ((property_name in ("XDir", "ZDir") and value == "normal")
               or (property_name == "ZScale" and value == "linear")):
             return
@@ -2627,6 +2643,18 @@ def graphics_get_limits(axis, name, side=None):
             if points:
                 limits = padded_plot_bounds([point[dimension] for point in points])
     return np.asarray(limits if limits is not None else (0., 1.))
+
+
+def graphics_tick_labels(axis, dimension, side=None):
+    state = axis if dimension == "x" else axis.y_state(side)
+    ticks = getattr(state, f"{dimension}_ticks")
+    labels = getattr(state, f"{dimension}_tick_labels")
+    if getattr(state, f"{dimension}_tick_label_mode") == "auto":
+        if getattr(state, f"{dimension}_scale") != "linear":
+            raise Unsupported("Automatic linked tick labels require a linear ruler")
+        ticks = ticks or tuple(np.linspace(*graphics_get_limits(axis, f"{dimension}_bounds", side), 5))
+        labels = tuple(format(tick, "g") for tick in ticks)
+    return ticks, labels
 
 
 def graphics_link_axes(axes, mode="xy"):

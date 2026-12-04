@@ -131,6 +131,9 @@ Axes label calls support `FontSize`, `FontName`, and `FontWeight`;
 `title` also supports explicit left, center, or right `HorizontalAlignment`.
 For explicit placement on 2-D axes, set `ax.Title.Units="normalized"`
 then `ax.Title.Position=[x y 0]`, relative to the plot rectangle.
+Assign an empty array to clear tick labels while retaining tick positions.
+On linear X and Y rulers, set `XTickLabelMode` or `YTickLabelMode` to
+`"auto"` to regenerate numeric labels for the rendered state.
 
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,

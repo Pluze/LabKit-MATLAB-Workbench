@@ -872,6 +872,34 @@ def verify_named_title_style():
 verify_named_title_style()
 
 
+with TemporaryDirectory(prefix="LabKit tick label mode ") as folder:
+    source = Path(folder, "ticksProbe.m")
+    source.write_text(
+        """function ticksProbe(ax,automatic)
+    xlim(ax,[0 2]);
+    ax.XTick = [0 1 2];
+    ax.XTickLabel = [];
+    if automatic
+        ax.XTickLabelMode = "auto";
+    end
+    end
+    """, encoding="utf-8",
+    )
+    tick_code, _ = link(["ticksProbe"], [source.parent])
+tick_scope = {}
+exec(tick_code, tick_scope)
+tick_axis = GraphicsAxis()
+tick_scope["ENTRIES"]["ticksProbe"](tick_axis, False)
+assert tick_axis["XTickLabelMode"] == "manual"
+assert staged_plot_spec(tick_axis).x_ticks == (0, 1, 2)
+assert not staged_plot_spec(tick_axis).x_tick_labels
+tick_scope["ENTRIES"]["ticksProbe"](tick_axis, True)
+assert tick_axis["XTickLabelMode"] == "auto"
+assert staged_plot_spec(tick_axis).x_ticks == (0, 1, 2)
+assert staged_plot_spec(tick_axis).x_tick_labels == ("0", "1", "2")
+print("PASS compiled tick labels clear and restore independently of tick positions")
+
+
 
 root = Path(__file__).resolve().parents[3] / "apps" / "wearable" / "ecg_print"
 entry = "ecg_print.analysisRun.drawResults"
