@@ -108,7 +108,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         }
 
     _, runtime, _, _ = compile_selection([repository / "apps/image_measurement/image_match"])
-    assert {"chrono.py", "dta_link.py", "dta_tables.py"}.isdisjoint(runtime)
+    assert {"chrono.py", "dta_link.py", "dta_tables.py", "graphics_export.py"}.isdisjoint(runtime)
     _, runtime, _, _ = compile_selection([repository / "apps/electrochem/cic"])
     assert {"chrono.py", "dta_link.py", "dta_tables.py"} <= runtime
 

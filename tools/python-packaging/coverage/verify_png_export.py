@@ -158,7 +158,7 @@ with TemporaryDirectory(prefix="LabKit multi-panel export ") as directory:
         'close(fig);\nend\n', encoding="utf-8")
     targets = set()
     code, _ = link(["panelsProbe"], [root], target_references=targets)
-    assert runtime_requirements(targets) == ({"fig_export.py"}, ["mat"])
+    assert runtime_requirements(targets) == ({"fig_export.py", "graphics_export.py"}, ["mat"])
     scope = {}
     exec(code, scope)
     destination = root / "two panels.png"

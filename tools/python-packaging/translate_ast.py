@@ -12,7 +12,7 @@ from ast_probe import TranslationError, fail, parse
 # namespaces are imported only when the linker finds a reference.
 BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
 LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
-                  "_m_video": "video_runtime"}
+                  "_m_video": "video_runtime", "_m_graphics": "graphics_export"}
 
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
@@ -55,7 +55,8 @@ BUILTINS = {
     "optimset": "_m_runtime.simplex_options",
     "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
     "copyobj": "_m_runtime.copy_graphics_object",
-    "close": "_m_runtime.close_figure", "exportgraphics": "_m_runtime.export_figure_graphics",
+    "close": "_m_runtime.close_figure", "exportgraphics": "_m_graphics.export_figure_graphics",
+    "copygraphics": "_m_graphics.copy_figure_image",
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
     "drawnow": "_m_runtime.drawnow",
@@ -823,7 +824,6 @@ class Emitter:
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility")
         plot_helpers = {
-            "copygraphics": ("copy_figure_image", 1, 0, ("ContentType", "Resolution")),
             "legend": ("graphics_legend", 1, 1, ("Interpreter", "Location", "Box", "AutoUpdate")),
             "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
             "imagesc": ("graphics_scaled_image", 2, 1, ()),
@@ -1124,6 +1124,8 @@ class Emitter:
             return f"_m_runtime.order_fields({args}, outputs={outputs})"
         if target == "_m_runtime.graphics_objects" and len(node.l_args) > 2:
             fail(node, "semantic", "gobjects currently links up to two dimensions")
+        if target == "_m_graphics.copy_figure_image" and (outputs or not node.l_args):
+            fail(node, "semantic", "copygraphics requires a target and no outputs")
         if target == "_m_runtime.floating_spacing" and len(node.l_args) > 1:
             fail(node, "semantic", "eps requires zero or one input")
         if target == "_m_runtime.datetime_now" and (
@@ -1164,7 +1166,9 @@ class Emitter:
                                           ("Visible", "Color", "Units", "MenuBar", "ToolBar", "HandleVisibility"))
                                  and not (target == "_m_runtime.create_map" and str(arg.n_name) in ("KeyType", "ValueType"))
                                  and not (target in ("_m_runtime.datetime_now", "_m_runtime.not_a_time") and str(arg.n_name) in ("TimeZone", "Format"))
-                                 and not (target == "_m_runtime.export_figure_graphics" and str(arg.n_name) in
+                                 and not (target == "_m_graphics.copy_figure_image" and str(arg.n_name) in
+                                          ("ContentType", "Resolution"))
+                                 and not (target == "_m_graphics.export_figure_graphics" and str(arg.n_name) in
                                           ("Resolution", "ContentType", "BackgroundColor", "Padding"))
                                  and not (target == "_m_runtime.make_valid_name"
                                           and str(arg.n_name) == "ReplacementStyle")):
