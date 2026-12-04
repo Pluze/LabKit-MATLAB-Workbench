@@ -356,7 +356,8 @@ class Emitter:
                         fail(node, "semantic", "onCleanup requires an unused function-local cleanup variable")
                     slot = str(target)
                     self.scoped_cleanup.add(slot)
-                    lines.append(f"{pad}_m_cleanup.register({slot!r}, {self.expression(args[0])})")
+                    action = self.expression(args[0], lambda_outputs=0)
+                    lines.append(f"{pad}_m_cleanup.register({slot!r}, {action})")
                     continue
                 right = self.expression(node.n_rhs)
                 lines.append(pad + self.assignment(target, right))
@@ -517,9 +518,10 @@ class Emitter:
             self.locals = enclosing | set(parameters)
             self.lambda_captures = set()
             try:
-                if lambda_outputs > 1:
-                    if not isinstance(node.n_body, (a.Reference, a.Function_Call)):
-                        fail(node, "semantic", "Multiple anonymous outputs require a function call body")
+                call_body = isinstance(node.n_body, (a.Reference, a.Function_Call))
+                if lambda_outputs > 1 and not call_body:
+                    fail(node, "semantic", "Multiple anonymous outputs require a function call body")
+                if lambda_outputs != 1 and call_body:
                     body = self.call(node.n_body, outputs=lambda_outputs)
                 else:
                     body = self.expression(node.n_body)

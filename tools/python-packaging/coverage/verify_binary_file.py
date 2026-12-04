@@ -45,12 +45,22 @@ error('fixture:expectedFailure', 'Probe cleanup on failure');
 end
 """
 
+DELETE_SOURCE = """function deleteProbe(path, fail)
+cleanup = onCleanup(@() delete(path));
+if fail
+    error("fixture:expectedFailure", "Probe deletion on failure");
+end
+end
+"""
+
+
 with TemporaryDirectory(prefix="LabKit binary file ") as folder:
     root = Path(folder)
     (root / "binaryProbe.m").write_text(SOURCE, encoding="utf-8")
     (root / "byteOrderProbe.m").write_text(BYTE_ORDER_SOURCE, encoding="utf-8")
     (root / "warningProbe.m").write_text(WARNING_SOURCE, encoding="utf-8")
-    code, _ = link(["binaryProbe", "byteOrderProbe", "warningProbe"], [root])
+    (root / "deleteProbe.m").write_text(DELETE_SOURCE, encoding="utf-8")
+    code, _ = link(["binaryProbe", "byteOrderProbe", "warningProbe", "deleteProbe"], [root])
     scope = {}
     exec(code, scope)
     path = root / "payload.bin"
@@ -79,5 +89,16 @@ with TemporaryDirectory(prefix="LabKit binary file ") as folder:
     else:
         raise AssertionError("The probe did not exercise failure cleanup")
     assert warning_state("query", "fixture:overridden")["state"] == "on"
+    delete_probe = scope["ENTRIES"]["deleteProbe"]
+    delete_probe(str(path), False)
+    assert not path.exists()
+    path.touch()
+    try:
+        delete_probe(str(path), True)
+    except NumericalError as error:
+        assert error.identifier == "fixture:expectedFailure"
+    else:
+        raise AssertionError("The probe did not exercise deletion on failure")
+    assert not path.exists()
 print("PASS compiled byte reinterpretation, endian swap and invalid byte count")
 print("PASS compiled binary I/O byte order, count, precision, missing input and cleanup")
