@@ -7,7 +7,7 @@ import re
 
 import numpy as np
 
-from matlab_subset import Table
+from matlab_table import Table
 from matlab_values import Cell, NumericalError, StructVector, Text, cell_spread
 
 SAMPLES_PER_BLOCK = 128

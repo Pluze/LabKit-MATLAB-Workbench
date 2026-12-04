@@ -27,6 +27,8 @@ from graphics_colors import cool, graphics_color_order, graphics_lines, graphics
 from graphics_raster import image_pixels
 from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
                              datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
+from matlab_table import (Table, TableColumn, Timetable, is_table_column, struct_to_table, table_column_storage,
+                          table_height, table_to_array, table_variable_positions)
 from matlab_values import (
     AnonymousFunction, Cell, CellRows, MISSING, NestedFunction, NumericalError, RendererFactory,
     RuntimeHandle, StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, cell_spread,
@@ -6285,40 +6287,6 @@ def table(*values, VariableNames=None, Size=None, VariableTypes=None):
     return Table(zip(names, columns, strict=True))
 
 
-def is_table_column(column):
-    return isinstance(column, DateTimeColumn) or isinstance(column, (np.ndarray, Cell)) and np.ndim(column) == 1
-
-
-def table_column_storage(column):
-    if isinstance(column, (DateTimeValue, MissingDateTimes)):
-        return datetime_column((column,))
-    if isinstance(column, (Text, Real, np.bool_)):
-        return np.atleast_1d(column)
-    if isinstance(column, np.ndarray) and column.ndim == 2 and column.shape[1] == 1:
-        return column[:, 0]
-    return column
-
-
-class TableColumn(np.ndarray):
-    """A stored vector read as a MATLAB table column."""
-
-
-class Table(dict):
-    def __getitem__(self, key):
-        if key == "Properties":
-            return {"VariableNames": Cell(self.keys())}
-        column = super().__getitem__(key)
-        return column.view(TableColumn) if isinstance(column, np.ndarray) else column
-
-    def __setitem__(self, key, column):
-        column = table_column_storage(column)
-        if not is_table_column(column):
-            raise Unsupported("Table column must be a supported vector")
-        if self and len(column) != len(next(iter(self.values()))):
-            raise Unsupported("Table column length must match existing rows")
-        super().__setitem__(key, column)
-
-
 def seconds(value):
     if isinstance(value, SecondsDuration):
         return value.values.copy()
@@ -6326,21 +6294,6 @@ def seconds(value):
     if data.dtype.kind not in "iuf" or data.ndim > 2:
         raise Unsupported("seconds requires real numeric values or a duration")
     return SecondsDuration(data.astype(float))
-
-
-class Timetable(Table):
-    def __init__(self, times, columns):
-        super().__init__(columns)
-        self.times = times
-        self.properties = {
-            "DimensionNames": Cell(["Time", "Variables"]),
-            "VariableUnits": Cell([""] * len(self)),
-            "Description": "",
-            "UserData": np.empty((0, 0)),
-        }
-
-    def __getitem__(self, key):
-        return self.properties if key == "Properties" else super().__getitem__(key)
 
 
 def timetable(times, *values, VariableNames=None):
@@ -6353,71 +6306,6 @@ def timetable(times, *values, VariableNames=None):
     if not columns or table_height(columns) != data.size:
         raise NumericalError("Timetable row times must match the number of table rows.")
     return Timetable(data.ravel(order="F").copy(), columns)
-
-
-def struct_to_table(value):
-    if isinstance(value, StructVector):
-        fields, records = value.fields, value
-    elif isinstance(value, dict) and not isinstance(value, Table):
-        fields, records = tuple(value), (value,)
-    else:
-        raise Unsupported("struct2table requires a scalar structure or structure vector")
-    columns = []
-    for name in fields:
-        values = [record[name] for record in records]
-        if not values:
-            column = np.array([], dtype=float)
-        elif all(isinstance(item, Text) for item in values):
-            column = np.asarray(values, dtype=str)
-        elif all(isinstance(item, (bool, np.bool_)) for item in values):
-            column = np.asarray(values, dtype=bool)
-        elif all(isinstance(item, Real) and not isinstance(item, (bool, np.bool_)) for item in values):
-            column = np.asarray(values, dtype=float)
-        elif isinstance(value, StructVector) and len(value) > 1 and all(type(item) is str for item in values):
-            column = Cell(values, shape=(len(values), 1))
-        else:
-            raise Unsupported(f"struct2table does not link the values of field {name!r}")
-        columns.append((name, column))
-    return Table(columns)
-
-
-def table_to_array(value):
-    if not isinstance(value, Table):
-        raise NumericalError("table2array requires a table.")
-    if not value:
-        return np.empty((0, 0))
-    columns = tuple(value.values())
-    if not all(isinstance(column, np.ndarray) and column.ndim == 1 for column in columns):
-        raise Unsupported("table2array requires linked array-valued variables")
-    kinds = {column.dtype.kind for column in columns}
-    if kinds == {"U"} or len({column.dtype for column in columns}) == 1 and kinds <= {"b", "i", "u", "f"}:
-        return np.column_stack(columns)
-    if all(column.dtype in (np.dtype(bool), np.dtype(np.intp), np.dtype(float)) for column in columns):
-        # The compiler uses native-width integers for untyped MATLAB indices
-        # and ranges. Mixed default-class numeric table values remain doubles.
-        return np.column_stack(columns).astype(float, copy=False)
-    raise Unsupported("table2array does not link these mixed variable classes")
-
-
-def table_variable_positions(names, selector):
-    if isinstance(selector, Cell):
-        selector = cell_spread(selector)
-    data = np.asarray(selector)
-    if data.ndim > 2 or data.ndim == 2 and 1 not in data.shape:
-        raise NumericalError("Expected a vector of table variables")
-    flat = data.ravel(order="F")
-    if data.dtype.kind == "U":
-        try:
-            return [names.index(name) for name in flat]
-        except ValueError as error:
-            raise NumericalError("Unknown table variable") from error
-    if data.dtype.kind == "b" and flat.size == len(names):
-        return np.flatnonzero(flat).tolist()
-    if data.dtype.kind in "iuf" and np.all(np.isfinite(flat) & (flat == np.floor(flat))
-                                           & (flat >= 1) & (flat <= len(names))):
-        return (flat.astype(np.intp) - 1).tolist()
-    raise NumericalError("Invalid table variable selector")
-
 
 
 def move_table_variables(table, selection, placement, anchor):
@@ -6437,12 +6325,6 @@ def move_table_variables(table, selection, placement, anchor):
 
 def table_width(value):
     return len(value) if isinstance(value, Table) else size(value, 2)
-
-
-def table_height(value):
-    if not isinstance(value, Table):
-        raise Unsupported("height requires a supported table")
-    return len(next(iter(value.values()), ()))
 
 
 def get_environment(name):
