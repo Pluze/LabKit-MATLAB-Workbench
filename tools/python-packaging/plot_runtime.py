@@ -128,6 +128,7 @@ class PlotSpec:
     y_axis_location: str = "left"
     label_sizes: dict = field(default_factory=dict)
     label_fonts: dict = field(default_factory=dict)
+    title_alignment: str | None = None
 
     tick_font_name: str | None = None
     tick_font_size: float | None = None
@@ -453,7 +454,13 @@ class PlotView:
         painter.save()
         self.label_font(painter, "title")
         for index, title in enumerate(self.spec.title.splitlines()):
-            painter.drawText(16, 20 + self.label_extra("title") + (16 + self.label_extra("title")) * index, title)
+            x = 16
+            if self.spec.title_alignment is not None:
+                width = painter.fontMetrics().horizontalAdvance(title)
+                x = {"left": area.left(), "center": area.center().x() - width / 2,
+                     "right": area.right() - width}[self.spec.title_alignment]
+            y = 20 + self.label_extra("title") + (16 + self.label_extra("title")) * index
+            painter.drawText(C.QPointF(x, y), title)
         painter.restore()
         if self.spec.axes_visible:
             painter.save()
@@ -907,6 +914,7 @@ def staged_plot_spec(axis):
                        y_tick_rotation=axis.y_tick_rotation, y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels or tuple(format(tick, "g") for tick in axis.y_ticks),
                        label_sizes=axis.label_sizes.copy(),
                        label_fonts={name: settings.copy() for name, settings in axis.label_fonts.items()},
+                       title_alignment=axis.title_alignment,
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
                        tick_length=axis.tick_lengths[0] if axis.tick_lengths is not None else 0,
                        tick_direction=axis.tick_direction,

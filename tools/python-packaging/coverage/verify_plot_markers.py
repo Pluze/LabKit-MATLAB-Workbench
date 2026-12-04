@@ -812,6 +812,44 @@ finally:
 print("PASS staged title font family and weight reach the Qt painter")
 
 
+def verify_named_title_style():
+    with TemporaryDirectory(prefix="LabKit title style ") as folder:
+        source = Path(folder, "titleProbe.m")
+        source.write_text(
+            """function titleProbe(ax,alignment)
+    title(ax,"Signal chain",FontWeight="bold",FontSize=16,HorizontalAlignment=alignment);
+    end
+    """, encoding="utf-8",
+        )
+        code, _ = link(["titleProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    target = GraphicsAxis()
+    coordinates = []
+    for alignment in ("left", "center", "right"):
+        scope["ENTRIES"]["titleProbe"](target, alignment)
+        label = target["Title"]
+        assert label["HorizontalAlignment"] == alignment
+        assert label["FontWeight"] == "bold" and label["FontSize"] == 16
+        view = PlotView(staged_plot_spec(target), None, (0, 1, 0, 1))
+        image = G.QImage(420, 240, G.QImage.Format.Format_RGB32)
+        image.fill(G.QColor("white"))
+        painter = G.QPainter(image)
+        try:
+            view.paint(painter, image.rect())
+        finally:
+            painter.end()
+        ink = [x for y in range(30) for x in range(image.width())
+               if image.pixelColor(x, y).red() < 128]
+        assert ink
+        coordinates.append(min(ink))
+    assert coordinates[0] < coordinates[1] < coordinates[2]
+    print("PASS compiled named title styles and Qt-rendered horizontal alignment")
+
+
+verify_named_title_style()
+
+
 
 root = Path(__file__).resolve().parents[3] / "apps" / "wearable" / "ecg_print"
 entry = "ecg_print.analysisRun.drawResults"

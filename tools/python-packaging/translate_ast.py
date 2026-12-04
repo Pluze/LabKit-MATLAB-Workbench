@@ -921,10 +921,13 @@ class Emitter:
                     node.l_args[0], a.Name_Value_Pair):
                 axis = self.expression(node.l_args[0])
                 return f"_m_runtime.graphics_get_limits({axis}, {graphics[name][1]!r})"
+            style_options = ("Interpreter", "FontSize", "FontName", "FontWeight")
+            if name == "title":
+                style_options += ("HorizontalAlignment",)
             args = []
             for arg in node.l_args:
                 if isinstance(arg, a.Name_Value_Pair):
-                    if name not in axis_labels or ident(arg.n_name) not in ("Interpreter", "FontSize"):
+                    if name not in axis_labels or ident(arg.n_name) not in style_options:
                         fail(arg, "semantic", f"Unsupported graphics option for {name}")
                     args.extend((repr(ident(arg.n_name)), self.expression(arg.n_value)))
                 else:

@@ -592,7 +592,10 @@ class GraphicsLabel(GraphicsHandle):
     owner: "GraphicsAxis"
     role: str
     side: str
-    properties = frozenset({"String", "Interpreter", "FontSize", "FontName", "FontWeight", "Visible"})
+    @property
+    def properties(self):
+        common = frozenset({"String", "Interpreter", "FontSize", "FontName", "FontWeight", "Visible"})
+        return common | {"HorizontalAlignment"} if self.role == "title" else common
 
     def __getitem__(self, key):
         if key == "Interpreter":
@@ -600,6 +603,8 @@ class GraphicsLabel(GraphicsHandle):
         if key == "Visible":
             return Text("on")
         state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
+        if key == "HorizontalAlignment" and self.role == "title":
+            return Text(state.title_alignment or "left")
         if key == "String":
             return Text(getattr(state, self.role))
         if key == "FontSize":
@@ -617,6 +622,8 @@ class GraphicsLabel(GraphicsHandle):
         state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
         if key == "String" and isinstance(value, str):
             setattr(state, self.role, value)
+        elif key == "HorizontalAlignment" and self.role == "title" and value in ("left", "center", "right"):
+            state.title_alignment = str(value)
         elif key == "FontSize":
             state.label_sizes[self.role] = graphics_font_size(value)
         elif isinstance(value, str) and ((key == "FontName" and value)
@@ -732,6 +739,7 @@ class GraphicsAxis(GraphicsHandle):
         "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "TightInset", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
     title: str = ""
+    title_alignment: str | None = field(default=None, kw_only=True)
     x_label: str = ""
     y_label: str = ""
     z_label: str = ""
@@ -2791,15 +2799,17 @@ def graphics_text(axis, name, text, *options):
         text = "\n".join(text.flat)
     if not isinstance(text, str):
         raise NumericalError("Axes labels must be scalar text")
-    settings = named_arguments(options, {}, ("Interpreter", "FontSize"))
-    if settings["Interpreter"] not in (MISSING, "none"):
-        raise Unsupported("Linked axes labels support literal text")
-    size = settings["FontSize"]
+    properties = ("Interpreter", "FontSize", "FontName", "FontWeight")
+    if name == "title":
+        properties += ("HorizontalAlignment",)
+    settings = named_arguments(options, {}, properties)
     axis = graphics_axis(axis)
-    axis = axis.y_state() if name == "y_label" else axis
-    if size is not MISSING:
-        axis.label_sizes[name] = graphics_font_size(size)
-    setattr(axis, name, text)
+    side = axis.active_y_side if name == "y_label" else "left"
+    label = axis.labels.setdefault((name, side), GraphicsLabel(axis, name, side))
+    for key, value in settings.items():
+        if value is not MISSING:
+            label[key] = value
+    label["String"] = text
 
 
 def graphics_mode(axis, name, mode):

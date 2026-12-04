@@ -127,6 +127,8 @@ and turn off the axes covered by the span. A later render with default
 rows restores the standard layout.
 Set `ax.Toolbar.Visible` to `"on"` to expose Qt zoom-in, zoom-out and
 restore-limit controls. These controls follow linked axis limits.
+Axes label calls support `FontSize`, `FontName`, and `FontWeight`;
+`title` also supports explicit left, center, or right `HorizontalAlignment`.
 
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,
