@@ -3,7 +3,7 @@ from numbers import Real
 
 import numpy as np
 
-from dta_tables import detect_type, get_curve_xy
+from dta_tables import detect_type
 from matlab_values import Cell, NumericalError, StructVector, Text
 
 
@@ -97,9 +97,3 @@ def detect_dta_pulses(*args):
     from dta_link import detect_pulses
 
     return detect_pulses(*args)
-
-
-def get_main_dta_curve(tables):
-    from dta_link import get_main_curve
-
-    return get_main_curve(tables)

@@ -4,29 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from matlab_values import Cell, NumericalError, Unsupported
-
-
-def get_curve_xy(curve, x_selection, y_selection):
-    if not isinstance(curve, dict) or not all(isinstance(value, str) for value in (x_selection, y_selection)):
-        raise Unsupported("getCurveXY requires a curve structure and two scalar text selectors")
-    empty = np.empty((0, 0))
-    headers, data = curve.get("headers"), curve.get("data")
-    if headers is None or data is None or not np.size(headers) or not np.size(data):
-        return empty, empty.copy(), "", ""
-    if not isinstance(headers, Cell) or not isinstance(data, np.ndarray) or data.ndim != 2:
-        raise Unsupported("getCurveXY requires a cell header vector and numeric matrix")
-    if data.dtype.kind not in "iuf":
-        raise Unsupported("getCurveXY requires real numeric curve data")
-    try:
-        x_index, y_index = headers.index(x_selection), headers.index(y_selection)
-    except ValueError:
-        return empty, empty.copy(), "", ""
-    if max(x_index, y_index) >= data.shape[1]:
-        raise NumericalError("Curve header index exceeds the available data columns")
-    x, y = data[:, x_index], data[:, y_index]
-    paired = ~(np.isnan(x) | np.isnan(y))
-    return x[paired, None], y[paired, None], str(headers[x_index]), str(headers[y_index])
+from matlab_values import NumericalError
 
 
 def tokenize(path):
@@ -139,8 +117,11 @@ def cvct_sections(path):
 
 
 def select_section(tables, preferred, columns):
-    return next((table for table in tables if table[0].strip().lower() in preferred),
-                next((table for table in tables if set(columns) <= {header.lower() for header in table[1]}), None))
+    named = next((table for table in tables if table[0].strip().lower() in preferred), None)
+    if named is not None:
+        return named
+    required = set(columns)
+    return next((table for table in tables if required <= {header.lower() for header in table[1]}), None)
 
 
 def detect_type(filepath):

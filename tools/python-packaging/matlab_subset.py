@@ -6502,14 +6502,7 @@ def find(values, count=None, direction="first", *, outputs=1):
 
 
 def change_text_case(value, upper):
-    operation = str.upper if upper else str.lower
-    if isinstance(value, Text):
-        return Text(operation(value))
-    if isinstance(value, str):
-        return operation(value)
-    if isinstance(value, np.ndarray) and value.dtype.kind == "U" and value.ndim <= 2:
-        return np.asarray([operation(item) for item in value.flat], dtype=str).reshape(value.shape)
-    raise Unsupported("Text case conversion requires character text or a string array")
+    return map_text(value, str.upper if upper else str.lower)
 
 
 def lower_text(value):

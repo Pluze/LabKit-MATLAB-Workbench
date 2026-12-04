@@ -31,8 +31,6 @@ LINKS = {
         "read_biosignal_recording", 2, modules=("biosignal_link.py",), groups=("mat",)),
     "labkit.dta.loadFile": FacadeLink("load_dta_file", 2, modules=("chrono.py", "dta_link.py")),
     "labkit.dta.detectPulses": FacadeLink("detect_dta_pulses", 2, modules=("chrono.py", "dta_link.py")),
-    "labkit.dta.getMainCurve": FacadeLink("get_main_dta_curve", 3, modules=("chrono.py", "dta_link.py")),
-    "labkit.dta.getCurveXY": FacadeLink("get_curve_xy", 4),
     "labkit.dta.detectType": FacadeLink("detect_type", 2),
     "labkit.app.source.emptyRecords": FacadeLink("empty_records", 1),
     "labkit.app.source.paths": FacadeLink("source_paths", 1),

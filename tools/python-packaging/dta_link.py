@@ -37,25 +37,6 @@ def get_column(curve, name, *, matlab_shape=False):
     return column.reshape(-1, 1).copy() if matlab_shape else column
 
 
-def get_main_curve(tables):
-    if isinstance(tables, dict):
-        tables = (tables,)
-    elif isinstance(tables, np.ndarray) and not tables.size:
-        tables = ()
-    try:
-        for table in tables:
-            if table["name"].strip().casefold() in ("curve", "curve1"):
-                return table, True, f"Using table: {table['name']}"
-        for table in tables:
-            headers = table["columns"] if "columns" in table else table["headers"]
-            if {"t", "vf", "im"} <= {label.casefold() for label in headers}:
-                return table, True, f"Using table: {table['name']}"
-    except KeyError as error:
-        raise NumericalError(f"Unrecognized field name {error}.",
-                             identifier="MATLAB:nonExistentField") from error
-    return {}, False, "Main transient table not found."
-
-
 def detect_pulses(time, current, metadata=None, mode=None):
     arrays = [np.asarray(value) for value in (time, current)]
     if any(array.dtype.kind not in "bifu" or array.ndim > 2
@@ -138,9 +119,12 @@ def _chrono_item(filepath, opts):
                            data=data, numericMask=np.any(~np.isnan(data), axis=0)))
         logs.append(f"Table {name} parsed: {len(rows)} rows x {len(headers)} cols.")
     logs = Cell(logs)
-    curve, ok, message = get_main_curve(tables)
-    if not ok:
-        raise ValueError(message)
+    selected = select_section(sections, {"curve", "curve1"}, ("t", "vf", "im"))
+    if selected is None:
+        raise ValueError("Main transient table not found.")
+    index = next(index for index, section in enumerate(sections) if section is selected)
+    curve = tables[index]
+    message = f"Using table: {curve['name']}"
     time, voltage, current, point = (get_column(curve, key) for key in ("T", "Vf", "Im", "Pt"))
     if not (time.size == voltage.size == current.size):
         raise ValueError("Arrays have incompatible sizes for this operation.")
