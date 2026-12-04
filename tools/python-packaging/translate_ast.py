@@ -209,12 +209,13 @@ def named_constraints(node):
 
 class Emitter:
     def __init__(self, targets, links=None, resolve=None, *, named_targets=None,
-                 asset_path=None):
+                 variadic_targets=None, asset_path=None):
         self.targets = targets
         self.links = links or {}
         self.resolve = resolve
         self.features = set()
         self.named_targets = named_targets if named_targets is not None else {}
+        self.variadic_targets = variadic_targets if variadic_targets is not None else set()
         self.asset_path = asset_path
         self.index_target = None
         self.lambda_captures = None
@@ -334,7 +335,8 @@ class Emitter:
         for child in node.l_nested:
             name, _ = self.nested[str(child.n_sig.n_name)]
             emitter = Emitter(self.targets, links=self.links, resolve=self.resolve,
-                              named_targets=self.named_targets, asset_path=self.asset_path)
+                              named_targets=self.named_targets, variadic_targets=self.variadic_targets,
+                              asset_path=self.asset_path)
             code = emitter.function(child, generated_name=name, enclosing=self)
             body.extend("    " + line for line in code.splitlines())
         statements = self.statements(node.n_body, 1) + [f"    return {self.output}"]
@@ -1134,9 +1136,13 @@ class Emitter:
             elif self.is_cell_spread(arg):
                 args.append(self.spread(arg))
             elif isinstance(arg, a.Name_Value_Pair):
+                if target in self.variadic_targets:
+                    self.features.add("Name_Value_Pair")
+                    args.extend((repr(str(arg.n_name)), self.expression(arg.n_value)))
+                    continue
                 if (str(arg.n_name) not in self.named_targets.get(target, ()) and name not in
                         ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun",
-                         "table", "labkit.image.resizeToFit") and not (
+                         "table") and not (
                                      target == "_m_runtime.timetable" and str(arg.n_name) == "VariableNames")
                                  and not (target == "_m_runtime.read_cells"
                                      and str(arg.n_name) in ("FileType", "Delimiter", "Sheet"))
@@ -1174,7 +1180,9 @@ def translate(source, targets, links=None):
     if missing:
         raise TranslationError(f"{source}: semantic: unknown function(s) {sorted(missing)}")
     signatures = {target: len(available[target].n_sig.l_outputs) for target in targets}
-    emitter = Emitter(signatures, links)
+    variadic = {target for target in targets if available[target].n_sig.l_inputs
+                and str(available[target].n_sig.l_inputs[-1]) == "varargin"}
+    emitter = Emitter(signatures, links, variadic_targets=variadic)
     functions = [emitter.function(available[target]) for target in targets]
     imports = [f"import {module} as {alias}" for alias, module in (BASE_IMPORTS | LINKED_IMPORTS).items()]
     result = "\n\n".join(["\n".join(imports), *functions]) + "\n"

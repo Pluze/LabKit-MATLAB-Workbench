@@ -3558,6 +3558,8 @@ def integer_gcd(first, second):
 
 
 def cast_numeric(value, target):
+    if isinstance(target, str) and target == "logical":
+        return logical_array(value)
     data = (np.frombuffer(value.encode("utf-16-le", errors="surrogatepass"), dtype="<u2")
             if type(value) is str else np.asarray(value))
     if not isinstance(target, str) or target not in NUMERIC_DTYPES or data.dtype.kind not in "bifu":

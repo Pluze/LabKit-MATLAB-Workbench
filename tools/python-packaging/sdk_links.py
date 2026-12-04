@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 
 from dta_tables import detect_type, get_curve_xy
-from matlab_subset import interpolate_grid, string_array, write_image
-from matlab_values import Cell, NumericalError, StructVector, Text, Unsupported
+from matlab_subset import string_array, write_image
+from matlab_values import Cell, NumericalError, StructVector, Text
 
 
 def invalid(message):
@@ -125,62 +125,3 @@ def image_write_file(image, path):
     except OSError as error:
         raise NumericalError("Unable to create the image output folder.") from error
     write_image(image, value)
-
-
-def image_resize_to_fit(image, *pairs, **named):
-    defaults = {"maxheight": np.inf, "maxwidth": np.inf, "allowupscale": False, "method": "bilinear"}
-    if len(pairs) % 2:
-        raise NumericalError("Expected resize options as name/value pairs.")
-    seen = set()
-    for name, value in (*zip(pairs[::2], pairs[1::2], strict=True), *named.items()):
-        key = name.lower() if isinstance(name, str) else ""
-        if key not in defaults or key in seen:
-            raise NumericalError(f"Unsupported or repeated image resize option: {name}.")
-        defaults[key] = value
-        seen.add(key)
-    height, width, upscale, method = (defaults[key] for key in defaults)
-    if any(not isinstance(value, Real) or isinstance(value, (bool, np.bool_)) or not value > 0
-           for value in (height, width)):
-        raise NumericalError("Image resize limits must be positive numeric scalars.")
-    if not isinstance(upscale, (Real, np.bool_)) or np.isnan(upscale):
-        raise NumericalError("AllowUpscale must be a logical scalar.")
-    if not isinstance(method, str) or method.lower() not in ("bilinear", "nearest"):
-        raise NumericalError('Method must be "bilinear" or "nearest".', identifier="labkit:image:InvalidResizeMethod")
-    data = np.asarray(image)
-    if data.ndim > 3 or data.dtype.kind not in "biuf":
-        raise Unsupported("Image resizing requires a real numeric or logical image.")
-    if not data.size:
-        return data.copy(), 1.
-    data = np.atleast_2d(data)
-    rows, columns = data.shape[:2]
-    scale = min(height / rows, width / columns)
-    if not upscale:
-        scale = min(scale, 1.)
-    if not np.isfinite(scale) or scale <= 0:
-        scale = 1.
-    if abs(scale - 1) < np.finfo(float).eps:
-        return data.copy(), scale
-    target_rows, target_columns = (max(1, int(np.floor(extent * scale + .5))) for extent in (rows, columns))
-    y = np.linspace(0, rows - 1, target_rows)
-    x = np.linspace(0, columns - 1, target_columns)
-    if method.lower() == "nearest":
-        result = data[np.ix_(np.floor(y + .5).astype(int), np.floor(x + .5).astype(int))]
-    else:
-        qx, qy = np.meshgrid(x, y)
-        planes = data if data.ndim == 3 else data[:, :, None]
-        resized = []
-        for plane in np.moveaxis(planes, 2, 0):
-            values = plane.astype(float)
-            if rows == 1:
-                values = np.repeat(values, 2, axis=0)
-            if columns == 1:
-                values = np.repeat(values, 2, axis=1)
-            resized.append(interpolate_grid(np.arange(values.shape[1]), np.arange(values.shape[0]),
-                                            values, qx, qy, "linear", np.nan))
-        result = np.stack(resized, axis=2) if data.ndim == 3 else resized[0]
-        if data.dtype.kind in "biu":
-            result = np.copysign(np.floor(np.abs(result) + .5), result)
-            limits = (0, 1) if data.dtype.kind == "b" else (np.iinfo(data.dtype).min, np.iinfo(data.dtype).max)
-            result = np.clip(result, *limits)
-        result = result.astype(data.dtype)
-    return result, scale

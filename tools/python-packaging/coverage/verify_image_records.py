@@ -102,7 +102,7 @@ end
     sources = set()
     code, _ = link(["parserProbe", "normalizeProbe", "tensorProbe", "imagePathProbe", "validateImageOption", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
                    [folder, root / "apps/image_measurement/image_match"], source_files=sources)
-    assert {"im2double.m", "ensureRgb.m", "meanFilter2.m", "readFiles.m", "normalizePaths.m", "displayName.m"} <= {
+    assert {"im2double.m", "ensureRgb.m", "meanFilter2.m", "resizeToFit.m", "readFiles.m", "normalizePaths.m", "displayName.m"} <= {
         path.name for path in sources}
     scope = {}
     exec(code, scope)
@@ -231,4 +231,17 @@ end
     fit, scale, *_ = resize(source[:1, :], 5, True)
     assert scale == 2.5
     np.testing.assert_array_equal(fit, [[0, 0, 2, 2, 2]] * 3)
+    fit, scale, *_ = resize(source[:1, :], 5, False)
+    assert scale == 2.5 and fit.dtype == np.uint16
+    np.testing.assert_array_equal(fit, [[0, 1, 1, 2, 2]] * 3)
+    signed = np.array([[-3, 1], [1, 5]], dtype=np.int16)
+    planes = np.stack([signed, -signed], axis=2)
+    fit, scale, *_ = resize(planes, 3, False)
+    assert scale == 1.5 and fit.dtype == np.int16
+    expected = np.array([[-3, -1, 1], [-1, 1, 3], [1, 3, 5]], dtype=np.int16)
+    np.testing.assert_array_equal(fit, np.stack([expected, -expected], axis=2))
+    mask = np.array([[True, False], [False, False]])
+    fit, scale, *_ = resize(mask, 3, False)
+    assert scale == 1.5 and fit.dtype == bool
+    np.testing.assert_array_equal(fit, [[True, True, False], [True, False, False], [False, False, False]])
 print("PASS compiled Image Match image I/O, resize, filtering, previews and CSV manifest schema")

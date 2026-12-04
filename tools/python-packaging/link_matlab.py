@@ -29,7 +29,6 @@ LINKS = {
     "labkit.rhs.readWindow": FacadeLink("read_rhs_window", 2, modules=("rhs_link.py",)),
     "labkit.biosignal.readRecording": FacadeLink(
         "read_biosignal_recording", 2, modules=("biosignal_link.py",), groups=("mat",)),
-    "labkit.image.resizeToFit": FacadeLink("image_resize_to_fit", 2),
     "labkit.image.writeFile": FacadeLink("image_write_file", 0),
     "labkit.dta.loadFile": FacadeLink("load_dta_file", 2, modules=("chrono.py", "dta_link.py")),
     "labkit.dta.detectPulses": FacadeLink("detect_dta_pulses", 2, modules=("chrono.py", "dta_link.py")),
@@ -174,6 +173,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     emitted = {}
     source_functions = {}
     named_targets = {}
+    variadic_targets = set()
     owners = {}
     asset_members = {}
 
@@ -209,6 +209,8 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         parts = [*qualified_parts(symbol), function]
         python_name = "_linked_" + "".join(f"{len(part)}_{part}" for part in parts)
         named_targets[python_name] = tuple(str(item.n_name.n_field) for item in named_constraints(node))
+        if node.n_sig.l_inputs and str(node.n_sig.l_inputs[-1]) == "varargin":
+            variadic_targets.add(python_name)
         return python_name, len(node.n_sig.l_outputs)
 
     public = {}
@@ -289,7 +291,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 assets[name] = candidate.read_bytes()
             return name
 
-        encoder = Emitter({}, resolve=resolve, named_targets=named_targets,
+        encoder = Emitter({}, resolve=resolve, named_targets=named_targets, variadic_targets=variadic_targets,
                           asset_path=asset_path if app_assets is not None else None)
         python_name = schedule(owner, source, function)[0]
         emitted[(owner, function)] = encoder.function(
