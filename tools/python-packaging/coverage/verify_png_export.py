@@ -220,3 +220,37 @@ end
     assert np.count_nonzero((colors[:, :, 0] > 200) & (colors[:, :, 1] < 80)) > 100
     assert not app.topLevelWidgets()
 print("PASS compiled full-canvas SVG vectors and resolution-scaled JPEG output")
+
+
+with TemporaryDirectory(prefix="LabKit graphics handle vectors ") as directory:
+    root = Path(directory)
+    (root / "handleVectorProbe.m").write_text(
+        """function [axesAndLine, present, existing, selected, dimensions, scalars] = handleVectorProbe(ax)
+axesAndLine = gobjects(3,1);
+line = plot(ax,[0 1],[0 1]);
+axesAndLine(1) = ax;
+axesAndLine(3) = line;
+present = isgraphics(axesAndLine);
+existing = isvalid(axesAndLine);
+selected = axesAndLine(present);
+dimensions = [size(gobjects(0)); size(gobjects(0,1)); size(gobjects(1,0)); size(selected)];
+scalars = [isscalar(ax), isscalar(axesAndLine(2))];
+end
+""", encoding="utf-8")
+    code, _ = link(["handleVectorProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    figure = staged_figure("Visible", "off")
+    axis = staged_axes(figure)
+    try:
+        handles, present, existing, selected, dimensions, scalars = (
+            scope["ENTRIES"]["handleVectorProbe"](axis, _m_nargout=6))
+        assert handles.shape == (3, 1) and selected.shape == (2, 1)
+        assert selected[0] is axis and selected[1] is handles[2]
+        np.testing.assert_array_equal(present, [[True], [False], [True]])
+        np.testing.assert_array_equal(existing, [[True], [True], [True]])
+        np.testing.assert_array_equal(dimensions, [[0, 0], [0, 1], [1, 0], [2, 1]])
+        assert np.asarray(scalars).all()
+    finally:
+        close_figure(figure)
+print("PASS compiled graphics handle column, mixed assignment and shape-preserving masks")

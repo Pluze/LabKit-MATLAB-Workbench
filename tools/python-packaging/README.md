@@ -95,6 +95,11 @@ resolution and SVG with vector painting. Use `Padding="figure"` for the
 complete canvas and `BackgroundColor` for an opaque export background.
 MATLAB release-version checks require a separate target capability mapping.
 
+Use `gobjects(n,1)` or `gobjects(1,n)` to preallocate a graphics
+vector. Scalar assignments accept staged graphics handles. Size and
+logical masks retain the orientation. Empty placeholders are valid
+handle objects and are excluded by `isgraphics`.
+
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,
 logical, and string vectors with one-based first-occurrence indices.

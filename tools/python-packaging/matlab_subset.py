@@ -1152,6 +1152,10 @@ def graphics_stack(handles, position):
         order.insert(len(order) if position == "top" else 0, handle)
 
 
+class GraphicsPlaceholder(GraphicsHandle):
+    """Empty slot in a MATLAB graphics handle vector."""
+
+
 class GraphicsHandles(list):
     def __getitem__(self, key):
         if isinstance(key, str):
@@ -1160,9 +1164,16 @@ class GraphicsHandles(list):
             return self[0][key]
         return super().__getitem__(key)
 
-    def __init__(self, values=(), *, column=None):
+    def __init__(self, values=(), *, column=None, empty_square=None):
         super().__init__(values)
         self.column = getattr(values, "column", True) if column is None else column
+        self.empty_square = (getattr(values, "empty_square", False) if empty_square is None else empty_square)
+
+    @property
+    def shape(self):
+        if not self and self.empty_square:
+            return (0, 0)
+        return (len(self), 1) if self.column else (1, len(self))
 
 
 @dataclass(frozen=True)
@@ -1841,12 +1852,18 @@ def graphics_set_lines(handles, *pairs):
         line.x, line.y, line.width, line.color, line.appearance = x, y, width, color, appearance
 
 
-def graphics_objects(rows, columns=None):
-    if rows == 0 and columns in (None, 0):
-        return GraphicsHandles()
-    if rows != 1 or not isinstance(columns, Real) or int(columns) != columns or columns < 0:
-        raise Unsupported("Only row graphics placeholder arrays are linked")
-    return GraphicsHandles([None] * int(columns), column=False)
+def graphics_objects(rows=0, columns=None):
+    if columns is None:
+        columns = rows
+    if any(not isinstance(value, Real) or not np.isfinite(value) or int(value) != value or value < 0
+           for value in (rows, columns)):
+        raise NumericalError("Graphics array dimensions must be nonnegative integers.")
+    if rows == columns == 0:
+        return GraphicsHandles(empty_square=True)
+    if rows != 1 and columns != 1:
+        raise Unsupported("gobjects currently links row and column graphics vectors")
+    return GraphicsHandles((GraphicsPlaceholder() for _ in range(int(rows * columns))),
+                           column=columns == 1 and rows != 1)
 
 
 def graphics_type(handle):
@@ -1875,7 +1892,7 @@ def graphics_type(handle):
 
 def is_graphics(handles, kind=None):
     if isinstance(handles, GraphicsHandles):
-        return np.asarray([is_graphics(handle, kind) for handle in handles], dtype=bool)
+        return np.asarray([is_graphics(handle, kind) for handle in handles], dtype=bool).reshape(handles.shape)
     if kind is not None and (not isinstance(kind, str) or graphics_type(handles) != kind.lower()):
         return False
     if isinstance(handles, GraphicsLegend):
@@ -1898,9 +1915,11 @@ def is_graphics(handles, kind=None):
 
 
 def valid_graphics_handle(handles):
-    if not isinstance(handles, (GraphicsHandle, GraphicsHandles)):
+    if isinstance(handles, GraphicsHandles):
+        return np.asarray([valid_graphics_handle(handle) for handle in handles], dtype=bool).reshape(handles.shape)
+    if not isinstance(handles, GraphicsHandle):
         raise Unsupported("isvalid currently requires staged graphics handles")
-    return is_graphics(handles)
+    return isinstance(handles, GraphicsPlaceholder) or is_graphics(handles)
 
 
 def graphics_appdata(handle, key):
@@ -2504,7 +2523,7 @@ def graphics_show_message(axis, message, *pairs):
 
 def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
-                          GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
+                          GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsPlaceholder, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
                           Choice, VideoHandle, StagedFigure, MatlabMap, InputParser)):
         return value
     if isinstance(value, Timetable):
@@ -3446,8 +3465,8 @@ def assign_index(value, key, replacement):
         updated[indices] = source.item() if source.size == 1 else source
         return char_from_units(updated)
     if isinstance(value, GraphicsHandles):
-        if not isinstance(replacement, GraphicsLine):
-            raise Unsupported("Graphics arrays accept staged line handles")
+        if not isinstance(replacement, GraphicsHandle):
+            raise Unsupported("Graphics arrays accept scalar staged graphics handles")
         updated = GraphicsHandles(value)
         updated[scalar_list_offset(value, key)] = replacement
         return updated
@@ -4370,6 +4389,8 @@ def matrix(rows):
 
 
 def matlab_shape(value):
+    if isinstance(value, GraphicsHandles):
+        return value.shape
     if isinstance(value, StructVector):
         return (len(value), 1) if value.column else (1, len(value))
     if isinstance(value, Cell):
@@ -4540,7 +4561,7 @@ def reshape(value, *dimensions):
 
 def flatten(value):
     if isinstance(value, GraphicsHandles):
-        return GraphicsHandles(value, column=True)
+        return GraphicsHandles(value, column=True, empty_square=False)
     return np.asarray(value).ravel(order="F")
 
 
@@ -4817,7 +4838,7 @@ def atan2d(y, x):
 def scalar(value):
     if is_datetime(value):
         return numel(value) == 1
-    if value is None or isinstance(value, (Real, np.bool_, Text, AnonymousFunction, NestedFunction)):
+    if value is None or isinstance(value, (Real, np.bool_, Text, AnonymousFunction, NestedFunction, GraphicsHandle)):
         return True
     if type(value) is str:
         return strlength(value) == 1

@@ -1122,6 +1122,8 @@ class Emitter:
                 fail(node, "semantic", "orderfields requires a structure, optional order and up to two outputs")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.order_fields({args}, outputs={outputs})"
+        if target == "_m_runtime.graphics_objects" and len(node.l_args) > 2:
+            fail(node, "semantic", "gobjects currently links up to two dimensions")
         if target == "_m_runtime.floating_spacing" and len(node.l_args) > 1:
             fail(node, "semantic", "eps requires zero or one input")
         if target == "_m_runtime.datetime_now" and (
