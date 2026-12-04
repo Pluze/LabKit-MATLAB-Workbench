@@ -613,6 +613,7 @@ class GraphicsAxis(GraphicsHandle):
     indexed_raster: tuple | None = None
     raster_domain: tuple | None = None
     colormap: np.ndarray | None = None
+    view_angles: tuple[float, float] | None = None
     colorbar: GraphicsColorbar | None = None
     axes_visible: bool = True
     reverse_y: bool = False
@@ -916,6 +917,49 @@ class GraphicsPatch(GraphicsHandle):
     color: tuple
     alpha: float
     handle_visible: bool
+    edge: tuple | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class GraphicsSurface(GraphicsHandle):
+    owner: GraphicsAxis
+    vertices: np.ndarray
+    colors: np.ndarray
+    display_name: str
+    coordinates: tuple
+    handle_visible: bool = True
+
+    def __getitem__(self, key):
+        if key in ("XData", "YData", "ZData"):
+            return self.coordinates[("XData", "YData", "ZData").index(key)].copy()
+        if key == "CData":
+            return self.colors.copy()
+        if key == "DisplayName":
+            return self.display_name
+        raise Unsupported(f"Unlinked surface property: {key}")
+
+
+def graphics_surface(axis, x, y, z, colors, *pairs):
+    from surface_geometry import surface_coordinates
+
+    axis = graphics_axis(axis)
+    name = named_arguments(pairs, {}, ("DisplayName",))["DisplayName"]
+    if name is not MISSING and not isinstance(name, str):
+        raise Unsupported("Surface DisplayName requires scalar text")
+    vertices, colors = surface_coordinates(x, y, z, colors)
+    handle = GraphicsSurface(axis, vertices, colors, "" if name is MISSING else name,
+                             tuple(np.array(value, copy=True) for value in (x, y, z)))
+    axis.paint_order.append(handle)
+    return handle
+
+
+def graphics_view(axis, azimuth, elevation):
+    axis = graphics_axis(axis)
+    if not all(isinstance(angle, Real) and np.isfinite(angle) for angle in (azimuth, elevation)):
+        raise NumericalError("View angles must be finite scalars.")
+    if not -90 <= elevation <= 90:
+        raise Unsupported("View elevation must be between -90 and 90 degrees")
+    axis.view_angles = float(azimuth), float(elevation)
 
 
 @dataclass(eq=False)
@@ -1208,7 +1252,7 @@ def copy_graphics_object(source, parent):
     vector = isinstance(source, GraphicsHandles)
     items = source if vector else (source,)
     if len({id(item) for item in items}) != len(items) or not all(
-            isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea, GraphicsBoxChart, AxesAnnotation)) and is_graphics(item)
+            isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea, GraphicsBoxChart, AxesAnnotation, GraphicsSurface)) and is_graphics(item)
             for item in items):
         raise Unsupported("copyobj links distinct supported plot handles")
     copied = [copy_plot_child(item, parent) for item in items]
@@ -1781,6 +1825,8 @@ def graphics_type(handle):
         return handle.kind if handle.cap_size is None else "errorbar"
     if isinstance(handle, GraphicsPatch):
         return "patch"
+    if isinstance(handle, GraphicsSurface):
+        return "surface"
     if isinstance(handle, GraphicsArea):
         return "area"
     if isinstance(handle, GraphicsBoxChart):
@@ -1803,7 +1849,7 @@ def is_graphics(handles, kind=None):
         return handles in handles.owner.y_limit_listeners
     if isinstance(handles, GraphicsLine):
         return handles.owner is not None and handles in handles.owner.vectors
-    if isinstance(handles, (GraphicsPatch, GraphicsBar, GraphicsArea, GraphicsBoxChart)):
+    if isinstance(handles, (GraphicsPatch, GraphicsBar, GraphicsArea, GraphicsBoxChart, GraphicsSurface)):
         return handles in handles.owner.paint_order
     if isinstance(handles, GraphicsImage):
         return handles.owner.raster_handle is handles
@@ -1948,7 +1994,7 @@ def graphics_find(root, *options, include_hidden=False):
         return getattr(item, "tag", None) == expected
 
     return GraphicsHandles(item for item in candidates
-                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea, GraphicsBoxChart, AxesAnnotation))
+                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea, GraphicsBoxChart, AxesAnnotation, GraphicsSurface))
                            and (include_hidden or getattr(item, "handle_visible", True))
                            and any(all(matches(item, *clause) for clause in group) for group in predicates))
 
@@ -1979,7 +2025,7 @@ def graphics_delete(handles):
     if isinstance(handles, GraphicsChildren):
         graphics_clear(handles.axis)
         return
-    if isinstance(handles, (GraphicsLine, GraphicsPatch, GraphicsImage, GraphicsArea, GraphicsBoxChart, AxesAnnotation)):
+    if isinstance(handles, (GraphicsLine, GraphicsPatch, GraphicsImage, GraphicsArea, GraphicsBoxChart, AxesAnnotation, GraphicsSurface)):
         handles = GraphicsHandles([handles])
     if not isinstance(handles, GraphicsHandles) or not all(is_graphics(line) for line in handles):
         raise Unsupported("delete requires valid staged graphics handles")
@@ -2348,7 +2394,7 @@ def graphics_show_message(axis, message, *pairs):
 
 def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
-                          GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
+                          GraphicsPatch, GraphicsSurface, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
                           Choice, VideoHandle, StagedFigure, MatlabMap, InputParser)):
         return value
     if isinstance(value, Timetable):

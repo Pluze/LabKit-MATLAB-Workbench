@@ -12,7 +12,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 from ast_probe import TranslationError
 from declaration_plan import PALETTE
 from interaction_runtime import Interval
-from link_matlab import link
+from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
 from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback, staged_plot_spec
@@ -727,3 +727,53 @@ with TemporaryDirectory(prefix="LabKit area fill ") as directory:
     assert image.pixelColor(view.point_position(plot, 2.5, 3).toPoint()) == G.QColor("red")
     assert image.pixelColor(view.point_position(plot, 3, 1.9).toPoint()) != G.QColor("red")
 print("PASS compiled single-series area fill uses sorted coordinates and the explicit baseline")
+
+with TemporaryDirectory(prefix="LabKit projected surface ") as folder:
+    source = Path(folder, "surfaceProbe.m")
+    source.write_text(
+        """function mesh = surfaceProbe(ax)
+mesh = surface(ax, [0 2 4], [0 3], [0 1 0; 2 3 2], [0 1 2; 1 2 3], ...
+    DisplayName="Calibrated surface");
+colormap(ax, [1 0 0; 0 0 1; 0 1 0]);
+end
+
+function setProfileView(ax)
+view(ax, 0, 0);
+end
+""",
+        encoding="utf-8",
+    )
+    references = set()
+    code, _ = link(["surfaceProbe", "setProfileView"], [source.parent],
+                   declared_sources={"setProfileView": (source, "setProfileView")},
+                   target_references=references)
+    assert "surface_geometry.py" in runtime_requirements(references)[0]
+    assert "surface_geometry.py" not in runtime_requirements(set())[0]
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    mesh = scope["ENTRIES"]["surfaceProbe"](axis)
+    np.testing.assert_array_equal(mesh["XData"].ravel(), [0, 2, 4])
+    np.testing.assert_array_equal(mesh["ZData"], [[0, 1, 0], [2, 3, 2]])
+    np.testing.assert_array_equal(mesh["CData"], [[0, 1, 2], [1, 2, 3]])
+    top = staged_plot_spec(axis)
+    assert len(top.paint_order) == 2
+    np.testing.assert_allclose(top.paint_order[0].y, [0, 0, 3, 3], atol=1e-14)
+    scope["ENTRIES"]["setProfileView"](axis, _m_nargout=0)
+    profile = staged_plot_spec(axis)
+    np.testing.assert_allclose(profile.paint_order[0].y, [0, 1, 3, 2], atol=1e-14)
+    assert profile.paint_order[0].color == (1, 0, 0)
+    assert profile.paint_order[1].color == (0, 0, 1)
+    image = G.QImage(320, 240, G.QImage.Format.Format_RGB32)
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    try:
+        PlotView.prepare(None, profile, 0).paint(painter, image.rect())
+    finally:
+        painter.end()
+    for expected in ("#ff0000", "#0000ff"):
+        assert any(image.pixelColor(x, y).name() == expected
+                   for x in range(0, image.width(), 4) for y in range(0, image.height(), 4))
+    graphics_delete(mesh)
+    assert not axis.paint_order
+print("PASS compiled orthographic surface, original coordinates, camera projection and RGB paint")

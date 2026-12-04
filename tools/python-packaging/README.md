@@ -75,6 +75,13 @@ matrix and `colormap(ax)` on axes with an initialized target palette.
 Returned RGB matrices are independent values and can be applied to
 another axes.
 
+The orthographic surface preview links `surface(ax, X, Y, Z, C)` with
+coordinate vectors or grids, and `view(ax, azimuth, elevation)`. Use one
+mesh on linear axes with automatic limits. Scalar CData requires an
+explicit RGB colormap. Truecolor CData uses normalized RGB values.
+Mixed plot objects, camera interactions, and general three-dimensional
+axes styling require additional support.
+
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,
 logical, and string vectors with one-based first-occurrence indices.

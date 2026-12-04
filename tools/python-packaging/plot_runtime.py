@@ -7,7 +7,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
-from matlab_subset import GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -443,7 +443,8 @@ class PlotView:
                     continue
                 points = [position(log10(x) if self.spec.log_x else x, log10(y) if self.spec.log_y else y)
                           for x, y in zip(item.x, item.y, strict=True)]
-                painter.setPen(C.Qt.PenStyle.NoPen)
+                painter.setPen(C.Qt.PenStyle.NoPen if item.edge is None
+                               else G.QPen(G.QColor.fromRgbF(*item.edge)))
                 painter.setBrush(G.QColor.fromRgbF(*item.color, item.alpha))
                 painter.drawPolygon(G.QPolygonF(points))
                 painter.setBrush(C.Qt.BrushStyle.NoBrush)
@@ -661,6 +662,25 @@ def transformed_domain(bounds, logarithmic):
 
 
 def staged_plot_spec(axis):
+    surfaces = [item for item in axis.paint_order if isinstance(item, GraphicsSurface)]
+    if surfaces:
+        from surface_geometry import project_surface
+
+        if (len(surfaces) != 1 or len(axis.paint_order) != 1 or axis.raster_handle is not None
+                or axis.x_scale != "linear" or axis.y_scale != "linear" or axis.reverse_y
+                or axis.right_y is not None or axis.x_bounds is not None or axis.y_bounds is not None
+                or axis.colorbar is not None or axis.annotations or axis.guides or axis.legend):
+            raise Unsupported("The orthographic surface preview requires a single linear mesh with automatic limits")
+        surface = surfaces[0]
+        faces = project_surface(surface.vertices, surface.colors, *(axis.view_angles or (0, 90)), axis.colormap)
+        patches = tuple(GraphicsPatch(None, tuple(points[:, 0]), tuple(points[:, 1]), tuple(color),
+                                      1., False, (0., 0., 0.)) for points, color in faces)
+        x_bounds = padded_plot_bounds([x for patch in patches for x in patch.x]) if patches else (0, 1)
+        y_bounds = padded_plot_bounds([y for patch in patches for y in patch.y]) if patches else (0, 1)
+        return PlotSpec(axis.title, x_domain=x_bounds, y_domain=y_bounds, paint_order=patches,
+                        axes_visible=False, equal_data_units=True, background=axis.background)
+    if axis.view_angles not in (None, (0., 90.)):
+        raise Unsupported("A three-dimensional view requires a linked surface")
     raster, colorbar = raster_spec(axis)
     log_x, log_y = axis.x_scale == "log", axis.y_scale == "log"
     if (log_x or log_y) and (raster is not None or axis.equal_data_units):
