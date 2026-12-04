@@ -128,6 +128,8 @@ class CallbackContext:
         self.log = log
         self.dialog = dialog
         self.resources = {}
+        self.post_event = None
+        self.closed = False
 
     @staticmethod
     def _dispose_resource(entry):
@@ -136,6 +138,8 @@ class CallbackContext:
             invoke_nested(cleanup, 0, value)
 
     def close_resources(self):
+        self.closed = True
+        self.post_event = None
         failures = []
         while self.resources:
             _, entry = self.resources.popitem()
@@ -147,6 +151,23 @@ class CallbackContext:
             raise NumericalError("One or more runtime resources failed to clean up.",
                                  identifier="labkit:app:runtime:ResourceCleanupFailed") from ExceptionGroup(
                                      "Resource cleanup failures", failures)
+
+
+def post_context(context, event_id, update):
+    if not isinstance(context, CallbackContext):
+        raise NumericalError("Posted events require an active runtime.",
+                             identifier="labkit:app:runtime:InvariantFailure")
+    if (not isinstance(event_id, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]*", event_id)
+            or not isinstance(update, NestedFunction) or update.outputs != 1
+            or getattr(update.function, "_m_inputs", None) != 2):
+        raise NumericalError("Expected a semantic event ID and a state/context update.",
+                             identifier="labkit:app:contract:InvalidValue")
+    if context.closed:
+        return
+    if not callable(context.post_event):
+        raise NumericalError("Posted events require an active runtime.",
+                             identifier="labkit:app:runtime:InvariantFailure")
+    context.post_event(event_id, lambda state: invoke_nested(update, 1, state, context))
 
 
 def resource_context(context, method, resource_id, *args):

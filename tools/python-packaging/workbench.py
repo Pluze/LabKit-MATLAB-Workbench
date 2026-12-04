@@ -190,6 +190,7 @@ class Axis(W.QWidget):
 
 class Workbench(W.QWidget):
     committed = C.Signal(str, object)
+    posted = C.Signal(str, object)
 
     def __init__(self, document, handlers, source_picker=None, prepare=None, prepare_view=None,
                  manage_sources=False, refresh_sources=None, file_panels=None, close_resources=None, interaction_entries=None):
@@ -204,6 +205,13 @@ class Workbench(W.QWidget):
         self.source_picker = source_picker
         self.file_panels = file_panels
         self.close_resources = close_resources
+        self._closed = False
+        self._transition_depth = 0
+        self._posted_events = {}
+        self._posted_timer = C.QTimer(self)
+        self._posted_timer.setSingleShot(True)
+        self._posted_timer.timeout.connect(self._drain_posted_events)
+        self.posted.connect(self._retain_posted_event)
         self.interaction_entries = interaction_entries or {}
         self.manage_sources = manage_sources or file_panels is not None
         self.refresh_sources = refresh_sources
@@ -595,6 +603,9 @@ class Workbench(W.QWidget):
         })
 
     def closeEvent(self, event):
+        self._closed = True
+        self._posted_timer.stop()
+        self._posted_events.clear()
         if self.close_resources is not None:
             try:
                 self.close_resources()
@@ -602,13 +613,49 @@ class Workbench(W.QWidget):
                 logging.getLogger("labkit.app").exception("App resource cleanup failed")
         super().closeEvent(event)
 
-    def start(self, callback, context):
-        candidate = callback(deepcopy(self.state), context)
+    @C.Slot(str, object)
+    def _retain_posted_event(self, event_id, update):
+        if not self._closed:
+            self._posted_events[event_id] = update
+            self._arm_posted_events()
+
+    def _arm_posted_events(self):
+        if self._posted_events and not self._transition_depth and not self._posted_timer.isActive():
+            self._posted_timer.start(0)
+
+    def _drain_posted_events(self):
+        if self._closed or self._transition_depth:
+            return
+        pending, self._posted_events = self._posted_events, {}
+        self._transition_depth += 1
+        try:
+            for event_id, update in pending.items():
+                if self._closed:
+                    break
+                try:
+                    self._publish_update(update, "Posted event")
+                except Exception:
+                    logging.getLogger("labkit.app").exception("Posted application event failed: %s", event_id)
+        finally:
+            self._transition_depth -= 1
+            self._arm_posted_events()
+
+    def _publish_update(self, update, operation):
+        candidate = update(deepcopy(self.state))
         if not isinstance(candidate, dict) or set(candidate) != {"project", "session"}:
-            raise Unsupported("OnStart must return project and session state")
+            raise Unsupported(f"{operation} must return project and session state")
         view_model = self.prepare(candidate["project"]) if self.prepare else self.view_model
         apply = self.prepare_view(self, candidate, view_model) if self.prepare_view else None
-        self.publish_state(candidate, view_model, apply)
+        if not self._closed:
+            self.publish_state(candidate, view_model, apply)
+
+    def start(self, callback, context):
+        self._transition_depth += 1
+        try:
+            self._publish_update(lambda state: callback(state, context), "OnStart")
+        finally:
+            self._transition_depth -= 1
+            self._arm_posted_events()
 
     def publish_state(self, candidate, view_model, apply):
         self.state = candidate
@@ -624,6 +671,7 @@ class Workbench(W.QWidget):
 
     def commit(self, node, event, value):
         candidate = deepcopy(self.state)
+        self._transition_depth += 1
         try:
             config = node["Configuration"]
             path = config.get("SelectionBind") if event == "listSelectionChanged" else config.get("Bind")
@@ -665,3 +713,6 @@ class Workbench(W.QWidget):
             self.publish_state(candidate, view_model, apply)
             self.committed.emit(node["Id"], value)
             return True
+        finally:
+            self._transition_depth -= 1
+            self._arm_posted_events()

@@ -6,6 +6,7 @@ import numpy as np
 from scipy.io import savemat
 
 from link_matlab import link, runtime_requirements
+from matlab_subset import CallbackContext, MatlabMap
 from matlab_values import NumericalError, Text
 
 app = Path(__file__).resolve().parents[3] / "apps/force_gauges/mark10_monitor"
@@ -65,3 +66,20 @@ with TemporaryDirectory(prefix="LabKit recorded playback ") as directory:
         raise AssertionError("Malformed force text must fail recorded playback")
 
 print("PASS source-linked Mark-10 LOG, CSV, MAT, recorded contact estimate and malformed recording handling")
+
+
+# Same record count and cursor assertion as Mark10PlaybackSpec.
+tick_source = app / "+mark10_monitor/+playback/tick.m"
+code, _ = link(["tick"], [app], declared_sources={"tick": (tick_source, "tick")},
+               context_roles={"tick": 1})
+scope = {}
+exec(code, scope)
+playback = MatlabMap("char", "any")
+playback.store("time_s", np.linspace(0, 1000, 4096)[:, None])
+playback.store("index", 0)
+context = CallbackContext(alert=lambda *_: None, inform=lambda *_: None)
+posted = []
+context.post_event = lambda event, update: posted.append(event)
+scope["ENTRIES"]["tick"](playback, context)
+assert playback.lookup("index") == 41 and posted == ["mark10.playback.refresh"]
+print("PASS source-linked Mark-10 fixed replay step and posted refresh")

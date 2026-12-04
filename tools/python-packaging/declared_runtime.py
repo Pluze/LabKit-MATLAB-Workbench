@@ -116,6 +116,7 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
         prepare_view = presenter(entries, file_panels, renderers, document["definition"]["Title"])
         window = Workbench(configured, handlers, prepare_view=prepare_view, file_panels=file_panels,
                            close_resources=context.close_resources, interaction_entries=entries)
+        context.post_event = window.posted.emit
         start = entries.get("lifecycle.OnStart")
         if start is not None:
             window.start(start, context)

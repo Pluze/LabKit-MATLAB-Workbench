@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from ast_probe import TranslationError
 from PySide6 import QtWidgets as W
@@ -137,5 +138,59 @@ with TemporaryDirectory(prefix="LabKit startup ") as folder:
         assert "OnStart requires state and context inputs" in str(error)
     else:
         raise AssertionError("Invalid startup callback arity linked")
+
+    definition.write_text(SOURCE.replace("OnStart=@start", "OnStart=@post") + """
+function state = post(state, context)
+context.setResource("posted-value", 7, []);
+context.postEvent("stream.refresh", @obsolete);
+context.postEvent("stream.refresh", @latest);
+context.postEvent("dashboard.refresh", @dashboard);
+context.postEvent("failure.refresh", @reject);
+context.inform("still starting", "Posted event fixture");
+state.project.count = 5;
+end
+
+function state = obsolete(state, ~)
+error("fixture:MustCoalesce", "The removed update must never execute");
+end
+
+function state = latest(state, context)
+state.project.count = context.getResource("posted-value");
+end
+
+function state = dashboard(state, ~)
+state.project.count = 3*state.project.count;
+end
+
+function state = reject(state, ~)
+state.project.count = 99;
+error("fixture:RejectedEvent", "Do not publish this update");
+end
+""", encoding="utf-8")
+    document, entries = compile_fixture(root)
+    original = entries["lifecycle.PresentWorkbench"]
+    updates = []
+
+    def record_posted_view(state):
+        updates.append(state["project"]["count"])
+        return original(state)
+
+    entries["lifecycle.PresentWorkbench"] = record_posted_view
+    with patch("workbench.logging.getLogger") as logger:
+        window = declared_window(document, entries, notice=lambda *_: app.processEvents())
+        assert window.project["count"] == 5 and updates == [0, 5]
+        app.processEvents()
+        assert window.project["count"] == 21 and updates == [0, 5, 7, 21], updates
+        logger.return_value.exception.assert_called_once_with(
+            "Posted application event failed: %s", "failure.refresh")
+        window.close()
+
+    updates.clear()
+    window = declared_window(document, entries, notice=lambda *_: app.processEvents())
+    window.close()
+    app.processEvents()
+    assert window.project["count"] == 5 and updates == [0, 5]
+    window.deleteLater()
+    print("PASS posted event deferral, coalescing, failure isolation and close cancellation")
 
 print("PASS compiled OnStart order, fresh sessions, failed startup, resource cleanup and callback arity")

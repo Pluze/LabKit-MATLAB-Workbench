@@ -769,6 +769,16 @@ class Emitter:
                 args.extend(f"{name}={self.expression(option.n_value)}"
                             for name, option in zip(names, options, strict=True))
                 return f"_m_runtime.log_context({', '.join(args)})"
+            if method == "postEvent":
+                if outputs or len(node.l_args) != 2 or not isinstance(node.l_args[1], a.Function_Pointer):
+                    fail(node, "semantic", "postEvent requires a semantic ID and a fixed state update handle")
+                event, update = node.l_args
+                name = str(update.n_name)
+                target = self.resolve(name, 1) if self.resolve and name not in self.locals and name not in self.nested else None
+                if target is None or target[1] != 1 or not target[0].startswith("_linked_"):
+                    fail(update, "semantic", "postEvent update must be a linked state/context function")
+                callback = f"_m_runtime.NestedFunction({target[0]}, 1)"
+                return f"_m_runtime.post_context({self.context}, {self.expression(event)}, {callback})"
             resource_signatures = {
                 "setResource": (3, 0), "getResource": (1, 1), "removeResource": (1, 0),
             }
