@@ -114,7 +114,7 @@ uv run --locked python package_probe.py --declared DECLARATION SOURCE_ROOT
 
 Repeat `--app-root` or `--declared` to select multiple App roots. The CLI
 prints the archive path and defaults to a new system temporary directory.
-Use `--output-dir` to retain a selected deliverable. Long App selections use
+Use `--output-dir` to retain a selected deliverable. Multi-App selections use
 a short name derived from the sorted App IDs. The Launcher preserves the
 original `Definition.AppId`, including case, periods, and hyphens. The builder
 encodes identifiers that cannot serve as portable Python or archive names.

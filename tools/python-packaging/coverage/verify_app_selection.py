@@ -337,7 +337,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
             original.replace("selection_fixture", app_id), encoding="utf-8")
         large_selection.append((None, copy))
     large_zip, _ = build_package(large_selection, output_dir=root / "large selection")
-    assert large_zip.name.startswith("LabKit-Python-APPS-8-")
+    assert large_zip.name.startswith("LabKit-Python-APPS--8-")
     with ZipFile(large_zip) as bundle:
         manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
         assert set(json.loads(bundle.read(manifest_name))["apps"]) == set(large_ids)
@@ -410,6 +410,22 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
         assert prefix + "biosignal_link.py" in bundle.namelist()
         assert json.loads(bundle.read(prefix + "manifest.json"))["dependencies"]["scipy"] == "1.17.1"
+    collision_directory = root / "archive naming"
+    definition.write_text(original, encoding="utf-8")
+    single, _ = build_package([(None, app)], output_dir=collision_directory)
+    single_payload = single.read_bytes()
+    collision_sources = []
+    for app_id in ("selection", "fixture"):
+        copy = root / f"archive naming {app_id}"
+        shutil.copytree(app, copy)
+        (copy / definition.relative_to(app)).write_text(
+            original.replace('AppId="selection_fixture"', f'AppId="{app_id}"'), encoding="utf-8")
+        collision_sources.append((None, copy))
+    combined, _ = build_package(collision_sources, output_dir=collision_directory)
+    assert single != combined and single.read_bytes() == single_payload
+    assert combined.name.startswith("LabKit-Python-APPS--2-")
+    assert {path.name for path in collision_directory.iterdir()} == {single.name, combined.name}
+
     ids = ("Facility.Pulse-v2", "facility.pulse-v2")
     other = root / "other App source"
     definition.write_text(original.replace('AppId="selection_fixture"', f'AppId="{ids[0]}"'), encoding="utf-8")

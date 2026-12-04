@@ -194,10 +194,11 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         entries[f"LICENSES/{name}/METADATA.txt"] = wheel.read_text("METADATA").encode()
 
     app_ids = sorted(manifest["apps"])
-    slug = "-".join(app.upper().replace("_", "-") for app in app_ids)
-    if len(slug) > 120 or any(package_app_key(app) != app for app in app_ids):
+    if len(app_ids) == 1 and package_app_key(app_ids[0]) == app_ids[0]:
+        slug = app_ids[0].upper().replace("_", "-")
+    else:
         digest = sha256(json.dumps(app_ids).encode()).hexdigest()[:16].upper()
-        slug = f"APPS-{len(app_ids)}-{digest}"
+        slug = f"APPS--{len(app_ids)}-{digest}"
     if bundle_label is not None:
         slug = bundle_label
     suffix = "-mat-objects" if object_reader else ""

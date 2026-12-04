@@ -12,9 +12,9 @@ try {
     $env:PYTHONPATH = $null
     uv run --project $tool --locked python "$tool/package_probe.py" `
         --app-root "$root/apps/electrochem/chrono_overlay" --app-root "$root/apps/electrochem/cic" `
-        --app-root "$root/apps/electrochem/vt_resistance" --output-dir $stage
-    Expand-Archive -LiteralPath "$stage/LabKit-Python-CHRONO-OVERLAY-CIC-VT-RESISTANCE-experiment.zip" -DestinationPath $stage
-    $bundle = Join-Path $stage "LabKit Python CHRONO-OVERLAY-CIC-VT-RESISTANCE"
+        --app-root "$root/apps/electrochem/vt_resistance" --bundle-label WORKFLOW-SMOKE --output-dir $stage
+    Expand-Archive -LiteralPath "$stage/LabKit-Python-WORKFLOW-SMOKE-experiment.zip" -DestinationPath $stage
+    $bundle = Join-Path $stage "LabKit Python WORKFLOW-SMOKE"
     $env:PYTHONPATH = $stage
     Set-Content -LiteralPath "$stage/sitecustomize.py" -Value 'open("ambient-imported", "w").close()'
     Push-Location -LiteralPath $stage

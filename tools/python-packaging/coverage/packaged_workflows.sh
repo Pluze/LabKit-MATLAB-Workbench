@@ -6,7 +6,7 @@ root=$(cd "$tool/../.." && pwd)
 workflow_catalog="$coverage/workflow_apps.tsv"
 workflow_apps=()
 workflow_roots=()
-workflow_slug=""
+workflow_slug=WORKFLOW-SMOKE
 standalone_workflow_apps=()
 object_workflow_apps=()
 video_workflow_apps=()
@@ -35,7 +35,6 @@ while IFS=$'\t' read -r suite path _; do
         combined)
             workflow_apps+=("$app")
             workflow_roots+=(--app-root "$root/apps/$path")
-            workflow_slug="${workflow_slug:+$workflow_slug-}$(standalone_slug "$app")"
             ;;
         standalone) standalone_workflow_apps+=("$app") ;;
         mat-objects) object_workflow_apps+=("$app") ;;
