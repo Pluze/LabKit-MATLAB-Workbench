@@ -149,12 +149,14 @@ def read_legacy_axes(figure, node):
     require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
                              "Box Visible Layer XGrid YGrid GridAlpha TickDir XTickLabelRotation "
                              "TickLabelInterpreter FontSize FontName LineWidth XLim YLim XTick YTick "
-                             "TickLength XTickLabel YTickLabel Color DataAspectRatio View Colormap CLim")
+                             "TickLength XTickLabel YTickLabel Color DataAspectRatio View Colormap CLim ZLim")
     if "Position" in values:
         axis = staged_axes(figure, "Units", legacy_text(values, "Units"), "Position", values["Position"])
     else:
         axis = staged_axes(figure)
     axis["Tag"] = legacy_text(values, "Tag")
+    if "ZLim" in values:
+        axis["ZLim"] = values["ZLim"]
     label_positions = dict(zip(special.tolist(), ("title", "x_label", "y_label", "z_label"), strict=True))
     axis.held = True
     for index, child in enumerate(children, 1):
@@ -268,10 +270,25 @@ def read_hidden_figure(path, visibility):
                 axis[name] = scalar(source_axes, f"{name}_I", None)
         x_ruler = properties(source_axes["XRuler_I"], NUMERIC_RULER)
         axis["XTickLabelRotation"] = scalar(x_ruler, "TickLabelRotation_I", 0)
+        color_space = source_axes.get("ColorSpace_I")
+        if isinstance(color_space, MatlabOpaque) and color_space.classname == "matlab.graphics.axis.colorspace.MapColorSpace":
+            color_properties = properties(color_space, color_space.classname)
+            if "CLim_I" in color_properties:
+                axis["CLim"] = color_properties["CLim_I"]
         read_label(axis, "title", source_axes.get("Title_IS"))
         z_ruler = source_axes.get("ZRuler_I")
-        if isinstance(z_ruler, MatlabOpaque) and z_ruler.classname == "matlab.graphics.axis.decorator.NumericRuler":
-            read_label(axis, "z_label", properties(z_ruler, z_ruler.classname).get("Label_IS"))
+        if isinstance(z_ruler, MatlabOpaque) and z_ruler.classname == NUMERIC_RULER:
+            z_properties = properties(z_ruler, NUMERIC_RULER)
+            axis["ZScale"] = scalar(z_properties, "Scale_I", "linear")
+            axis["ZDir"] = scalar(z_properties, "Direction_I", "normal")
+            if "Limits_I" in z_properties:
+                axis["ZLim"] = z_properties["Limits_I"]
+            if "TickValues_I" in z_properties:
+                axis.z_ticks = tuple(np.asarray(z_properties["TickValues_I"]).ravel())
+            if "TickLabels_I" in z_properties:
+                axis.z_tick_labels = tuple(str(np.asarray(item).item()) for item in z_properties["TickLabels_I"].flat)
+            axis.z_tick_rotation = scalar(z_properties, "TickLabelRotation_I", 0.)
+            read_label(axis, "z_label", z_properties.get("Label_IS"))
         if any(isinstance(child, MatlabOpaque) and child.classname == SURFACE_CLASS for child in children):
             if len(children) != 1:
                 raise Unsupported("FIG surface import requires one mesh without mixed plot objects")
@@ -290,6 +307,10 @@ def read_hidden_figure(path, visibility):
             ruler = properties(source_axes[f"{dimension}Ruler_I"], "matlab.graphics.axis.decorator.NumericRuler")
             axis[f"{dimension}Scale"] = scalar(ruler, "Scale_I", "linear")
             axis[f"{dimension}Lim"] = ruler["Limits_I"]
+            if "TickValues_I" in ruler:
+                axis[f"{dimension}Tick"] = ruler["TickValues_I"]
+            if "TickLabels_I" in ruler:
+                axis[f"{dimension}TickLabel"] = Cell(str(np.asarray(item).item()) for item in ruler["TickLabels_I"].flat)
             if dimension == "X":
                 if scalar(ruler, "Direction_I", "normal") != "normal":
                     raise Unsupported("FIG import does not link reversed X axes")

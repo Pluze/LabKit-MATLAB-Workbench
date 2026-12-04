@@ -648,8 +648,8 @@ class SecondaryY:
 @dataclass(eq=False)
 class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
-        "Toolbar", "NextPlot", "XAxis", "YAxis", "XLim", "YLim", "XScale", "YScale",
-        "YDir", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
+        "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
+        "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
         "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth",
     })
     title: str = ""
@@ -715,6 +715,10 @@ class GraphicsAxis(GraphicsHandle):
     right_y: SecondaryY | None = None
     y_color: tuple | None = None
     tag: str = ""
+    z_bounds: tuple | None = None
+    z_ticks: tuple | None = None
+    z_tick_labels: tuple = ()
+    z_tick_rotation: float = 0.
 
     def y_state(self, side=None):
         side = self.active_y_side if side is None else side
@@ -745,7 +749,7 @@ class GraphicsAxis(GraphicsHandle):
             return self.toolbar
         if property_name == "NextPlot":
             return "add" if self.held else "replace"
-        if property_name == "XAxis":
+        if property_name in ("XAxis", "ZAxis"):
             return NumericRuler()
         if property_name == "YAxis":
             left = NumericRuler(self, "left")
@@ -758,6 +762,23 @@ class GraphicsAxis(GraphicsHandle):
             return np.asarray(self.pixel_position)
         if property_name in ("XScale", "YScale"):
             return Text(self.x_scale if property_name == "XScale" else self.y_state().y_scale)
+        if property_name == "ZScale":
+            return Text("linear")
+        if property_name in ("XDir", "ZDir"):
+            return Text("normal")
+        if property_name == "ZLim":
+            return np.asarray(self.z_bounds if self.z_bounds is not None else (-1., 1.) if self.vectors else (0., 1.))
+        if property_name == "ZTick":
+            return np.asarray(self.z_ticks) if self.z_ticks is not None else np.linspace(*self["ZLim"], 3)
+        if property_name in ("XTickLabel", "YTickLabel", "ZTickLabel"):
+            labels = {"XTickLabel": self.x_tick_labels, "YTickLabel": self.y_state().y_tick_labels,
+                      "ZTickLabel": self.z_tick_labels}[property_name]
+            return Cell(labels, shape=(len(labels), 1))
+        if property_name == "ZTickLabelRotation":
+            return self.z_tick_rotation
+        if property_name == "CLim":
+            raster_limits = None if self.indexed_raster is None else self.indexed_raster[1]
+            return np.asarray(raster_limits or self.surface_color_limits or (0., 1.))
         if property_name == "YDir":
             return Text("reverse" if self.y_state().reverse_y else "normal")
         if property_name in ("XLabel", "YLabel", "ZLabel", "Title"):
@@ -824,6 +845,16 @@ class GraphicsAxis(GraphicsHandle):
             setattr(self if property_name == "XTickLabel" else self.y_state(),
                     "x_tick_labels" if property_name == "XTickLabel" else "y_tick_labels",
                     tuple(cell_spread(cellstr(value))))
+        elif ((property_name in ("XDir", "ZDir") and value == "normal")
+              or (property_name == "ZScale" and value == "linear")):
+            return
+        elif property_name == "ZLim":
+            limits = graphics_color_limits(value)
+            if any(isinstance(item, GraphicsSurface) for item in self.paint_order) and limits != self.z_bounds:
+                raise Unsupported("Surface ZLim changes require linked camera geometry")
+            self.z_bounds = limits
+        elif property_name == "CLim":
+            graphics_set_color_limits(self, value)
         elif property_name == "YDir" and value in ("normal", "reverse"):
             self.y_state().reverse_y = value == "reverse"
         elif property_name in ("XScale", "YScale") and isinstance(value, str) and value in ("linear", "log"):
@@ -1631,10 +1662,8 @@ def graphics_set_color_limits(axis, limits):
     limits = graphics_color_limits(limits)
     if axis.indexed_raster is not None and axis.indexed_raster[1] is not None:
         axis.indexed_raster = (axis.indexed_raster[0], limits)
-    elif any(isinstance(item, GraphicsSurface) for item in axis.paint_order):
-        axis.surface_color_limits = limits
     else:
-        raise Unsupported("clim requires a staged scalar raster or surface")
+        axis.surface_color_limits = limits
 
 
 def graphics_colormap(axis, colors=MISSING):

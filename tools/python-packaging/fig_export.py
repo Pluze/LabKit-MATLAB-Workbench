@@ -102,7 +102,7 @@ def write_editable_figure(figure, filename):
         if axis.pixel_position is not None:
             properties.update(Units="pixels", Position=axis.pixel_position)
         for name, value in (
-            ("XLim", axis.x_bounds), ("YLim", axis.y_bounds),
+            ("XLim", axis.x_bounds), ("YLim", axis.y_bounds), ("ZLim", axis.z_bounds),
             ("Color", None if axis.background is None else np.asarray(axis.background, dtype=float)),
             ("FontSize", axis.tick_font_size), ("FontName", axis.tick_font_name), ("LineWidth", axis.axis_stroke_width),
             ("TickLength", [axis.tick_length, axis.tick_length] if axis.tick_length else None),
@@ -114,6 +114,8 @@ def write_editable_figure(figure, filename):
                 properties[name] = value
         if meshes:
             properties["View"] = axis.view_angles or (0., 90.)
+        if axis.surface_color_limits is not None:
+            properties["CLim"] = axis.surface_color_limits
         if meshes or raster is not None:
             if axis.colormap is not None:
                 properties["Colormap"] = axis.colormap

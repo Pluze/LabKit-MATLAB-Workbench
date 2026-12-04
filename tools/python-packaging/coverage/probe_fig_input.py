@@ -87,6 +87,8 @@ first.Tag = "first-panel";
 first.Title.String = "Synthetic title";
 first.Title.FontSize = 23;
 first.XTickLabelRotation = 25;
+first.ZLim = [-2 4];
+first.CLim = [2 6];
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
 plot(second,[0 1],[3 4],DisplayName="second");
@@ -107,6 +109,12 @@ end
         line, = axis.vectors
         assert is_graphics(figure, "figure") and is_graphics(axis, "axes")
         assert axis["Tag"] == ""
+        native_axes, _ = single_primitive(directory / "line.fig", "matlab.graphics.chart.primitive.Line")
+        for dimension in ("X", "Y", "Z"):
+            ruler = native_axes[f"{dimension}Ruler_I"].properties
+            np.testing.assert_array_equal(axis[f"{dimension}Tick"], ruler["TickValues_I"].ravel())
+            if "TickLabels_I" in ruler:
+                assert list(axis[f"{dimension}TickLabel"]) == [item.item() for item in ruler["TickLabels_I"].flat]
         assert {"x": line.x, "y": line.y, "color": list(line.color), "width": line.width,
                 "style": line.appearance.style, "label": line.display_name, "title": axis.title,
                 "xlim": axis["XLim"].tolist(), "ylim": axis["YLim"].tolist()} == reference
@@ -161,6 +169,9 @@ end
         assert front["Tag"] == "" and back["Tag"] == "first-panel"
         assert back["Title"]["String"] == "Synthetic title" and back["Title"]["FontSize"] == 23
         assert back["XTickLabelRotation"] == 25
+        assert back["ZScale"] == "linear" and back["XDir"] == back["ZDir"] == "normal"
+        np.testing.assert_array_equal(back["ZLim"], [-2, 4])
+        np.testing.assert_array_equal(back["CLim"], [2, 6])
         assert tuple(line.display_name for line in front.paint_order) == ("second",)
         assert tuple(line.display_name for line in back.paint_order) == ("first", "front")
         assert not scope["ENTRIES"]["closeProbe"](panels)
