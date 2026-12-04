@@ -45,17 +45,19 @@ if [ "$#" -eq 0 ]; then
         mat_python=$(UV_PROJECT_ENVIRONMENT="$stage/build-env" PYTHONPATH="$tool" \
             uv run --project "$tool" --locked python -c 'from bundle_runtime import MAT_OBJECTS_PYTHON; print(MAT_OBJECTS_PYTHON)')
         mat_env="$stage/mat-objects-build-env"
+        public_groups=(--group mat-objects --group nidmm --group serial --group video)
         if [ "$(uname -s)/$(uname -m)" = Linux/aarch64 ]; then
             embedded_objects=1
             echo "Preparing the locked Linux MAT object builder"
             uv venv --python "$mat_python" "$mat_env"
-            uv export --project "$tool" --locked --no-emit-project --group mat-objects --group video >"$stage/mat-requirements.txt"
+            uv export --project "$tool" --locked --no-emit-project "${public_groups[@]}" >"$stage/mat-requirements.txt"
             uv pip install --python "$mat_env/bin/python" --require-hashes \
                 --build-constraint "$tool/mat-io-build-constraints.txt" -r "$stage/mat-requirements.txt"
         else
             UV_PROJECT_ENVIRONMENT="$mat_env" uv sync --project "$tool" \
-                --locked --python "$mat_python" --no-build --group mat-objects
+                --locked --python "$mat_python" --no-build "${public_groups[@]}"
         fi
+        PYTHONPATH="$tool" "$mat_env/bin/python" "$coverage/verify_public_bundle.py"
         for check in ecg_timetable mat_object_strings; do
             PYTHONPATH="$tool" "$mat_env/bin/python" "$coverage/verify_$check.py"
         done
