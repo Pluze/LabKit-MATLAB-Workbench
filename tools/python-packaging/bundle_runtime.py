@@ -1,6 +1,7 @@
 """Assemble a host-matched runtime using uv's Python and lock."""
 import csv
 from importlib.metadata import PackageNotFoundError, distribution
+from pathlib import Path
 import platform
 import shutil
 import subprocess
@@ -66,7 +67,7 @@ def runtime_target():
     return HOST_TARGETS[host]
 
 
-def prepare_runtime(project, staging, *, groups=(), version=PYTHON):
+def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON):
     target, uv_platform = runtime_target()
     uv = shutil.which("uv")
     if uv is None:
@@ -85,8 +86,15 @@ def prepare_runtime(project, staging, *, groups=(), version=PYTHON):
     with requirements.open("wb") as stream:
         subprocess.run([uv, "export", "--locked", "--no-dev", "--no-emit-project", *group_options],
                        cwd=project, stdout=stream, check=True)
+    wheel_policy = ["--only-binary", ":all:"]
+    if target == "linux-arm64" and "mat-objects" in groups:
+        # The pinned release has no Linux ARM64 wheel. Build only that dependency.
+        wheel_policy = ["--no-binary", "mat-io", "--build-constraint",
+                        str(Path(__file__).with_name("mat-io-build-constraints.txt"))]
+        wheel_policy += [option for name in locked_names if name != "mat-io"
+                         for option in ("--only-binary", name)]
     subprocess.run([uv, "pip", "install", "--python", str(python), "--target", str(site_packages),
-                    "--require-hashes", "--only-binary", ":all:", "-r", str(requirements)], check=True)
+                    "--require-hashes", *wheel_policy, "-r", str(requirements)], check=True)
     # Wheel entry scripts are unused and may contain staging-relative shebangs.
     scripts = site_packages / "bin"
     if scripts.is_dir():

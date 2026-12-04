@@ -189,7 +189,8 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
 
     with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as temp:
         stage = Path(temp).resolve()
-        embedded = (prepare_runtime(folder / "target", stage, groups=selected_groups, version=version)
+        embedded = (prepare_runtime(folder / "target", stage, groups=selected_groups, version=version,
+                                    locked_names=wheels)
                     if with_runtime else None)
         candidate = stage / destination.name
         with ZipFile(candidate, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:

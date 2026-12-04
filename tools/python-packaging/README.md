@@ -111,8 +111,26 @@ with `gait_analysis.sourceFiles.readPoseFile`, and pass the options from
 `oracle.json` to `gait_analysis.analysisRun.computeGait`. The reference records
 the pose coordinates and names plus the frame and step tables. The descriptive
 MAT-file header has been normalized to remove the host and timestamp.
-The pinned `mat-io` release ships no Linux ARM64 wheel, so the standard
-cross-platform release catalog is separate from this profile.
+The standard release catalog uses the default profile. On Ubuntu ARM64,
+the pinned `mat-io` release has no wheel. For an embedded MAT object bundle,
+build on an Ubuntu ARM64 host with a C toolchain (Ubuntu `build-essential`).
+From the checkout root:
+
+```sh
+tool="$PWD/tools/python-packaging"
+build_dir=$(mktemp -d)
+uv venv --python 3.13.18 "$build_dir/env"
+uv export --project "$tool" --locked --no-emit-project --group mat-objects > "$build_dir/requirements.txt"
+uv pip install --python "$build_dir/env/bin/python" --require-hashes \
+  --build-constraint "$tool/mat-io-build-constraints.txt" -r "$build_dir/requirements.txt"
+"$build_dir/env/bin/python" "$tool/package_probe.py" --app labkit_GaitAnalysis_app \
+  --mat-objects --with-runtime --output-dir "$build_dir"
+```
+
+The embedded build checks the locked source hash and allows only `mat-io`
+to build from source. The deployed bundle runs with the normal Ubuntu Qt
+system libraries. The source-only MAT object launcher requires a prebuilt
+or cached wheel for the target and keeps its no-build policy.
 
 ### Bundles with an embedded runtime
 
