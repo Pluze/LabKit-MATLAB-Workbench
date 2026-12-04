@@ -3884,7 +3884,7 @@ def tensor_indices(shape, *keys):
     positions = []
     for extent, key in zip(shape, keys, strict=True):
         axis = np.arange(extent)
-        positions.append(np.atleast_1d(axis[key if isinstance(key, slice) else subscript(axis, key)]))
+        positions.append(np.ravel(axis[key if isinstance(key, slice) else subscript(axis, key)], order="F"))
     return np.ix_(*positions)
 
 

@@ -6,7 +6,7 @@ import numpy as np
 
 from declaration_plan import source_plan
 from link_matlab import link
-from matlab_subset import AnonymousFunction, Text, cast_numeric, invoke_handle, scalar, sort_vector_with_indices, struct
+from matlab_subset import AnonymousFunction, Text, cast_numeric, index_tensor, invoke_handle, scalar, sort_vector_with_indices, struct
 
 root = Path(__file__).resolve().parents[3] / "apps" / "image_measurement" / "video_marker"
 nodes = source_plan(root, "fixture")["nodes"]
@@ -99,3 +99,8 @@ end
     assert valid.shape == unique.shape == (5, 1)
 print("PASS compiled MATLAB identifier deletion, unique suffixes and column shape")
 print("PASS compiled explicit dimension sort, stable ties and one-based indices")
+
+tensor = np.arange(24).reshape(3, 4, 2, order="F")
+np.testing.assert_array_equal(index_tensor(tensor, np.array([[2], [1]]), slice(None), 1),
+                              tensor[[1, 0], :, 0])
+print("PASS column-shaped tensor indices preserve MATLAB ordering")

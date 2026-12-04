@@ -21,7 +21,7 @@ def empty_records():
 def source_record(id, role, path):
     if not all(isinstance(value, str) and value for value in (id, role, path)):
         invalid("Source id, role and path must be nonempty scalar text.")
-    return {"id": id, "role": role, "path": path}
+    return {"id": Text(id), "role": Text(role), "path": Text(path)}
 
 
 def source_paths(records):

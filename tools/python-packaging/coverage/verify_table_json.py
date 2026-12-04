@@ -29,6 +29,7 @@ with TemporaryDirectory(prefix="LabKit JSON ") as directory:
     protocol_path.write_text(json.dumps({"schemaVersion": "labkit.rhs.protocol.v1", "frequencies": [1, None, 3]}))
     sources = StructVector([source_record(Text("filter"), Text("filterRecord"), str(filter_path)),
                             source_record(Text("protocol"), Text("protocol"), str(protocol_path))])
+    assert all(type(value) is Text for record in sources for value in record.values())
     create = scope["ENTRIES"][session_entry]
     project = {"inputs": {"sources": sources}}
     session = create(project, None)
