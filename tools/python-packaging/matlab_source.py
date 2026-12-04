@@ -1,7 +1,11 @@
 """MATLAB package, private-folder, and owning-root source resolution."""
 from pathlib import Path
+import re
 
-from ast_probe import TranslationError
+from build_diagnostics import TranslationError
+
+
+APP_ENTRYPOINT = re.compile(r"labkit_[A-Za-z0-9_]+_app\.m")
 
 
 class SourceResolutionError(TranslationError):

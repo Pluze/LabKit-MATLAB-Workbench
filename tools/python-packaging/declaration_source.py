@@ -13,7 +13,7 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import ParsedSources, TranslationError, fail, literal_number, literal_text, require_unique_named_options
 from facade_requirements import SDK_ROOT, check_facade_requirements, require_facade
-from matlab_source import SourceResolutionError, resolve_private_source, resolve_source
+from matlab_source import APP_ENTRYPOINT, SourceResolutionError, resolve_private_source, resolve_source
 from matlab_subset import InputParser, char, colon, hex2dec, pairwise, reshape, string_array
 from matlab_values import NestedFunction, NumericalError, Text, Unsupported
 from translate_ast import ABSENT_MATLAB_FUNCTIONS
@@ -63,27 +63,37 @@ class DeclarationEmptyStruct:
 
 def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None):
     root = Path(source_root).resolve()
-    entries = sorted(root.glob("labkit_*_app.m"))
-    definitions = sorted(root.glob("+*/definition.m"))
+    entries = sorted(path for path in root.glob("labkit_*_app.m")
+                     if APP_ENTRYPOINT.fullmatch(path.name) and path.is_file())
+    definitions = sorted(path for path in root.glob("+*/definition.m") if path.is_file())
     if len(entries) != 1 or len(definitions) != 1:
         raise TranslationError(
-            f"{root}: declaration: an App root must have one entrypoint and one owning definition",
-            phase="declaration", location=str(root))
+            f"{root}: declaration: Expected one entrypoint and one package definition.m, "
+            f"found {len(entries)} and {len(definitions)}.",
+            phase="declaration", location=str(root), code="app-source-root")
     entry, = entries
-    if not entry.is_file() or entry.is_symlink():
-        location = f"{entry}:1"
-        raise TranslationError(f"{location}: declaration: App entrypoint must be a regular source file",
-                               phase="declaration", location=location)
+    definition_path, = definitions
+    entry_location = f"{entry}:1"
+    if entry.is_symlink():
+        raise TranslationError(f"{entry_location}: declaration: App entrypoint must be a regular source file",
+                               phase="declaration", location=entry_location,
+                               code="invalid-app-entrypoint", symbol=entry.stem)
     evaluator = DeclarationEvaluator(root, parsed_sources)
     primary = next(iter(evaluator.functions(entry).values()), None)
     if primary is None:
-        location = f"{entry}:1"
-        raise TranslationError(f"{location}: declaration: primary function must match {entry.stem}",
-                               phase="declaration", location=location)
+        raise TranslationError(f"{entry_location}: declaration: primary function must match {entry.stem}",
+                               phase="declaration", location=entry_location,
+                               code="invalid-app-entrypoint", symbol=entry.stem)
     if str(primary.n_sig.n_name) != entry.stem:
-        fail(primary, "declaration", f"primary function must match {entry.stem}")
-    symbol = definitions[0].parent.name[1:] + ".definition"
-    source = resolve_source(symbol, (root,))
+        fail(primary, "declaration", f"primary function must match {entry.stem}",
+             code="invalid-app-entrypoint", symbol=entry.stem)
+    symbol = definition_path.parent.name[1:] + ".definition"
+    try:
+        source = resolve_source(symbol, (root,))
+    except SourceResolutionError as error:
+        location = f"{definition_path}:1"
+        raise TranslationError(f"{location}: declaration: {error}", phase="declaration",
+                               location=location, code=error.code, symbol=error.symbol) from error
     app = evaluator.function(source, "definition")
     definition = evaluator.functions(source)["definition"]
     if not isinstance(app, dict) or app.get("constructor") != "labkit.app.Definition":
@@ -91,7 +101,8 @@ def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None)
     if app["arguments"]:
         fail(definition, "declaration", "Definition requires named options")
     if app["options"].get("Entrypoint") != entry.stem:
-        fail(definition, "declaration", f"declaration entrypoint does not match {entry.name}")
+        fail(definition, "declaration", f"declaration entrypoint does not match {entry.name}",
+             code="invalid-app-entrypoint", symbol=entry.stem)
     try:
         json.dumps(app["options"])
     except TypeError as error:

@@ -100,7 +100,11 @@ diagnostic. Source-located diagnostics also include separate `phase` and
 unresolved function handles also provide a `symbol` and a stable `code`,
 such as `unlinked-call`, `matlab-workspace-required`, or
 `unresolved-function-handle`. Use each `Name=Value` key once per call.
-For `duplicate-named-option`, keep a single value for the reported key. For an unresolved function handle, check that
+For `duplicate-named-option`, keep a single value for the reported key.
+For `app-source-root`, compare the reported counts with the required one
+entrypoint and one immediate package `definition.m`. For
+`invalid-app-entrypoint`, use the command shown in `symbol` as the primary
+function and the Definition entrypoint. For an unresolved function handle, check that
 the named function exists in the declaration's scope. Use its qualified
 package name when it is defined in a package function file. The inventory
 scans the checkout's public `apps/` directory.

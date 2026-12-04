@@ -30,6 +30,7 @@ source_only_members = frozenset((*uv_project_files, mat_build_constraints))
 
 def app_candidates(repository, private_roots, *, public_only=False):
     """Discover source entry points without invoking an App."""
+    from matlab_source import APP_ENTRYPOINT
     roots = [repository / "apps"]
     if not public_only:
         roots.append(repository / "private_apps" / "apps")
@@ -42,7 +43,7 @@ def app_candidates(repository, private_roots, *, public_only=False):
                                     if name != "private" and not name.startswith((".", "+", "@")))
             directory = Path(path)
             for filename in filenames:
-                if not re.fullmatch(r"labkit_[A-Za-z0-9_]+_app\.m", filename):
+                if not APP_ENTRYPOINT.fullmatch(filename):
                     continue
                 entry = directory / filename
                 if entry.is_file() and entry.resolve().parent == directory:

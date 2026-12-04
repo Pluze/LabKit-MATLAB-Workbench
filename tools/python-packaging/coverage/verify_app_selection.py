@@ -196,6 +196,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert records[public_command]["status"] == "pass"
     assert records[command]["status"] == "fail" and "primary function" in records[command]["diagnostic"]
     assert records[command]["phase"] == "declaration"
+    assert records[command]["code"] == "invalid-app-entrypoint" and records[command]["symbol"] == command
     assert records[command]["location"] == f"{selected_entry.resolve()}:1"
     assert records["labkit_missing_fixture_app"]["status"] == "fail"
     assert "No App entry point" in records["labkit_missing_fixture_app"]["diagnostic"]
@@ -263,6 +264,22 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
                               capture_output=True, text=True)
     explicit_record = json.loads(explicit.stdout)
     assert explicit_record["status"] == "pass" and explicit_record["sourceRoot"] == str(app)
+    incomplete = root / "Missing Definition"
+    incomplete.mkdir()
+    (incomplete / f"{command}.m").write_bytes(entry_source)
+    # A directory with a MATLAB-looking name is not an entrypoint or Definition.
+    (incomplete / "labkit_Directory_app.m").mkdir()
+    (incomplete / "+fixture" / "definition.m").mkdir(parents=True)
+    rejected_root = subprocess.run(
+        [sys.executable, str(tool / "package_labkit_app.py"), "--check-source", "--each",
+         "--app-root", str(app), "--app-root", str(incomplete)],
+        cwd=root, env=environment, capture_output=True, text=True)
+    assert rejected_root.returncode == 1, rejected_root.stderr
+    valid_root, bad_root = map(json.loads, rejected_root.stdout.splitlines())
+    assert valid_root["status"] == "pass"
+    assert (bad_root["phase"], bad_root["code"], bad_root["location"]) == (
+        "declaration", "app-source-root", str(incomplete.resolve()))
+    assert "found 1 and 0" in bad_root["diagnostic"]
     first = root / "first"
     build("--app", public_command, "--app", command, "--private-root", str(independent), output=first)
     first_zip, = first.glob("*.zip")
