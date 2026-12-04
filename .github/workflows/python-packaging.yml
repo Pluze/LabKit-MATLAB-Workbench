@@ -48,13 +48,8 @@ jobs:
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/labkit-python-preflight
         run: |
           tool=tools/python-packaging
-          report="$RUNNER_TEMP/labkit-python-preflight.jsonl"
-          result=0
           uv run --project "$tool" --locked python "$tool/package_labkit_app.py" \
-            --check-source --all-public --mat-objects >"$report" || result=$?
-          cat "$report"
-          if [ "$result" -gt 1 ]; then exit "$result"; fi
-          uv run --project "$tool" --locked python .github/scripts/verify_python_public_preflight.py "$result" <"$report"
+            --check-source --all-public --mat-objects
       - name: Verify source builds and packaged App workflows
         if: runner.os != 'Windows'
         shell: bash

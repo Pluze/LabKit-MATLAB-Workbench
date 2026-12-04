@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ast_probe import TranslationError
 from link_matlab import link
 
 SOURCE = """function result = truthProbe()
@@ -56,9 +57,45 @@ end
 with TemporaryDirectory(prefix="LabKit condition truth ") as directory:
     root = Path(directory)
     (root / "truthProbe.m").write_text(SOURCE, encoding="utf-8")
-    code, _ = link(["truthProbe"], [root])
+    (root / "availabilityProbe.m").write_text(
+        """function value = availabilityProbe()
+if exist("parula", "file") == 2
+    value = parula(16);
+else
+    value = 17;
+end
+if exist("assignin", "builtin") == 5
+    assignin("base", "probe", value);
+end
+end
+""", encoding="utf-8")
+    (root / "shadowProbe.m").write_text(
+        """function value = shadowProbe()
+if exist("parula", "file") == 2
+    value = 23;
+else
+    value = 9;
+end
+end
+
+function value = exist(~, ~)
+value = 2;
+end
+""", encoding="utf-8")
+    (root / "unguardedProbe.m").write_text(
+        "function value = unguardedProbe()\nvalue = parula(16);\nend\n", encoding="utf-8")
+    try:
+        link(["unguardedProbe"], [root])
+    except TranslationError as error:
+        assert error.code == "unlinked-call" and error.symbol == "parula"
+    else:
+        raise AssertionError("Unguarded Parula unexpectedly linked")
+
+    code, _ = link(["truthProbe", "availabilityProbe", "shadowProbe"], [root])
     scope = {}
     exec(code, scope)
+    assert scope["ENTRIES"]["availabilityProbe"]() == 17
+    assert scope["ENTRIES"]["shadowProbe"]() == 23
     assert scope["ENTRIES"]["truthProbe"]() == {
         "loop": 2, "empty": False, "all": True, "some": False, "char": True,
         "skipsAnd": False, "skipsOr": True, "arrayAnd": False, "arrayOr": True,

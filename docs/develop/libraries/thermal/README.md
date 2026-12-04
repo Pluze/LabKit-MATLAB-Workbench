@@ -32,6 +32,8 @@ fprintf("Loaded %d files; skipped %d.\n", ...
 
 `readFiles` preserves the input order. With `SkipInvalid` set to `true`, it returns every readable record and describes unreadable files in `report.failures`. Without that option, the first read error stops the call.
 
+Parula is available through the native MATLAB palette. Python packages can use Turbo, Hot, Gray, and Iron for thermal display. The facade reports an unsupported palette error if a Python caller requests Parula.
+
 ## Choose a Function
 
 | Task | Function |

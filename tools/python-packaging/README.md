@@ -65,6 +65,12 @@ workspace export, use `exist("assignin", "builtin") == 5` to guard both the
 layout action and its Snapshot entries. Python evaluates this probe as absent.
 Declare a file export for use in both targets.
 
+For an optional native Parula palette, use the literal
+`if exist("parula", "file") == 2` guard and give the Python target an explicit
+alternative or diagnostic in the `else` branch. The source compiler recognizes
+this condition and the analogous `assignin` capability guard with no
+`elseif` branches. Other file queries keep their normal path semantics.
+
 To request one ZIP containing every public App in the checkout, select
 `--all-public` instead of individual App commands. This selection checks the
 entire public tree and fails before writing an archive if any App cannot be
@@ -431,8 +437,7 @@ Linux x86-64, and Windows x64 when enabled.
 
 Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
 repository root. App changes trigger source preflight for the entire public
-App tree. CI accepts the two known, source-located Parula failures and rejects
-new failures. The workflow catalog in `coverage/workflow_apps.tsv` selects
+App tree. Any unsupported public App fails source preflight. The workflow catalog in `coverage/workflow_apps.tsv` selects
 Apps for source smoke and release archives. Each
 release archive includes the standard-profile Apps and runs their workflow
 checks against that archive before publishing. The release builder checks for

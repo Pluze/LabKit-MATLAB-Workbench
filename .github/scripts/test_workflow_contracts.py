@@ -260,26 +260,6 @@ class WorkflowContracts(unittest.TestCase):
                 paths = [path]
                 self.assertEqual(needs_python_packaging(validation_scope(paths)), expected)
 
-    def test_python_public_preflight_keeps_exceptions_at_the_known_call_sites(self):
-        from verify_python_public_preflight import verify
-
-        success = {"app": "labkit_NewApp_app", "status": "pass"}
-        blocked = {"app": "labkit_FLIRThermal_app", "status": "fail", "phase": "semantic",
-                   "code": "unlinked-call", "symbol": "parula",
-                   "location": r"+labkit\+thermal\renderImage.m:98"}
-        verify([success, blocked], 1)
-        verify([success, {"app": blocked["app"], "status": "pass"}], 0)
-        for change in (
-            {"app": success["app"]}, {"symbol": "anotherMap"},
-            {"location": "apps/image_measurement/flir/+flir/definition.m:19"},
-        ):
-            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Unexpected public"):
-                verify([blocked | change], 1)
-        with self.assertRaisesRegex(ValueError, "exit status disagrees"):
-            verify([success], 1)
-        with self.assertRaisesRegex(ValueError, "no results"):
-            verify([], 0)
-
     def test_python_packaging_checks_source_and_embedded_targets(self):
         reusable = "./.github/workflows/python-packaging.yml"
         required_job = workflow("ci")["jobs"]["python-packaging"]
@@ -309,7 +289,6 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(smoke["env"]["LABKIT_TEST_MAT_OBJECTS"], "1")
         preflight = next(step for step in steps if "--check-source" in step.get("run", ""))
         self.assertIn("--all-public --mat-objects", preflight["run"])
-        self.assertIn("verify_python_public_preflight.py", preflight["run"])
         self.assertNotIn("if", preflight)
         self.assertLess(steps.index(preflight), steps.index(smoke))
         embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.sh" in step.get("run", ""))

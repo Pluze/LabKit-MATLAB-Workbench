@@ -20,6 +20,23 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_nidmm": "nidmm_runtime", "_m_mat": "mat_archive",
                   "_m_image_files": "image_files"}
 
+# Literal MATLAB presence tests for facilities unavailable in Python bundles.
+ABSENT_MATLAB_FUNCTIONS = {("assignin", "builtin"): 5, ("parula", "file"): 2}
+
+
+def tests_absent_matlab_function(condition):
+    if not (isinstance(condition, a.Binary_Operation) and condition.t_op.value == "=="
+            and isinstance(condition.n_rhs, a.Number_Literal)):
+        return False
+    query = condition.n_lhs
+    if not (isinstance(query, a.Reference) and str(query.n_ident) == "exist"
+            and len(query.l_args) == 2
+            and all(isinstance(value, (a.String_Literal, a.Char_Array_Literal)) for value in query.l_args)):
+        return False
+    symbol = tuple(value.t_string.value for value in query.l_args)
+    return symbol in ABSENT_MATLAB_FUNCTIONS and str(condition.n_rhs) == str(ABSENT_MATLAB_FUNCTIONS[symbol])
+
+
 AXES_INTERACTIONS = {"panInteraction": "pan", "zoomInteraction": "zoom",
                      "dataTipInteraction": "dataTip"}
 
@@ -429,6 +446,15 @@ class Emitter:
                         if str(target) != "~":
                             lines.append(pad + self.assignment(target, name))
             elif isinstance(node, a.If_Statement):
+                first, *rest = node.l_actions
+                if ((not rest or len(rest) == 1 and rest[0].kind() == "else")
+                        and tests_absent_matlab_function(first.n_expr)
+                        and "exist" not in self.locals and "exist" not in self.targets
+                        and "exist" not in self.links
+                        and (self.resolve is None or self.resolve("exist", None) is None)):
+                    if rest:
+                        lines.extend(self.statements(rest[0].n_body, depth))
+                    continue
                 for action in node.l_actions:
                     kind = action.kind()
                     if kind == "else":

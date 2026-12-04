@@ -14,8 +14,9 @@ from miss_hit_core import m_ast as a
 from ast_probe import ParsedSources, TranslationError, fail
 from facade_requirements import SDK_ROOT, require_facade
 from link_matlab import resolve_private_source, resolve_source
-from matlab_subset import InputParser, char, colon, exists, hex2dec, pairwise, reshape, string_array
+from matlab_subset import InputParser, char, colon, hex2dec, pairwise, reshape, string_array
 from matlab_values import NestedFunction, NumericalError, Text, Unsupported
+from translate_ast import ABSENT_MATLAB_FUNCTIONS
 
 DECLARATION_FACADES = {"labkit.image.fileDialogFilter", "labkit.thermal.fileDialogFilter"}
 
@@ -535,8 +536,10 @@ class DeclarationEvaluator:
             if (symbol == "repmat" and not options and len(args) == 3 and isinstance(args[0], Text)
                     and args[1] == 1 and type(args[2]) in (int, float) and 0 <= args[2] == int(args[2])):
                 return DeclarationStringRow([args[0]] * int(args[2]))
-            if symbol == "exist" and not options and args == ["assignin", "builtin"]:
-                return exists(*args)
+            if (symbol == "exist" and not options and len(args) == 2
+                    and all(isinstance(arg, str) for arg in args)
+                    and tuple(args) in ABSENT_MATLAB_FUNCTIONS and self.resolve(symbol, source) is None):
+                return 0
             if symbol == "inputParser" and not args and not options:
                 return InputParser()
             if symbol in ("logical", "islogical", "isnumeric", "isscalar") and len(args) == 1 and not options:
