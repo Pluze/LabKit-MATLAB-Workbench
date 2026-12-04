@@ -130,6 +130,12 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert {"chrono.py", "dta_link.py", "dta_tables.py", "graphics_export.py"}.isdisjoint(runtime)
     _, runtime, _, _ = compile_selection([repository / "apps/electrochem/cic"])
     assert {"chrono.py", "dta_link.py", "dta_tables.py"} <= runtime
+    ecg = repository / "apps/wearable/ecg_print"
+    ecg_manifest, _, ecg_entries, ecg_groups = compile_selection([ecg], mat_objects=True)
+    assert "mat-objects" in ecg_groups
+    ecg_plan = json.loads(ecg_entries[ecg_manifest["apps"]["ecg_print"]["declaration"]])
+    ecg_nodes = {node["Id"] for node in ecg_plan["nodes"]}
+    assert "exportRegionFile" in ecg_nodes and "exportRegionWorkspace" not in ecg_nodes
 
     if sys.version_info[:2] != (3, 13):
         try:
@@ -504,13 +510,19 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     assert failed.returncode == 2 and "unlinked call missingHelper" in failed.stderr, failed
     assert "definition.m:23: semantic:" in failed.stderr
     assert not failed.stdout
-    link_checks = subprocess.run([*source_check, "--each", "--app", "labkit_ECGPrint_app"],
+    link_checks = subprocess.run([*source_check, "--each"],
                                  cwd=root, env=environment, capture_output=True, text=True)
     assert link_checks.returncode == 1
     records = {row["app"]: row for row in map(json.loads, link_checks.stdout.splitlines())}
     assert records[public_command]["status"] == "pass"
     assert (records[command]["code"], records[command]["symbol"]) == ("unlinked-call", "missingHelper")
-    workspace = records["labkit_ECGPrint_app"]
+    definition.write_text(original.replace(
+        "project = initialInput;", 'assignin("base","fixtureResult",42);\nproject = initialInput;'),
+        encoding="utf-8")
+    workspace_check = subprocess.run([*source_check, "--each"], cwd=root, env=environment,
+                                     capture_output=True, text=True)
+    assert workspace_check.returncode == 1
+    workspace = next(row for row in map(json.loads, workspace_check.stdout.splitlines()) if row["app"] == command)
     assert (workspace["code"], workspace["symbol"]) == ("matlab-workspace-required", "assignin")
     definition.write_text(original.replace("project = initialInput;", "project = @;"),
                           encoding="utf-8")

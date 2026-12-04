@@ -60,8 +60,10 @@ when checking the MAT object profile. Use the packaged workflow tests for
 installed dependency, runtime, and deployment verification. The build also
 checks declared facade version ranges against the checkout's MATLAB version
 metadata. Target support for the reachable calls is checked by the linker.
-MATLAB workspace exports such as `assignin` fail target preflight. Define a
-file export for data that needs to leave a standalone App.
+An unconditional `assignin` call fails target preflight. For a MATLAB-only
+workspace export, use `exist("assignin", "builtin") == 5` to guard both the
+layout action and its Snapshot entries. Python evaluates this probe as absent.
+Declare a file export for use in both targets.
 
 For a public compatibility inventory, use:
 
