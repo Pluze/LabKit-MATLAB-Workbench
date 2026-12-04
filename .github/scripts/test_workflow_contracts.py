@@ -111,7 +111,11 @@ class WorkflowContracts(unittest.TestCase):
                                                      "profile": "${{ inputs.python_profile }}",
                                                      "archives": download["with"]["path"]})
         verifier = yaml.safe_load((ROOT / verifier_action / "action.yml").read_text())
-        run = verifier["runs"]["steps"][-1]["run"]
+        verifier_steps = verifier["runs"]["steps"]
+        system_dependencies = next(step for step in verifier_steps if "libegl1" in step["run"])
+        self.assertEqual(system_dependencies["if"], "runner.os == 'Linux'")
+        self.assertLess(verifier_steps.index(system_dependencies), len(verifier_steps) - 1)
+        run = verifier_steps[-1]["run"]
         self.assertIn('verify+=(--mat-objects)', run)
         self.assertIn("uv run --project tools/python-packaging --locked", run)
         self.assertIn('verify_release.py "$PYTHON_ARCHIVES" "$RELEASE_TAG" "$GITHUB_SHA" --print-paths', run)
