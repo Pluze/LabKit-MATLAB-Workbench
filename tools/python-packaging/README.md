@@ -713,7 +713,10 @@ differences. On R2025a and macOS ARM64 the fixture disagreed at 16 of
 713 pixels, with MATLAB confidence below 2.5e-16 at those pixels.
 
 The target supports a scaled image with explicit color limits and a
-numeric colormap, plus a side colorbar with a label. The shared
+numeric colormap, plus a side colorbar with a label. The axes adapter
+shares its hold state with `NextPlot` for `add` and `replace`;
+the FLIR source renderer uses this to overlay readings on its raster.
+The shared
 `coverage/verify_scaled_image.py` fixture checks color bins, image
 orientation, hidden axes decorations, and colorbar removal.
 

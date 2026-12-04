@@ -12,6 +12,7 @@ from declaration_plan import source_plan
 from declared_package import compile_declared
 from declared_runtime import declared_window
 from link_matlab import link
+from matlab_subset import GraphicsAxis, graphics_image
 
 SOURCE = """function app = definition()
 region = labkit.app.interaction.regionSelection("region", @selected, ...
@@ -34,12 +35,13 @@ end
 
 function draw(axesById, ~)
 ax = axesById.main;
-image(ax, CData=zeros(8, 9, 3), XData=[1 9], YData=[1 8], ...
+scale = repmat(linspace(0, 1, 8).', 1, 9);
+image(ax, CData=repmat(scale, 1, 1, 3), XData=reshape([1 9], 2, 1), YData=reshape([1 8], 1, 2), ...
     HitTest="off", PickableParts="none");
 ax.DataAspectRatioMode = "auto";
 ax.PlotBoxAspectRatioMode = "auto";
 ax.XLim = [.5 9.5];
-ax.YLim = [.5 8.5];
+ax.YLim = reshape([.5 8.5], 1, 2);
 ax.YTick = [1 4 8];
 ax.YTickLabel = cellstr(string(compose("%.1f", ax.YTick)));
 end
@@ -99,11 +101,12 @@ with TemporaryDirectory(prefix="LabKit thermal regions ") as directory:
 
 root = Path(__file__).resolve().parents[3] / "apps" / "image_measurement" / "flir_thermal"
 entries = ["flir_thermal.analysisRun.pointTemperatureReading",
-           "flir_thermal.analysisRun.roiTemperatureMeanReading"]
+           "flir_thermal.analysisRun.roiTemperatureMeanReading",
+           "flir_thermal.thermalPreview.presentationData.drawTemperatureReadings"]
 code, _ = link(entries, [root])
 scope = {}
 exec(code, scope)
-point_reading, region_reading = (scope["ENTRIES"][entry] for entry in entries)
+point_reading, region_reading, draw_readings = (scope["ENTRIES"][entry] for entry in entries)
 values = np.arange(1, 73, dtype=float).reshape(8, 9)
 values[0, 0] = np.nan
 manual = point_reading(values, point)
@@ -112,6 +115,17 @@ assert manual["temperatureC"] == 20
 assert hot["temperatureC"] == 32 and cold["temperatureC"] == 2
 assert average["pixelCount"] == 19
 np.testing.assert_allclose(average["temperatureC"], np.nanmean(values[:4, :5]), atol=1e-12, rtol=0)
+
+for next_plot in ("replace", "add"):
+    axis = GraphicsAxis()
+    image = graphics_image(axis, np.zeros((8, 9, 3)))
+    axis["NextPlot"] = next_plot
+    draw_readings(axis, {"hotSpot": hot, "coldSpot": cold, "manualPoint": manual,
+                         "roiMean": average, "roiHotBox": {}, "roiColdBox": {},
+                         "roiHotSpot": {}, "roiColdSpot": {}})
+    assert axis["NextPlot"] == next_plot
+    assert axis.raster_handle is image and len(axis.vectors) == 4
+    assert len(axis.annotations) == 4
 with TemporaryDirectory(prefix="LabKit thermal matrix ") as directory:
     root = Path(directory)
     (root / "writeMatrixProbe.m").write_text(

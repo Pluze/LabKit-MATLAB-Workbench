@@ -708,6 +708,8 @@ class GraphicsAxis(GraphicsHandle):
     axis_stroke_width: float | None = None
 
     def __getitem__(self, property_name):
+        if property_name == "NextPlot":
+            return "add" if self.held else "replace"
         if property_name in ("XAxis", "YAxis"):
             return NumericRuler()
         if property_name in ("XLim", "YLim"):
@@ -728,7 +730,9 @@ class GraphicsAxis(GraphicsHandle):
         raise Unsupported(f"Unlinked axes property: {property_name}")
 
     def __setitem__(self, property_name, value):
-        if property_name in ("XLim", "YLim"):
+        if property_name == "NextPlot" and isinstance(value, str) and value in ("add", "replace"):
+            self.held = value == "add"
+        elif property_name in ("XLim", "YLim"):
             graphics_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds", value)
         elif property_name in ("XLimMode", "YLimMode") and value == "auto":
             setattr(self, "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
@@ -1182,7 +1186,7 @@ def graphics_color_limits(values):
 
 def raster_edges(values, count):
     centers = np.asarray(values)
-    if (centers.shape != (2,) and centers.shape != (2, 1) or centers.dtype.kind not in "iuf"
+    if (centers.shape not in ((2,), (1, 2), (2, 1)) or centers.dtype.kind not in "iuf"
             or not np.isfinite(centers).all() or count < 2):
         raise Unsupported("Positioned images require increasing coordinate endpoints and at least two samples")
     low, high = map(float, centers.flat)
@@ -1815,9 +1819,10 @@ def graphics_limits(axis, name, value):
         limits = None
     else:
         array = np.asarray(value)
-        if array.shape != (2,) or array.dtype.kind not in "iuf" or not np.all(np.isfinite(array)) or array[0] >= array[1]:
+        if (array.shape not in ((2,), (1, 2), (2, 1)) or array.dtype.kind not in "iuf"
+                or not np.isfinite(array).all() or array.flat[0] >= array.flat[1]):
             raise NumericalError("Expected finite increasing axes limits")
-        limits = tuple(array.tolist())
+        limits = tuple(array.ravel().tolist())
     axis = graphics_axis(axis)
     if axis.tight:
         axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
@@ -3778,7 +3783,8 @@ def linear_space(first, last, count=100):
     if not all(isinstance(value, Real) for value in (first, last, count)) or not np.isfinite(count):
         raise Unsupported("linspace requires real scalar endpoints and a finite count")
     count = max(0, int(count))
-    return np.array([last], dtype=float) if count == 1 else np.linspace(first, last, count)
+    values = np.array([last], dtype=float) if count == 1 else np.linspace(first, last, count)
+    return values.reshape(1, -1)
 
 
 def integer_limits(name):
@@ -4880,8 +4886,12 @@ def cell_index(value, key, column=None):
             offset = scalar_list_offset(range(numel(value)), key)
             return value[offset % len(value)][offset // len(value)]
         return value[scalar_list_offset(value, key)][scalar_list_offset(range(width), column)]
-    if column is not None and column != 1:
-        raise Unsupported("Only column assignment is linked for vector cells")
+    if column is not None:
+        if value.shape[0] == 1 and value.shape[1] > 1:
+            scalar_list_offset(range(1), key)
+            key = column
+        elif column != 1:
+            raise Unsupported("Only column reads are linked for column cells")
     return value[scalar_list_offset(value, key)]
 
 
@@ -4901,8 +4911,12 @@ def assign_cell(value, replacement, key, column=None):
         updated[index] = row_values
         return updated
     if column is not None:
-        if column != 1 or value.shape[1] > 1:
-            raise Unsupported("Only column updates are linked for vector cells")
+        if value.shape[0] == 1 and value.shape[1] > 1:
+            scalar_list_offset(range(1), key)
+            updated[scalar_list_offset(updated, column)] = clone(replacement)
+            return updated
+        if column != 1:
+            raise Unsupported("Only column updates are linked for column cells")
         if value.shape[1] == 0 and is_append(key, value.shape[0]):
             updated.extend(np.array([], dtype=float) for _ in range(value.shape[0]))
         if is_append(key, len(updated)):

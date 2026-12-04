@@ -1,7 +1,7 @@
 """Check MATLAB R2025a cell parenthesis indexing."""
 import numpy as np
 
-from matlab_subset import Cell, CellRows, cell_spread, index
+from matlab_subset import Cell, CellRows, assign_cell, cell_index, cell_spread, index, make_cell
 
 matrix = CellRows([[1, 2], [3, 4]])
 row = CellRows([[1, 2, 3]])
@@ -22,3 +22,9 @@ for source, key, shape, expected in cases:
     assert result.shape == shape, (result.shape, shape)
     assert cell_spread(result) == expected
 print(f"PASS {len(cases)} MATLAB cell indexing cases")
+
+allocated = make_cell(1, 3)
+updated = assign_cell(allocated, "middle", 1, 2)
+assert updated.shape == (1, 3)
+assert cell_index(updated, 1, 2) == "middle"
+assert isinstance(cell_index(allocated, 1, 2), np.ndarray) and cell_index(allocated, 1, 2).size == 0
