@@ -14,7 +14,7 @@ trap 'rm -rf "$stage"' EXIT
 source "$tool/coverage/packaged_workflows.sh"
 export UV_PROJECT_ENVIRONMENT="$stage/build-env"
 build=(uv run --project "$tool" --locked python "$tool/package_probe.py"
-       "${workflow_roots[@]}" --output-dir "$stage")
+       "${release_roots[@]}" --output-dir "$stage")
 
 case "$(uname -s)/$(uname -m)" in
     Darwin/arm64) target=macos-arm64; label=macOS-arm64 ;;
@@ -22,8 +22,8 @@ case "$(uname -s)/$(uname -m)" in
     *) echo "No verified Python release runtime for this platform" >&2; exit 2 ;;
 esac
 
-pure="$stage/LabKit-Python-$workflow_slug-experiment.zip"
-embedded="$stage/LabKit-Python-$workflow_slug-experiment-$target.zip"
+pure="$stage/LabKit-Python-$release_slug-experiment.zip"
+embedded="$stage/LabKit-Python-$release_slug-experiment-$target.zip"
 if [ "$target" = macos-arm64 ]; then
     "${build[@]}"
     bash "$tool/coverage/smoke_source_bundle.sh" "$pure"

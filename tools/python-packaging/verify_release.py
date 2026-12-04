@@ -11,8 +11,8 @@ from bundle_manifest import decode_manifest, payload_entries, verify_payload
 
 def verify_release(archives, tag, commit):
     catalog = (TOOL / "coverage/workflow_apps.tsv").read_text(encoding="utf-8")
-    expected_apps = {path.rsplit("/", 1)[-1] for suite, path, _ in
-                     (line.split("\t") for line in catalog.splitlines()) if suite == "combined"}
+    expected_apps = {path.rsplit("/", 1)[-1] for _, path, _ in
+                     (line.split("\t") for line in catalog.splitlines())}
     source = None
     for suffix, expected_target in (("", None), ("-macOS-arm64", "macos-arm64"), ("-Linux-arm64", "linux-arm64")):
         path = archives / f"LabKit-Python-{tag}{suffix}.zip"

@@ -8,6 +8,9 @@ workflow_apps=()
 workflow_roots=()
 workflow_slug=""
 standalone_workflow_apps=()
+release_roots=()
+release_apps=()
+release_slug=""
 
 workflow_app_path() {
     awk -v app="$1" '$1 == "standalone" && $2 ~ ("/" app "$") { print $2; found=1 } END { exit !found }' "$workflow_catalog"
@@ -28,6 +31,7 @@ verify_standalone_workflow() {
 
 while IFS=$'\t' read -r suite path _; do
     app=${path##*/}
+    release_roots+=(--app-root "$root/apps/$path")
     case "$suite" in
         combined)
             workflow_apps+=("$app")
@@ -38,6 +42,33 @@ while IFS=$'\t' read -r suite path _; do
         *) echo "Invalid Python workflow suite: $suite" >&2; return 2 ;;
     esac
 done < "$workflow_catalog"
+
+# Package ordering follows the builder's sorted App IDs.
+while IFS= read -r app; do
+    release_apps+=("$app")
+    release_slug="${release_slug:+$release_slug-}$(standalone_slug "$app")"
+done <<< "$(printf '%s\n' "${workflow_apps[@]}" "${standalone_workflow_apps[@]}" | LC_ALL=C sort)"
+
+bundle_dependency_groups() {
+    python3 - "$1" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+groups = {group for app in manifest["apps"].values() for group in app["dependencyGroups"]}
+print("\n".join(sorted(groups)))
+PYTHON
+}
+
+verify_release_workflows() {
+    local stage=$1 app
+    shift
+    verify_packaged_workflows all "$stage" "$@"
+    for app in "${standalone_workflow_apps[@]}"; do
+        verify_standalone_workflow "$app" "$@"
+    done
+}
 
 verify_packaged_list() {
     local listed=$1 expected

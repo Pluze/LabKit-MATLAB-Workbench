@@ -117,8 +117,9 @@ artifacts when enabled.
 
 Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
 repository root. The workflow catalog in `coverage/workflow_apps.tsv` owns
-App selection for PR routing, source smoke, and the combined release
-archive. The combined workflow covers Chrono Overlay, CIC, CSC,
+App selection for PR routing, source smoke, and release archives. Each
+release archive includes every App in the catalog and runs its workflow
+checks against that archive before publishing. The combined test fixture covers Chrono Overlay, CIC, CSC,
 DIC Postprocess and VT Resistance. EMG Review, EIS, RHS Preview,
 Curvature Measurement, DIC Preprocess, ROI Analyzer, Response Review Stats,
 T-Test Wizard, Image Match and Nerve Response Analysis run from standalone archives. The source and embedded

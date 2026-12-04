@@ -15,7 +15,11 @@ mkdir "$stage/moved" "$stage/empty home"
 suite=all
 expected_apps=("${workflow_apps[@]}")
 extracted="$stage/extracted/LabKit Python $workflow_slug"
-if [ -d "$stage/extracted/LabKit Python CHRONO-OVERLAY" ]; then
+if [ -d "$stage/extracted/LabKit Python $release_slug" ] && [ "$release_slug" != "$workflow_slug" ]; then
+    suite=release
+    expected_apps=("${release_apps[@]}")
+    extracted="$stage/extracted/LabKit Python $release_slug"
+elif [ -d "$stage/extracted/LabKit Python CHRONO-OVERLAY" ]; then
     suite=chrono
     expected_apps=(chrono_overlay)
     extracted="$stage/extracted/LabKit Python CHRONO-OVERLAY"
@@ -62,6 +66,8 @@ runtime=("${clean[@]}" "./$entrypoint" -E -s -B)
         verify_dic_workflow "$fixtures" "${runtime[@]}"
     elif [ "$suite" = standalone ]; then
         verify_standalone_workflow "${expected_apps[0]}" "${runtime[@]}"
+    elif [ "$suite" = release ]; then
+        verify_release_workflows "$stage" "${runtime[@]}"
     else
         verify_packaged_workflows "$suite" "$stage" "${runtime[@]}"
     fi

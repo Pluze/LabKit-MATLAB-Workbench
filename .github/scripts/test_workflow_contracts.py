@@ -80,13 +80,16 @@ class WorkflowContracts(unittest.TestCase):
             output = Path(folder) / "artifacts/python-release"
             output.mkdir(parents=True)
 
-            apps = dict.fromkeys(("chrono_overlay", "cic", "csc", "dic_postprocess", "vt_resistance"), {})
+            catalog = ROOT / "tools/python-packaging/coverage/workflow_apps.tsv"
+            apps = {row.split("\t")[1].rsplit("/", 1)[1]: {}
+                    for row in catalog.read_text(encoding="utf-8").splitlines()}
 
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
-                        runtime_write=None, extra=False):
+                        runtime_write=None, extra=False, omit_app=None):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
-                manifest = {"schema": 1, "sourceCommit": source, "apps": apps,
+                manifest = {"schema": 1, "sourceCommit": source,
+                            "apps": {app: value for app, value in apps.items() if app != omit_app},
                             "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
                                               "LICENSES/example.txt": sha256(license_text).hexdigest()}}
                 interpreter = "runtime/bin/python3.14"
@@ -116,6 +119,7 @@ class WorkflowContracts(unittest.TestCase):
                 ({"write": b"tampered executable"}, 1),
                 ({"runtime_write": b"tampered runtime"}, 1),
                 ({"extra": True}, 1),
+                ({"omit_app": "image_match"}, 1),
             ):
                 with self.subTest(edited=edited):
                     archive("-Linux-arm64", **({"target": "linux-arm64"} | edited))

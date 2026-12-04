@@ -38,8 +38,7 @@ if [ "$#" -eq 0 ]; then
         python3 -m zipfile -e "$stage/build/LabKit-Python-$slug-experiment$suffix.zip" "$stage"
         standalone="$stage/LabKit Python $slug"
         verify_packaged_list "$(cd "$stage" && sh "$standalone/launch.sh" --list)" "$app"
-        groups=$(python3 -c 'import json, sys; manifest = json.load(open(sys.argv[1], encoding="utf-8")); print("\n".join(manifest["apps"][sys.argv[2]]["dependencyGroups"]))' \
-            "$standalone/manifest.json" "$app")
+        groups=$(bundle_dependency_groups "$standalone/manifest.json")
         while IFS= read -r group; do
             if [ -n "$group" ]; then runtime+=(--group "$group"); fi
         done <<< "$groups"
@@ -53,21 +52,31 @@ fi
 python3 -m zipfile -e "$archive" "$stage"
 suite=all
 bundle="$stage/LabKit Python $workflow_slug"
-if [ "$#" -gt 0 ] && [ -d "$stage/LabKit Python CHRONO-OVERLAY" ]; then
+if [ -d "$stage/LabKit Python $release_slug" ] && [ "$release_slug" != "$workflow_slug" ]; then
+    suite=release
+    bundle="$stage/LabKit Python $release_slug"
+elif [ "$#" -gt 0 ] && [ -d "$stage/LabKit Python CHRONO-OVERLAY" ]; then
     suite=chrono
     bundle="$stage/LabKit Python CHRONO-OVERLAY"
 fi
 (cd "$stage" && sh "$bundle/launch.sh" --check)
 listed=$(cd "$stage" && sh "$bundle/launch.sh" --list)
-if [ "$suite" = all ]; then
+if [ "$suite" = release ]; then
+    verify_packaged_list "$listed" "${release_apps[@]}"
+elif [ "$suite" = all ]; then
     verify_packaged_list "$listed" "${workflow_apps[@]}"
 else
     verify_packaged_list "$listed" chrono_overlay
 fi
 cd "$bundle"
 export QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1
-if [ "$suite" = all ]; then
-    verify_packaged_workflows "$suite" "$stage" uv run --locked --group mat python
+runtime=(uv run --locked)
+groups=$(bundle_dependency_groups manifest.json)
+while IFS= read -r group; do
+    if [ -n "$group" ]; then runtime+=(--group "$group"); fi
+done <<< "$groups"
+if [ "$suite" = release ]; then
+    verify_release_workflows "$stage" "${runtime[@]}" python
 else
-    verify_packaged_workflows "$suite" "$stage" uv run --locked python
+    verify_packaged_workflows "$suite" "$stage" "${runtime[@]}" python
 fi
