@@ -2717,7 +2717,10 @@ class GraphicsLegend(GraphicsHandle):
     owner: GraphicsAxis
     visible: bool = True
     reverse: bool = False
-    properties = frozenset({"String", "Visible", "Direction", "Location", "Box", "Interpreter", "AutoUpdate"})
+    orientation: str = "vertical"
+    columns: int | None = None
+    properties = frozenset({"String", "Visible", "Direction", "Location", "Box", "Interpreter", "AutoUpdate",
+                            "Orientation", "NumColumns"})
 
     def __getitem__(self, key):
         if not is_graphics(self):
@@ -2727,6 +2730,8 @@ class GraphicsLegend(GraphicsHandle):
             "Visible": Text("on" if self.visible else "off"),
             "Direction": Text("reverse" if self.reverse else "normal"),
             "Location": Text(self.owner.legend_location),
+            "Orientation": Text(self.orientation),
+            "NumColumns": self.columns or (max(1, len(self.owner.legend)) if self.orientation == "horizontal" else 1),
             "Box": Text("on" if self.owner.legend_box else "off"),
             "Interpreter": Text("none"),
             "AutoUpdate": Text("off"),
@@ -2746,6 +2751,10 @@ class GraphicsLegend(GraphicsHandle):
             axis.legend = labels
         elif key == "Location" and isinstance(value, str) and value in LEGEND_LOCATIONS:
             axis.legend_location = value
+        elif key == "Orientation" and value in ("vertical", "horizontal"):
+            self.orientation = str(value)
+        elif key == "NumColumns":
+            self.columns = legend_columns(value)
         elif key == "Box" and isinstance(value, str) and value in ("on", "off"):
             axis.legend_box = value == "on"
         elif key == "Visible" and isinstance(value, str) and value in ("on", "off"):
@@ -2758,7 +2767,13 @@ class GraphicsLegend(GraphicsHandle):
             raise Unsupported(f"Unlinked legend property assignment: {key}")
 
 
-LEGEND_LOCATIONS = ("best", "eastoutside", "northeastoutside")
+LEGEND_LOCATIONS = ("best", "eastoutside", "northeastoutside", "southoutside")
+
+
+def legend_columns(value):
+    if not isinstance(value, Real) or not isfinite(value) or value < 1 or int(value) != value:
+        raise NumericalError("Legend NumColumns requires a positive integer")
+    return int(value)
 
 
 def legend_labels(labels):
@@ -2786,10 +2801,12 @@ def graphics_legend(axis, labels=None, *options):
         return np.array([])
     showing = isinstance(labels, str) and labels == "show"
     current = axis.legend_handle if labels is None or showing else None
-    settings = {"Interpreter": "none", "Location": "best", "Box": "on", "AutoUpdate": "off"}
+    settings = {"Interpreter": "none", "Location": "best", "Box": "on", "AutoUpdate": "off",
+                "Orientation": "vertical", "NumColumns": None}
     handles = None
     if current is not None:
-        settings.update(Location=axis.legend_location, Box="on" if axis.legend_box else "off")
+        settings.update(Location=axis.legend_location, Box="on" if axis.legend_box else "off",
+                        Orientation=current.orientation, NumColumns=current.columns)
         labels, handles = axis.legend, axis.legend_handles
         automatic = False
     else:
@@ -2819,12 +2836,18 @@ def graphics_legend(axis, labels=None, *options):
     if (settings["Interpreter"] != "none" or settings["Location"] not in LEGEND_LOCATIONS
             or settings["Box"] not in ("on", "off") or settings["AutoUpdate"] != "off"):
         raise Unsupported("Legend requires plain text, a linked placement, Box on or off, and AutoUpdate off")
+    orientation = settings["Orientation"]
+    if orientation not in ("horizontal", "vertical"):
+        raise Unsupported("Legend Orientation must be horizontal or vertical")
+    columns = legend_columns(settings["NumColumns"]) if settings["NumColumns"] is not None else None
     axis.legend = tuple(labels)
     axis.legend_handles = handles
     axis.legend_location = settings["Location"]
     axis.legend_box = settings["Box"] == "on"
     if axis.legend_handle is None:
         axis.legend_handle = GraphicsLegend(axis)
+    axis.legend_handle.orientation = orientation
+    axis.legend_handle.columns = columns
     if showing:
         axis.legend_handle.visible = True
     return axis.legend_handle

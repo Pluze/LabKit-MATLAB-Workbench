@@ -108,6 +108,8 @@ class PlotSpec:
     legend_order: tuple | None = None
     legend_location: str = "best"
     legend_box: bool = True
+    legend_orientation: str = "vertical"
+    legend_columns: int | None = None
     raster_domain: tuple | None = None
     background: tuple | None = None
     x_grid: bool | None = None
@@ -251,10 +253,23 @@ class PlotView:
                     text = "\n".join(f"{row.label}: {row.values[index]:g}" for row in line.data_tip_rows)
         return text
 
-    def legend_width(self, rect, metrics):
-        width = max(metrics.horizontalAdvance(part)
-                    for label in self.spec.legend for part in label.split("\n")) + 36
-        return min(width, rect.width() * 0.45)
+    def legend_layout(self, rect, metrics):
+        labels = [label.split("\n") for label in self.spec.legend]
+        count = len(labels)
+        horizontal = self.spec.legend_orientation == "horizontal"
+        columns = min(count, self.spec.legend_columns or (count if horizontal else 1))
+        rows = (count + columns - 1) // columns
+        positions = [divmod(index, columns) if horizontal else divmod(index, rows)[::-1]
+                     for index in range(count)]
+        widths = [0] * columns
+        heights = [0] * rows
+        for (row, column), lines in zip(positions, labels, strict=True):
+            width = max(metrics.horizontalAdvance(line) for line in lines) + 36
+            widths[column] = max(widths[column], width)
+            heights[row] = max(heights[row], len(lines) * metrics.height())
+        maximum = rect.width() - 16 if self.spec.legend_location == "southoutside" else rect.width() * .45
+        scale = min(1, max(0, maximum) / sum(widths))
+        return labels, positions, [width * scale for width in widths], heights
 
     def label_extra(self, name):
         return max(0, round(self.spec.label_sizes.get(name, 0) * 4 / 3) - 16)
@@ -281,8 +296,13 @@ class PlotView:
             ruler = self.spec.right_y
             label_width = self.y_tick_width(metrics, ruler.labels, ruler.tick_rotation)
             right_margin = max(48, 26 + label_width)
-        if self.spec.legend and self.spec.legend_location in ("eastoutside", "northeastoutside"):
-            right_margin += self.legend_width(rect, metrics) + 8
+        legend_bottom = 0
+        if self.spec.legend and self.spec.legend_location != "best":
+            _, _, widths, heights = self.legend_layout(rect, metrics or G.QFontMetricsF(G.QGuiApplication.font()))
+            if self.spec.legend_location == "southoutside":
+                legend_bottom = sum(heights) + 16
+            else:
+                right_margin += sum(widths) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
         y_margin = max(48, 26 + self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation))
         y_margin += self.label_extra("y_label")
@@ -297,7 +317,7 @@ class PlotView:
         if self.spec.x_axis_location == "top":
             top += bottom - 12
             bottom = 12
-        return C.QRectF(rect).adjusted(left_margin, top, -right_margin, -bottom)
+        return C.QRectF(rect).adjusted(left_margin, top, -right_margin, -bottom - legend_bottom)
 
     def tick_rotation_space(self, metrics):
         if not metrics or not self.spec.x_tick_rotation:
@@ -703,29 +723,36 @@ class PlotView:
             self.paint_axis_marks(painter, area)
         if self.spec.legend:
             metrics = painter.fontMetrics()
-            width = self.legend_width(rect, metrics)
-            height = metrics.height()
-            labels = [label.split("\n") for label in self.spec.legend]
-            outside = self.spec.legend_location in ("eastoutside", "northeastoutside")
+            labels, positions, widths, heights = self.legend_layout(rect, metrics)
+            width, height = sum(widths), metrics.height()
+            location = self.spec.legend_location
             colorbar_gap = 66 if self.spec.colorbar else 8
-            x = area.right() + colorbar_gap if outside else area.right() - width - 4
-            box = C.QRectF(x, area.top() + 4, width, height * sum(map(len, labels)) + 8)
+            if location == "southoutside":
+                x = max(rect.left() + 8, min(area.center().x() - width / 2, rect.right() - width - 8))
+                y = rect.bottom() - sum(heights) - 16
+            else:
+                x = (area.right() + colorbar_gap if location in ("eastoutside", "northeastoutside")
+                     else area.right() - width - 4)
+                y = area.top() + 4
+            box = C.QRectF(x, y, width, sum(heights) + 8)
             painter.save()
             painter.setClipRect(box)
             painter.fillRect(box, G.QColor("#ffffff"))
             painter.setPen(G.QColor("#161616"))
             if self.spec.legend_box:
                 painter.drawRect(box.adjusted(0, 0, -1, -1))
-            y = box.top() + 4
-            for index, label_lines in enumerate(labels):
+            for index, ((row, column), label_lines) in enumerate(zip(positions, labels, strict=True)):
+                x = box.left() + sum(widths[:column])
+                y = box.top() + 4 + sum(heights[:row])
                 line_index = index if self.spec.legend_order is None else self.spec.legend_order[index]
                 line_width = self.spec.lines[line_index].width if line_index < len(self.spec.lines) else None
                 painter.setPen(G.QPen(line_color(line_index), line_width or self.spec.line_width))
-                painter.drawLine(C.QPointF(box.left() + 5, y + height / 2),
-                                 C.QPointF(box.left() + 25, y + height / 2))
+                painter.drawLine(C.QPointF(x + 5, y + height / 2),
+                                 C.QPointF(x + min(25, widths[column] - 1), y + height / 2))
                 painter.setPen(G.QColor("#161616"))
                 for label in label_lines:
-                    painter.drawText(C.QPointF(box.left() + 30, y + metrics.ascent()), label)
+                    display = metrics.elidedText(label, C.Qt.TextElideMode.ElideRight, max(0, round(widths[column] - 35)))
+                    painter.drawText(C.QPointF(x + 30, y + metrics.ascent()), display)
                     y += height
             painter.restore()
 
@@ -912,6 +939,8 @@ def staged_plot_spec(axis):
                        x_domain=transformed_domain(axis.x_bounds, log_x),
                        y_domain=transformed_domain(axis.y_bounds, log_y), legend_order=legend_order,
                        legend_location=axis.legend_location, legend_box=axis.legend_box,
+                       legend_orientation=axis.legend_handle.orientation if axis.legend_handle is not None else "vertical",
+                       legend_columns=axis.legend_handle.columns if axis.legend_handle is not None else None,
                        annotations=tuple(replace(note, owner=None) for note in axis.annotations),
                        equal_data_units=axis.equal_data_units,
                        data_aspect=axis.data_aspect_ratio[:2] if axis.data_aspect_mode == "manual" else None,
@@ -966,6 +995,8 @@ def plot_geometry(widget_ref):
         if inner:
             # MATLAB InnerPosition is the allocated plot rectangle before an aspect constraint.
             layout = PlotSpec(axis.title, legend=axis.legend, legend_location=axis.legend_location,
+                              legend_orientation=axis.legend_handle.orientation if axis.legend_handle else "vertical",
+                              legend_columns=axis.legend_handle.columns if axis.legend_handle else None,
                               colorbar=bool(axis.colorbar))
             rect = PlotView(layout, None, ()).available_area(rect, widget.fontMetrics())
         if frame is not None:

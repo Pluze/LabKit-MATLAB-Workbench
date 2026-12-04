@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy.io import loadmat
-from PySide6 import QtWidgets as W
+from PySide6 import QtGui as G, QtWidgets as W
 
 from link_matlab import link
 from matlab_subset import accumulate_values, cross_correlation, discretize_values, struct
@@ -73,8 +73,8 @@ for index, overlay in enumerate((False, True, False), start=1):
     assert [axis.isHidden() for axis in axes] == [False] + [overlay] * 4 + [False] * 3
     assert all(axis.plot_view is not None for axis in axes)
     assert not axes[0].toolbar.isHidden()
-populated = debug_model(struct(ecgNext=struct(**source, unit="mV"),
-                               signal=struct(displayName="Synthetic ECG")), False)
+cache = struct(ecgNext=struct(**source, unit="mV"), signal=struct(displayName="Synthetic ECG"))
+populated = debug_model(cache, False)
 for name in ("noise", "beatNoise", "beatPeak", "beatSnr"):
     trace = populated[name]
     assert trace["time"].shape == trace["values"].shape
@@ -84,6 +84,32 @@ noise_line, = axes[names.index("noise")].plot_view.spec.lines
 np.testing.assert_allclose(noise_line.x, oracle["plotTime"].ravel(), rtol=0, atol=1e-12)
 np.testing.assert_allclose(noise_line.y, oracle["noise"].ravel(), rtol=0, atol=1e-12)
 assert all(axis.plot_view.spec.lines for axis in axes)
-wrapper.close()
 print("PASS compiled ECGNExT populated separate traces match the independent noise oracle")
+render(wrapper, debug_model(cache, True), 5)()
+view = axes[0].plot_view
+assert view.spec.legend_location == "southoutside"
+assert view.spec.legend_orientation == "horizontal" and view.spec.legend_columns == 3
+noise_index = view.spec.legend.index("ECGNExT noise (unchanged)")
+overlay_noise = view.spec.lines[view.spec.legend_order[noise_index]]
+np.testing.assert_allclose(overlay_noise.x, noise_line.x, rtol=0, atol=1e-12)
+np.testing.assert_allclose(overlay_noise.y, noise_line.y, rtol=0, atol=1e-12)
+image = G.QImage(1200, 510, G.QImage.Format.Format_RGB32)
+image.fill(G.QColor("white"))
+painter = G.QPainter(image)
+try:
+    metrics = painter.fontMetrics()
+    _, positions, widths, heights = view.legend_layout(image.rect(), metrics)
+    assert len(widths) == 3 and len(heights) > 1
+    assert positions[:4] == [(0, 0), (0, 1), (0, 2), (1, 0)]
+    view.paint(painter, image.rect())
+finally:
+    painter.end()
+legend_top = int(image.rect().bottom() - sum(heights) - 16)
+assert legend_top > view.plot_area(image.rect(), metrics).bottom()
+assert any(image.pixelColor(x, legend_top).red() < 128 for x in range(image.width()))
+render(wrapper, populated, 6)()
+assert not any(axis.isHidden() for axis in axes)
+assert not axes[0].plot_view.spec.legend
+wrapper.close()
+print("PASS compiled ECGNExT populated overlay, outside legend paint and restoration")
 print("PASS compiled ECGNExT empty debug renderer, overlay layout and restoration")
