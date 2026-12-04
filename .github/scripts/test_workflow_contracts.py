@@ -81,26 +81,39 @@ class WorkflowContracts(unittest.TestCase):
             output.mkdir(parents=True)
 
             catalog = ROOT / "tools/python-packaging/coverage/workflow_apps.tsv"
-            apps = {row.split("\t")[1].rsplit("/", 1)[1]: {}
+            apps = {row.split("\t")[1].rsplit("/", 1)[1]: {"dependencyGroups": []}
                     for row in catalog.read_text(encoding="utf-8").splitlines()
                     if row.split("\t", 1)[0] in {"combined", "standalone"}}
 
+            tool = catalog.parent.parent
+            lock_data = (tool / "target/uv.lock").read_bytes()
+            locked_profiles = json.loads(subprocess.check_output([
+                sys.executable, "-c",
+                "import json, pathlib; from bundle_runtime import locked_versions; "
+                "print(json.dumps({str(objects): locked_versions(pathlib.Path('target'), "
+                "['mat-objects'] if objects else []) for objects in (False, True)}))",
+            ], cwd=tool, text=True))
+
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
                         runtime_write=None, extra=False, omit_app=None, include_gait=False,
-                        mat_objects=False, version="v1.2.3", include_video=False, numpy="2.4.4"):
+                        mat_objects=False, version="v1.2.3", include_video=False, numpy=None, lock_override=None):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
+                actual_lock = lock_data if lock_override is None else lock_override
+                groups = ["mat-objects"] if mat_objects else []
+                dependencies = locked_profiles[str(mat_objects)].copy()
+                if numpy is not None:
+                    dependencies["numpy"] = numpy
                 manifest = {"schema": 1, "sourceCommit": source, "releaseVersion": version,
                             "apps": {app: value for app, value in apps.items() if app != omit_app},
-                            "dependencies": {"numpy": numpy},
+                            "dependencies": dependencies,
                             "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
-                                              "LICENSES/example.txt": sha256(license_text).hexdigest()}}
+                                              "LICENSES/example.txt": sha256(license_text).hexdigest(),
+                                              "uv.lock": sha256(actual_lock).hexdigest()}}
                 if include_gait:
-                    manifest["apps"]["gait_analysis"] = {}
+                    manifest["apps"]["gait_analysis"] = {"dependencyGroups": groups}
                 if include_video:
                     manifest["apps"]["video_marker"] = {}
-                if mat_objects:
-                    manifest["dependencies"]["mat-io"] = "1.0.2"
                 interpreter = "runtime/bin/python3.14"
                 runtime = suffix.encode()
                 if target:
@@ -110,6 +123,7 @@ class WorkflowContracts(unittest.TestCase):
                 with ZipFile(name, "w") as bundle:
                     bundle.writestr(prefix + "manifest.json", json.dumps(manifest))
                     bundle.writestr(prefix + "launcher.py", code if write is None else write)
+                    bundle.writestr(prefix + "uv.lock", actual_lock)
                     bundle.writestr(prefix + "LICENSES/example.txt", license_text)
                     if target:
                         bundle.writestr(prefix + interpreter, runtime if runtime_write is None else runtime_write)
@@ -142,6 +156,17 @@ class WorkflowContracts(unittest.TestCase):
                     archive("-Linux-arm64", **({"target": "linux-arm64"} | edited))
                     result = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
                     self.assertEqual(result.returncode == 0, expected_code == 0, result.stderr)
+
+            for edited, diagnostic in (
+                ({"numpy": "2.4.3"}, "Release dependencies differ from the source lock"),
+                ({"lock_override": b"foreign lockfile"}, "Archived uv.lock differs from the release source"),
+            ):
+                for suffix, runtime in (("", None), ("-macOS-arm64", "macos-arm64"),
+                                        ("-Linux-arm64", "linux-arm64")):
+                    archive(suffix, target=runtime, **edited)
+                result = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(diagnostic, result.stderr.decode())
 
             archive("", include_gait=True, mat_objects=True)
             archive("-macOS-arm64", target="macos-arm64", include_gait=True, mat_objects=True)

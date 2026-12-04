@@ -1,9 +1,11 @@
 """Check the published Python archive set against the source checkout before tagging."""
 import argparse
+from hashlib import sha256
 from pathlib import Path
 import sys
 from zipfile import BadZipFile, ZipFile
 
+from bundle_runtime import locked_versions
 from workflow_catalog import release_app_paths
 
 TOOL = Path(__file__).resolve().parent
@@ -14,6 +16,8 @@ from bundle_manifest import decode_manifest, payload_entries, verify_payload
 def verify_release(archives, tag, commit, *, mat_objects=False):
     expected_apps = {path.rsplit("/", 1)[-1]
                      for path in release_app_paths(mat_objects=mat_objects)}
+    target_project = TOOL / "target"
+    lock_hash = sha256((target_project / "uv.lock").read_bytes()).hexdigest()
     reference = None
     for suffix, expected_target in (("", None), ("-macOS-arm64", "macos-arm64"), ("-Linux-arm64", "linux-arm64")):
         path = archives / f"LabKit-Python-{tag}{suffix}.zip"
@@ -32,7 +36,19 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                 raise ValueError("Invalid release provenance")
             if manifest.get("releaseVersion") != tag:
                 raise ValueError("Archive version does not match the release tag")
-            dependencies = manifest.get("dependencies", {})
+            if manifest["payloadSha256"].get("uv.lock") != lock_hash:
+                raise ValueError("Archived uv.lock differs from the release source")
+            groups = set()
+            for app in manifest["apps"].values():
+                if not isinstance(app, dict) or not isinstance(app.get("dependencyGroups"), list):
+                    raise ValueError("Invalid release App dependency groups")
+                for group in app["dependencyGroups"]:
+                    if not isinstance(group, str):
+                        raise ValueError("Invalid release App dependency group")
+                    groups.add(group)
+            dependencies = manifest.get("dependencies")
+            if dependencies != locked_versions(target_project, groups):
+                raise ValueError("Release dependencies differ from the source lock")
             if ("mat-io" in dependencies) != mat_objects:
                 raise ValueError("Unexpected MAT object dependency profile")
             if manifest.get("embeddedRuntime", {}).get("target") != expected_target:
