@@ -771,7 +771,8 @@ class StagedFigure(GraphicsHandle):
 
 @dataclass(eq=False)
 class GraphicsImage(GraphicsHandle):
-    properties = frozenset({"XData", "YData", "CData", "CDataMapping", "Tag"})
+    properties = frozenset({"Type", "XData", "YData", "CData", "CDataMapping", "Tag", "Parent",
+                            "Visible", "HandleVisibility", "AlphaData", "AlphaDataMapping", "Interpolation"})
     data: np.ndarray
     owner: GraphicsAxis
     tag: str = ""
@@ -779,6 +780,8 @@ class GraphicsImage(GraphicsHandle):
     mapping: str = "direct"
 
     def __setitem__(self, key, value):
+        if key in ("Visible", "HandleVisibility") and value == "on":
+            return
         if key == "Tag" and isinstance(value, str):
             self.tag = value
         else:
@@ -789,8 +792,20 @@ class GraphicsImage(GraphicsHandle):
             return Text(self.tag)
         if name == "CData":
             return self.data.copy()
+        if name == "Type":
+            return Text("image")
         if name == "CDataMapping":
             return Text(self.mapping)
+        if name == "Parent":
+            return self.owner
+        if name in ("Visible", "HandleVisibility"):
+            return Text("on")
+        if name == "AlphaData":
+            return 1.
+        if name == "AlphaDataMapping":
+            return Text("none")
+        if name == "Interpolation":
+            return Text("nearest")
         if name in ("XData", "YData"):
             index = 0 if name == "XData" else 1
             if self.coordinates is not None:
@@ -1398,12 +1413,27 @@ def copy_graphics_object(source, parent):
     vector = isinstance(source, GraphicsHandles)
     items = source if vector else (source,)
     if len({id(item) for item in items}) != len(items) or not all(
-            isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea, GraphicsBoxChart, AxesAnnotation, GraphicsSurface)) and is_graphics(item)
+            isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea, GraphicsBoxChart,
+                              AxesAnnotation, GraphicsSurface, GraphicsImage)) and is_graphics(item)
             for item in items):
         raise Unsupported("copyobj links distinct supported plot handles")
+    images = [item for item in items if isinstance(item, GraphicsImage)]
+    if images and (len(images) != 1 or images[0] is not items[-1]
+                   or parent.raster_handle is not None or parent.paint_order):
+        raise Unsupported("copyobj links one bottom image layer into an empty axes")
     copied = [copy_plot_child(item, parent) for item in items]
+    if images:
+        original, = images
+        raster = copied[-1]
+        parent.raster_handle = raster
+        parent.raster = deepcopy(original.owner.raster)
+        parent.raster_domain = original.owner.raster_domain
+        if raster.data.ndim == 2:
+            limits = None if raster.mapping == "direct" else (
+                parent.surface_color_limits or automatic_image_limits(raster.data))
+            parent.indexed_raster = (raster.data, limits)
     # MATLAB child handles are front-to-back while the renderer paints back-to-front.
-    paint_order = list(reversed(copied))
+    paint_order = list(reversed(copied[:-1] if images else copied))
     parent.paint_order.extend(paint_order)
     for child in paint_order:
         parent.vectors.extend(part for part in (child.parts if isinstance(child, GraphicsBoxChart) else (child,))
@@ -1522,6 +1552,11 @@ def raster_edges(values, count):
     return low - half_step, high + half_step
 
 
+def automatic_image_limits(data):
+    low, high = float(data.min()), float(data.max())
+    return (low, high) if low < high else graphics_color_limits([low - 1, high + 1])
+
+
 def graphics_scaled_image(axis, *args):
     axis = graphics_axis(axis)
     coordinates = len(args) == 3
@@ -1532,11 +1567,7 @@ def graphics_scaled_image(axis, *args):
     data = np.asarray(value)
     if data.ndim != 2 or not data.size or data.dtype.kind not in "iuf" or not np.isfinite(data).all():
         raise Unsupported("imagesc currently links nonempty finite real matrices")
-    if len(args) == 2:
-        limits = graphics_color_limits(args[1])
-    else:
-        low, high = float(data.min()), float(data.max())
-        limits = (low, high) if low < high else graphics_color_limits([low - 1, high + 1])
+    limits = graphics_color_limits(args[1]) if len(args) == 2 else automatic_image_limits(data)
     if coordinates:
         x_bounds, y_bounds = raster_edges(x, data.shape[1]), raster_edges(y, data.shape[0])
     if axis.held and coordinates:

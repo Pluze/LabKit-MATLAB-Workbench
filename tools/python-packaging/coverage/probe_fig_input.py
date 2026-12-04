@@ -98,6 +98,18 @@ function result = retainHandle(handle)
 result = handle;
 end
 """, encoding="utf-8")
+        (root / "imageCopyProbe.m").write_text(
+            """function [copied, dst] = imageCopyProbe(ax)
+figureValue = figure(Visible="off");
+dst = axes(figureValue);
+colormap(dst, colormap(ax));
+dst.CLim = ax.CLim;
+children = allchild(ax);
+children = children(:);
+children(ismember(children, [ax.Title; ax.XLabel; ax.YLabel; ax.ZLabel])) = [];
+copied = copyobj(children, dst);
+end
+""", encoding="utf-8")
         (root / "multiPanelProbe.m").write_text(
             """function multiPanelProbe(path)
 fig = figure(Visible="off",Units="pixels");
@@ -145,7 +157,7 @@ close(fig);
 end
 """, encoding="utf-8")
         targets = set()
-        generated, _ = link(["figureProbe", "closeProbe", "saveProbe", "multiPanelProbe", "overlayProbe", "paletteProbe"], [root], target_references=targets)
+        generated, _ = link(["figureProbe", "closeProbe", "saveProbe", "multiPanelProbe", "overlayProbe", "paletteProbe", "imageCopyProbe"], [root], target_references=targets)
         assert runtime_requirements(targets) == ({"fig_runtime.py", "fig_export.py", "surface_geometry.py"},
                                                 ["mat", "mat-objects"])
         scope = {}
@@ -268,6 +280,10 @@ end
             image_figure, (image_axis,), _ = load(str(directory / filename), _m_nargout=3)
             image = image_axis.raster_handle
             assert is_graphics(image, "image") and image["CDataMapping"] == mode
+            assert image["Type"] == "image" and image["Parent"] is image_axis
+            assert image["Visible"] == image["HandleVisibility"] == "on"
+            assert image["AlphaData"] == 1 and image["AlphaDataMapping"] == "none"
+            assert image["Interpolation"] == "nearest"
             assert image["CData"].dtype == pixels.dtype
             np.testing.assert_array_equal(image["CData"], pixels)
             np.testing.assert_array_equal(image["XData"].ravel(), [2, 4])
@@ -278,6 +294,13 @@ end
             handles, filtered, raster = scope["ENTRIES"]["overlayProbe"](image_axis, _m_nargout=3)
             assert raster is image and handles[0] is image and handles[1].display_name == "Measurement trace"
             assert filtered == [handles[1]] and is_graphics(image)
+            copied, copied_axis = scope["ENTRIES"]["imageCopyProbe"](image_axis, _m_nargout=2)
+            assert copied[-1] is not image and copied[-1]["Parent"] is copied_axis
+            assert copied[-1] is copied_axis.raster_handle
+            assert copied[0] is copied_axis.paint_order[0]
+            assert copied_axis.raster_domain == image_axis.raster_domain
+            assert not np.shares_memory(copied_axis.raster_handle.data, image.data)
+            np.testing.assert_array_equal(mapped_raster(copied_axis), rgb)
             output = directory / f"editable {filename}"
             scope["ENTRIES"]["saveProbe"](image_figure, str(output))
             editable, (editable_axis,), _ = load(str(output), _m_nargout=3)

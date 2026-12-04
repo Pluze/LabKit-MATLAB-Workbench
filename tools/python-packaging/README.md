@@ -847,9 +847,10 @@ panel in a multi-panel figure. The shared raster renderer places the
 panels on the figure canvas using their bottom-left pixel coordinates.
 
 `copyobj` can copy an axes into an empty staged figure or copy supported
-plot children into an existing axes. The copies retain paint order and
-independent data. The adapter leaves callbacks and App data with the
-original handles.
+plot children into an existing axes. A child copy into an empty axes can
+include one opaque image below the other children. The copies retain paint
+order and independent data. The adapter leaves callbacks and App data
+with the original handles.
 
 ### FIG input
 
