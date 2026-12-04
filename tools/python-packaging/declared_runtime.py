@@ -51,7 +51,7 @@ def presenter(entries, file_panels, renderers, base_title):
                     value = config["Value"]
                     if value == []:
                         if field_kind == "choice":
-                            value = base.operations[-1]["value"][0]
+                            value = (base.operations[-1]["value"] or [""])[0]
                         else:
                             value = {"numeric": 0, "logical": False, "text": ""}[field_kind]
                     base = snapshot_operation(base, "value", target, value)

@@ -18,7 +18,8 @@ app = labkit.app.Definition(AppId="startup_fixture", ...
     Title="Startup fixture", DisplayName="Startup fixture", Family="Test", ...
     Updated="2026-12-03", CreateState=@create, OnStart=@start, ...
     PresentWorkbench=@present, ...
-    Workbench=labkit.app.layout.workbench({labkit.app.layout.statusPanel("status")}));
+    Workbench=labkit.app.layout.workbench({labkit.app.layout.statusPanel("status"), ...
+        labkit.app.layout.field("target", Kind="choice")}));
 end
 
 function state = create(~, ~)
@@ -49,6 +50,9 @@ end
 
 function view = present(state)
 view = labkit.app.view.Snapshot().text("status", string(state.project.count));
+if state.project.count > 0
+    view = view.choices("target", ["First","Second"]).value("target", "Second");
+end
 end
 """
 
@@ -84,6 +88,8 @@ with TemporaryDirectory(prefix="LabKit startup ") as folder:
         try:
             assert window.project["count"] == 1
             assert window.findChild(W.QLabel, "status").text() == "1"
+            assert window.controls["target"].count() == 2
+            assert window.controls["target"].currentText() == "Second"
         finally:
             window.close()
         assert marker.read_text() == "cleaned"

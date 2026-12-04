@@ -91,7 +91,8 @@ def prepare_snapshot(workbench, operations, renderers):
         elif kind == "value":
             if isinstance(widget, W.QComboBox):
                 allowed = choices.get(target, [widget.itemText(i) for i in range(widget.count())])
-                if value not in allowed:
+                empty_selection = node["Kind"] == "field" and not allowed and value == ""
+                if not empty_selection and value not in allowed:
                     raise Unsupported(f"Snapshot choice value is unavailable: {target}/{value}")
                 if node["Kind"] == "plotArea":
                     apply = lambda value, target=target: workbench.set_plot_mode(target, value)
