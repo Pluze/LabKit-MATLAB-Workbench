@@ -5531,6 +5531,25 @@ def extract_before(value, position):
     return map_text(value, extract)
 
 
+def extract_between(value, first, last):
+    if not all(isinstance(position, Real) and not isinstance(position, bool) for position in (first, last)):
+        raise Unsupported("extractBetween links scalar numeric positions")
+    if any(not np.isfinite(position) or int(position) != position or position < minimum
+           for position, minimum in ((first, 1), (last, 0))):
+        raise NumericalError("Numeric position must be a positive integer.",
+                             identifier="MATLAB:string:PositionMustBePositiveInteger")
+
+    def extract(item):
+        units = char_units(item)
+        if first > len(units) + 1 or last > len(units):
+            raise NumericalError("Numeric position exceeds the number of characters.",
+                                 identifier="MATLAB:string:PositionOutOfRange")
+        return char_from_units(units[int(first) - 1:int(last)])
+
+    result = map_text(value, extract)
+    return Cell([result]) if type(value) is str else result
+
+
 def strfind(value, pattern):
     if isinstance(value, str) and isinstance(pattern, str):
         return sequence_matches(value, pattern)

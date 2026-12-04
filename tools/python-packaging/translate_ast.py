@@ -103,6 +103,7 @@ BUILTINS = {
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
     "orderfields": "_m_runtime.order_fields",
     "extractAfter": "_m_runtime.extract_after", "extractBefore": "_m_runtime.extract_before",
+    "extractBetween": "_m_runtime.extract_between",
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "strip": "_m_runtime.strip_text", "sprintf": "_m_runtime.sprintf",
     "tic": "_m_runtime.tic", "toc": "_m_runtime.toc",
     "compose": "_m_runtime.compose",
@@ -1188,6 +1189,8 @@ class Emitter:
                 outputs != 1 or len(node.l_args) not in (3, 4)
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "fminbnd links an objective, scalar bounds, optional settings and one output")
+        if name == "extractBetween" and len(node.l_args) != 3:
+            fail(node, "semantic", "extractBetween requires text and two numeric positions")
         if name in ONE_INPUT and len(node.l_args) != 1:
             fail(node, "semantic", f"{name} currently links one input")
         if outputs == 1 and arity == 0 and isinstance(node.n_parent, a.Lambda_Function):
