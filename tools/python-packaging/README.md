@@ -588,6 +588,9 @@ types and `imwrite` for nonempty real floating-point or uint8 grayscale/RGB
 PNG images. Native integer storage still represents MATLAB double literals in
 generated code. `coverage/verify_png_export.py` checks decoded pixels through
 the unchanged DIC export helper.
+Hidden figures with a single axes also support `copygraphics` with
+`ContentType="image"` and an explicit positive integer `Resolution`.
+The clipboard uses the same raster renderer as PNG export.
 
 The shared renderer links one truecolor RGB image per axis with default
 pixel-centered coordinates, reversed Y, and equal data units through

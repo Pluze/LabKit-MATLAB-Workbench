@@ -1136,19 +1136,38 @@ def close_figure(figure):
 
 
 def export_figure_png(axis, filename, *pairs):
-    from plot_runtime import render_staged_png
-
     axis = graphics_axis(axis)
     if not isinstance(axis.figure, StagedFigure) or axis.figure.closed:
         raise Unsupported("PNG export requires an axes in a live hidden figure")
     if not isinstance(filename, str) or Path(filename).suffix.lower() != ".png":
         raise Unsupported("exportgraphics currently supports PNG destinations")
     settings = named_arguments(pairs, {}, ("Resolution",))
-    dpi = settings["Resolution"]
-    if not isinstance(dpi, Real) or not np.isfinite(dpi) or dpi < 1 or int(dpi) != dpi:
-        raise Unsupported("PNG export requires an explicit positive integer resolution")
-    image = render_staged_png(axis, axis.figure.background, dpi)
+    image = render_figure_image(axis, settings["Resolution"])
     save_qt_image(image, Path(filename), "PNG")
+
+
+def render_figure_image(axis, dpi):
+    from plot_runtime import render_staged_png
+
+    if not isinstance(dpi, Real) or not np.isfinite(dpi) or dpi < 1 or int(dpi) != dpi:
+        raise Unsupported("Figure image output requires an explicit positive integer resolution")
+    return render_staged_png(axis, axis.figure.background, dpi)
+
+
+def copy_figure_image(target, *pairs):
+    from PySide6.QtGui import QGuiApplication
+
+    options = named_arguments(pairs, {}, ("ContentType", "Resolution"))
+    if options["ContentType"] != "image":
+        raise Unsupported("copygraphics requires ContentType=image")
+    figure = target.figure if isinstance(target, GraphicsAxis) else target
+    if not isinstance(figure, StagedFigure) or figure.closed or figure.axis is None:
+        raise Unsupported("copygraphics requires a live hidden figure with one axes")
+    application = QGuiApplication.instance()
+    if not isinstance(application, QGuiApplication):
+        raise NumericalError("Clipboard output requires an active Qt application.")
+    image = render_figure_image(figure.axis, options["Resolution"])
+    application.clipboard().setImage(image)
 
 
 def graphics_axis(axis):

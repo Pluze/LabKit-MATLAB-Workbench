@@ -1,13 +1,14 @@
 """Validate compiled raster and rendered plot PNG exports."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from link_matlab import link
-from matlab_subset import is_float, struct
+from matlab_subset import Unsupported, is_float, struct
 
 coverage = Path(__file__).resolve().parent
 root = coverage.parents[2] / "apps" / "dic" / "dic_postprocess"
@@ -60,3 +61,39 @@ with TemporaryDirectory() as directory:
     assert np.count_nonzero(red) > 100
     assert not app.topLevelWidgets()
 print("PASS compiled Curvature renderer exports a 300 DPI overlay without opening a window")
+
+with TemporaryDirectory(prefix="LabKit clipboard image ") as directory:
+    root = Path(directory)
+    (root / "copyProbe.m").write_text(
+        'function copyProbe(path,contentType)\n'
+        'fig = figure("Visible","off");\n'
+        'ax = axes(fig);\n'
+        'plot(ax,[0 1],[1 0],"r");\n'
+        'exportgraphics(ax,path,"Resolution",144);\n'
+        'copygraphics(fig,ContentType=contentType,Resolution=144);\n'
+        'close(fig);\nend\n',
+        encoding="utf-8",
+    )
+    code, _ = link(["copyProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    copy = scope["ENTRIES"]["copyProbe"]
+    destination = root / "reference.png"
+    clipboard = Mock()
+    with patch.object(QApplication, "clipboard", return_value=clipboard):
+        copy(str(destination), "image")
+        clipboard.setImage.assert_called_once()
+        image = clipboard.setImage.call_args.args[0]
+        reference = QImage(str(destination)).convertToFormat(image.format())
+        assert (image.width(), image.height()) == (840, 630)
+        assert image.dotsPerMeterX() == image.dotsPerMeterY() == round(144 / .0254)
+        assert image == reference
+        try:
+            copy(str(destination), "vector")
+        except Unsupported as error:
+            assert "ContentType=image" in str(error)
+        else:
+            raise AssertionError("Accepted an unsupported vector clipboard request")
+        clipboard.setImage.assert_called_once()
+    assert not app.topLevelWidgets()
+print("PASS compiled clipboard image matches staged PNG pixels and rejects vector output")

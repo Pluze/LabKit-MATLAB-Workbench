@@ -796,6 +796,7 @@ class Emitter:
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility")
         plot_helpers = {
+            "copygraphics": ("copy_figure_image", 1, 0, ("ContentType", "Resolution")),
             "legend": ("graphics_legend", 2, 0, ("Interpreter", "Location", "Box")),
             "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
             "imagesc": ("graphics_scaled_image", 2, 1, ()),
