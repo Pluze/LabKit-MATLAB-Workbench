@@ -44,19 +44,8 @@ def verify():
         runtime = bundle / ".venv"
         executable = runtime / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         if platform.system() == "Linux" and platform.machine() == "aarch64":
-            # The locked MAT object group needs a source build on Linux ARM64.
-            groups = sorted({group for entry in manifest["apps"].values() for group in entry["dependencyGroups"]})
-            version = (bundle / ".python-version").read_text(encoding="ascii").strip()
-            requirements = stage / "requirements.txt"
-            subprocess.run(["uv", "venv", "--python", version, str(runtime)], cwd=bundle, env=env, check=True)
-            with requirements.open("wb") as stream:
-                subprocess.run(["uv", "export", "--locked", "--no-emit-project",
-                                *(arg for group in groups for arg in ("--group", group))],
-                               cwd=bundle, env=env, stdout=stream, check=True)
-            subprocess.run(["uv", "pip", "install", "--python", str(executable), "--require-hashes",
-                            "--build-constraint", "mat-io-build-constraints.txt", "-r", str(requirements)],
-                           cwd=bundle, env=env, check=True)
-            env["UV_NO_SYNC"] = "1"
+            # Exercise the launcher from a cold wheel cache, independently of the builder.
+            env["UV_CACHE_DIR"] = str(stage / "runtime-cache")
 
         launcher = (["pwsh", "-NoProfile", "-File", str(bundle / "launch.ps1")] if os.name == "nt"
                     else ["sh", str(bundle / "launch.sh")])

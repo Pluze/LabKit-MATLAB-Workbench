@@ -17,4 +17,5 @@ if ! command -v uv >/dev/null 2>&1; then
     exit 127
 fi
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
+# @linux-arm64-mat-launch@
 exec uv run --locked python -E -s -B launcher.py "$@"

@@ -17,5 +17,8 @@ shared package files before opening the interface.
 
 For a source-only archive, uv prepares a pinned Python environment in the
 archive's `.venv` directory. First launch may require network access.
+On Ubuntu ARM64, a source archive that includes MATLAB object support
+requires a C toolchain and the ordinary Qt system libraries. uv builds the
+locked MAT object dependency on first launch when no cached wheel exists.
 The launcher uses the archive's locked dependencies and ignores inherited
 Python import paths. Wheel metadata and license texts are under `LICENSES/`.

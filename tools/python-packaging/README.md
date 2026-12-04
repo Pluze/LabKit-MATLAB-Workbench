@@ -385,9 +385,11 @@ uv pip install --python "$build_dir/env/bin/python" --require-hashes \
 ```
 
 The embedded build checks the locked source hash and allows only `mat-io`
-to build from source. The deployed bundle runs with the normal Ubuntu Qt
-system libraries. The source-only MAT object launcher requires a prebuilt
-or cached wheel for the target and keeps its no-build policy.
+to build from source. The deployed embedded bundle runs with the normal Ubuntu Qt system
+libraries. For an Ubuntu ARM64 source bundle, the first launch requires
+the Qt system libraries and a C toolchain. The launcher permits a source
+build for the locked `mat-io` dependency and uses wheels for the remaining
+dependencies.
 
 ### Video Marker source bundle
 
@@ -406,23 +408,10 @@ uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
 ```
 
 For an Ubuntu ARM64 source bundle, use the constrained builder described
-above and add `--group video` when exporting the builder requirements. On
-the destination, install the ordinary Qt libraries and a C toolchain.
-From the extracted directory, configure the locked environment once:
-
-```sh
-uv venv --python 3.13.18 .venv
-requirements=$(mktemp)
-uv export --locked --no-emit-project --group mat --group mat-objects --group video > "$requirements"
-uv pip install --python .venv/bin/python --require-hashes \
-  --build-constraint mat-io-build-constraints.txt -r "$requirements"
-rm -f "$requirements"
-UV_NO_SYNC=1 sh launch.sh
-```
-
-Reuse that environment with `UV_NO_SYNC=1 sh launch.sh` until replacing the
-bundle. Configuration on Ubuntu requires a compiler for `mat-io` because
-the pinned release has no ARM64 wheel.
+above and add `--group video` when exporting the builder requirements.
+Install the ordinary Qt libraries and a C toolchain on the destination,
+then run `sh launch.sh` from the bundle. uv initializes the locked
+environment and builds the pinned `mat-io` release for ARM64.
 
 The source ZIP includes the linked video adapter and lock. uv fetches the
 codec wheel when configuring the package. Embedded video packages are

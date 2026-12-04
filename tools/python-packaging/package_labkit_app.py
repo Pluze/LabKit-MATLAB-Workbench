@@ -158,11 +158,24 @@ def package_file_bytes(name, source, groups):
         return data
     if name == "launch.sh" and object_reader:
         data = data.replace(runtime_entrypoint(PYTHON).encode(), runtime_entrypoint(MAT_OBJECTS_PYTHON).encode())
+    group_options = "".join(f" --group {group}" for group in sorted(groups))
     command = "uv run --locked"
     if object_reader:
         command += f" --python {MAT_OBJECTS_PYTHON} --no-build"
-    command += "".join(f" --group {group}" for group in sorted(groups))
-    return data.replace(b"uv run --locked", command.encode())
+    data = data.replace(b"uv run --locked", (command + group_options).encode())
+    if name == "launch.sh":
+        arm_launch = ""
+        if object_reader:
+            dependencies = locked_versions(folder / "target", sorted(groups))
+            wheel_only = "".join(f" --no-build-package {name}" for name in sorted(dependencies)
+                                 if name != "mat-io")
+            arm_launch = (
+                'if [ "$(uname -s)/$(uname -m)" = Linux/aarch64 ]; then\n'
+                f'    exec uv run --locked --python {MAT_OBJECTS_PYTHON}{wheel_only}{group_options} '
+                'python -E -s -B launcher.py "$@"\n'
+                'fi\n')
+        data = data.replace(b"# @linux-arm64-mat-launch@\n", arm_launch.encode())
+    return data
 
 
 def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, parsed_sources=None,

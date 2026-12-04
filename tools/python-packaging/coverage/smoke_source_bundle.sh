@@ -97,26 +97,17 @@ if [ "$#" -eq 0 ]; then
         python3 -m zipfile -e "$stage/build/LabKit-Python-$slug$suffix.zip" "$stage"
         standalone="$stage/LabKit Python $slug"
         groups=$(bundle_dependency_groups "$standalone/manifest.json")
-        if [ "$embedded_objects" = 1 ] && [ "$app_suite" = video-source ]; then
-            group_options=()
-            while IFS= read -r group; do group_options+=(--group "$group"); done <<< "$groups"
-            (
-                cd "$standalone"
-                uv venv --python "$mat_python"
-                uv export --locked --no-emit-project "${group_options[@]}" >"$stage/video-requirements.txt"
-                uv pip install --python .venv/bin/python --require-hashes \
-                    --build-constraint mat-io-build-constraints.txt -r "$stage/video-requirements.txt"
-            )
-            export UV_NO_SYNC=1
-            runtime+=(--no-sync)
-        fi
         verify_packaged_list "$(cd "$stage" && sh "$standalone/launch.sh" --list)" "$app"
-        while IFS= read -r group; do
-            if [ -n "$group" ]; then runtime+=(--group "$group"); fi
-        done <<< "$groups"
-        (cd "$standalone" && export QT_QPA_PLATFORM=offscreen
-         verify_standalone_workflow "$app" "${runtime[@]}" python)
-        unset UV_NO_SYNC
+        if [ "$embedded_objects" = 1 ] && [ "$app_suite" = video-source ]; then
+            (cd "$standalone" && export QT_QPA_PLATFORM=offscreen
+             verify_standalone_workflow "$app" .venv/bin/python)
+        else
+            while IFS= read -r group; do
+                if [ -n "$group" ]; then runtime+=(--group "$group"); fi
+            done <<< "$groups"
+            (cd "$standalone" && export QT_QPA_PLATFORM=offscreen
+             verify_standalone_workflow "$app" "${runtime[@]}" python)
+        fi
     done
     archive="$stage/build/LabKit-Python-$workflow_slug.zip"
 else
