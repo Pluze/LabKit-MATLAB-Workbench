@@ -108,6 +108,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         }
 
     _, runtime, _, _ = compile_selection([repository / "apps/image_measurement/image_match"])
+    assert "matlab_numeric.py" in runtime
     assert {"chrono.py", "dta_link.py", "dta_tables.py", "graphics_export.py"}.isdisjoint(runtime)
     _, runtime, _, _ = compile_selection([repository / "apps/electrochem/cic"])
     assert {"chrono.py", "dta_link.py", "dta_tables.py"} <= runtime
@@ -182,7 +183,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert decoded["apps"]["selection_fixture"]["sourceSha256"][selected_entry.name] == (
             sha256(entry_source).hexdigest())
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
-        assert not any(name.endswith("/biosignal_link.py") for name in bundle.namelist())
+        assert not any(name.endswith(("/biosignal_link.py", "/matlab_numeric.py"))
+                       for name in bundle.namelist())
         assert not any(name.endswith("/workbook_runtime.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
         assert decoded["payloadSha256"][asset_member] == sha256(asset.read_bytes()).hexdigest()
