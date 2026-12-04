@@ -3530,11 +3530,29 @@ def logical_matrix(value, rows=1, columns=None):
 
 
 def logical_array(value):
-    values = np.asarray(value)
-    if values.ndim > 2 or values.dtype.kind not in "bifu" or np.any(np.isnan(values)):
-        raise Unsupported("Expected real numeric values without NaN for logical conversion")
+    if isinstance(value, (Cell, dict)):
+        raise NumericalError("Value cannot be converted to logical.", identifier="MATLAB:invalidConversion")
+    values = char_units(value) if type(value) is str else np.asarray(value)
+    if values.dtype.kind == "c":
+        raise NumericalError("Complex values cannot be converted to logical.", identifier="MATLAB:nologicalcomplex")
+    if values.dtype.kind not in "bifu":
+        raise NumericalError("Value cannot be converted to logical.", identifier="MATLAB:invalidConversion")
+    if values.dtype.kind == "f" and np.isnan(values).any():
+        raise NumericalError("NaN values cannot be converted to logical.", identifier="MATLAB:nologicalnan")
     result = values.astype(bool)
     return result[()] if result.ndim == 0 else result
+
+
+def condition_truth(value):
+    flags = np.asarray(logical_array(value))
+    return bool(flags.size and flags.all())
+
+
+def short_circuit_truth(value):
+    if numel(value) != 1:
+        raise NumericalError("Short-circuit operands must be scalar.",
+                             identifier="MATLAB:nonLogicalConditional")
+    return bool(np.asarray(logical_array(value)).item())
 
 
 def strings(rows=1, columns=None):

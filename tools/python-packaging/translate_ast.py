@@ -415,7 +415,7 @@ class Emitter:
                         lines.append(f"{pad}else:")
                     else:
                         keyword = "elif" if kind == "elseif" else "if"
-                        lines.append(f"{pad}{keyword} _m_runtime.logical({self.expression(action.n_expr)}):")
+                        lines.append(f"{pad}{keyword} _m_runtime.condition_truth({self.expression(action.n_expr)}):")
                     lines.extend(self.statements(action.n_body, depth + 1))
             elif isinstance(node, a.Switch_Statement):
                 self.switch_count += 1
@@ -435,7 +435,7 @@ class Emitter:
                 lines.append(f"{pad}for {var} in _m_runtime.for_columns({values}):")
                 lines.extend(self.statements(node.n_body, depth + 1))
             elif isinstance(node, a.While_Statement):
-                lines.append(f"{pad}while _m_runtime.logical({self.expression(node.n_guard)}):")
+                lines.append(f"{pad}while _m_runtime.condition_truth({self.expression(node.n_guard)}):")
                 lines.extend(self.statements(node.n_body, depth + 1))
             elif isinstance(node, a.Break_Statement):
                 lines.append(pad + "break")
@@ -650,7 +650,7 @@ class Emitter:
             right = self.expression(node.n_rhs)
             if op in ("&&", "||"):
                 join = "and" if op == "&&" else "or"
-                return f"(_m_runtime.logical({left}) {join} _m_runtime.logical({right}))"
+                return f"(_m_runtime.short_circuit_truth({left}) {join} _m_runtime.short_circuit_truth({right}))"
             if op == ".^":
                 return f"_m_runtime.pairwise('float_power', {left}, {right})"
             if op == "^":
