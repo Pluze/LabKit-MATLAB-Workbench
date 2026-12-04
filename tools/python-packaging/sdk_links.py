@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from dta_tables import detect_type, get_curve_xy
-from matlab_subset import AnonymousFunction, NestedFunction, Table, cell_spread, convolve_same, file_parts, interpolate_grid, invoke_nested, is_float, read_image, string_array, write_image
+from matlab_subset import AnonymousFunction, NestedFunction, Table, cell_spread, file_parts, interpolate_grid, invoke_nested, is_float, read_image, string_array, write_image
 from matlab_values import Cell, NumericalError, StructVector, Text, Unsupported
 
 
@@ -168,7 +168,7 @@ def image_read_files(paths, opts=None):
         report("beforeRead", index, path, name)
         image = read_image(path)
         if flags["Normalize"]:
-            image = np.clip(ensure_rgb(image_to_double(image)), 0, 1)
+            image = np.clip(_ensure_decoded_rgb(_decoded_to_double(image)), 0, 1)
         records.append(dict(path=path, name=name, image=image))
         report("afterRead", index, path, name)
     return records
@@ -247,44 +247,20 @@ def image_resize_to_fit(image, *pairs, **named):
     return result, scale
 
 
-def image_mean_filter(image, window):
-    data = np.atleast_2d(np.asarray(image))
-    if data.ndim > 3 or data.dtype.kind not in "biuf" or not isinstance(window, Real) or not np.isfinite(window):
-        raise Unsupported("Mean filtering requires a real image and finite scalar window.")
-    if not data.size:
-        return data.astype(float)
-    width = max(1, int(np.floor(window + .5)))
-    row_kernel = np.ones((1, width))
-    column_kernel = np.ones((width, 1))
-
-    def filter_sum(plane):
-        return convolve_same(convolve_same(plane.astype(float), row_kernel, "same"), column_kernel, "same")
-
-    count = filter_sum(np.ones(data.shape[:2]))
-    if data.ndim == 2:
-        return filter_sum(data) / np.maximum(count, np.finfo(float).eps)
-    return np.stack([filter_sum(plane) / np.maximum(count, np.finfo(float).eps)
-                     for plane in np.moveaxis(data, 2, 0)], axis=2)
-
-
-def image_to_double(image, image_type=None):
-    if image_type is not None and (
-            not isinstance(image_type, str) or image_type.lower() != "indexed"):
-        raise NumericalError('The optional image type must be "indexed".',
-                             identifier="labkit:image:im2double:InvalidImageType")
+def _decoded_to_double(image):
     data = np.asarray(image)
     if data.dtype.kind == "b" or is_float(data) and data.dtype.kind != "c":
         return data.astype(float)
     if data.dtype in (np.dtype("uint8"), np.dtype("uint16")):
         values = data.astype(float)
-        return values + 1 if image_type is not None else values / np.iinfo(data.dtype).max
+        return values / np.iinfo(data.dtype).max
     if data.dtype == np.dtype("int16"):
         limits = np.iinfo(data.dtype)
         return (data.astype(float) - limits.min) / (limits.max - limits.min)
     raise NumericalError("Unsupported image class.", identifier="labkit:image:im2double:UnsupportedClass")
 
 
-def ensure_rgb(image):
+def _ensure_decoded_rgb(image):
     data = np.asarray(image)
     if data.dtype.kind not in "bifu" or data.ndim > 3:
         raise NumericalError("Expected a real grayscale or color image.")

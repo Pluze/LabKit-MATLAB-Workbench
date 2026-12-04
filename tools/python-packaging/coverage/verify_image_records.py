@@ -78,10 +78,45 @@ stack(1, 2, 1, 2) = -9;
 changed = stack(1, 2, 1, 2);
 end
 """, encoding="utf-8")
-    code, _ = link(["tensorProbe", "imagePathProbe", "validateImageOption", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
-                   [folder, root / "apps/image_measurement/image_match"])
+    (folder / "normalizeProbe.m").write_text(
+        """function [normalized, rgb, smoothed] = normalizeProbe(image, type, width)
+if isempty(type)
+    normalized = labkit.image.im2double(image);
+else
+    normalized = labkit.image.im2double(image, type);
+end
+rgb = labkit.image.ensureRgb(normalized);
+smoothed = labkit.image.meanFilter2(rgb, width);
+end
+""", encoding="utf-8")
+    sources = set()
+    code, _ = link(["normalizeProbe", "tensorProbe", "imagePathProbe", "validateImageOption", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
+                   [folder, root / "apps/image_measurement/image_match"], source_files=sources)
+    assert {"im2double.m", "ensureRgb.m", "meanFilter2.m"} <= {path.name for path in sources}
     scope = {}
     exec(code, scope)
+    normalize = scope["ENTRIES"]["normalizeProbe"]
+    signed = np.array([[-32768, 0, 32767]], dtype=np.int16)
+    values, color, filtered = normalize(signed, "", 1)
+    np.testing.assert_array_equal(values, [[0., 32768 / 65535, 1.]])
+    np.testing.assert_array_equal(color, np.repeat(values[:, :, None], 3, axis=2))
+    np.testing.assert_array_equal(filtered, color)
+    indexed, rgb, filtered = normalize(np.array([[0, 65535]], dtype=np.uint16), "indexed", 2)
+    np.testing.assert_array_equal(indexed, [[1, 65536]])
+    np.testing.assert_array_equal(filtered, np.repeat([[[32768.5], [65536.]]], 3, axis=2))
+    _, _, masked = normalize(np.array([[1., 2.], [3., np.nan]]), "", 2)
+    assert np.isnan(masked).all()
+    for supplied, kind, identifier in (
+        (signed, "bad", "labkit:image:im2double:InvalidImageType"),
+        (signed.astype(np.int32), "", "labkit:image:im2double:UnsupportedClass"),
+        (np.ones((2, 2, 2)), "", "labkit:image:ensureRgb:InvalidChannelCount"),
+    ):
+        try:
+            normalize(supplied, kind, 1)
+        except NumericalError as error:
+            assert error.identifier == identifier
+        else:
+            raise AssertionError(f"Expected {identifier}")
     accepted, rejected, palette, turbo_colors = scope["ENTRIES"]["imagePathProbe"]()
     assert accepted and not rejected
     np.testing.assert_array_equal(palette, [[1, 0, 0], [1, 1, 0], [1, 1, .5], [1, 1, 1]])

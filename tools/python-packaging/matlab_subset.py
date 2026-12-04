@@ -6791,6 +6791,11 @@ def convolve_same(value, kernel, shape):
         raise Unsupported("conv2 currently links same-size convolution of real matrices")
     if not data.size:
         return np.empty(data.shape)
+    # A rectangular box kernel is the product of two one-dimensional sums.
+    # Preserve conv2's even-width alignment and NaN propagation in each pass.
+    if min(weights.shape) > 1 and np.all(weights == 1):
+        horizontal = convolve_same(data, weights[:1, :], shape)
+        return convolve_same(horizontal, weights[:, :1], shape)
     padding = tuple((extent - 1 - extent // 2, extent // 2) for extent in weights.shape)
     pixels = np.pad(data.astype(float), padding)
     neighborhoods = np.lib.stride_tricks.sliding_window_view(pixels, weights.shape)

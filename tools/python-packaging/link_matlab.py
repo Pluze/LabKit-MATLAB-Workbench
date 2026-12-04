@@ -30,12 +30,9 @@ LINKS = {
     "labkit.biosignal.readRecording": FacadeLink(
         "read_biosignal_recording", 2, modules=("biosignal_link.py",), groups=("mat",)),
     "labkit.image.resizeToFit": FacadeLink("image_resize_to_fit", 2),
-    "labkit.image.meanFilter2": FacadeLink("image_mean_filter", 1),
     "labkit.image.readFiles": FacadeLink("image_read_files", 1),
     "labkit.image.writeFile": FacadeLink("image_write_file", 0),
     "labkit.image.displayName": FacadeLink("image_display_name", 1),
-    "labkit.image.im2double": FacadeLink("image_to_double", 1),
-    "labkit.image.ensureRgb": FacadeLink("ensure_rgb", 1),
     "labkit.dta.loadFile": FacadeLink("load_dta_file", 2, modules=("chrono.py", "dta_link.py")),
     "labkit.dta.detectPulses": FacadeLink("detect_dta_pulses", 2, modules=("chrono.py", "dta_link.py")),
     "labkit.dta.getMainCurve": FacadeLink("get_main_dta_curve", 3, modules=("chrono.py", "dta_link.py")),
