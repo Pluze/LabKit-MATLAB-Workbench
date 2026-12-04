@@ -108,6 +108,13 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
             "target": "macos-arm64", "python": PYTHON, "entrypoint": "runtime/bin/python3.14",
         }
 
+    with patch("bundle_runtime.platform.system", return_value="Linux"), patch(
+            "bundle_runtime.platform.machine", return_value="x86_64"):
+        embedded_manifest, _, _, _ = compile_selection([public], with_runtime=True)
+        assert embedded_manifest["embeddedRuntime"] == {
+            "target": "linux-x64", "python": PYTHON, "entrypoint": "runtime/bin/python3.14",
+        }
+
     _, runtime, _, _ = compile_selection([repository / "apps/image_measurement/image_match"])
     assert "matlab_numeric.py" in runtime
     assert {"chrono.py", "dta_link.py", "dta_tables.py", "graphics_export.py"}.isdisjoint(runtime)

@@ -12,6 +12,7 @@ MAT_OBJECTS_PYTHON = "3.13.18"
 HOST_TARGETS = {
     ("Darwin", "arm64"): ("macos-arm64", "macos-aarch64-none"),
     ("Linux", "aarch64"): ("linux-arm64", "linux-aarch64-gnu"),
+    ("Linux", "x86_64"): ("linux-x64", "linux-x86_64-gnu"),
 }
 RELEASE_ARCHIVE_LABELS = {
     "macos-arm64": "macOS-arm64",
@@ -88,8 +89,9 @@ def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON
         raise ValueError("uv is required to assemble the bundled runtime")
     executable = f"python{version.rsplit('.', 1)[0]}"
     managed = staging / "managed"
-    subprocess.run([uv, "python", "install", version, "--no-bin", "--install-dir", str(managed)], check=True)
-    interpreter = managed / f"cpython-{version}-{uv_platform}"
+    python_request = f"cpython-{version}-{uv_platform}"
+    subprocess.run([uv, "python", "install", python_request, "--no-bin", "--install-dir", str(managed)], check=True)
+    interpreter = managed / python_request
     runtime = staging / "runtime"
     interpreter.rename(runtime)
     normalize_interpreter(runtime, interpreter, target, executable)

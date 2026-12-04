@@ -85,6 +85,29 @@ jobs:
           python -m unittest discover -s .agents/skills/labkit-pr-integrator/scripts -p 'test_*.py'
           python .github/scripts/validate_agent_skills.py
 
+      - name: Verify changed embedded Python runtime on Linux x64
+        if: steps.scope.outputs.should_run == 'true'
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          if ! grep -Fxq tools/python-packaging/bundle_runtime.py artifacts/development-feedback/changed-paths.txt; then
+            exit 0
+          fi
+          test "$(uname -sm)" = "Linux x86_64"
+          stage=$(mktemp -d "${RUNNER_TEMP}/labkit-python-x64.XXXXXX")
+          trap 'rm -rf "$stage"' EXIT
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends unzip libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core
+          python -m venv "$stage/uv"
+          "$stage/uv/bin/pip" install uv==0.13.10
+          export PATH="$stage/uv/bin:$PATH"
+          export UV_PROJECT_ENVIRONMENT="$stage/build-env"
+          tool=tools/python-packaging
+          uv run --project "$tool" --locked python "$tool/package_probe.py" \
+            --verified --with-runtime --bundle-label RELEASE --output-dir "$stage"
+          bash "$tool/coverage/smoke_runtime_bundle.sh" "$stage/LabKit-Python-RELEASE-linux-x64.zip"
+
       - name: Confirm focused feedback still owns validation
         if: steps.scope.outputs.should_run == 'true'
         id: handoff
