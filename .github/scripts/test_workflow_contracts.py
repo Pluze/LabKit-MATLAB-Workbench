@@ -286,7 +286,8 @@ class WorkflowContracts(unittest.TestCase):
         windows_smoke = "./tools/python-packaging/coverage/smoke_source_bundle.ps1"
         self.assertEqual(windows["run"], windows_smoke)
         smoke_script = (ROOT / windows_smoke).read_text(encoding="utf-8")
-        for check in ("launch.ps1", "--check", "--list", "unknown_app", "probe_chrono_import.py", "verify_pulse_bundle.py"):
+        for check in ("launch.ps1", "--check", "--list", "unknown_app", "probe_chrono_import.py",
+                      "verify_pulse_bundle.py", "verify_video_marker_bundle.py"):
             self.assertIn(check, smoke_script)
 
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):

@@ -71,6 +71,24 @@ try {
     } finally {
         Pop-Location
     }
+
+    Write-Host "Verifying the Video Marker source bundle"
+    $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "video-build-env"
+    uv run --project $sourceTool --locked --python 3.13.18 --no-build --group mat-objects --group video `
+        python "$sourceTool/package_probe.py" --app labkit_VideoMarker_app --mat-objects --output-dir $stage
+    Expand-Archive -LiteralPath "$stage/LabKit-Python-VIDEO-MARKER-mat-objects.zip" -DestinationPath $stage
+    $videoBundle = Join-Path $stage "LabKit Python VIDEO-MARKER"
+    & "$videoBundle/launch.ps1" --check
+    if ($LASTEXITCODE -ne 0) { throw "Video Marker launcher integrity check failed" }
+    $env:UV_PROJECT_ENVIRONMENT = Join-Path $videoBundle ".venv"
+    Push-Location -LiteralPath $videoBundle
+    try {
+        uv run --locked --python 3.13.18 --no-build --group mat --group mat-objects --group video `
+            python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
+            "$PSScriptRoot/verify_video_marker_bundle.py"
+    } finally {
+        Pop-Location
+    }
 } finally {
     $env:UV_PROJECT_ENVIRONMENT = $previousEnvironment
     $env:PYTHONPATH = $previousPythonPath
