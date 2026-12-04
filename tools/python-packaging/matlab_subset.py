@@ -645,7 +645,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "XLim", "YLim", "XScale", "YScale",
         "YDir", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize",
     })
     title: str = ""
     x_label: str = ""
@@ -723,6 +723,10 @@ class GraphicsAxis(GraphicsHandle):
         if property_name in ("Layer", "TickDir", "GridAlpha"):
             return {"Layer": Text(self.axes_layer), "TickDir": Text(self.tick_direction),
                     "GridAlpha": self.grid_alpha}[property_name]
+        if property_name == "FontName":
+            return Text(self.tick_font_name or "Helvetica")
+        if property_name == "FontSize":
+            return self.tick_font_size if self.tick_font_size is not None else 10.
         if property_name == "Toolbar":
             return self.toolbar
         if property_name == "NextPlot":
@@ -888,6 +892,9 @@ class AxesAnnotation(GraphicsHandle):
     owner: GraphicsAxis | None = None
     tag: str = ""
     font_size: float | None = None
+    font_name: str | None = None
+    rotation: float = 0
+    clipping: bool = True
 
 
 @dataclass(eq=False)
@@ -2619,12 +2626,14 @@ def graphics_axis_mode(axis, mode):
 
 
 def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
-                horizontal="center", background=None, margin=0, handle_visible=True, bold=False, tag="", font_size=None):
+                horizontal="center", background=None, margin=0, handle_visible=True, bold=False,
+                tag="", font_size=None, font_name=None, rotation=0, clipping=True):
     x, y = (item.item() if isinstance(item, np.ndarray) and item.size == 1 else item for item in (x, y))
     if not isinstance(message, str) or not all(isinstance(value, Real) and np.isfinite(value) for value in (x, y)):
         raise NumericalError("Expected scalar text and finite axes coordinates")
     item = AxesAnnotation(float(x), float(y), str(message), color, vertical,
-                          units, horizontal, background, margin, handle_visible, bold, axis, tag, font_size)
+                          units, horizontal, background, margin, handle_visible, bold, axis, tag,
+                          font_size, font_name, rotation, clipping)
     axis.annotations.append(item)
     axis.paint_order.append(item)
     return item
@@ -2633,7 +2642,7 @@ def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
 def graphics_annotation(axis, x, y, message, *pairs):
     axis = graphics_axis(axis)
     supported = {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter",
-                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "Tag"}
+                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "FontName", "Rotation", "Tag"}
     names = pairs[::2]
     if (len(pairs) % 2 or any(not isinstance(key, str) or key not in supported for key in names)
             or len(set(names)) != len(names)):
@@ -2645,16 +2654,23 @@ def graphics_annotation(axis, x, y, message, *pairs):
     interpreter = options.get("Interpreter", "tex")
     weight = options.get("FontWeight", "normal")
     tag = options.get("Tag", "")
+    family = options.get("FontName", axis.tick_font_name)
+    size = options.get("FontSize", axis.tick_font_size)
+    rotation = options.get("Rotation", 0)
+    clipping = options.get("Clipping", "off")
+    if family is not None and (not isinstance(family, str) or not family):
+        raise NumericalError("Axes text FontName must be nonempty scalar text")
+    if not isinstance(rotation, Real) or not np.isfinite(rotation):
+        raise NumericalError("Axes text Rotation must be a finite scalar")
     if (not isinstance(tag, str) or weight not in ("normal", "bold") or units not in ("data", "normalized")
             or horizontal not in ("left", "center", "right")
             or vertical not in ("top", "middle", "bottom", "baseline")
             or options.get("HandleVisibility", "on") not in ("on", "off")
-            or options.get("Clipping", "on") != "on" or options.get("HitTest", "off") != "off"
+            or clipping not in ("on", "off") or options.get("HitTest", "off") != "off"
             or options.get("PickableParts", "none") != "none" or interpreter not in ("tex", "none")):
         raise Unsupported("Unsupported axes text placement or interpreter")
     if interpreter == "tex" and isinstance(message, str) and re.search(r"[\\_^{}]", message):
         raise Unsupported("TeX markup in axes text is not linked")
-    size = options.get("FontSize")
     if "FontSize" in options:
         size = graphics_font_size(size)
     margin = options.get("Margin", 3)
@@ -2669,7 +2685,7 @@ def graphics_annotation(axis, x, y, message, *pairs):
     return _annotation(axis, x, y, message, color, vertical, units=units, horizontal=horizontal,
                        background=background, margin=float(margin),
                        handle_visible=options.get("HandleVisibility", "on") == "on", bold=weight == "bold", tag=tag,
-                       font_size=size)
+                       font_size=size, font_name=family, rotation=float(rotation), clipping=clipping == "on")
 
 
 def graphics_show_message(axis, message, *pairs):

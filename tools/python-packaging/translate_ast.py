@@ -881,7 +881,7 @@ class Emitter:
             "labkit.app.plot.showMessage": ("graphics_show_message", 2, 1, ("Title", "Color")),
             "text": ("graphics_annotation", 4, 1,
                      ("Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color",
-                      "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "Tag")),
+                      "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "FontName", "Rotation", "Tag")),
         }
         if (name in plot_helpers and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):

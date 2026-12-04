@@ -556,6 +556,50 @@ end
     axis["Visible"] = "on"
     assert staged_plot_spec(axis).axes_visible
 print("PASS line overlays preserve existing plots and paint bold sized bracket labels")
+with TemporaryDirectory(prefix="LabKit annotation ") as folder:
+    root = Path(folder)
+    (root / "annotationProbe.m").write_text("""function annotationProbe(ax, family)
+    ax.FontName = family;
+    ax.FontSize = 17;
+    text(ax,.5,.5,'Rotated',Units="normalized",HorizontalAlignment="center", ...
+        Rotation=90,FontName=ax.FontName,FontSize=ax.FontSize,Color=[1 0 0]);
+    text(ax,-.02,.5,'Visible',Units="normalized",HorizontalAlignment="right", ...
+        Clipping="off",Color=[1 0 1]);
+    text(ax,-.02,.5,'Clipped',Units="normalized",HorizontalAlignment="right", ...
+        Clipping="on",Color=[0 1 0]);
+end
+""", encoding="utf-8")
+    code, _ = link(["annotationProbe"], [root])
+scope = {}
+exec(code, scope)
+axis = GraphicsAxis()
+scope["ENTRIES"]["annotationProbe"](axis, fonts[0])
+note = axis.annotations[0]
+assert (note.font_name, note.font_size, note.rotation) == (fonts[0], 17, 90)
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+image = G.QImage(360, 240, G.QImage.Format.Format_RGB32)
+image.fill(G.QColor("white"))
+painter = G.QPainter(image)
+try:
+    view.paint(painter, image.rect())
+finally:
+    painter.end()
+area = view.plot_area(image.rect())
+red = []
+magenta = []
+green = []
+for y in range(round(area.center().y()) - 45, round(area.center().y()) + 46):
+    for x in range(round(area.center().x()) + 20):
+        color = image.pixelColor(x, y)
+        if color.red() > 220 and color.green() < 40:
+            (magenta if color.blue() > 200 else red).append((x, y))
+        elif color.green() > 220 and color.red() < 40 and color.blue() < 40:
+            green.append((x, y))
+xs, ys = zip(*red, strict=True)
+assert max(ys) - min(ys) > 2 * (max(xs) - min(xs))
+assert magenta and all(x < area.left() for x, _ in magenta) and not green
+print("PASS compiled rotated text, axes font properties and per-label clipping")
+
 
 root = Path(__file__).resolve().parents[3] / "apps" / "wearable" / "ecg_print"
 entry = "ecg_print.analysisRun.drawResults"

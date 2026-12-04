@@ -517,6 +517,7 @@ class PlotView:
                            "bottom": y + metrics.height()}[guide.vertical]
             if guide.label:
                 painter.drawText(C.QPointF(label_x, label_y), guide.label)
+        painter.restore()
         annotation_font = painter.font()
         for note in self.spec.annotations:
             if note.units == "data":
@@ -527,7 +528,14 @@ class PlotView:
             else:
                 point = C.QPointF(area.left() + area.width() * note.x,
                                   area.bottom() - area.height() * note.y)
+            painter.save()
+            if note.clipping:
+                painter.setClipRect(area.adjusted(-1, -1, 1, 1), C.Qt.ClipOperation.IntersectClip)
+            painter.translate(point)
+            painter.rotate(-note.rotation)
             font = G.QFont(annotation_font)
+            if note.font_name is not None:
+                font.setFamily(note.font_name)
             font.setBold(note.bold)
             if note.font_size is not None:
                 font.setPointSizeF(note.font_size)
@@ -535,8 +543,8 @@ class PlotView:
             painter.setPen(G.QColor.fromRgbF(*note.color))
             metrics = painter.fontMetrics()
             width = metrics.horizontalAdvance(note.message)
-            x = point.x() - {"left": 0, "center": width / 2, "right": width}[note.horizontal]
-            baseline = point.y() + {"top": metrics.ascent(), "bottom": -metrics.descent(),
+            x = -{"left": 0, "center": width / 2, "right": width}[note.horizontal]
+            baseline = {"top": metrics.ascent(), "bottom": -metrics.descent(),
                                     "middle": (metrics.ascent() - metrics.descent()) / 2,
                                     "baseline": 0}[note.vertical]
             if note.background is not None:
@@ -544,7 +552,7 @@ class PlotView:
                 painter.fillRect(box.adjusted(-note.margin, -note.margin, note.margin, note.margin),
                                  G.QColor.fromRgbF(*note.background))
             painter.drawText(C.QPointF(x, baseline), note.message)
-        painter.restore()
+            painter.restore()
         if self.spec.axes_visible and self.spec.axes_layer == "top":
             self.paint_axis_marks(painter, area)
         if self.spec.legend:
