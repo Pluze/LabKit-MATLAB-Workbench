@@ -8,28 +8,33 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import TranslationError, fail, parse
 
-SCIPY_BUILTINS = {
-    "betainc": "_m_runtime.incomplete_beta",
-    "betaincinv": "_m_runtime.inverse_incomplete_beta",
-    "who": "_m_runtime.mat_inventory",
-    "whos": "_m_runtime.mat_details",
-    "load": "_m_runtime.load_mat",
-    "save": "_m_runtime.save_mat",
-    "scatteredInterpolant": "_m_runtime.scattered_nearest",
-    "fminsearch": "_m_runtime.minimize_simplex",
-    "filter": "_m_runtime.filter_values",
+# MATLAB name -> (target function, optional runtime module, dependency group).
+OPTIONAL_BUILTINS = {
+    "betainc": ("incomplete_beta", None, "mat"),
+    "betaincinv": ("inverse_incomplete_beta", None, "mat"),
+    "who": ("mat_inventory", None, "mat"),
+    "whos": ("mat_details", None, "mat"),
+    "load": ("load_mat", None, "mat"),
+    "save": ("save_mat", None, "mat"),
+    "scatteredInterpolant": ("scattered_nearest", None, "mat"),
+    "fminsearch": ("minimize_simplex", None, "mat"),
+    "filter": ("filter_values", None, "mat"),
+    "VideoReader": ("video_reader", "video_runtime.py", "video"),
+    "VideoWriter": ("video_writer", "video_runtime.py", "video"),
+    "turbo": ("turbo", "turbo_colors.py", None),
+    "sheetnames": ("workbook_sheet_names", None, "workbooks"),
+    "readcell": ("read_cells", None, "workbooks"),
 }
 
 BUILTINS = {
-    **SCIPY_BUILTINS,
+    **{name: f"_m_runtime.{function}" for name, (function, _, _) in OPTIONAL_BUILTINS.items()},
     "validateattributes": "_m_runtime.validate_attributes",
     "warning": "_m_runtime.warning_state",
-    "VideoReader": "_m_runtime.video_reader", "VideoWriter": "_m_runtime.video_writer",
     "read": "_m_runtime.read_video", "readFrame": "_m_runtime.read_video",
     "hasFrame": "_m_runtime.has_video_frame", "open": "_m_runtime.open_video_writer",
     "writeVideo": "_m_runtime.write_video_frame", "movefile": "_m_runtime.replace_file",
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
-    "hot": "_m_runtime.hot", "turbo": "_m_runtime.turbo",
+    "hot": "_m_runtime.hot",
     "log1p": "_m_np.log1p",
     "tempname": "_m_runtime.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
@@ -116,8 +121,6 @@ BUILTINS = {
     "Inf": "_m_runtime.inf_array", "inf": "_m_runtime.inf_array",
     "NaN": "_m_runtime.nan_array", "nan": "_m_runtime.nan_array",
     "isdatetime": "_m_runtime.is_datetime",
-    "sheetnames": "_m_runtime.workbook_sheet_names",
-    "readcell": "_m_runtime.read_cells",
     "readtable": "_m_runtime.read_csv_table",
     "var": "_m_runtime.sample_variance",
     "length": "_m_runtime.array_length", "xcorr": "_m_runtime.cross_correlation", "discretize": "_m_runtime.discretize_values", "accumarray": "_m_runtime.accumulate_values",

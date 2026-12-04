@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ast_probe import ParsedSources, TranslationError
-from translate_ast import SCIPY_BUILTINS, Emitter, named_constraints
+from translate_ast import BUILTINS, OPTIONAL_BUILTINS, Emitter, named_constraints
 
 
 @dataclass(frozen=True)
@@ -50,19 +50,20 @@ LINKS = {
 
 
 def runtime_requirements(target_references, *, mat_objects=False):
-    modules = {"turbo_colors.py"} if "_m_runtime.turbo" in target_references else set()
-    groups = {"mat"} if target_references.intersection(SCIPY_BUILTINS.values()) else set()
-    if target_references.intersection({"_m_runtime.read_cells", "_m_runtime.workbook_sheet_names"}):
-        groups.add("workbooks")
-    if target_references.intersection({"_m_runtime.video_reader", "_m_runtime.video_writer"}):
-        modules.add("video_runtime.py")
-        groups.add("video")
+    modules = set()
+    groups = set()
+    for name, (_, module, group) in OPTIONAL_BUILTINS.items():
+        if BUILTINS[name] in target_references:
+            if module:
+                modules.add(module)
+            if group:
+                groups.add(group)
     for link in LINKS.values():
         if link.target in target_references:
             modules.update(link.modules)
             groups.update(link.groups)
-    needs_timetable_writer = {"_m_runtime.timetable", SCIPY_BUILTINS["save"]} <= target_references
-    if needs_timetable_writer or (mat_objects and SCIPY_BUILTINS["load"] in target_references):
+    needs_timetable_writer = {BUILTINS["timetable"], BUILTINS["save"]} <= target_references
+    if needs_timetable_writer or (mat_objects and BUILTINS["load"] in target_references):
         groups.add("mat-objects")
         modules.add("mat_objects.py")
     return modules, sorted(groups)
