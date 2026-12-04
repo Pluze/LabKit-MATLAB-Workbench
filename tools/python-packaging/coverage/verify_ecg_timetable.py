@@ -1,5 +1,6 @@
 """Exercise the source-linked ECG ROI MAT export with the locked object writer."""
 import argparse
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -7,7 +8,9 @@ from matio import load_from_mat
 import numpy as np
 
 from link_matlab import link, runtime_requirements
-from matlab_subset import CallbackContext, Choice
+from matlab_datetime import DateTimeColumn
+from matlab_subset import CallbackContext, Choice, save_mat
+from matlab_values import Text
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, help="keep the exported file for MATLAB validation")
@@ -18,7 +21,7 @@ source = root / "+ecg_print/+resultFiles/exportAnalysisRegionFile.m"
 targets = set()
 code, _ = link([symbol], [root], declared_sources={symbol: (source, source.stem)},
                context_roles={symbol: 1}, target_references=targets)
-assert runtime_requirements(targets) == ({"mat_objects.py"}, ["mat", "mat-objects"])
+assert runtime_requirements(targets) == ({"callback_runtime.py", "mat_objects.py"}, ["mat", "mat-objects"])
 scope = {}
 exec(code, scope)
 
@@ -51,3 +54,21 @@ with TemporaryDirectory(prefix="LabKit ECG ROI ") as folder:
     assert userdata["SampleRateHz"].item() == 1000
     np.testing.assert_array_equal(userdata["RequestedSourceTimeRangeSeconds"].ravel(), [5, 5.004])
 print("PASS compiled ECG ROI timetable file, typed columns and metadata")
+
+with TemporaryDirectory(prefix="LabKit timestamp archive ") as folder:
+    path = Path(folder) / "recording.mat"
+    stamps = DateTimeColumn((
+        datetime(2025, 1, 1, microsecond=125123, tzinfo=UTC), None,
+        datetime(2025, 1, 1, 0, 0, 1, 375901, tzinfo=UTC),
+    ), "UTC", "dd-MMM-uuuu HH:mm:ss")
+    save_mat(str(path), {"recording": {"TimestampUTC": stamps, "Mode": Text("fixture")}})
+    raw = load_from_mat(path, raw_data=True)["recording"]["TimestampUTC"][0, 0]
+    assert raw.classname == "datetime" and raw.type_system == "MCOS"
+    properties = raw.properties
+    assert properties["tz"].item() == "UTC" and properties["fmt"].item() == stamps.format
+    data = properties["data"]
+    assert data.shape == (3, 1) and np.isnan(data[1, 0])
+    epoch_ms = 1735689600000
+    np.testing.assert_allclose((data[[0, 2], 0].real - epoch_ms) + data[[0, 2], 0].imag,
+                               [125.123, 1375.901], rtol=0, atol=1e-9)
+print("PASS MAT recording struct preserves datetime class, UTC, NaT and submillisecond samples")

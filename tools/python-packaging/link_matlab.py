@@ -60,7 +60,8 @@ def runtime_requirements(target_references, *, mat_objects=False):
     if "video_runtime.py" in modules:
         groups.add("video")
     needs_timetable_writer = {BUILTINS["timetable"], BUILTINS["save"]} <= target_references
-    if needs_timetable_writer or (mat_objects and BUILTINS["load"] in target_references):
+    uses_mat_files = bool({BUILTINS["load"], BUILTINS["save"]} & target_references)
+    if needs_timetable_writer or (mat_objects and uses_mat_files):
         groups.add("mat-objects")
         modules.add("mat_objects.py")
     return modules, sorted(groups)

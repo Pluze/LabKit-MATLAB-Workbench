@@ -1,10 +1,13 @@
 """Convert MAT object values using the optional, locked mat-io backend."""
+from datetime import UTC, datetime
+
 from matio import load_from_mat, save_to_mat
 from matio.utils.matclass import EmptyMatStruct, MatlabOpaque, MatReadError
 from matio.utils.matconvert import convert_py_to_mat
 import numpy as np
 import pandas as pd
 
+from matlab_datetime import DateTimeColumn, DateTimeValue, MissingDateTimes, datetime_column
 from matlab_subset import Table, Timetable, cell_spread, mat_value, mat_write_value, matlab_shape
 from matlab_values import Cell, CellRows, NumericalError, StructVector, Text, Unsupported
 
@@ -84,7 +87,31 @@ def encode_timetable(value, frame):
     return result
 
 
+def encode_datetime(value):
+    column = datetime_column((value,))
+    if column.zone not in ("", "UTC"):
+        raise Unsupported("MAT datetime export currently supports UTC and unzoned values")
+    epoch = datetime(1970, 1, 1, tzinfo=UTC if column.zone else None)
+    data = np.full(column.shape, complex(np.nan), dtype=np.complex128)
+    for index, stamp in enumerate(column.values):
+        if stamp is None:
+            continue
+        elapsed = stamp - epoch
+        micros = (elapsed.days * 86400 + elapsed.seconds) * 1_000_000 + elapsed.microseconds
+        whole, remainder = divmod(micros, 1000)
+        fractional = remainder / 1000
+        rounded = whole + fractional
+        # MATLAB stores the rounding residual separately from epoch milliseconds.
+        data[index, 0] = complex(rounded, fractional - (rounded - whole))
+    zone = np.asarray([column.zone]) if column.zone else np.empty((0, 0), dtype=str)
+    display = np.asarray([column.format]) if column.format else np.empty((0, 0), dtype=str)
+    return MatlabOpaque(properties={"data": data, "tz": zone, "fmt": display},
+                        classname="datetime", type_system="MCOS")
+
+
 def encode(value):
+    if isinstance(value, (DateTimeColumn, DateTimeValue, MissingDateTimes)):
+        return encode_datetime(value)
     if isinstance(value, Table):
         columns = {}
         for name, column in value.items():
