@@ -8,7 +8,8 @@ from PySide6 import QtWidgets as W
 
 from declaration_plan import source_plan
 from matlab_datetime import DateTimeValue
-from matlab_subset import Snapshot, snapshot_operation, NumericalError, not_a_time
+from matlab_subset import NumericalError, not_a_time
+from snapshot_contract import Snapshot, snapshot_operation
 from matlab_values import CellRows
 from workbench import Workbench
 from snapshot_runtime import prepare_snapshot

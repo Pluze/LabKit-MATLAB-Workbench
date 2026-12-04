@@ -8,7 +8,7 @@ from PySide6 import QtWidgets as W
 from dialog_runtime import choose
 from file_panels import FilePanels
 from callback_runtime import CallbackContext
-from matlab_subset import Snapshot, snapshot_operation
+from snapshot_contract import Snapshot, snapshot_operation
 from plot_runtime import renderer_for_callback
 from snapshot_runtime import prepare_snapshot
 from workbench import Workbench, bind_callback, binding

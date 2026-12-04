@@ -1,9 +1,16 @@
 """Value-level LabKit SDK contracts for generated MATLAB calls."""
+from dataclasses import dataclass
 from numbers import Real
 
 import numpy as np
 
 from matlab_values import Cell, NumericalError, StructVector, Text
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    operations: tuple = ()
+    subtitle: str | None = None
 
 
 def invalid(message):

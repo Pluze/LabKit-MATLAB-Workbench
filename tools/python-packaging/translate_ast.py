@@ -13,7 +13,8 @@ from ast_probe import TranslationError, fail, parse
 BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
 LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_video": "video_runtime", "_m_graphics": "graphics_export",
-                  "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime"}
+                  "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime",
+                  "_m_snapshot": "snapshot_contract"}
 
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
@@ -59,7 +60,7 @@ BUILTINS = {
     "copyobj": "_m_runtime.copy_graphics_object",
     "close": "_m_runtime.close_figure", "exportgraphics": "_m_graphics.export_figure_graphics",
     "copygraphics": "_m_graphics.copy_figure_image", "print": "_m_graphics.print_staged_figure",
-    "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
+    "labkit.app.view.Snapshot": "_m_snapshot.Snapshot",
     "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
     "drawnow": "_m_runtime.drawnow",
     "ancestor": "_m_runtime.graphics_ancestor", "getpixelposition": "_m_runtime.graphics_pixel_position",
@@ -759,7 +760,7 @@ class Emitter:
                     fail(node, "semantic", f"Unsupported Snapshot.{method} signature")
                 receiver = self.expression(callee.n_prefix)
                 argument = self.expression(node.l_args[0])
-                return f"_m_runtime.{simple[method]}({receiver}, {argument})"
+                return f"_m_snapshot.{simple[method]}({receiver}, {argument})"
             if method not in snapshot_methods:
                 fail(node, "semantic", f"unlinked Snapshot operation {method}")
             count = 1 if method == "regionSelection" else 2
@@ -777,7 +778,7 @@ class Emitter:
                 args.append("None")
             args.extend(f"{name}={self.expression(option.n_value)}"
                         for name, option in zip(names, options, strict=True))
-            return f"_m_runtime.snapshot_operation({', '.join(args)})"
+            return f"_m_snapshot.snapshot_operation({', '.join(args)})"
         if (self.context and isinstance(callee, a.Selection)
                 and isinstance(callee.n_prefix, a.Identifier)
                 and ident(callee.n_prefix) == self.context):

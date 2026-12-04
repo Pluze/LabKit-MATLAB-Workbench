@@ -9,7 +9,8 @@ from declaration_plan import source_plan
 from declared_package import compile_declared
 from declared_runtime import declared_window
 from link_matlab import link, runtime_requirements
-from matlab_subset import Choice, Snapshot, snapshot_operation
+from matlab_subset import Choice
+from snapshot_contract import Snapshot, snapshot_operation
 from matlab_values import Text
 
 app = W.QApplication([])

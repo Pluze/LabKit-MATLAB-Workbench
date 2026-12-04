@@ -6,7 +6,8 @@ from PySide6 import QtCore as C, QtWidgets as W
 
 from declaration_plan import source_plan
 from link_matlab import link
-from matlab_subset import CallbackContext, CellRows, Snapshot, snapshot_operation
+from matlab_subset import CallbackContext, CellRows
+from snapshot_contract import Snapshot, snapshot_operation
 from snapshot_runtime import prepare_snapshot
 from workbench import Workbench
 

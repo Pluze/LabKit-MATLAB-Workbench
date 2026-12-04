@@ -6,7 +6,8 @@ from PySide6 import QtWidgets as W
 
 from declared_runtime import presenter
 from link_matlab import link
-from matlab_subset import Cell, NumericalError, Snapshot, Text, join_text_vector, snapshot_operation
+from matlab_subset import Cell, NumericalError, Text, join_text_vector
+from snapshot_contract import Snapshot, snapshot_operation
 
 with TemporaryDirectory() as directory:
     source = Path(directory)
