@@ -318,7 +318,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(smoke["if"], "runner.os != 'Windows'")
         self.assertEqual(embedded["if"], "runner.os != 'Windows'")
         devices = next(step for step in steps if "coverage/smoke_device_bundles.sh" in step.get("run", ""))
-        self.assertEqual(devices["if"], "matrix.target == 'macos-arm64'")
+        self.assertEqual(devices["if"], "matrix.target == 'macos-arm64' || matrix.target == 'linux-x64'")
         windows = next(step for step in steps if step.get("shell") == "pwsh")
         self.assertEqual(windows["if"], "runner.os == 'Windows'")
         windows_embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.ps1" in step.get("run", ""))

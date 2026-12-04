@@ -132,8 +132,9 @@ ARM64. For a POSIX smoke test, initialize the unpacked source package with
 `launch.sh --check`, then run `coverage/verify_mark10_serial_bundle.py` from the
 builder checkout using the package's `.venv/bin/python`. Set `PYTHONPATH` to the
 unpacked package directory and pass that same directory as the argument. The
-test opens a temporary pseudoterminal. Physical devices and other OS serial
-backends require separate validation.
+test opens a temporary pseudoterminal. CI runs this smoke for macOS ARM64 and
+Linux x64. Physical devices and Windows serial behavior require separate
+validation.
 
 NI-DMM Recorder also supports explicit packaging with a locked NI wrapper
 group. Connecting requires an x64 Windows host with the NI-DMM driver and

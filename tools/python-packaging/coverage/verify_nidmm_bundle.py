@@ -24,6 +24,11 @@ definition = json.loads((bundle / app["declaration"]).read_text())
 entries = import_module(app["module"]).ENTRIES
 application = QApplication([])
 
+# Exercise the real platform check without inspecting a local driver on Windows.
+if not nidmm_runtime.windows_x64():
+    native = nidmm_runtime.availability()
+    assert native["Status"] == "unsupported_platform" and not native["Available"], native
+
 for windows, expected in ((False, "unsupported_platform"), (True, "driver_missing")):
     with (patch.object(nidmm_runtime, "windows_x64", return_value=windows),
           patch.object(nidmm_runtime, "load_dmm", side_effect=DriverNotInstalledError) as load):

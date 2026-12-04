@@ -24,7 +24,7 @@ for profile in source embedded; do
     UV_PROJECT_ENVIRONMENT="$stage/build-env" "${command[@]}" --output-dir "$output"
     archive=("$output"/*.zip)
     test "${#archive[@]}" -eq 1
-    ditto -x -k "${archive[0]}" "$output"
+    unzip -q "${archive[0]}" -d "$output"
     bundle="$output/LabKit Python DEVICES"
     launch=(sh "$bundle/launch.sh")
     runtime=("$bundle/.venv/bin/python")

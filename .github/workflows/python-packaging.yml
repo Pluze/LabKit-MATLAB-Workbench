@@ -78,7 +78,7 @@ jobs:
             "$stage/LabKit-Python-RELEASE-$LABKIT_RUNTIME_TARGET.zip"
 
       - name: Verify explicitly selected device packages
-        if: matrix.target == 'macos-arm64'
+        if: matrix.target == 'macos-arm64' || matrix.target == 'linux-x64'
         shell: bash
         run: bash tools/python-packaging/coverage/smoke_device_bundles.sh
 
