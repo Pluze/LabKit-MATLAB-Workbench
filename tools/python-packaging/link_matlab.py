@@ -3,6 +3,7 @@ import argparse
 import ast
 from collections import deque
 from dataclasses import dataclass
+from functools import cache
 from importlib import import_module
 from ntpath import isreserved
 from pathlib import Path
@@ -176,6 +177,8 @@ def linked_runtime_references(tree, source_functions):
 def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None,
          target_references=None, parsed_sources=None, runtime_entries=(), app_assets=None, required_facades=None):
     roots = tuple(Path(root).resolve() for root in roots)
+    find_source = cache(resolve_source)
+    find_private_source = cache(resolve_private_source)
     facade_links = {name: (link.target, link.outputs) for name, link in LINKS.items()} | (facade_links or {})
     declared_sources = declared_sources or {}
     context_roles = context_roles or {}
@@ -240,14 +243,14 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 if len(signature.l_inputs) != 2 or len(signature.l_outputs) != 1:
                     raise TranslationError("OnStart requires state and context inputs and one state output")
             continue
-        source = resolve_source(entry, roots)
+        source = find_source(entry, roots)
         if source is None:
             raise TranslationError(f"Unknown MATLAB entry symbol {entry}")
         public[entry] = schedule(entry, source, entry.rsplit(".", 1)[-1])[0]
 
     for role in runtime_entries:
         symbol = ANCHOR_RUNTIME_ENTRIES[role]
-        source = resolve_source(symbol, (SDK_ROOT,))
+        source = find_source(symbol, (SDK_ROOT,))
         if source is None:
             raise TranslationError(f"Missing interaction runtime source: {symbol}")
         public[role] = schedule(symbol, source, symbol.rsplit(".", 1)[-1])[0]
@@ -265,19 +268,19 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
             if name in facade_links:
                 return facade_links[name]
             if is_shared_source_symbol(name):
-                dependency = resolve_source(name, (SDK_ROOT,))
+                dependency = find_source(name, (SDK_ROOT,))
                 if dependency is not None:
                     return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
                 return None
             if "." not in name:
-                dependency = resolve_private_source(name, source)
+                dependency = find_private_source(name, source)
                 if dependency is None:
                     return None
                 if dependency in PRIVATE_ADAPTERS:
                     used_sources.add(dependency)
                     return PRIVATE_ADAPTERS[dependency]
                 return schedule(source_owner(dependency, (*roots, SDK_ROOT)), dependency, name, slot)
-            dependency = resolve_source(name, roots)
+            dependency = find_source(name, roots)
             if dependency is None:
                 return None
             return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
