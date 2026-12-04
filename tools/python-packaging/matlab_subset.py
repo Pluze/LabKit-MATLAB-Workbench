@@ -1711,7 +1711,12 @@ def graphics_children(axis):
                             axis.raster is not None or axis.indexed_raster is not None)
 
 
-def graphics_find(root, *options):
+def graphics_find_all(root, *options):
+    return graphics_find(root, *options, include_hidden=True)
+
+
+def graphics_find(root, *options, include_hidden=False):
+    operation = "findall" if include_hidden else "findobj"
     direct = (len(options) >= 2 and isinstance(options[0], str) and options[0] == "-depth"
               and isinstance(options[1], Real) and options[1] == 0)
     if direct:
@@ -1724,33 +1729,37 @@ def graphics_find(root, *options):
             predicates.append([])
             index += 1
             continue
-        if (index + 1 >= len(options) or not isinstance(key, str) or key.lower() not in ("tag", "type")
+        if (index + 1 >= len(options) or not isinstance(key, str) or key.lower() not in ("tag", "type", "handlevisibility")
                 or not isinstance(options[index + 1], str)):
-            raise Unsupported("findobj requires supported Type or Tag clauses")
+            raise Unsupported(f"{operation} requires supported graphics property clauses")
         expected = options[index + 1]
         if key.lower() == "type" and expected.lower() not in ("line", "patch", "errorbar", "image", "text"):
-            raise Unsupported(f"Unlinked findobj graphics type {expected!r}")
+            raise Unsupported(f"Unlinked {operation} graphics type {expected!r}")
+        if key.lower() == "handlevisibility" and expected not in ("on", "off"):
+            raise Unsupported(f"{operation} HandleVisibility requires on or off")
         predicates[-1].append((key.lower(), expected))
         index += 2
     if not predicates[-1]:
-        raise Unsupported("findobj requires at least one complete query")
+        raise Unsupported(f"{operation} requires at least one complete query")
     if isinstance(root, GraphicsAxis):
-        candidates = [] if direct else list(root["Children"])
+        candidates = [] if direct else list(reversed(root.paint_order))
         if not direct and root.raster_handle is not None:
             candidates.append(root.raster_handle)
     elif isinstance(root, GraphicsHandles):
         candidates = root
     else:
-        raise Unsupported("findobj requires an axes or a vector of graphics handles")
+        raise Unsupported(f"{operation} requires an axes or a vector of graphics handles")
 
     def matches(item, key, expected):
         if key == "type":
             return expected.lower() == graphics_type(item)
+        if key == "handlevisibility":
+            return ("on" if getattr(item, "handle_visible", True) else "off") == expected
         return getattr(item, "tag", None) == expected
 
     return GraphicsHandles(item for item in candidates
-                           if (isinstance(item, GraphicsImage) or
-                               isinstance(item, (GraphicsLine, GraphicsPatch, AxesAnnotation)) and item.handle_visible)
+                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, AxesAnnotation))
+                           and (include_hidden or getattr(item, "handle_visible", True))
                            and any(all(matches(item, *clause) for clause in group) for group in predicates))
 
 

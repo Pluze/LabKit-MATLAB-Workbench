@@ -15,7 +15,7 @@ from workbench import Axis
 
 with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
     Path(folder, "markerProbe.m").write_text(
-        "function [found,combined] = markerProbe(ax)\n"
+        "function [found,combined,allLines,hidden] = markerProbe(ax)\n"
         "hold(ax,'on');\n"
         "plot(ax,.5,.5,'o',MarkerFaceColor=[1 0 0],MarkerEdgeColor='k',"
         " MarkerSize=6,HandleVisibility='off');\n"
@@ -28,6 +28,8 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "targets = struct2cell(struct('first',ax,'second',black));\n"
         "found = findobj(targets{1}.Children,'-depth',0,'Type','line','-or','Type','errorbar');\n"
         "combined = vertcat(found(:),targets{2});\n"
+        "allLines = findall(ax,'Type','line');\n"
+        "hidden = findall(ax,'Type','line','HandleVisibility','off');\n"
         "end\n",
         encoding="utf-8",
     )
@@ -120,7 +122,7 @@ assert not get_graphics_appdata(axis, key)
 assert not cleanup_probe(axis, 0) and get_graphics_appdata(axis, key)
 assert not cleanup_probe(axis, 1) and get_graphics_appdata(axis, key)
 axis = GraphicsAxis()
-found, combined = scope["ENTRIES"]["markerProbe"](axis)
+found, combined, all_lines, hidden = scope["ENTRIES"]["markerProbe"](axis, _m_nargout=4)
 marker, dashed, black = axis.vectors
 assert marker.appearance.style == "none" and marker.appearance.marker == "o"
 assert marker.appearance.marker_size == 6
@@ -128,6 +130,7 @@ assert marker.appearance.marker_face == (1, 0, 0) and marker.appearance.marker_e
 assert dashed.appearance.style == "--" and black.color == (0, 0, 0)
 assert found == graphics_find(axis, "Type", "line") == [black, dashed]
 assert combined == [black, dashed, black]
+assert all_lines == [black, dashed, marker] and hidden == [marker]
 assert graphics_find(axis, "Type", "line", "Tag", "missing") == []
 assert dashed.x == [0, .8] and dashed.y == [.3, .3] and dashed.color == (0, 1, 0)
 assert all(line.width == 2 and line.appearance.marker_size == 4 for line in (dashed, black))
