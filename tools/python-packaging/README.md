@@ -48,6 +48,17 @@ installed dependency, runtime, and deployment verification. The build also
 checks declared facade version ranges against the checkout's MATLAB version
 metadata. Target support for the reachable calls is checked by the linker.
 
+For a public compatibility inventory, use:
+
+```sh
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --check-source --all-public --mat-objects
+```
+
+The command emits one JSON record per App in command order and exits with
+status 1 if any App fails. Each record contains a linked function count or a
+diagnostic. The inventory only scans the checkout's public `apps/` directory.
+Use the workflow tests to verify behavior in a delivered package.
+
 Scalar `datetime("now", ...)` supports an unzoned clock, `TimeZone="local"`,
 and `TimeZone="UTC"`. The default display and `Format="yyyyMMdd_HHmmss"`
 flow through both `string` and `jsonencode`. Date arrays and named time

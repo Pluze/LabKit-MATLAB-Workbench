@@ -23,9 +23,11 @@ target_files = (".python-version", "README.md", "bundle_manifest.py", "launch.ps
                 "launch.sh", "launcher.py", "pyproject.toml", "uv.lock")
 
 
-def app_candidates(repository, private_roots):
+def app_candidates(repository, private_roots, *, public_only=False):
     """Discover source entry points without invoking an App."""
-    roots = [repository / "apps", repository / "private_apps" / "apps"]
+    roots = [repository / "apps"]
+    if not public_only:
+        roots.append(repository / "private_apps" / "apps")
     for private_root in private_roots:
         roots.append(private_root if private_root.name == "apps" else private_root / "apps")
     candidates = {}
@@ -263,12 +265,33 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
     return destination, members
 
 
+def check_public_sources(*, mat_objects=False):
+    """Check each public App independently and report all source diagnostics."""
+    candidates = app_candidates(root, (), public_only=True)
+    if not candidates:
+        raise ValueError("No public App entry points found")
+    failed = False
+    for command in sorted(candidates):
+        try:
+            source, = app_sources([command], candidates)
+            manifest, _, _, _ = compile_selection([(None, source)], mat_objects=mat_objects)
+            details, = manifest["apps"].values()
+            result = {"app": command, "status": "pass", "functions": details["functions"]}
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            failed = True
+            result = {"app": command, "status": "fail", "diagnostic": str(error).replace(str(root) + os.sep, "")}
+        print(json.dumps(result, sort_keys=True), flush=True)
+    return int(failed)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--request", type=Path, help="read a Python package request saved by the MATLAB Launcher")
     parser.add_argument("--list-apps", action="store_true", help="list discoverable MATLAB App commands")
     parser.add_argument("--check-source", action="store_true",
                         help="check declaration, translation and linking without writing an archive")
+    parser.add_argument("--all-public", action="store_true",
+                        help="report an independent source check for every public App")
     parser.add_argument("--verified", action="store_true",
                         help="select verified Apps for the requested dependency profile")
     parser.add_argument("--app", action="append", default=[], metavar="COMMAND",
@@ -289,6 +312,12 @@ def main(argv=None):
                         help="archive destination directory (defaults to a new system temporary directory)")
     args = parser.parse_args(argv)
     try:
+        if args.all_public:
+            if (not args.check_source or args.list_apps or args.request or args.verified or args.app
+                    or args.app_root or args.private_root or args.declared or args.with_runtime
+                    or args.bundle_label or args.release_version or args.output_dir):
+                parser.error("--all-public requires --check-source and accepts only --mat-objects")
+            return check_public_sources(mat_objects=args.mat_objects)
         if args.list_apps and (args.check_source or args.request or args.verified or args.app or args.app_root or args.declared
                                or args.with_runtime or args.mat_objects or args.bundle_label
                                or args.release_version or args.output_dir):
@@ -336,4 +365,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
