@@ -86,7 +86,9 @@ class WorkflowContracts(unittest.TestCase):
                 app_root = ROOT / "apps" / app_path
                 definition, = app_root.glob("+*/definition.m")
                 sdk = ROOT / "+labkit/+app/version.m"
-                return {"dependencyGroups": list(groups),
+                app = app_root.name
+                return {"dependencyGroups": list(groups), "version": "1.0.0",
+                        "declaration": f"{app}.json", "module": f"compiled_{app}",
                         "sourceSha256": {definition.relative_to(app_root).as_posix():
                                          sha256(definition.read_bytes()).hexdigest()},
                         "sdkSourceSha256": {sdk.relative_to(ROOT).as_posix():
@@ -149,8 +151,7 @@ class WorkflowContracts(unittest.TestCase):
                     files["launcher.py"] = code
                 manifest = {"schema": 1, "sourceCommit": source, "releaseVersion": version,
                             "apps": {app: value for app, value in apps.items() if app != omit_app},
-                            "dependencies": dependencies,
-                            "payloadSha256": {member: sha256(data).hexdigest() for member, data in files.items()}}
+                            "dependencies": dependencies}
                 if include_gait:
                     manifest["apps"]["gait_analysis"] = app_fixture("gait/gait_analysis", groups)
                 if altered_sdk:
@@ -159,6 +160,11 @@ class WorkflowContracts(unittest.TestCase):
                     }
                 if include_video:
                     manifest["apps"]["video_marker"] = {}
+                for details in manifest["apps"].values():
+                    if details:
+                        files[details["declaration"]] = b"{}"
+                        files[details["module"] + ".py"] = b"ENTRIES = {}"
+                manifest["payloadSha256"] = {member: sha256(data).hexdigest() for member, data in files.items()}
                 runtime = suffix.encode()
                 if target:
                     manifest["embeddedRuntime"] = {"target": target, "entrypoint": interpreter,

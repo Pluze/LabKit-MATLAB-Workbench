@@ -278,6 +278,20 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
     )
     check = [sys.executable, str(bundle_path / "launcher.py"), "--check"]
     subprocess.run(check, cwd=root, check=True, capture_output=True)
+    manifest_file = bundle_path / "manifest.json"
+    altered = json.loads(manifest)
+    module = altered["apps"]["cic"]["module"]
+    del altered["payloadSha256"][f"{module}.py"]
+    manifest_file.write_text(json.dumps(altered), encoding="utf-8")
+    missing_module = subprocess.run(check, cwd=root, capture_output=True, text=True)
+    assert missing_module.returncode == 2
+    assert "Missing declaration or compiled module fingerprint for App cic" in missing_module.stderr
+    altered = json.loads(manifest)
+    altered["apps"]["cic"]["module"] = altered["apps"]["selection_fixture"]["module"]
+    manifest_file.write_text(json.dumps(altered), encoding="utf-8")
+    mismatched_module = subprocess.run(check, cwd=root, capture_output=True, text=True)
+    assert mismatched_module.returncode == 2 and "Invalid launch metadata for App cic" in mismatched_module.stderr
+    manifest_file.write_bytes(manifest)
     asset_probe = """
 import importlib
 import json

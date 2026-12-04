@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions, prepare_runtime, runtime_entrypoint, runtime_target
+from target.bundle_manifest import app_entrypoints, package_app_key
 from workflow_catalog import release_app_paths
 
 folder = Path(__file__).resolve().parent
@@ -129,7 +130,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
     """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
-    from declared_package import compile_declared, package_app_key
+    from declared_package import compile_declared
     from facade_requirements import check_facade_requirements
     from link_matlab import runtime_requirements
 
@@ -154,9 +155,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
             parsed_sources=parsed_sources, assets=compiled_entries)
         if app in manifest["apps"]:
             raise ValueError(f"Duplicate App identifier: {app}")
-        key = package_app_key(app)
-        name = f"{key}.json"
-        module = f"compiled_{app}" if key == app else f"compiledid_{key.removeprefix('app-id-')}"
+        name, module = app_entrypoints(app)
         plan_bytes = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
         manifest["apps"][app] = {"displayName": declaration["definition"].get("DisplayName") or app,
                                 "version": declaration["definition"]["AppVersion"], "declaration": name,
@@ -206,8 +205,6 @@ def builder_profile_hint(groups):
 def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
                   release_version=None):
     """Compile the selected declarations and atomically publish one archive."""
-    from declared_package import package_app_key
-
     if bundle_label is not None and not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,39}", bundle_label):
         raise ValueError("Bundle label must contain 1–40 uppercase ASCII letters, digits or hyphens")
     if release_version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release_version):

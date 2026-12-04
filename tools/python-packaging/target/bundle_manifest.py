@@ -1,8 +1,24 @@
 """Validate metadata and byte fingerprints for a LabKit bundle."""
 import json
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import PurePosixPath
 import re
+
+
+def package_app_key(app):
+    """Keep common identifiers readable and encode other valid IDs for archive paths."""
+    if not isinstance(app, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", app):
+        raise ValueError("Expected a valid LabKit Definition AppId")
+    if (len(app) <= 63 and re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", app)
+            and not re.fullmatch(r"con|prn|aux|nul|(?:com|lpt)[1-9]", app)):
+        return app
+    return "app-id-" + sha256(app.encode("ascii")).hexdigest()
+
+
+def app_entrypoints(app):
+    key = package_app_key(app)
+    module = f"compiled_{app}" if key == app else f"compiledid_{key.removeprefix('app-id-')}"
+    return f"{key}.json", module
 
 
 def decode_manifest(contents):
@@ -14,6 +30,14 @@ def decode_manifest(contents):
     payload = manifest.get("payloadSha256")
     if not isinstance(payload, dict) or not payload:
         raise ValueError("Bundle manifest has no payload fingerprints")
+    for app, info in manifest["apps"].items():
+        declaration, module = app_entrypoints(app)
+        if (not isinstance(info, dict) or info.get("declaration") != declaration
+                or info.get("module") != module or not isinstance(info.get("version"), str)
+                or not info["version"]):
+            raise ValueError(f"Invalid launch metadata for App {app}")
+        if declaration not in payload or f"{module}.py" not in payload:
+            raise ValueError(f"Missing declaration or compiled module fingerprint for App {app}")
     if any(name.startswith("runtime/") for name in payload):
         raise ValueError("Runtime fingerprints belong in embeddedRuntime")
     if "embeddedRuntime" in manifest:

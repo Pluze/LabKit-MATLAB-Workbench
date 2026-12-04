@@ -3,16 +3,14 @@ import argparse
 from hashlib import sha256
 from pathlib import Path
 import stat
-import sys
 from zipfile import BadZipFile, ZipFile
 
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, locked_versions, runtime_entrypoint
 from package_probe import package_file_bytes, package_files, shared
+from target.bundle_manifest import decode_manifest, payload_entries, verify_payload
 from workflow_catalog import release_app_paths
 
 TOOL = Path(__file__).resolve().parent
-sys.path.insert(0, str(TOOL / "target"))
-from bundle_manifest import decode_manifest, payload_entries, verify_payload
 
 
 def verify_source_fingerprints(apps, app_paths, repository):

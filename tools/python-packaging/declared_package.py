@@ -1,12 +1,11 @@
 """Compile an App declaration for the generic, capability-checked workbench target."""
 from copy import deepcopy
-from hashlib import sha256
 from math import isfinite
-from ntpath import isreserved
 import re
 
 from ast_probe import TranslationError
 from link_matlab import ANCHOR_RUNTIME_ENTRIES, link_declaration
+from target.bundle_manifest import package_app_key
 
 NODE_KINDS = {"workbench", "tab", "workspace", "workspacePage", "group", "section",
               "statusPanel", "button", "field", "rangeField", "slider", "fileList", "plotArea", "dataTable"}
@@ -17,17 +16,6 @@ def has_callback(value):
     if isinstance(value, dict):
         return ("symbol" in value and "file" in value) or any(has_callback(item) for item in value.values())
     return isinstance(value, list) and any(has_callback(item) for item in value)
-
-
-def package_app_key(app):
-    """Keep common identifiers readable and encode other valid IDs for archive paths."""
-    if not isinstance(app, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", app):
-        raise TranslationError("Expected a valid LabKit Definition AppId")
-    if len(app) <= 63 and re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", app):
-        # Windows reserves device names even when followed by an extension.
-        if not isreserved(app):
-            return app
-    return "app-id-" + sha256(app.encode("ascii")).hexdigest()
 
 
 def compile_declared(document, source_root, *, source_files=None, target_references=None, parsed_sources=None,
