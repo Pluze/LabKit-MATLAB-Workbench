@@ -120,7 +120,7 @@ BUILTINS = {
     "readcell": "_m_runtime.read_cells",
     "readtable": "_m_runtime.read_csv_table",
     "var": "_m_runtime.sample_variance",
-    "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table",
+    "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table", "timetable": "_m_runtime.timetable", "seconds": "_m_runtime.seconds",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
     "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
     "error": "_m_runtime.raise_error", "assert": "_m_runtime.assert_condition", "rethrow": "_m_runtime.rethrow",
@@ -1035,7 +1035,9 @@ class Emitter:
             elif isinstance(arg, a.Name_Value_Pair):
                 if (str(arg.n_name) not in self.named_targets.get(target, ()) and name not in
                         ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun",
-                         "table", "labkit.image.resizeToFit") and not (target == "_m_runtime.read_cells"
+                         "table", "labkit.image.resizeToFit") and not (
+                                     target == "_m_runtime.timetable" and str(arg.n_name) == "VariableNames")
+                                 and not (target == "_m_runtime.read_cells"
                                      and str(arg.n_name) in ("FileType", "Delimiter", "Sheet"))
                                  and not (target == "_m_runtime.make_valid_name"
                                           and str(arg.n_name) == "ReplacementStyle")):

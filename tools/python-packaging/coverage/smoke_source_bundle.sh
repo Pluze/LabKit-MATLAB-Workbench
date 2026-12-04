@@ -22,14 +22,18 @@ if [ "$#" -eq 0 ]; then
         smoke_apps+=("${object_workflow_apps[@]}" "${video_workflow_apps[@]}")
         mat_python=$(UV_PROJECT_ENVIRONMENT="$stage/build-env" PYTHONPATH="$tool" \
             uv run --project "$tool" --locked python -c 'from bundle_runtime import MAT_OBJECTS_PYTHON; print(MAT_OBJECTS_PYTHON)')
+        mat_env="$stage/mat-objects-build-env"
         if [ "$(uname -s)/$(uname -m)" = Linux/aarch64 ]; then
             embedded_objects=1
             echo "Preparing the locked Linux MAT object builder"
-            mat_env="$stage/mat-objects-build-env"
             uv venv --python "$mat_python" "$mat_env"
             uv export --project "$tool" --locked --no-emit-project --group mat-objects --group video >"$stage/mat-requirements.txt"
             uv pip install --python "$mat_env/bin/python" --require-hashes \
                 --build-constraint "$tool/mat-io-build-constraints.txt" -r "$stage/mat-requirements.txt"
+            PYTHONPATH="$tool" "$mat_env/bin/python" "$coverage/verify_ecg_timetable.py"
+        else
+            PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$mat_env" uv run --project "$tool" \
+                --locked --python "$mat_python" --no-build --group mat-objects python "$coverage/verify_ecg_timetable.py"
         fi
     fi
     for app in "${smoke_apps[@]}"; do

@@ -1,11 +1,12 @@
 """Convert MAT object values using the optional, locked mat-io backend."""
 from matio import load_from_mat, save_to_mat
-from matio.utils.matclass import EmptyMatStruct, MatReadError
+from matio.utils.matclass import EmptyMatStruct, MatlabOpaque, MatReadError
+from matio.utils.matconvert import convert_py_to_mat
 import numpy as np
 import pandas as pd
 
 from matlab_subset import (
-    Cell, CellRows, NumericalError, StructVector, Table, Text, Unsupported,
+    Cell, CellRows, NumericalError, StructVector, Table, Text, Timetable, Unsupported,
     cell_spread, mat_value, mat_write_value, matlab_shape,
 )
 
@@ -61,6 +62,30 @@ def convert(value):
     return mat_value(value)
 
 
+def encode_timetable(value, frame):
+    properties = value.properties
+    dimensions = cell_spread(properties["DimensionNames"])
+    units = cell_spread(properties["VariableUnits"])
+    description = properties["Description"]
+    if (len(dimensions) != 2 or not all(isinstance(name, str) and name for name in dimensions)
+            or len(units) != frame.shape[1] or not all(isinstance(unit, str) for unit in units)
+            or not isinstance(description, str)):
+        raise Unsupported("MAT timetable metadata requires dimensions, column units and text description")
+    # mat-io 1.0.2 uses the index dtype to build a timetable but drops its
+    # attributes. Write them into the encoded object and keep duration doubles.
+    frame.index = pd.TimedeltaIndex(np.zeros(len(frame), dtype="timedelta64[ns]"), name=dimensions[0])
+    result = convert_py_to_mat(frame, "timetable")
+    timetable = result.properties["any"][0, 0]
+    timetable["dimNames"] = np.asarray([dimensions], dtype=object)
+    timetable["varUnits"] = np.asarray([units], dtype=object)
+    timetable["arrayProps"]["Description"][0, 0] = str(description)
+    timetable["arrayProps"]["UserData"][0, 0] = encode(properties["UserData"])
+    timetable["rowTimes"] = MatlabOpaque(
+        properties={"millis": value.times[:, None] * 1000, "fmt": "s"},
+        classname="duration", type_system="MCOS")
+    return result
+
+
 def encode(value):
     if isinstance(value, Table):
         columns = {}
@@ -73,7 +98,8 @@ def encode(value):
                 columns[name] = column
             else:
                 raise Unsupported("Unlinked MAT table column type")
-        return pd.DataFrame(columns)
+        frame = pd.DataFrame(columns)
+        return encode_timetable(value, frame) if isinstance(value, Timetable) else frame
     if isinstance(value, Text):
         return np.array([[str(value)]], dtype=np.dtypes.StringDType())
     if isinstance(value, StructVector):

@@ -2153,6 +2153,8 @@ def graphics_show_message(axis, message, *pairs):
 def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine, GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction, Choice, VideoHandle)):
         return value
+    if isinstance(value, Timetable):
+        return clone(value)
     if isinstance(value, Table):
         return Table((key, argument(item)) for key, item in value.items())
     if isinstance(value, dict):
@@ -5017,11 +5019,11 @@ def double(value):
 
 
 def isstruct(value):
-    return isinstance(value, (dict, StructVector)) and not is_table(value)
+    return isinstance(value, (dict, StructVector)) and not isinstance(value, Table)
 
 
 def is_table(value):
-    return isinstance(value, Table)
+    return isinstance(value, Table) and not isinstance(value, Timetable)
 
 
 def is_string(value):
@@ -5430,6 +5432,47 @@ class Table(dict):
         if self and len(column) != len(next(iter(self.values()))):
             raise Unsupported("Table column length must match existing rows")
         super().__setitem__(key, column)
+
+
+@dataclass(frozen=True)
+class SecondsDuration:
+    values: np.ndarray
+
+
+def seconds(value):
+    if isinstance(value, SecondsDuration):
+        return value.values.copy()
+    data = np.asarray(value)
+    if data.dtype.kind not in "iuf" or data.ndim > 2:
+        raise Unsupported("seconds requires real numeric values or a duration")
+    return SecondsDuration(data.astype(float))
+
+
+class Timetable(Table):
+    def __init__(self, times, columns):
+        super().__init__(columns)
+        self.times = times
+        self.properties = {
+            "DimensionNames": Cell(["Time", "Variables"]),
+            "VariableUnits": Cell([""] * len(self)),
+            "Description": "",
+            "UserData": np.empty((0, 0)),
+        }
+
+    def __getitem__(self, key):
+        return self.properties if key == "Properties" else super().__getitem__(key)
+
+
+def timetable(times, *values, VariableNames=None):
+    if not isinstance(times, SecondsDuration):
+        raise Unsupported("timetable requires duration row times")
+    data = times.values
+    if (data.ndim == 2 and 1 not in data.shape) or not np.isfinite(data).all():
+        raise NumericalError("Timetable row times must be a finite duration vector.")
+    columns = table(*values, VariableNames=VariableNames)
+    if not columns or table_height(columns) != data.size:
+        raise NumericalError("Timetable row times must match the number of table rows.")
+    return Timetable(data.ravel(order="F").copy(), columns)
 
 
 def struct_to_table(value):

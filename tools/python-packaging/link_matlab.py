@@ -61,7 +61,8 @@ def runtime_requirements(target_references, *, mat_objects=False):
         if link.target in target_references:
             modules.update(link.modules)
             groups.update(link.groups)
-    if mat_objects and SCIPY_BUILTINS["load"] in target_references:
+    needs_timetable_writer = {"_m_runtime.timetable", SCIPY_BUILTINS["save"]} <= target_references
+    if needs_timetable_writer or (mat_objects and SCIPY_BUILTINS["load"] in target_references):
         groups.add("mat-objects")
         modules.add("mat_objects.py")
     return modules, sorted(groups)

@@ -1,0 +1,53 @@
+"""Exercise the source-linked ECG ROI MAT export with the locked object writer."""
+import argparse
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from matio import load_from_mat
+import numpy as np
+
+from link_matlab import link, runtime_requirements
+from matlab_subset import CallbackContext, Choice
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--output", type=Path, help="keep the exported file for MATLAB validation")
+args = parser.parse_args()
+root = Path(__file__).resolve().parents[3] / "apps/wearable/ecg_print"
+symbol = "ecg_print.resultFiles.exportAnalysisRegionFile"
+source = root / "+ecg_print/+resultFiles/exportAnalysisRegionFile.m"
+targets = set()
+code, _ = link([symbol], [root], declared_sources={symbol: (source, source.stem)},
+               context_roles={symbol: 1}, target_references=targets)
+assert runtime_requirements(targets) == ({"mat_objects.py"}, ["mat", "mat-objects"])
+scope = {}
+exec(code, scope)
+
+time = np.array([0, .00100000005, .002, .003, .004])[:, None]
+voltage = np.arange(1., 6.)[:, None]
+signal = {"time": time, "values": voltage, "fs": 1000, "displayName": "ECG",
+          "unit": "mV", "metadata": {"sourceStartSeconds": 5}}
+filtered = {**signal, "values": voltage / 2}
+cache = {"signal": signal, "workingSignal": signal, "filteredSignal": filtered, "events": {"index": 3}}
+with TemporaryDirectory(prefix="LabKit ECG ROI ") as folder:
+    output = args.output or Path(folder) / "analysis region.mat"
+    alerts, logs = [], []
+    context = CallbackContext(alert=lambda *values: alerts.append(values), inform=lambda *_: None,
+                              log=lambda *values: logs.append(values), dialog=lambda *_: Choice(str(output)))
+    scope["ENTRIES"][symbol]({"session": {"cache": cache}}, context)
+    assert not alerts, alerts
+    assert logs[-1][1] == "ecg_print.resultfiles.exportanalysisregionfile.completed"
+    region = load_from_mat(output, add_table_attrs=True)["ecgAnalysisRegion"]
+    assert list(region) == ["SourceTimeSeconds", "RawSignal", "FilteredSignal", "DetectedPeak"]
+    assert region.index.name == "AnalysisTime"
+    np.testing.assert_array_equal(region["SourceTimeSeconds"], 5 + time.ravel())
+    np.testing.assert_array_equal(region["RawSignal"], voltage.ravel())
+    np.testing.assert_array_equal(region["FilteredSignal"], voltage.ravel() / 2)
+    np.testing.assert_array_equal(region["DetectedPeak"], np.array([False, False, True, False, False]))
+    assert region["DetectedPeak"].dtype == np.dtype(bool)
+    assert region.attrs["varUnits"] == ["s", "mV", "mV", ""]
+    assert region.attrs["Description"] == "Samples from the most recent ECG Print analysis region"
+    userdata = region.attrs["UserData"][0, 0]
+    assert userdata["Channel"].item() == "ECG" and userdata["SignalUnit"].item() == "mV"
+    assert userdata["SampleRateHz"].item() == 1000
+    np.testing.assert_array_equal(userdata["RequestedSourceTimeRangeSeconds"].ravel(), [5, 5.004])
+print("PASS compiled ECG ROI timetable file, typed columns and metadata")
