@@ -429,3 +429,28 @@ def matrix_rank(value, tolerance=None):
     if tolerance is None:
         tolerance = max(data.shape) * floating_spacing(singular[0])
     return int(np.count_nonzero(singular > tolerance))
+
+
+
+def fit_polynomial(x, y, degree):
+    x, y = vector(x), vector(y)
+    if not isinstance(degree, Real) or not np.isfinite(degree) or not 0 <= degree < x.size or int(degree) != degree:
+        raise Unsupported("polyfit requires a nonnegative degree below the sample count")
+    if x.size != y.size or not np.isfinite(x).all() or not np.isfinite(y).all():
+        raise NumericalError("polyfit requires paired finite samples")
+    with np.errstate(over="ignore", invalid="ignore"):
+        design = np.vander(x.astype(float), int(degree) + 1)
+    if not np.isfinite(design).all():
+        raise Unsupported("polyfit requires a finite Vandermonde matrix")
+    coefficients, _, rank, _ = np.linalg.lstsq(design, y, rcond=None)
+    if rank != design.shape[1]:
+        raise Unsupported("Rank-deficient polynomial fitting is not linked")
+    return coefficients
+
+
+def evaluate_polynomial(coefficients, points):
+    coefficients = vector(coefficients)
+    points = np.asarray(points)
+    if not coefficients.size or points.dtype.kind not in "biuf":
+        raise Unsupported("polyval requires real inputs and nonempty coefficients")
+    return np.polyval(coefficients, points)

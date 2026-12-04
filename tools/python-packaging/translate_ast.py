@@ -87,6 +87,7 @@ BUILTINS = {
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "eye": "_m_runtime.identity_matrix", "cov": "_m_runtime.sample_covariance",
     "sqrtm": "_m_runtime.symmetric_matrix_sqrt", "real": "_m_np.real",
+    "polyfit": "_m_numeric.fit_polynomial", "polyval": "_m_numeric.evaluate_polynomial",
     "cummax": "_m_numeric.cumulative_max", "rank": "_m_numeric.matrix_rank",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "cumsum": "_m_runtime.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
@@ -1150,6 +1151,11 @@ class Emitter:
                 outputs != 1 or len(node.l_args) != 2
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "native2unicode links a byte vector and an explicit UTF-8 encoding")
+        if target in ("_m_numeric.fit_polynomial", "_m_numeric.evaluate_polynomial"):
+            count = 3 if name == "polyfit" else 2
+            if (outputs != 1 or len(node.l_args) != count
+                    or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+                fail(node, "semantic", f"{name} links the unscaled numeric form with one output")
         if target == "_m_numeric.matrix_rank" and (
                 outputs != 1 or len(node.l_args) not in (1, 2)
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):

@@ -6,7 +6,7 @@ import numpy as np
 
 from link_matlab import link, runtime_requirements
 from matlab_numeric import matrix_rank
-from matlab_values import NumericalError, Text
+from matlab_values import Cell, CellRows, NumericalError, Text
 
 with TemporaryDirectory(prefix="LabKit loading analysis ") as directory:
     root = Path(directory)
@@ -49,10 +49,12 @@ assert matrix_rank(near_singular) == 1
 assert matrix_rank(near_singular, spacing) == 2
 
 
-entry = "mark10_monitor.analysis.estimateInitialLength"
+prefix = "mark10_monitor.analysis."
+entry = prefix + "estimateInitialLength"
+travel_profile, prepare_curve, compute = (prefix + name for name in ("travelProfile", "prepareCurve", "compute"))
 app = Path(__file__).resolve().parents[3] / "apps/force_gauges/mark10_monitor"
 targets = set()
-source, _ = link([entry], [app], target_references=targets)
+source, _ = link([entry, travel_profile, prepare_curve, compute], [app], target_references=targets)
 assert runtime_requirements(targets) == ({"matlab_numeric.py"}, ["mat"])
 scope = {}
 exec(source, scope)
@@ -93,3 +95,55 @@ else:
     raise AssertionError("An unloaded trace must not produce a contact estimate")
 
 print("PASS compiled Mark-10 analytic ramps, MATLAB curved-fit reference and unresolved-contact diagnostic")
+
+# Independent motion and engineering references from Mark10AnalysisSpec.
+parameters = dict(gaugeLength_mm=2, width_mm=2, thickness_mm=1,
+                  crossSectionMode=Text("Length x width"), radius_mm=1, area_mm2=2,
+                  geometryConfirmed=True, forceZero_N=0, travelZero_mm=0,
+                  timeStart_s=0, timeEnd_s=14, excludeGlitches=False)
+profile = scope["ENTRIES"][travel_profile]
+curve = scope["ENTRIES"][prepare_curve]
+time = np.arange(701)[:, None] / 50
+quantized = 3 - .02 * np.floor(np.minimum(time, 10) * .1 / .02 + .5)
+force = -.3 * np.maximum(time - 2, 0)
+travel_settings = dict(mode=Text("Estimate speed"), speed_mm_min=0, contact_s=-1)
+modeled = profile(time, force, quantized, travel_settings)
+stroke, = modeled["strokes"]
+np.testing.assert_allclose(stroke["speed_mm_min"], -6, atol=.03, rtol=0)
+assert np.isnan(modeled["contact_s"]) and stroke["interval_s"][1] < 10.2
+assert abs(stroke["anchorGap_mm"] - stroke["speed_mm_min"] / 60 * stroke["anchor_s"] - 3) < .01
+
+parameters["travel"] = dict(mode=Text("Entered speed"), speed_mm_min=6, contact_s=2)
+compression = curve(time, force, quantized, parameters, Text("Compression"))
+sample_time = compression["time_s"]
+assert sample_time[0, 0] == 2
+moving = sample_time < 10
+np.testing.assert_allclose(compression["strain"][moving], (sample_time[moving] - 2) * .05,
+                           atol=1e-12, rtol=0)
+np.testing.assert_allclose(compression["strain"][sample_time > 11], .4, atol=1e-12, rtol=0)
+
+time = np.arange(801)[:, None] / 50
+travel = (3 - .1 * np.minimum(time, 5) + .2 * np.minimum(np.maximum(time - 5, 0), 5)
+          - .1 * np.minimum(np.maximum(time - 10, 0), 4))
+quantized = .02 * np.floor(travel / .02 + .5)
+parameters.update(travel=travel_settings, timeEnd_s=16)
+modeled = profile(time, travel - 3, quantized, travel_settings, False, Text("Cyclic"))
+np.testing.assert_allclose([stroke["speed_mm_min"] for stroke in modeled["strokes"]],
+                           [-6, 12, -6], atol=.15, rtol=0)
+cyclic = curve(time, travel - 3, quantized, parameters, Text("Cyclic"))
+moving = ((time > 1) & (time < 4)) | ((time > 6) & (time < 9)) | ((time > 11) & (time < 13))
+np.testing.assert_allclose(cyclic["gap_mm"][moving], travel[moving], atol=.005, rtol=0)
+np.testing.assert_array_equal(cyclic["gap_mm"][time > 15], quantized[time > 15])
+assert np.unique(cyclic["segment"]).size == 3
+
+parameters.pop("travel")
+parameters.update(gaugeLength_mm=10, windows=CellRows([Cell([True, "Region 1", 0, 20])]))
+time = np.arange(101)[:, None] / 10
+strain = np.linspace(0, .2, 101)[:, None]
+for kind, direction in ((Text("Compression"), -1), (Text("Tension"), 1), (Text("Cyclic"), 1)):
+    result = scope["ENTRIES"][compute](time, direction * 30 * strain, 10 + direction * 10 * strain,
+                                        parameters, kind)
+    np.testing.assert_allclose(result["curve"]["strain"], strain, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(result["rows"][0][8], 15, atol=1e-10, rtol=0)
+
+print("PASS compiled Mark-10 quantized travel, cyclic branch boundaries and engineering slope")

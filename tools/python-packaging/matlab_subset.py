@@ -3835,6 +3835,15 @@ def ones(*dimensions):
 
 
 def for_columns(value):
+    if isinstance(value, StructVector):
+        if value.column:
+            yield clone(value)
+        else:
+            yield from (clone(record) for record in value)
+        return
+    if isinstance(value, dict) and not isinstance(value, Table):
+        yield clone(value)
+        return
     if isinstance(value, Text):
         yield value
         return
@@ -3846,7 +3855,7 @@ def for_columns(value):
         yield value
         return
     if not isinstance(value, np.ndarray) or value.ndim not in (1, 2) or value.dtype.kind not in "bifuU":
-        raise Unsupported("for currently requires a real, logical, or text array")
+        raise Unsupported("for currently requires a real, logical, text or struct array")
     rows = np.atleast_2d(value)
     for column in rows.T:
         if column.size == 1:
