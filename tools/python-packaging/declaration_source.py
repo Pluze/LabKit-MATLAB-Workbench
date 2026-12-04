@@ -555,7 +555,17 @@ class DeclarationEvaluator:
             if symbol == "labkit.contract.requirements":
                 if options or len(args) % 2 or not all(isinstance(arg, str) for arg in args):
                     fail(node, "declaration", "requirements need text name/version pairs")
-                return dict(zip(args[::2], args[1::2], strict=True))
+                result = {}
+                for name, version_range in zip(args[::2], args[1::2], strict=True):
+                    name = name.strip().lower().removeprefix("labkit.")
+                    if not re.fullmatch(r"[a-z0-9_]+", name) or not version_range.strip():
+                        fail(node, "declaration", "invalid facade name or empty version range")
+                    if name in result:
+                        fail(node, "declaration", f"duplicate facade requirement: {name}")
+                    result[name] = version_range.strip()
+                return result
+            if symbol == "labkit.contract.versionInfo" and not options and len(args) == 5:
+                return {"facade": args[0], "current": args[1], "compatible": args[2]}
             if symbol in ("labkit.app.Definition", "labkit.app.interaction.rectangle",
                           "labkit.app.interaction.scaleReference", "labkit.app.interaction.interval",
                           "labkit.app.interaction.anchorPath", "labkit.app.interaction.pairedAnchors",

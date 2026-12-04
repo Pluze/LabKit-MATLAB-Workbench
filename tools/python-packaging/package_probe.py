@@ -87,6 +87,7 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
     from declared_package import compile_declared, package_app_key
+    from facade_requirements import check_facade_requirements
     from link_matlab import runtime_requirements
 
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
@@ -105,6 +106,8 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
                         source_root, source, source_files=source_files, parsed_sources=parsed_sources))
         if document["commit"] != source:
             raise ValueError("Re-extract the declaration for this LabKit source commit")
+        definition = document["definition"]
+        check_facade_requirements(definition.get("Requirements"), definition["AppId"], parsed_sources, source_files)
         target_references = set()
         app, declaration, code, closure = compile_declared(
             document, source_root, source_files=source_files, target_references=target_references,

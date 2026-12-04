@@ -44,7 +44,9 @@ function count. An unsupported construct or unresolved call produces a
 diagnostic and a nonzero exit status. The check also verifies required package
 files and dependency groups against the target lock. Select `--mat-objects`
 when checking the MAT object profile. Use the packaged workflow tests for
-installed dependency, runtime, and deployment verification.
+installed dependency, runtime, and deployment verification. The build also
+checks declared facade version ranges against the checkout's MATLAB version
+metadata. Target support for the reachable calls is checked by the linker.
 
 Scalar `datetime("now", ...)` supports an unzoned clock, `TimeZone="local"`,
 and `TimeZone="UTC"`. The default display and `Format="yyyyMMdd_HHmmss"`

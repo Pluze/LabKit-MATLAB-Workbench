@@ -337,6 +337,19 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         label_helper.unlink()
         label_helper.write_text(label_source, encoding="utf-8")
     original = definition.read_text()
+    for name, version_range, diagnostic in (
+        ("app", ">=999", "does not satisfy"),
+        ("fixture_unknown", ">=1", "unknown LabKit facade"),
+        ("app", "not-a-range", "Invalid facade version constraint"),
+        ("labkit.DTA", ">=1", "duplicate facade requirement: dta"),
+    ):
+        definition.write_text(original.replace('"app", ">=3.7 <4"', f'"{name}", "{version_range}"'),
+                              encoding="utf-8")
+        rejected = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+        assert rejected.returncode == 2 and diagnostic in rejected.stderr and not rejected.stdout
+    definition.write_text(original.replace('"app", ">=3.7 <4"', '" LABKIT.APP ", ">=3.7 <4"'), encoding="utf-8")
+    normalized = subprocess.run(source_check, cwd=root, env=environment, check=True, capture_output=True, text=True)
+    assert json.loads(normalized.stdout) == json.loads(checked.stdout)
     definition.write_text(original.replace("project = initialInput;", "project = missingHelper(initialInput);"),
                           encoding="utf-8")
     failed = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
@@ -418,8 +431,9 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
         app_manifest = json.loads(bundle.read(prefix + "manifest.json"))["apps"]["selection_fixture"]
         facade = "+labkit/+image/fileDialogFilter.m"
-        assert app_manifest["sdkSourceSha256"] == {facade: sha256(
-            (repository / facade).read_bytes()).hexdigest()}
+        facade_files = (facade, "+labkit/+app/version.m", "+labkit/+dta/version.m")
+        assert app_manifest["sdkSourceSha256"] == {
+            name: sha256((repository / name).read_bytes()).hexdigest() for name in facade_files}
         declaration = json.loads(bundle.read(prefix + "selection_fixture.json"))
         panel, = (node for node in declaration["nodes"] if node["Kind"] == "fileList")
         assert panel["Configuration"]["Filters"][1] == ["*.*", "All files (*.*)"]
