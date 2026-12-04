@@ -8,7 +8,8 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
-from matlab_subset import AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, qt_image, mapped_raster, image_pixels, is_graphics
+from image_files import image_pixels, qt_image
+from matlab_subset import AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, mapped_raster, is_graphics
 from matlab_values import RendererFactory
 from workbench import Axis, Unsupported
 

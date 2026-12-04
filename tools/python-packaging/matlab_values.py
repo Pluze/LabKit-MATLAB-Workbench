@@ -196,3 +196,15 @@ def vector(value):
     if result.ndim != 1 or result.dtype.kind not in "bifu":
         raise Unsupported("Expected a real numeric vector")
     return result
+
+
+def is_float(value):
+    if isinstance(value, (bool, np.bool_)):
+        return False
+    if isinstance(value, (int, float, complex, np.floating, np.complexfloating)):
+        return True
+    if isinstance(value, (np.ndarray, np.integer)):
+        dtype = value.dtype
+        # Integer-valued MATLAB double literals and their untyped arrays use native int.
+        return dtype.kind in "fc" or dtype == np.dtype(int)
+    return False

@@ -24,12 +24,13 @@ import numpy as np
 
 from callback_runtime import CallbackContext, Choice
 from graphics_colors import cool, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
+from image_files import image_pixels
 from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
                              datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
 from matlab_values import (
     AnonymousFunction, Cell, CellRows, MISSING, NestedFunction, NumericalError, RendererFactory,
     RuntimeHandle, StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, invoke_anonymous,
-    invoke_handle, invoke_nested, strlength, text, vector,
+    invoke_handle, invoke_nested, is_float, strlength, text, vector,
 )
 from sdk_links import Snapshot
 
@@ -5467,37 +5468,6 @@ def isfield(value, key):
 
 def numeric(value):
     return isinstance(value, Real) and not isinstance(value, bool) or isinstance(value, np.ndarray) and value.dtype.kind in "ifu"
-
-
-def is_float(value):
-    if isinstance(value, (bool, np.bool_)):
-        return False
-    if isinstance(value, (int, float, complex, np.floating, np.complexfloating)):
-        return True
-    if isinstance(value, (np.ndarray, np.integer)):
-        dtype = value.dtype
-        # Integer-valued MATLAB double literals and their untyped arrays use native int.
-        return dtype.kind in "fc" or dtype == np.dtype(int)
-    return False
-
-
-def image_pixels(value):
-    data = np.asarray(value)
-    if not data.size or not (data.ndim == 2 or data.ndim == 3 and data.shape[2] == 3):
-        raise Unsupported("Expected a nonempty grayscale or RGB image")
-    if is_float(data) and data.dtype.kind != "c":
-        clamped = np.nan_to_num(np.clip(data.astype(float), 0, 1), nan=0)
-        data = np.floor(clamped * 255 + 0.5).astype(np.uint8)
-    elif data.dtype != np.uint8:
-        raise Unsupported("Image conversion currently links real floating-point and uint8 images")
-    return np.ascontiguousarray(data)
-
-
-def qt_image(data):
-    from PySide6.QtGui import QImage
-
-    fmt = QImage.Format.Format_Grayscale8 if data.ndim == 2 else QImage.Format.Format_RGB888
-    return QImage(data.data, data.shape[1], data.shape[0], data.strides[0], fmt).copy()
 
 
 _SCAN_FLOAT = re.compile(
