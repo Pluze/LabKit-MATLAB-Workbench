@@ -24,7 +24,7 @@ import numpy as np
 
 from callback_runtime import CallbackContext, Choice
 from graphics_colors import cool, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
-from image_files import image_pixels
+from graphics_raster import image_pixels
 from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
                              datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
 from matlab_values import (
