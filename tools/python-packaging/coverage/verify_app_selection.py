@@ -14,7 +14,8 @@ from zipfile import ZipFile
 from ast_probe import ParsedSources
 from bundle_runtime import locked_distributions
 from declaration_plan import source_plan
-from package_probe import build_package
+from link_matlab import FacadeLink
+from package_probe import build_package, compile_selection
 
 tool = Path(__file__).resolve().parents[1]
 repository = tool.parents[1]
@@ -62,6 +63,14 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert parsed.functions(source) is first_parse
     assert parsed.digest(source) == sha256(original_bytes).hexdigest()
     assert ParsedSources().digest(source) == sha256(revised_bytes).hexdigest()
+
+    with patch.dict("link_matlab.LINKS", {"labkit.app.source.paths": FacadeLink("missing_fixture_adapter", 1)}):
+        try:
+            compile_selection([(None, public)])
+        except ValueError as error:
+            assert "createSession.m:" in str(error) and "missing Python target _m_sdk.missing_fixture_adapter" in str(error)
+        else:
+            raise AssertionError("Accepted a missing runtime target")
 
     independent = root / "Independent checkout"
     app = independent / "apps" / "electrochem" / "selection"

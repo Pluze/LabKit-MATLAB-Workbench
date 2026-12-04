@@ -193,13 +193,12 @@ def named_constraints(node):
 
 
 class Emitter:
-    def __init__(self, targets, links=None, resolve=None, *, target_references=None, named_targets=None,
+    def __init__(self, targets, links=None, resolve=None, *, named_targets=None,
                  asset_path=None):
         self.targets = targets
         self.links = links or {}
         self.resolve = resolve
         self.features = set()
-        self.target_references = target_references if target_references is not None else set()
         self.named_targets = named_targets if named_targets is not None else {}
         self.asset_path = asset_path
         self.index_target = None
@@ -320,8 +319,7 @@ class Emitter:
         for child in node.l_nested:
             name, _ = self.nested[str(child.n_sig.n_name)]
             emitter = Emitter(self.targets, links=self.links, resolve=self.resolve,
-                              target_references=self.target_references, named_targets=self.named_targets,
-                              asset_path=self.asset_path)
+                              named_targets=self.named_targets, asset_path=self.asset_path)
             code = emitter.function(child, generated_name=name, enclosing=self)
             body.extend("    " + line for line in code.splitlines())
         statements = self.statements(node.n_body, 1) + [f"    return {self.output}"]
@@ -511,7 +509,6 @@ class Emitter:
             if target is None and name not in self.locals and self.resolve is not None:
                 target = self.resolve(name, None)
             if target is not None:
-                self.target_references.add(target[0])
                 return f"_m_runtime.NestedFunction({target[0]}, {target[1]})"
             if name in ("isempty", "isfile") and name not in self.locals:
                 return f"_m_runtime.AnonymousFunction({BUILTINS[name]}, 1)"
@@ -928,7 +925,6 @@ class Emitter:
             target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
-        self.target_references.add(target)
         if target in ("_m_runtime.incomplete_beta", "_m_runtime.inverse_incomplete_beta") and (
                 len(node.l_args) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", f"{name} links three scalar inputs")

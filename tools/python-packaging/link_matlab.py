@@ -1,7 +1,9 @@
 """Resolve and emit the supported MATLAB function closure from declared entry symbols."""
 import argparse
+import ast
 from collections import deque
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
 import re
 
@@ -147,6 +149,28 @@ def source_owner(source, roots):
     return ".".join([*qualifiers, source.stem])
 
 
+def linked_runtime_references(tree, source_functions):
+    namespaces = {"_m_runtime": "matlab_subset", "_m_np": "numpy", "_m_sdk": "sdk_links"}
+    used = set()
+    for statement in tree.body:
+        for node in ast.walk(statement):
+            if not isinstance(node, ast.Attribute) or not isinstance(node.value, ast.Name):
+                continue
+            alias = node.value.id
+            if alias not in namespaces:
+                continue
+            target = f"{alias}.{node.attr}"
+            if target in used:
+                continue
+            if not hasattr(import_module(namespaces[alias]), node.attr):
+                reason = f"missing Python target {target}"
+                if isinstance(statement, ast.FunctionDef):
+                    fail(source_functions[statement.name], "link", reason)
+                raise TranslationError(f"link: {reason}")
+            used.add(target)
+    return used
+
+
 def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None,
          target_references=None, parsed_sources=None, runtime_entries=(), app_assets=None):
     roots = tuple(Path(root).resolve() for root in roots)
@@ -159,7 +183,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     pending = deque()
     seen = set()
     emitted = {}
-    references_by_function = {}
+    source_functions = {}
     named_targets = {}
     owners = {}
 
@@ -266,12 +290,9 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         python_name = schedule(owner, source, function)[0]
         emitted[(owner, function)] = encoder.function(
             node, generated_name=python_name, context_slot=context_slots.get((owner, source, function)))
-        references_by_function[(owner, function)] = encoder.target_references
+        source_functions[python_name] = node
 
     lines = ["import numpy as _m_np", "import matlab_subset as _m_runtime"]
-    used_targets = set().union(*references_by_function.values())
-    if any(target.startswith("_m_sdk.") for target in used_targets):
-        lines.append("import sdk_links as _m_sdk")
     lines.extend(emitted.values())
     for role, arguments in (renderer_factories or {}).items():
         handles = [f"_m_runtime.NestedFunction({public.pop(key)}, {public_arities[key]})"
@@ -279,8 +300,12 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         arguments_code = ", ".join(handles)
         public[role] = f"_m_runtime.RendererFactory({public[role]}, ({arguments_code},))"
     lines.append("ENTRIES = {" + ", ".join(f"{key!r}: {value}" for key, value in public.items()) + "}")
+    tree = ast.parse("\n\n".join(lines), "<linked MATLAB closure>")
+    used_targets = linked_runtime_references(tree, source_functions)
+    compile(tree, "<linked MATLAB closure>", "exec")
+    if any(target.startswith("_m_sdk.") for target in used_targets):
+        lines.insert(2, "import sdk_links as _m_sdk")
     output = "\n\n".join(lines) + "\n"
-    compile(output, "<linked MATLAB closure>", "exec")
     if source_files is not None:
         source_files.update(used_sources)
     if target_references is not None:
