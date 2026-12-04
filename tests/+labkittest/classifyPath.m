@@ -35,7 +35,7 @@ function classification = classifyPath(file)
             "agent guidance or metadata; Python governance validation owns this evidence");
         return;
     end
-    if startsWith(file, ".agents/") || file == ".gitignore"
+    if startsWith(file, ".agents/") || ismember(file, [".gitignore", ".gitattributes"])
         classification = mapped(file, "repository-policy", "repository", ...
             "repository policy behavior");
         return;

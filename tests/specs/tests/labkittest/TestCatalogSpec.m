@@ -714,6 +714,12 @@ classdef TestCatalogSpec < matlab.unittest.TestCase
                 "LabKit:TestPlan:UnknownOwnership");
         end
 
+        function gitAttributesHaveRepositoryPolicyOwnership(testCase)
+            result = labkittest.plan(Profile="changed", ChangedPaths=".gitattributes");
+            testCase.verifyEqual(result.Classifications.Role, "repository-policy");
+            testCase.verifyEqual(unique([result.Descriptors.Owner]), "repository");
+        end
+
         function pythonPackagingPathsBelongToPythonCI(testCase)
             paths = ["tools/python-packaging/README.md", ...
                 "tools/python-packaging/matlab_subset.py", ...

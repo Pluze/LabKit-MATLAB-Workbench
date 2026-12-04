@@ -108,7 +108,7 @@ ECG Print 4.0 changes `NoiseRMS` and `QRSNoiseDb` to this drift-reduced definiti
 - **Export complete analysis MAT** saves `ecgNext` in `ecg_next_results.mat`: per-beat table, raw and prepared ECG, R indices, reconstruction, exact ECGNExT noise and the separate per-beat detrended statistics branch, plotting time, sample ownership, window provenance, preparation, units, applied settings, and reference commit.
 - **Export ECG PNG** writes the analyzed ECG and R markers.
 - **Export prepared ROI MAT** saves `ecgAnalysisRegion`, a timetable on the prepared 1000 Hz grid. Columns include source-coordinate time, prepared raw signal, Butterworth signal, and peak markers.
-- **Export ROI to workspace** assigns that same timetable to `ecgAnalysisRegion` in the MATLAB base workspace.
+- **Export ROI to workspace** assigns that same timetable to `ecgAnalysisRegion` in the MATLAB base workspace. In a Python package, use **Export prepared ROI MAT** to obtain the timetable.
 
 Amplitudes use the imported unit, or ADC counts when no unit is declared. Noise ratios do not establish voltage calibration. Report the source and prepared rates, bandwidth/antialiasing, ROI, gain/unit, detector settings and peak review, QRS amplitude, and noise RMS with comparisons.
 
