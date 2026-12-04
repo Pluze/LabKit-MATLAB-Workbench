@@ -1,0 +1,44 @@
+"""Exercise compiled midpoint timestamps and duration conversions."""
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from link_matlab import link
+from matlab_datetime import DateTimeValue
+from matlab_values import Unsupported
+
+SOURCE = """function result = timestampProbe(before, after)
+elapsed = after - before;
+midpoint = midpointOf(before, elapsed);
+result = struct("midpoint", midpoint, "elapsed", seconds(elapsed), ...
+    "midpointOffset", seconds(midpoint - before), "uncertainty", seconds(elapsed / 2));
+end
+
+function midpoint = midpointOf(before, elapsed)
+midpoint = before + elapsed / 2;
+end
+"""
+with TemporaryDirectory(prefix="LabKit timestamp ") as directory:
+    root = Path(directory)
+    (root / "timestampProbe.m").write_text(SOURCE, encoding="utf-8")
+    code, _ = link(["timestampProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    probe = scope["ENTRIES"]["timestampProbe"]
+    before = DateTimeValue(datetime(2025, 1, 1, 0, 0, 0, 875000, tzinfo=UTC), "yyyyMMdd_HHmmss")
+    after = DateTimeValue(datetime(2024, 12, 31, 19, 0, 1, 125000,
+                                   tzinfo=timezone(timedelta(hours=-5))), "yyyyMMdd_HHmmss")
+    result = probe(before, after)
+    assert result["midpoint"] == DateTimeValue(datetime(2025, 1, 1, 0, 0, 1, tzinfo=UTC), before.format)
+    np.testing.assert_array_equal([result["elapsed"], result["midpointOffset"], result["uncertainty"]],
+                                  [.25, .125, .125])
+    unzoned = DateTimeValue(before.value.replace(tzinfo=None), before.format)
+    try:
+        probe(before, unzoned)
+    except Unsupported as error:
+        assert "zoned and unzoned" in str(error)
+    else:
+        raise AssertionError("Mixed time zones must fail explicitly")
+print("PASS generated UTC elapsed duration, midpoint and uncertainty across offsets")

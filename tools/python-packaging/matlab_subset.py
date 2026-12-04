@@ -21,7 +21,7 @@ from time import perf_counter
 import numpy as np
 
 from graphics_colors import cool, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
-from matlab_datetime import DateTimeValue, MissingDateTimes, datetime_string, is_datetime, is_not_a_time
+from matlab_datetime import DateTimeValue, MissingDateTimes, SecondsDuration, datetime_string, is_datetime, is_not_a_time
 from matlab_values import (
     AnonymousFunction, Cell, CellRows, MISSING, NestedFunction, NumericalError, RendererFactory,
     StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, invoke_anonymous,
@@ -3098,7 +3098,7 @@ def argument(value):
                           GraphicsPlaceholder, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
                           Choice, TimerHandle, VideoHandle, StagedFigure, MatlabMap, InputParser)):
         return value
-    if isinstance(value, Timetable):
+    if isinstance(value, (Timetable, SecondsDuration)):
         return clone(value)
     if isinstance(value, Table):
         return Table((key, table_column_storage(argument(item))) for key, item in value.items())
@@ -6765,11 +6765,6 @@ class Table(dict):
         if self and len(column) != len(next(iter(self.values()))):
             raise Unsupported("Table column length must match existing rows")
         super().__setitem__(key, column)
-
-
-@dataclass(frozen=True)
-class SecondsDuration:
-    values: np.ndarray
 
 
 def seconds(value):
