@@ -217,11 +217,11 @@ class WorkflowContracts(unittest.TestCase):
                 paths = [path]
                 self.assertEqual(needs_python_packaging(paths, validation_scope(paths)), expected)
 
-    def test_python_packaging_runs_on_verified_arm_targets(self):
+    def test_python_packaging_checks_source_and_embedded_targets(self):
         job = workflow("ci")["jobs"]["python-packaging"]
         self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
-        self.assertEqual({item["runner"]: item["target"] for item in job["strategy"]["matrix"]["include"]},
-                         {"macos-15": "macos-arm64", "ubuntu-24.04-arm": "linux-arm64"})
+        self.assertEqual({item["runner"]: item.get("target") for item in job["strategy"]["matrix"]["include"]},
+                         {"macos-15": "macos-arm64", "ubuntu-24.04-arm": "linux-arm64", "windows-2025": None})
         steps = job["steps"]
         linux = next(step for step in steps if step.get("name") == "Install Linux Qt system libraries")
         smoke = next(step for step in steps if "coverage/smoke_source_bundle.sh" in step.get("run", ""))
@@ -233,6 +233,12 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("--with-runtime", embedded["run"])
         self.assertEqual(embedded["env"]["LABKIT_RUNTIME_TARGET"], "${{ matrix.target }}")
         self.assertLess(steps.index(smoke), steps.index(embedded))
+        self.assertEqual(smoke["if"], "runner.os != 'Windows'")
+        self.assertEqual(embedded["if"], "runner.os != 'Windows'")
+        windows = next(step for step in steps if step.get("shell") == "pwsh")
+        self.assertEqual(windows["if"], "runner.os == 'Windows'")
+        for check in ("launch.ps1", "--check", "--list", "probe_chrono_import.py"):
+            self.assertIn(check, windows["run"])
 
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):
         selector = ROOT / ".github/scripts/pr_scope.py"
