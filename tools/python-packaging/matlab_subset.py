@@ -629,7 +629,7 @@ class NumericRuler(GraphicsHandle):
         if self.dimension == "Y":
             state = self.axis.y_state(self.side)
             if name == "Color":
-                return np.asarray(state.y_color if state.y_color is not None else (33 / 255,) * 3)
+                return ruler_color_value(state.y_color)
             if name == "Scale":
                 return Text(state.y_scale)
             if name == "Direction":
@@ -645,15 +645,30 @@ class NumericRuler(GraphicsHandle):
             if name in mapping:
                 return self.axis[self.dimension + mapping[name]]
             if name == "Color":
-                return np.asarray((33 / 255,) * 3)
+                return self.axis[self.dimension + "Color"]
         raise Unsupported(f"Unlinked numeric ruler property: {name}")
 
     def __setitem__(self, name, value):
-        if name == "Color" and self.dimension == "Y":
-            self.axis.y_state(self.side).y_color = graphics_rgb(value)
+        if name == "Color":
+            if self.dimension == "Y":
+                self.axis.y_state(self.side).y_color = ruler_color_setting(value)
+            else:
+                self.axis[self.dimension + "Color"] = value
             return
         if name != "Exponent" or not isinstance(value, Real) or value != 0:
             raise Unsupported("Staged numeric rulers link only an explicit zero exponent")
+
+
+def ruler_color_setting(value):
+    if isinstance(value, str) and value == "none":
+        return "none"
+    return graphics_rgb(value)
+
+
+def ruler_color_value(color):
+    if color == "none":
+        return Text("none")
+    return np.asarray(color if color is not None else (33 / 255,) * 3)
 
 
 @dataclass
@@ -665,7 +680,7 @@ class SecondaryY:
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
     y_tick_rotation: float = 0.
-    y_color: tuple | None = None
+    y_color: tuple | str | None = None
     label_sizes: dict = field(default_factory=dict)
 
 
@@ -674,7 +689,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "Colorbar", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
     title: str = ""
     x_label: str = ""
@@ -750,7 +765,9 @@ class GraphicsAxis(GraphicsHandle):
     default_interactivity: bool = True
     active_y_side: str = "left"
     right_y: SecondaryY | None = None
-    y_color: tuple | None = None
+    x_color: tuple | str | None = None
+    y_color: tuple | str | None = None
+    z_color: tuple | str | None = None
     tag: str = ""
     z_bounds: tuple | None = None
     z_ticks: tuple | None = None
@@ -807,6 +824,9 @@ class GraphicsAxis(GraphicsHandle):
             return np.ones(3)
         if property_name == "PlotBoxAspectRatioMode":
             return Text(self.plot_box_aspect_mode)
+        if property_name in ("XColor", "YColor", "ZColor"):
+            state = self.y_state() if property_name == "YColor" else self
+            return ruler_color_value(getattr(state, f"{property_name[0].lower()}_color"))
         if property_name == "ColorOrder":
             return np.array(graphics_color_order(self), copy=True)
         if property_name == "ColorOrderIndex":
@@ -927,6 +947,9 @@ class GraphicsAxis(GraphicsHandle):
             self.tick_direction = str(value)
         elif property_name == "Layer" and value in ("top", "bottom"):
             self.axes_layer = value
+        elif property_name in ("XColor", "YColor", "ZColor"):
+            state = self.y_state() if property_name == "YColor" else self
+            setattr(state, f"{property_name[0].lower()}_color", ruler_color_setting(value))
         elif property_name == "ColorOrder":
             colors = np.asarray(value)
             if (colors.ndim != 2 or not len(colors) or colors.shape[1] != 3 or colors.dtype.kind not in "iuf"

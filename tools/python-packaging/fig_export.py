@@ -111,6 +111,7 @@ def write_editable_figure(figure, filename):
         for name, value in (
             ("XLim", axis.x_bounds), ("YLim", axis.y_bounds), ("ZLim", axis.z_bounds),
             ("Color", "none" if axis.background_transparent else axis.background),
+            ("XColor", axis.x_color), ("YColor", axis.y_color), ("ZColor", axis.z_color),
             ("FontSize", axis.tick_font_size), ("FontName", axis.tick_font_name), ("LineWidth", axis.axis_stroke_width),
             ("TickLength", axis.tick_lengths),
             ("XTick", axis.x_ticks or None), ("YTick", axis.y_ticks or None), ("ZTick", axis.z_ticks),

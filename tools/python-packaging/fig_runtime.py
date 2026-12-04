@@ -147,7 +147,7 @@ def read_legacy_axes(figure, node):
     require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
                              "Box Visible Layer XGrid YGrid ZGrid XMinorGrid YMinorGrid ZMinorGrid GridAlpha MinorGridAlpha TickDir XTickLabelRotation YTickLabelRotation ZTickLabelRotation "
                              "TickLabelInterpreter XAxisLocation YAxisLocation FontSize FontName LineWidth XLim YLim XTick YTick ZTick "
-                             "TickLength XTickLabel YTickLabel ZTickLabel Color ColorOrder ColorOrderIndex DataAspectRatio DataAspectRatioMode PlotBoxAspectRatio PlotBoxAspectRatioMode View Colormap CLim ZLim")
+                             "TickLength XTickLabel YTickLabel ZTickLabel Color XColor YColor ZColor ColorOrder ColorOrderIndex DataAspectRatio DataAspectRatioMode PlotBoxAspectRatio PlotBoxAspectRatioMode View Colormap CLim ZLim")
     if "Position" in values:
         axis = staged_axes(figure, "Units", legacy_text(values, "Units"), "Position", values["Position"])
     else:
@@ -200,8 +200,9 @@ def read_legacy_axes(figure, node):
     for name in ("XTickLabel", "YTickLabel", "ZTickLabel"):
         if name in values:
             axis[name] = Cell(str(np.asarray(item).item()) for item in np.asarray(values[name]).flat)
-    if "Color" in values:
-        axis["Color"] = legacy_color(values["Color"])
+    for name in ("Color", "XColor", "YColor", "ZColor"):
+        if name in values:
+            axis[name] = legacy_color(values[name])
     if "ColorOrder" in values:
         axis["ColorOrder"] = values["ColorOrder"]
     if "ColorOrderIndex" in values:
@@ -276,6 +277,12 @@ def read_hidden_figure(path, visibility):
         for name in ("FontName", "FontSize"):
             if f"{name}_I" in source_axes:
                 axis[name] = scalar(source_axes, f"{name}_I", None)
+        for dimension in "XYZ":
+            handle = source_axes.get(f"{dimension}Ruler_I")
+            if isinstance(handle, MatlabOpaque) and handle.classname == NUMERIC_RULER:
+                ruler = properties(handle, NUMERIC_RULER)
+                if "Color_I" in ruler:
+                    axis[f"{dimension}Color"] = legacy_color(ruler["Color_I"])
         x_ruler = properties(source_axes["XRuler_I"], NUMERIC_RULER)
         axis["XTickLabelRotation"] = scalar(x_ruler, "TickLabelRotation_I", 0)
         axis["TickLabelInterpreter"] = scalar(source_axes, "TickLabelInterpreter_I", "tex")

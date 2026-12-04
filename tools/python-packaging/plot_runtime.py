@@ -12,6 +12,13 @@ from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsB
 from workbench import Axis, Unsupported
 
 
+def axis_pen(pen, color):
+    result = G.QPen(pen)
+    if color is not None:
+        result.setColor(G.QColor(0, 0, 0, 0) if color == "none" else G.QColor.fromRgbF(*color))
+    return result
+
+
 def coordinates(data):
     if hasattr(data, "tolist"):
         data = data.tolist()
@@ -67,7 +74,7 @@ class PlotYRuler:
     ticks: tuple
     labels: tuple
     title: str
-    color: tuple | None
+    color: tuple | str | None
     label_size: float | None
     tick_rotation: float = 0.
 
@@ -128,7 +135,8 @@ class PlotSpec:
     axis_stroke_width: float | None = None
     default_interactivity: bool = True
     right_y: PlotYRuler | None = None
-    y_color: tuple | None = None
+    x_color: tuple | str | None = None
+    y_color: tuple | str | None = None
 
     def log_y_for(self, line):
         return self.right_y.logarithmic if line.right_axis else self.log_y
@@ -298,12 +306,21 @@ class PlotView:
             pen = painter.pen()
             pen.setWidthF(self.spec.axis_stroke_width)
             painter.setPen(pen)
-        if self.spec.boxed:
+        x_pen = axis_pen(painter.pen(), self.spec.x_color)
+        y_pen = axis_pen(painter.pen(), self.spec.y_color)
+        if self.spec.boxed and self.spec.x_color is None and self.spec.y_color is None:
             painter.drawRect(area)
-        elif self.spec.x_axis_location == "top":
-            painter.drawLine(area.topLeft(), area.topRight())
-        if not self.spec.boxed and self.spec.y_axis_location == "right":
-            painter.drawLine(area.topRight(), area.bottomRight())
+        else:
+            painter.setPen(x_pen)
+            if self.spec.boxed or self.spec.x_axis_location == "top":
+                painter.drawLine(area.topLeft(), area.topRight())
+            if self.spec.boxed or self.spec.x_color is not None and self.spec.x_axis_location == "bottom":
+                painter.drawLine(area.bottomLeft(), area.bottomRight())
+            painter.setPen(y_pen)
+            if self.spec.boxed or self.spec.y_axis_location == "right":
+                painter.drawLine(area.topRight(), area.bottomRight())
+            if self.spec.boxed or self.spec.y_color is not None and self.spec.y_axis_location == "left":
+                painter.drawLine(area.topLeft(), area.bottomLeft())
         left, right, bottom, top = self.viewport
         x_top = self.spec.x_axis_location == "top"
         y_right = self.spec.y_axis_location == "right"
@@ -315,11 +332,13 @@ class PlotView:
             outward = 0 if self.spec.tick_direction == "in" else extent
             x_side = -1 if x_top else 1
             y_side = 1 if y_right else -1
+            painter.setPen(x_pen)
             for tick in self.spec.x_ticks:
                 if left <= tick <= right:
                     x = area.left() + (tick - left) / (right - left) * area.width()
                     painter.drawLine(C.QPointF(x, x_edge + x_side * inward),
                                      C.QPointF(x, x_edge + x_side * outward))
+            painter.setPen(y_pen)
             for tick in self.spec.y_ticks:
                 if bottom <= tick <= top:
                     fraction = (tick - bottom) / (top - bottom)
@@ -350,8 +369,7 @@ class PlotView:
     def paint_right_y(self, painter, area):
         ruler = self.spec.right_y
         painter.save()
-        if ruler.color is not None:
-            painter.setPen(G.QColor.fromRgbF(*ruler.color))
+        painter.setPen(axis_pen(painter.pen(), ruler.color))
         painter.drawLine(area.topRight(), area.bottomRight())
         bottom, top = self.right_viewport or ruler.limits
         metrics = painter.fontMetrics()
@@ -434,6 +452,8 @@ class PlotView:
             y_right = self.spec.y_axis_location == "right"
             x_tick_baseline = area.top() - 6 if x_top else area.bottom() + 16
             y_tick_anchor = area.right() + 6 if y_right else area.left() - 6
+            tick_pen = painter.pen()
+            painter.setPen(axis_pen(tick_pen, self.spec.x_color))
             for tick, label in zip(self.spec.x_ticks, self.spec.x_tick_labels):
                 if left <= tick <= right:
                     x = area.left() + (tick - left) * area.width() / (right - left)
@@ -447,8 +467,7 @@ class PlotView:
                     else:
                         painter.drawText(C.QPointF(x - width / 2, x_tick_baseline), label)
             metrics = painter.fontMetrics()
-            if self.spec.y_color is not None:
-                painter.setPen(G.QColor.fromRgbF(*self.spec.y_color))
+            painter.setPen(axis_pen(tick_pen, self.spec.y_color))
             for tick, label in zip(self.spec.y_ticks, self.spec.y_tick_labels):
                 if bottom <= tick <= top:
                     fraction = (tick - bottom) / (top - bottom)
@@ -459,14 +478,14 @@ class PlotView:
             title_offset = (36 if self.spec.x_tick_labels else 17) + self.tick_rotation_space(metrics)
             painter.restore()
             painter.save()
+            painter.setPen(axis_pen(painter.pen(), self.spec.x_color))
             self.label_font(painter, "x_label")
             label_offset = title_offset + self.label_extra("x_label")
             label_y = area.top() - label_offset if x_top else area.bottom() + label_offset
             painter.drawText(C.QPointF(area.left(), label_y), self.spec.x_label)
             painter.restore()
             painter.save()
-            if self.spec.y_color is not None:
-                painter.setPen(G.QColor.fromRgbF(*self.spec.y_color))
+            painter.setPen(axis_pen(painter.pen(), self.spec.y_color))
             self.label_font(painter, "y_label")
             label_extra = self.label_extra("y_label")
             if y_right:
@@ -873,7 +892,8 @@ def staged_plot_spec(axis):
                        tick_length=axis.tick_lengths[0] if axis.tick_lengths is not None else 0,
                        tick_direction=axis.tick_direction,
                        axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width,
-                       default_interactivity=axis.default_interactivity, right_y=right_ruler, y_color=axis.y_color)
+                       default_interactivity=axis.default_interactivity, right_y=right_ruler,
+                       x_color=axis.x_color, y_color=axis.y_color)
 
 
 def plot_geometry(widget_ref):

@@ -908,6 +908,7 @@ axis["XAxisLocation"] = "top"
 axis["YAxisLocation"] = "right"
 axis["XTick"] = [.5]
 axis["XTickLabel"] = Text("Top label")
+axis["XColor"] = [0., 0., 1.]
 axis["YTick"] = [.5]
 axis["YTickLabel"] = Text("Right label")
 axis.y_color = (1., 0., 0.)
@@ -919,7 +920,7 @@ try:
     view.paint(painter, canvas.rect())
 finally:
     painter.end()
-assert any(canvas.pixelColor(x, y).lightness() < 90
+assert any((color := canvas.pixelColor(x, y)).blue() > 220 and color.red() < 40 and color.green() < 40
            for x in range(round(area.center().x()) - 30, round(area.center().x()) + 30)
            for y in range(round(area.top()) - 22, round(area.top()) - 4))
 assert any((color := canvas.pixelColor(x, y)).red() > 220 and color.green() < 40 and color.blue() < 40
@@ -939,7 +940,7 @@ try:
 finally:
     painter.end()
 x, y = round(area.center().x()), round(area.top())
-assert all(canvas.pixelColor(x, y + offset).lightness() < 100 for offset in (-4, 4))
+assert all(canvas.pixelColor(x, y + offset) == G.QColor("blue") for offset in (-4, 4))
 assert spec.tick_length == .035
 print("PASS bidirectional ticks use the 2-D length fraction")
 

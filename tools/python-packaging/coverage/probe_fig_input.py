@@ -114,6 +114,9 @@ first.XAxisLocation = "top";
 first.YAxisLocation = "right";
 first.TickLength = [.035 .07];
 first.TickDir = "both";
+first.XColor = [.8 .1 .2];
+first.YColor = [.2 .4 .7];
+first.ZColor = "none";
 first.Color = "none";
 first.XGrid = "on";
 first.YMinorGrid = "on";
@@ -217,6 +220,9 @@ end
         assert back["XAxisLocation"] == "top" and back["YAxisLocation"] == "right"
         np.testing.assert_array_equal(back["TickLength"], [.035, .07])
         assert back["TickDir"] == "both" and staged_plot_spec(back).tick_length == .035
+        np.testing.assert_array_equal(back["XAxis"]["Color"], [.8, .1, .2])
+        np.testing.assert_array_equal(back["YAxis"]["Color"], [.2, .4, .7])
+        assert back["ZColor"] == "none"
         assert back["Color"] == "none" and staged_plot_spec(back).background is None
         assert all(back[name] == "on" for name in ("XGrid", "YMinorGrid", "ZGrid", "ZMinorGrid"))
         assert staged_plot_spec(back).minor_grid_alpha == .45
