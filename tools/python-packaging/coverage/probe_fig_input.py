@@ -103,6 +103,9 @@ first.Title.FontSize = 23;
 first.XTickLabelRotation = 25;
 first.YTickLabelRotation = 35;
 first.ZLim = [-2 4];
+first.ZTick = [-2 1 4];
+first.ZTickLabel = {'low','mid','high'};
+first.ZTickLabelRotation = -35;
 first.CLim = [2 6];
 first.XTick = [0 1];
 first.XTickLabel = {'x_0','x_1'};
@@ -207,6 +210,8 @@ end
         assert back["XTickLabelRotation"] == 25 and back["YTickLabelRotation"] == 35
         assert back["ZScale"] == "linear" and back["XDir"] == back["ZDir"] == "normal"
         np.testing.assert_array_equal(back["ZLim"], [-2, 4])
+        np.testing.assert_array_equal(back["ZTick"], [-2, 1, 4])
+        assert back["ZTickLabel"] == ["low", "mid", "high"] and back["ZTickLabelRotation"] == -35
         np.testing.assert_array_equal(back["CLim"], [2, 6])
         assert back["TickLabelInterpreter"] == "none"
         assert back["XAxisLocation"] == "top" and back["YAxisLocation"] == "right"

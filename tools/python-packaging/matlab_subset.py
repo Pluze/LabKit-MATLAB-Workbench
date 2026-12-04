@@ -947,20 +947,21 @@ class GraphicsAxis(GraphicsHandle):
             self.background_transparent = transparent
         elif property_name in ("GridAlpha", "MinorGridAlpha") and isinstance(value, Real) and 0 <= value <= 1:
             setattr(self, "grid_alpha" if property_name == "GridAlpha" else "minor_grid_alpha", float(value))
-        elif property_name in ("XTick", "YTick"):
+        elif property_name in ("XTick", "YTick", "ZTick"):
             ticks = np.asarray(value)
             if ticks.dtype.kind not in "iuf" or not np.all(np.isfinite(ticks)):
                 raise Unsupported("Expected finite ticks")
-            setattr(self if property_name == "XTick" else self.y_state(), "x_ticks" if property_name == "XTick" else "y_ticks",
-                    tuple(ticks.ravel(order="F").tolist()))
-        elif property_name == "XTickLabelRotation" and isinstance(value, Real) and np.isfinite(value):
-            self.x_tick_rotation = float(value) % 360
-        elif property_name == "YTickLabelRotation" and isinstance(value, Real) and np.isfinite(value):
-            self.y_state().y_tick_rotation = float(value)
-        elif property_name in ("XTickLabel", "YTickLabel"):
-            setattr(self if property_name == "XTickLabel" else self.y_state(),
-                    "x_tick_labels" if property_name == "XTickLabel" else "y_tick_labels",
-                    tuple(cell_spread(cellstr(value))))
+            dimension = property_name[0].lower()
+            state = self.y_state() if dimension == "y" else self
+            setattr(state, f"{dimension}_ticks", tuple(ticks.ravel(order="F").tolist()))
+        elif property_name in ("XTickLabelRotation", "YTickLabelRotation", "ZTickLabelRotation") and isinstance(value, Real) and np.isfinite(value):
+            dimension = property_name[0].lower()
+            state = self.y_state() if dimension == "y" else self
+            setattr(state, f"{dimension}_tick_rotation", float(value) % 360 if dimension == "x" else float(value))
+        elif property_name in ("XTickLabel", "YTickLabel", "ZTickLabel"):
+            dimension = property_name[0].lower()
+            state = self.y_state() if dimension == "y" else self
+            setattr(state, f"{dimension}_tick_labels", tuple(cell_spread(cellstr(value))))
         elif ((property_name in ("XDir", "ZDir") and value == "normal")
               or (property_name == "ZScale" and value == "linear")):
             return

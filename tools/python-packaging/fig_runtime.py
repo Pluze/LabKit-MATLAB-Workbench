@@ -145,9 +145,9 @@ def read_legacy_line(axis, values):
 def read_legacy_axes(figure, node):
     _, values, children, special = legacy_node(node, "axes")
     require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
-                             "Box Visible Layer XGrid YGrid ZGrid XMinorGrid YMinorGrid ZMinorGrid GridAlpha MinorGridAlpha TickDir XTickLabelRotation YTickLabelRotation "
-                             "TickLabelInterpreter XAxisLocation YAxisLocation FontSize FontName LineWidth XLim YLim XTick YTick "
-                             "TickLength XTickLabel YTickLabel Color ColorOrder ColorOrderIndex DataAspectRatio DataAspectRatioMode PlotBoxAspectRatio PlotBoxAspectRatioMode View Colormap CLim ZLim")
+                             "Box Visible Layer XGrid YGrid ZGrid XMinorGrid YMinorGrid ZMinorGrid GridAlpha MinorGridAlpha TickDir XTickLabelRotation YTickLabelRotation ZTickLabelRotation "
+                             "TickLabelInterpreter XAxisLocation YAxisLocation FontSize FontName LineWidth XLim YLim XTick YTick ZTick "
+                             "TickLength XTickLabel YTickLabel ZTickLabel Color ColorOrder ColorOrderIndex DataAspectRatio DataAspectRatioMode PlotBoxAspectRatio PlotBoxAspectRatioMode View Colormap CLim ZLim")
     if "Position" in values:
         axis = staged_axes(figure, "Units", legacy_text(values, "Units"), "Position", values["Position"])
     else:
@@ -190,14 +190,14 @@ def read_legacy_axes(figure, node):
             raise Unsupported(f"Editable FIG import does not link {kind}")
     axis.held = False
     for name in ("XScale", "YScale", "YDir", "Box", "Visible", "Layer", "XGrid", "YGrid",
-                 "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "GridAlpha", "MinorGridAlpha", "TickDir", "XTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "FontSize",
+                 "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "GridAlpha", "MinorGridAlpha", "TickDir", "XTickLabelRotation", "YTickLabelRotation", "ZTickLabelRotation", "TickLabelInterpreter", "FontSize",
                  "FontName", "LineWidth", "XAxisLocation", "YAxisLocation"):
         if name in values:
             axis[name] = scalar(values, name, None)
-    for name in ("XLim", "YLim", "XTick", "YTick", "TickLength"):
+    for name in ("XLim", "YLim", "XTick", "YTick", "ZTick", "TickLength"):
         if name in values:
             axis[name] = values[name]
-    for name in ("XTickLabel", "YTickLabel"):
+    for name in ("XTickLabel", "YTickLabel", "ZTickLabel"):
         if name in values:
             axis[name] = Cell(str(np.asarray(item).item()) for item in np.asarray(values[name]).flat)
     if "Color" in values:
@@ -306,10 +306,10 @@ def read_hidden_figure(path, visibility):
             if "Limits_I" in z_properties:
                 axis["ZLim"] = z_properties["Limits_I"]
             if "TickValues_I" in z_properties:
-                axis.z_ticks = tuple(np.asarray(z_properties["TickValues_I"]).ravel())
+                axis["ZTick"] = z_properties["TickValues_I"]
             if "TickLabels_I" in z_properties:
-                axis.z_tick_labels = tuple(str(np.asarray(item).item()) for item in z_properties["TickLabels_I"].flat)
-            axis.z_tick_rotation = scalar(z_properties, "TickLabelRotation_I", 0.)
+                axis["ZTickLabel"] = Cell(str(np.asarray(item).item()) for item in z_properties["TickLabels_I"].flat)
+            axis["ZTickLabelRotation"] = scalar(z_properties, "TickLabelRotation_I", 0.)
             read_label(axis, "z_label", z_properties.get("Label_IS"))
         if any(isinstance(child, MatlabOpaque) and child.classname == SURFACE_CLASS for child in children):
             if len(children) != 1:

@@ -96,6 +96,7 @@ def write_editable_figure(figure, filename):
             "YMinorGrid": on_off(axis.y_minor_grid), "ZMinorGrid": on_off(axis.z_minor_grid),
             "GridAlpha": axis.grid_alpha, "MinorGridAlpha": axis.minor_grid_alpha, "TickDir": axis.tick_direction,
             "XTickLabelRotation": axis.x_tick_rotation, "YTickLabelRotation": axis.y_tick_rotation,
+            "ZTickLabelRotation": axis.z_tick_rotation,
             "Title": labels[0][1], "XLabel": labels[1][1], "YLabel": labels[2][1], "ZLabel": labels[3][1],
             "TickLabelInterpreter": axis.tick_label_interpreter,
             "XAxisLocation": axis.x_axis_location, "YAxisLocation": axis.y_axis_location,
@@ -112,9 +113,10 @@ def write_editable_figure(figure, filename):
             ("Color", "none" if axis.background_transparent else axis.background),
             ("FontSize", axis.tick_font_size), ("FontName", axis.tick_font_name), ("LineWidth", axis.axis_stroke_width),
             ("TickLength", axis.tick_lengths),
-            ("XTick", axis.x_ticks or None), ("YTick", axis.y_ticks or None),
+            ("XTick", axis.x_ticks or None), ("YTick", axis.y_ticks or None), ("ZTick", axis.z_ticks),
             ("XTickLabel", np.asarray(axis.x_tick_labels, dtype=object) if axis.x_tick_labels else None),
             ("YTickLabel", np.asarray(axis.y_tick_labels, dtype=object) if axis.y_tick_labels else None),
+            ("ZTickLabel", np.asarray(axis.z_tick_labels, dtype=object) if axis.z_tick_labels else None),
         ):
             if value is not None:
                 properties[name] = value
