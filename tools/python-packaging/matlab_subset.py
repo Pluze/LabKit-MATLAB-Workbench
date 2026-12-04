@@ -646,7 +646,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "XLim", "YLim", "XScale", "YScale",
         "YDir", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag",
     })
     title: str = ""
     x_label: str = ""
@@ -710,6 +710,7 @@ class GraphicsAxis(GraphicsHandle):
     active_y_side: str = "left"
     right_y: SecondaryY | None = None
     y_color: tuple | None = None
+    tag: str = ""
 
     def y_state(self, side=None):
         side = self.active_y_side if side is None else side
@@ -724,6 +725,8 @@ class GraphicsAxis(GraphicsHandle):
         if property_name in ("Layer", "TickDir", "GridAlpha"):
             return {"Layer": Text(self.axes_layer), "TickDir": Text(self.tick_direction),
                     "GridAlpha": self.grid_alpha}[property_name]
+        if property_name == "Tag":
+            return Text(self.tag)
         if property_name == "FontName":
             return Text(self.tick_font_name or "Helvetica")
         if property_name == "FontSize":
@@ -777,6 +780,8 @@ class GraphicsAxis(GraphicsHandle):
             setattr(self, field_name, value == "on")
         elif property_name == "TickLabelInterpreter" and value == "none":
             return
+        elif property_name == "Tag" and isinstance(value, str):
+            self.tag = value
         elif property_name == "FontName" and isinstance(value, str) and value:
             self.tick_font_name = value
         elif property_name == "FontSize":
@@ -2108,13 +2113,22 @@ def add_graphics_listener(axis, property_name, event, callback):
 
 def graphics_ancestor(axis, kind):
     axis = graphics_axis(axis)
-    if kind != "uipanel":
-        raise Unsupported("Only the declared plot panel ancestor is linked")
-    return axis.panel if axis.panel is not None else np.array([])
+    if kind == "uipanel":
+        parent = axis.panel
+    elif kind == "figure":
+        parent = axis.figure
+    else:
+        raise Unsupported("Only plot panel and staged figure ancestors are linked")
+    return parent if parent is not None else np.array([])
 
 
-def graphics_pixel_position(axis):
-    return graphics_axis(axis)["Position"]
+def graphics_pixel_position(axis, recursive=False):
+    axis = graphics_axis(axis)
+    if not isinstance(recursive, (bool, np.bool_)):
+        raise Unsupported("getpixelposition requires a logical recursion flag")
+    if recursive and axis.panel is not None:
+        raise Unsupported("Recursive pixel positions require axes directly inside a figure")
+    return axis["Position"]
 
 
 def disable_default_interactivity(axis):
@@ -3567,10 +3581,11 @@ def index(value, key):
     if isinstance(value, Cell):
         return index_cell(value, key)
     if isinstance(value, (StructVector, GraphicsHandles)):
-        offsets = subscript(np.arange(len(value)), flatten(key) if isinstance(key, np.ndarray) else key)
+        positions = np.arange(len(value))
+        offsets = subscript(positions, flatten(key) if isinstance(key, np.ndarray) else key)
         if isinstance(offsets, int):
             return value[offsets]
-        selected = [value[i] for i in np.arange(len(value))[np.atleast_1d(offsets).ravel(order="F")]]
+        selected = [value[i] for i in positions[offsets].ravel(order="F")]
         if isinstance(value, StructVector):
             return StructVector(selected, fields=value.fields,
                                 column=value.column or isinstance(key, slice) and key == slice(None))

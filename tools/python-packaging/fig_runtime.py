@@ -6,7 +6,7 @@ from matio.utils.matclass import MatReadError, MatlabOpaque
 import numpy as np
 
 from matlab_subset import (graphics_colormap, graphics_image, graphics_line, graphics_set_color_limits, graphics_surface,
-                           graphics_view, staged_axes, staged_figure)
+                           graphics_view, pixel_rectangle, staged_axes, staged_figure)
 from matlab_values import Cell, NumericalError, Unsupported
 
 FIGURE_CHILDREN = "matlab.ui.container.Container.SerializableChildren"
@@ -147,7 +147,7 @@ def read_legacy_line(axis, values):
 
 def read_legacy_axes(figure, node):
     _, values, children, special = legacy_node(node, "axes")
-    require_legacy_properties(values, "Units Position Title XLabel YLabel ZLabel XScale YScale YDir "
+    require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
                              "Box Visible Layer XGrid YGrid GridAlpha TickDir XTickLabelRotation "
                              "TickLabelInterpreter FontSize FontName LineWidth XLim YLim XTick YTick "
                              "TickLength XTickLabel YTickLabel Color DataAspectRatio View Colormap CLim")
@@ -155,6 +155,7 @@ def read_legacy_axes(figure, node):
         axis = staged_axes(figure, "Units", legacy_text(values, "Units"), "Position", values["Position"])
     else:
         axis = staged_axes(figure)
+    axis["Tag"] = legacy_text(values, "Tag")
     label_positions = dict(zip(special.tolist(), ("title", "x_label", "y_label", "z_label"), strict=True))
     axis.held = True
     for index, child in enumerate(children, 1):
@@ -247,7 +248,22 @@ def read_hidden_figure(path, visibility):
         if not isinstance(background, str):
             background = np.asarray(background).ravel()
         figure = staged_figure("Visible", "off", "Color", background)
-        axis = staged_axes(figure)
+        saved_pixel_geometry = False
+        storage = source.get("StoragePosition")
+        if isinstance(storage, MatlabOpaque) and storage.classname == "matlab.ui.internal.UnitPos":
+            geometry = storage.properties
+            if scalar(geometry, "Units_I", "") == "pixels" and "PositionCache" in geometry:
+                figure.position = pixel_rectangle(geometry["PositionCache"])
+                saved_pixel_geometry = True
+        axis_position = source_axes.get("Position_I")
+        units = scalar(source_axes, "Units_I", "")
+        if axis_position is not None and units == "normalized" and saved_pixel_geometry:
+            width, height = figure.position[2:]
+            axis_position = np.asarray(axis_position) * [width, height, width, height] + [1, 1, 0, 0]
+            units = "pixels"
+        axis = (staged_axes(figure, "Units", "pixels", "Position", axis_position)
+                if axis_position is not None and units == "pixels" else staged_axes(figure))
+        axis["Tag"] = scalar(source_axes, "Tag_I", "")
         axis.title = label(source_axes.get("Title_IS"))
         z_ruler = source_axes.get("ZRuler_I")
         if isinstance(z_ruler, MatlabOpaque) and z_ruler.classname == "matlab.graphics.axis.decorator.NumericRuler":

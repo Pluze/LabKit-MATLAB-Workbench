@@ -97,6 +97,8 @@ def write_editable_figure(figure, filename):
             "Title": labels[0][1], "XLabel": labels[1][1], "YLabel": labels[2][1], "ZLabel": labels[3][1],
             "TickLabelInterpreter": "none",
         }
+        if axis.tag:
+            properties["Tag"] = str(axis.tag)
         if axis.pixel_position is not None:
             properties.update(Units="pixels", Position=axis.pixel_position)
         for name, value in (

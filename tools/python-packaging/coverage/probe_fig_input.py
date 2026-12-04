@@ -54,9 +54,11 @@ def verify_linked_reader(directory, reference):
     with TemporaryDirectory(prefix="LabKit FIG link ") as folder:
         root = Path(folder)
         (root / "figureProbe.m").write_text(
-            "function [figureValue,axesValue] = figureProbe(path)\n"
+            "function [figureValue,axesValue,parent] = figureProbe(path)\n"
             "figureValue = openfig(path,'invisible');\n"
             "axesValue = findobj(figureValue,'Type','axes');\n"
+            "axesValue = axesValue(true(size(axesValue)));\n"
+            "parent = ancestor(axesValue(1),'figure');\n"
             "end\n", encoding="utf-8")
         (root / "closeProbe.m").write_text(
             "function value = closeProbe(figureValue)\n"
@@ -81,6 +83,7 @@ fig = figure(Visible="off",Units="pixels");
 first = axes(fig,Units="pixels",Position=[10 100 160 70]);
 second = axes(fig,Units="pixels",Position=[10 10 160 70]);
 hold(first,"on");
+first.Tag = "first-panel";
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
 plot(second,[0 1],[3 4],DisplayName="second");
@@ -95,16 +98,18 @@ end
         scope = {}
         exec(generated, scope)
         load = scope["ENTRIES"]["figureProbe"]
-        figure, axes = load(str(directory / "line.fig"), _m_nargout=2)
+        figure, axes, parent = load(str(directory / "line.fig"), _m_nargout=3)
         axis, = axes
+        assert parent is figure
         line, = axis.vectors
         assert is_graphics(figure, "figure") and is_graphics(axis, "axes")
+        assert axis["Tag"] == ""
         assert {"x": line.x, "y": line.y, "color": list(line.color), "width": line.width,
                 "style": line.appearance.style, "label": line.display_name, "title": axis.title,
                 "xlim": axis["XLim"].tolist(), "ylim": axis["YLim"].tolist()} == reference
         editable_line = directory / "editable line.fig"
         scope["ENTRIES"]["saveProbe"](figure, str(editable_line))
-        restored, (restored_axis,) = load(str(editable_line), _m_nargout=2)
+        restored, (restored_axis,), _ = load(str(editable_line), _m_nargout=3)
         restored_line, = restored_axis.vectors
         assert restored_line.x == line.x and restored_line.y == line.y
         assert restored_line.color == line.color and restored_line.appearance == line.appearance
@@ -113,7 +118,7 @@ end
         assert not scope["ENTRIES"]["closeProbe"](restored)
         assert not scope["ENTRIES"]["closeProbe"](figure)
         assert not is_graphics(axis) and not is_graphics(line)
-        surface_figure, (surface_axis,) = load(str(directory / "surface.fig"), _m_nargout=2)
+        surface_figure, (surface_axis,), _ = load(str(directory / "surface.fig"), _m_nargout=3)
         mesh, = surface_axis.paint_order
         assert is_graphics(mesh, "surface")
         assert surface_axis.view_angles == (25., 40.)
@@ -134,7 +139,7 @@ end
         np.testing.assert_array_equal(saved["properties"]["View"], [25, 40])
         np.testing.assert_array_equal(saved["properties"]["CLim"], [-1, 1])
         np.testing.assert_array_equal(saved["properties"]["Colormap"], surface_axis.colormap)
-        reopened_surface, (reopened_axis,) = load(str(destination), _m_nargout=2)
+        reopened_surface, (reopened_axis,), _ = load(str(destination), _m_nargout=3)
         reopened_mesh, = reopened_axis.paint_order
         for property_name in ("XData", "YData", "ZData", "CData"):
             np.testing.assert_array_equal(reopened_mesh[property_name], mesh[property_name])
@@ -146,10 +151,11 @@ end
         assert not is_graphics(mesh)
         panels_path = directory / "editable panels.fig"
         scope["ENTRIES"]["multiPanelProbe"](str(panels_path))
-        panels, axes_in_front_order = load(str(panels_path), _m_nargout=2)
+        panels, axes_in_front_order, _ = load(str(panels_path), _m_nargout=3)
         front, back = axes_in_front_order
         assert front.pixel_position == (10, 10, 160, 70)
         assert back.pixel_position == (10, 100, 160, 70)
+        assert front["Tag"] == "" and back["Tag"] == "first-panel"
         assert tuple(line.display_name for line in front.paint_order) == ("second",)
         assert tuple(line.display_name for line in back.paint_order) == ("first", "front")
         assert not scope["ENTRIES"]["closeProbe"](panels)
@@ -159,7 +165,7 @@ end
                 ("scaled.fig", "scaled", np.array([[-2., -.5], [.25, 2.]]),
                  [[[255, 0, 0], [255, 0, 0]], [[0, 0, 255], [0, 255, 0]]]),
         ):
-            image_figure, (image_axis,) = load(str(directory / filename), _m_nargout=2)
+            image_figure, (image_axis,), _ = load(str(directory / filename), _m_nargout=3)
             image = image_axis.raster_handle
             assert is_graphics(image, "image") and image["CDataMapping"] == mode
             assert image["CData"].dtype == pixels.dtype
@@ -173,7 +179,7 @@ end
             assert handles[0] is image and handles[1].display_name == "Measurement trace"
             output = directory / f"editable {filename}"
             scope["ENTRIES"]["saveProbe"](image_figure, str(output))
-            editable, (editable_axis,) = load(str(output), _m_nargout=2)
+            editable, (editable_axis,), _ = load(str(output), _m_nargout=3)
             assert editable_axis.raster_domain == image_axis.raster_domain
             assert editable_axis.reverse_y
             assert editable_axis.raster_handle["CDataMapping"] == mode
@@ -188,7 +194,7 @@ end
         corrupt.write_bytes(b"not a MAT file")
         for path, error_type in ((directory / "raster.fig", Unsupported), (corrupt, NumericalError)):
             try:
-                load(str(path), _m_nargout=2)
+                load(str(path), _m_nargout=3)
             except error_type:
                 pass
             else:
