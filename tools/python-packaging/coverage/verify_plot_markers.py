@@ -225,6 +225,8 @@ def verify_stacked_axes_layout():
     end
     if mode == 1
         axes.second.Visible = 'off';
+        axes.first.Toolbar.Visible = 'on';
+        linkaxes([axes.first axes.third],'x');
     end
     end
     """, encoding="utf-8",
@@ -248,6 +250,18 @@ def verify_stacked_axes_layout():
         assert second.isHidden() and not third.isHidden() and stack.stretch(0) == 2
         stack.setGeometry(C.QRect(0, 0, 300, 720))
         assert first.height() > third.height()
+        assert not first.toolbar.isHidden() and first.toolbar.parent() is first
+        initial_bounds = first.plot_view.viewport
+        zoom_in, zoom_out, reset = first.toolbar.actions()
+        zoom_in.trigger()
+        assert first.plot_view.viewport != initial_bounds
+        assert first.plot_view.viewport[:2] == third.plot_view.viewport[:2]
+        zoom_out.trigger()
+        np.testing.assert_allclose(first.plot_view.viewport, initial_bounds)
+        zoom_in.trigger()
+        reset.trigger()
+        np.testing.assert_allclose(first.plot_view.viewport, initial_bounds)
+        np.testing.assert_allclose(third.plot_view.viewport[:2], initial_bounds[:2])
         try:
             render(wrapper, 2, 2)
         except Unsupported as error:
@@ -257,10 +271,11 @@ def verify_stacked_axes_layout():
         assert second.isHidden() and stack.stretch(0) == 2
         render(wrapper, 0, 3)()
         assert not second.isHidden() and stack.stretch(0) == 0
+        assert first.toolbar.isHidden()
         stack.setGeometry(C.QRect(0, 0, 300, 720))
         assert abs(first.height() - third.height()) <= 1
         wrapper.close()
-    print("PASS compiled stacked axes row span, invalid overlap and layout restoration")
+    print("PASS compiled stacked axes row span, linked toolbar zoom and reset, invalid overlap and layout restoration")
 
 
 verify_stacked_axes_layout()

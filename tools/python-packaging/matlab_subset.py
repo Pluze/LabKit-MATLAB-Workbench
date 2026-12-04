@@ -572,16 +572,19 @@ class GraphicsPanel(GraphicsHandle):
         raise Unsupported(f"Unlinked plot panel property {name}")
 
 
+@dataclass(eq=False)
 class GraphicsToolbar(GraphicsHandle):
+    visible: bool = False
     properties = frozenset({"Visible"})
     def __getitem__(self, name):
         if name == "Visible":
-            return "off"
+            return Text("on" if self.visible else "off")
         raise Unsupported(f"Unlinked axes toolbar property {name}")
 
     def __setitem__(self, name, value):
-        if name != "Visible" or value != "off":
-            raise Unsupported("The linked axes toolbar supports only hidden visibility")
+        if name != "Visible" or value not in ("on", "off"):
+            raise Unsupported("Axis toolbar visibility requires on or off")
+        self.visible = value == "on"
 
 
 @dataclass(eq=False)

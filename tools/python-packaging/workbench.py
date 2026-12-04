@@ -84,11 +84,40 @@ class Axis(W.QWidget):
         self.series = None
         self.plot_view = None
         self.editors = []
+        self.toolbar = None
 
         self.setMinimumSize(250, 150)
 
+    def set_toolbar_visible(self, visible):
+        if visible and self.toolbar is None:
+            toolbar = W.QToolBar(self)
+            toolbar.setAccessibleName("Plot tools")
+            toolbar.addAction("+", lambda: self.toolbar_zoom(1)).setToolTip("Zoom in")
+            toolbar.addAction("−", lambda: self.toolbar_zoom(-1)).setToolTip("Zoom out")
+            toolbar.addAction("Reset", self.restore_plot_limits).setToolTip("Restore plot limits")
+            self.toolbar = toolbar
+        if self.toolbar is not None:
+            self.toolbar.setVisible(visible)
+            self.position_toolbar()
+
+    def position_toolbar(self):
+        if self.toolbar is not None and not self.toolbar.isHidden():
+            self.toolbar.adjustSize()
+            self.toolbar.move(max(0, self.width() - self.toolbar.width() - 4), 0)
+
+    def toolbar_zoom(self, steps):
+        if self.plot_view is not None:
+            self.plot_view.zoom(.5, .5, steps)
+            self.update()
+
+    def restore_plot_limits(self):
+        if self.plot_view is not None:
+            self.plot_view.restore_limits()
+            self.update()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.position_toolbar()
         view = self.plot_view
         if view is not None and view.size_changed is not None:
             owner = self.window()

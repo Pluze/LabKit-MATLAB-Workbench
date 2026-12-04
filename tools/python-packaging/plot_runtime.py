@@ -199,9 +199,17 @@ class PlotView:
         if self.spec.right_y is not None:
             right_bottom, right_top = self.right_viewport or self.spec.right_y.limits
             self.right_viewport = scaled_limits(right_bottom, right_top, self.spec.right_y.reversed)
+        x_limits = (x + (left - x) * factor, x + (right - x) * factor)
+        self.set_limits(x_limits, y_limits)
+
+    def restore_limits(self):
+        left, right, bottom, top = fit(self.spec)
+        self.right_viewport = self.spec.right_y.limits if self.spec.right_y is not None else None
+        self.set_limits((left, right), (bottom, top))
+
+    def set_limits(self, x_limits, y_limits):
         if self.y_limits_changed is not None:
             y_limits = self.y_limits_changed(y_limits)
-        x_limits = (x + (left - x) * factor, x + (right - x) * factor)
         if self.x_limits_changed is not None:
             self.x_limits_changed(x_limits)
         self.viewport = (*x_limits, *y_limits)
@@ -762,13 +770,14 @@ def paint_order(axis):
                  if isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea)))
 
 
-def prepare_axes(axes, specs, revision):
-    views = [(axis, PlotView.prepare(axis.plot_view, specs[key], revision))
+def prepare_axes(axes, specs, revision, *, toolbar_axes=()):
+    views = [(axis, PlotView.prepare(axis.plot_view, specs[key], revision), key in toolbar_axes)
              for key, axis in axes.items()]
 
     def commit():
-        for axis, view in views:
+        for axis, view, toolbar_visible in views:
             axis.plot_view = view
+            axis.set_toolbar_visible(toolbar_visible)
             axis.update()
 
     return commit
@@ -1051,7 +1060,8 @@ def renderer_for_callback(callback, node, palette=None):
                         raise Unsupported("An axis row span requires each covered axis to be off and unspanned")
                     hidden.add(covered_name)
         specs = {name: staged_plot_spec(stage) for name, stage in staging.items()}
-        apply = prepare_axes(axes, specs, revision)
+        toolbar_axes = {name for name, stage in staging.items() if stage.toolbar.visible}
+        apply = prepare_axes(axes, specs, revision, toolbar_axes=toolbar_axes)
 
         def commit():
             apply()

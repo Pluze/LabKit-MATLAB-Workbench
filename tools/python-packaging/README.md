@@ -125,6 +125,8 @@ In a declared stacked plot, a renderer may extend an axis into subsequent
 rows with `ax.Layout.Row = [first last]`. Keep its original first row
 and turn off the axes covered by the span. A later render with default
 rows restores the standard layout.
+Set `ax.Toolbar.Visible` to `"on"` to expose Qt zoom-in, zoom-out and
+restore-limit controls. These controls follow linked axis limits.
 
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,
