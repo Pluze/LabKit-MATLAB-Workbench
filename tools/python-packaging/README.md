@@ -592,6 +592,44 @@ Hidden figures with a single axes also support `copygraphics` with
 `ContentType="image"` and an explicit positive integer `Resolution`.
 The clipboard uses the same raster renderer as PNG export.
 
+### FIG input experiment
+
+Native `openfig` remains a Figure Studio build diagnostic. R2025a saves
+the tested figures as MCOS objects in `hgM_080000`. The existing locked
+`mat-io` backend can recover selected data and style fields without
+instantiating graphics. The experiment covers one numeric axes with a
+line or indexed image. It leaves native callbacks, layouts, and object
+lifecycle outside the data comparison. A target adapter would require the
+MAT objects profile and must validate the supported graphics model before
+handing any output to the App.
+
+Generate the synthetic references in Base MATLAB with hidden figures:
+
+```matlab
+folder = tempname;
+mkdir(folder);
+f = figure("Visible", "off");
+a = axes(f);
+h = plot(a, [1 2 4], [2 3 7], "r--", LineWidth=2, DisplayName="Synthetic series");
+title(a, "Synthetic plot");
+xlim(a, [0 5]); ylim(a, [0 8]);
+savefig(f, fullfile(folder, "line.fig"));
+r.line = struct("x",h.XData,"y",h.YData,"color",h.Color,"width",h.LineWidth, ...
+    "style",h.LineStyle,"label",h.DisplayName,"title",a.Title.String,"xlim",a.XLim,"ylim",a.YLim);
+close(f);
+f = figure("Visible", "off");
+a = axes(f);
+h = image(a, uint8([0 12;20 50]));
+savefig(f, fullfile(folder, "raster.fig"));
+r.raster = struct("pixels",h.CData,"type",class(h.CData),"ydir",a.YDir);
+close(f);
+writelines(jsonencode(r), fullfile(folder, "figure-reference.json"));
+disp(folder);
+```
+
+From `tools/python-packaging`, run
+`uv run --locked --python 3.13.18 --no-build --group mat-objects python coverage/probe_fig_input.py FOLDER`.
+
 The shared renderer links one truecolor RGB image per axis with default
 pixel-centered coordinates, reversed Y, and equal data units through
 `axis image`. `coverage/verify_image_renderer.py` exercises the original
