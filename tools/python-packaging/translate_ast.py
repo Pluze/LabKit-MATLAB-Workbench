@@ -150,6 +150,7 @@ BUILTINS = {
     "length": "_m_runtime.array_length", "xcorr": "_m_runtime.cross_correlation", "discretize": "_m_runtime.discretize_values", "accumarray": "_m_runtime.accumulate_values",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table", "timetable": "_m_runtime.timetable", "seconds": "_m_runtime.seconds",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
+    "cell2mat": "_m_runtime.cell_to_matrix",
     "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
     "error": "_m_runtime.raise_error", "assert": "_m_runtime.assert_condition", "rethrow": "_m_runtime.rethrow",
     "MException": "_m_runtime.make_exception", "addCause": "_m_runtime.add_exception_cause",
@@ -1066,6 +1067,9 @@ class Emitter:
         if target in ("_m_numeric.incomplete_beta", "_m_numeric.inverse_incomplete_beta") and (
                 len(node.l_args) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", f"{name} links three scalar inputs")
+        if target == "_m_runtime.cell_to_matrix" and (
+                outputs != 1 or len(node.l_args) != 1 or isinstance(node.l_args[0], a.Name_Value_Pair)):
+            fail(node, "semantic", "cell2mat requires one cell array and one output")
         if target == "_m_runtime.InputParser" and (outputs != 1 or node.l_args):
             fail(node, "semantic", "inputParser requires no constructor arguments")
         if target == "_m_runtime.validate_attributes" and (

@@ -1,7 +1,11 @@
 """Check MATLAB R2025a cell parenthesis indexing."""
+from pathlib import Path
+
 import numpy as np
 
-from matlab_subset import Cell, CellRows, NumericalError, assign_cell, assign_index, cell_index, cell_spread, index, make_cell
+from link_matlab import link
+from matlab_subset import (Cell, CellRows, NumericalError, assign_cell, assign_index, assign_index2,
+                           cell_index, cell_spread, cell_to_matrix, index, index2, make_cell, num_to_cell)
 
 matrix = CellRows([[1, 2], [3, 4]])
 row = CellRows([[1, 2, 3]])
@@ -41,3 +45,30 @@ except NumericalError as error:
 else:
     raise AssertionError("Out-of-range true mask entry was accepted")
 print("PASS numeric logical indexing uses column-major positions and rejects out-of-range true entries")
+
+blocks = CellRows([[np.asarray([1, 2]), 3], [np.asarray([4, 5]), 6]])
+np.testing.assert_array_equal(cell_to_matrix(blocks), [[1, 2, 3], [4, 5, 6]])
+np.testing.assert_array_equal(cell_to_matrix(Cell([np.empty((0, 0)), 3])), [[3]])
+assert cell_to_matrix(make_cell(0, 1)).shape == (0, 0)
+try:
+    cell_to_matrix(Cell([np.asarray([1, 2]), 3], shape=(2, 1)))
+except NumericalError as error:
+    assert error.identifier == "MATLAB:catenate:dimensionMismatch"
+else:
+    raise AssertionError("cell2mat accepted unmatched block widths")
+
+root = Path(__file__).resolve().parents[3] / "apps" / "force_gauges" / "mark10_monitor"
+entry = "mark10_monitor.analysis.resultTable"
+code, _ = link([entry], [root])
+scope = {}
+exec(code, scope)
+result_table = scope["ENTRIES"][entry]
+rows, unit = result_table(make_cell(0, 9), "Auto", _m_nargout=2)
+assert rows.shape == (0, 9) and unit == "kPa"
+original = np.asarray([[-1500.], [np.nan], [12.]])
+source = assign_index2(make_cell(3, 9), slice(None), 9, num_to_cell(original))
+rows, unit = result_table(source, "Auto", _m_nargout=2)
+assert unit == "GPa"
+np.testing.assert_array_equal(cell_to_matrix(index2(rows, slice(None), 9)), original / 1000)
+np.testing.assert_array_equal(cell_to_matrix(index2(source, slice(None), 9)), original)
+print("PASS numeric cell block conversion and linked Mark-10 modulus table")

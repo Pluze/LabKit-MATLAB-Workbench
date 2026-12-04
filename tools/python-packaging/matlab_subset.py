@@ -4990,6 +4990,8 @@ def assign_index2(value, row, column, replacement):
         rows, columns = positions
         replacements = cell_spread(replacement)
         shape = (len(rows), len(columns))
+        if 0 in shape and replacement.shape == (0, 0):
+            return clone(value)
         vector_assignment = (1 in shape and 1 in replacement.shape
                              and len(replacements) == len(rows) * len(columns))
         if len(replacements) != 1 and replacement.shape != shape and not vector_assignment:
@@ -6273,6 +6275,24 @@ def num_to_cell(value):
     if not data.size or 1 in data.shape:
         return Cell(data.ravel(order="F"), shape=data.shape)
     return CellRows(data.tolist(), shape=data.shape)
+
+
+def cell_to_matrix(value):
+    if not isinstance(value, Cell):
+        raise Unsupported("cell2mat requires a cell array")
+    blocks = []
+    for item in cell_spread(value):
+        data = np.asarray(item)
+        if data.ndim > 2 or data.dtype.kind not in "biuf" or isinstance(item, Cell):
+            raise Unsupported("cell2mat currently links real numeric and logical blocks")
+        blocks.append(data.reshape(matlab_shape(item)) if data.shape != (0,) else data.reshape(0, 0))
+    dtypes = {block.dtype for block in blocks if block.shape != (0, 0)}
+    if len(dtypes) > 1:
+        raise Unsupported("cell2mat requires blocks of the same numeric or logical type")
+    if not blocks:
+        return np.empty((0, 0))
+    height = value.shape[0]
+    return concatenate_rows([row(blocks[r::height]) for r in range(height)])
 
 
 def cellstr(values):
