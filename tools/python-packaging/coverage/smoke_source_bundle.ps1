@@ -11,9 +11,10 @@ try {
     $env:UV_PROJECT_ENVIRONMENT = $foreignEnvironment
     $env:PYTHONPATH = $null
     uv run --project $tool --locked python "$tool/package_probe.py" `
-        --app-root "$root/apps/electrochem/chrono_overlay" --output-dir $stage
-    Expand-Archive -LiteralPath "$stage/LabKit-Python-CHRONO-OVERLAY-experiment.zip" -DestinationPath $stage
-    $bundle = Join-Path $stage "LabKit Python CHRONO-OVERLAY"
+        --app-root "$root/apps/electrochem/chrono_overlay" --app-root "$root/apps/electrochem/cic" `
+        --app-root "$root/apps/electrochem/vt_resistance" --output-dir $stage
+    Expand-Archive -LiteralPath "$stage/LabKit-Python-CHRONO-OVERLAY-CIC-VT-RESISTANCE-experiment.zip" -DestinationPath $stage
+    $bundle = Join-Path $stage "LabKit Python CHRONO-OVERLAY-CIC-VT-RESISTANCE"
     $env:PYTHONPATH = $stage
     Set-Content -LiteralPath "$stage/sitecustomize.py" -Value 'open("ambient-imported", "w").close()'
     Push-Location -LiteralPath $stage
@@ -21,8 +22,9 @@ try {
         & "$bundle/launch.ps1" --check
         if ($LASTEXITCODE -ne 0) { throw "Packaged launcher integrity check failed" }
         $listed = & "$bundle/launch.ps1" --list
-        if ($LASTEXITCODE -ne 0 -or $listed -notmatch '^chrono_overlay [0-9]') {
-            throw "Packaged launcher did not list Chrono Overlay: $listed"
+        $listedIds = @($listed | ForEach-Object { ($_ -split ' ', 2)[0] })
+        if ($LASTEXITCODE -ne 0 -or ($listedIds -join ',') -ne 'chrono_overlay,cic,vt_resistance') {
+            throw "Packaged launcher did not list the three selected Apps: $listed"
         }
         & "$bundle/launch.ps1" unknown_app
         if ($LASTEXITCODE -ne 2 -or $PWD.Path -ne $stage) {
@@ -44,6 +46,8 @@ try {
     try {
         uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
             "$PSScriptRoot/probe_chrono_import.py" "$PSScriptRoot/synthetic-pulse.DTA"
+        uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
+            "$PSScriptRoot/verify_pulse_bundle.py" "$PSScriptRoot/synthetic-pulse.DTA" "$PSScriptRoot/references"
     } finally {
         Pop-Location
     }

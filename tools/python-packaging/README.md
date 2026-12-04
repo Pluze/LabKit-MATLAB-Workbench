@@ -282,8 +282,9 @@ PRs touching cataloged Apps or their tests, and full validation. On both
 platforms CI also builds a Chrono Overlay archive with the embedded runtime
 and exercises it after relocation with an empty HOME and no uv on PATH.
 Windows x64 has a separate source-package check in the same CI matrix.
-It invokes `launch.ps1` from outside the extracted package and verifies a
-hidden Chrono Overlay import. Windows embedded runtimes are unavailable.
+It invokes `launch.ps1` from outside the extracted package, then runs a
+hidden Chrono Overlay import and verifies CIC and VT Resistance workflows
+against native CSV references. Windows embedded runtimes are unavailable.
 The existing CI Gate requires the job to pass when scheduled.
 
 At source commit `0e159668218a5b6a49ad42cd4a47d23e8dbfcf97`, an Ubuntu
