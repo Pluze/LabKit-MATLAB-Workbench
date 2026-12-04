@@ -875,7 +875,7 @@ def verify_named_title_style():
     try:
         target["Title"]["Position"] = [0, 1, 1]
     except NumericalError as error:
-        assert "normalized 2-D" in str(error)
+        assert "2-D label position" in str(error)
     else:
         raise AssertionError("Accepted a 3-D normalized title position")
     print("PASS compiled title style, horizontal alignment and normalized placement in Qt")

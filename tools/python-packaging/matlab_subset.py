@@ -592,10 +592,11 @@ class GraphicsLabel(GraphicsHandle):
     owner: "GraphicsAxis"
     role: str
     side: str
+    pixel_units: bool = False
     @property
     def properties(self):
-        common = frozenset({"String", "Interpreter", "FontSize", "FontName", "FontWeight", "Visible"})
-        return common | {"HorizontalAlignment", "Units", "Position"} if self.role == "title" else common
+        common = frozenset({"String", "Interpreter", "FontSize", "FontName", "FontWeight", "Visible", "Units", "Extent", "Position"})
+        return common | {"HorizontalAlignment"} if self.role == "title" else common
 
     def __getitem__(self, key):
         if key == "Interpreter":
@@ -603,12 +604,19 @@ class GraphicsLabel(GraphicsHandle):
         if key == "Visible":
             return Text("on")
         state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
+        if key == "Units":
+            if self.pixel_units:
+                return Text("pixels")
+            return Text("normalized" if self.role == "title" and state.title_uses_normalized_units else "data")
+        if key in ("Extent", "Position") and self.pixel_units:
+            from plot_runtime import axes_label_measurement
+
+            position, extent = axes_label_measurement(self)
+            return position if key == "Position" else extent
         if self.role == "title":
             if key == "HorizontalAlignment":
                 return Text(state.title_alignment or ("center" if state.title_position is not None else "left"))
-            if key == "Units" and state.title_uses_normalized_units:
-                return Text("normalized")
-            if key == "Position" and state.title_position is not None:
+            if key == "Position" and not self.pixel_units and state.title_position is not None:
                 return np.asarray(state.title_position)
         if key == "String":
             return Text(getattr(state, self.role))
@@ -629,14 +637,24 @@ class GraphicsLabel(GraphicsHandle):
             setattr(state, self.role, value)
         elif key == "HorizontalAlignment" and self.role == "title" and value in ("left", "center", "right"):
             state.title_alignment = str(value)
-        elif key == "Units" and self.role == "title" and value == "normalized":
-            state.title_uses_normalized_units = True
-        elif key == "Position" and self.role == "title" and state.title_uses_normalized_units:
+        elif key == "Units" and (value in ("pixels", "data") or self.role == "title" and value == "normalized"):
+            if self.role == "title" and value != "pixels":
+                state.title_uses_normalized_units = value == "normalized"
+            self.pixel_units = value == "pixels"
+        elif key == "Position" and (self.pixel_units or self.role == "title" and state.title_uses_normalized_units):
             position = np.asarray(value)
             if (position.shape not in ((3,), (1, 3)) or position.dtype.kind not in "iuf"
                     or not np.isfinite(position).all() or position.flat[2] != 0):
-                raise NumericalError("A normalized 2-D title position requires [x y 0]")
-            state.title_position = tuple(map(float, position.flat))
+                raise NumericalError("A 2-D label position requires [x y 0]")
+            if self.pixel_units:
+                if self.role == "z_label" or self.side == "right":
+                    raise Unsupported("Pixel positioning links the title and primary 2-D axis labels")
+                delta = position.reshape(3)[:2] - self["Position"][:2]
+                offset = self.owner.label_pixel_offsets.get(self.role, (0., 0.))
+                self.owner.label_pixel_offsets[self.role] = tuple(np.asarray(offset) + delta)
+            else:
+                state.title_position = tuple(map(float, position.flat))
+                state.label_pixel_offsets.pop(self.role, None)
         elif key == "FontSize":
             state.label_sizes[self.role] = graphics_font_size(value)
         elif isinstance(value, str) and ((key == "FontName" and value)
@@ -756,6 +774,7 @@ class GraphicsAxis(GraphicsHandle):
     title_alignment: str | None = field(default=None, kw_only=True)
     title_uses_normalized_units: bool = field(default=False, kw_only=True)
     title_position: tuple | None = field(default=None, kw_only=True)
+    label_pixel_offsets: dict = field(default_factory=dict, kw_only=True)
     x_label: str = ""
     y_label: str = ""
     z_label: str = ""
@@ -2282,6 +2301,19 @@ def graphics_line_vectors(x, y):
     if values[0].size != values[1].size:
         raise NumericalError("Plot vectors must have the same length")
     return tuple(item.flatten(order="F").tolist() for item in values)
+
+
+def graphics_set(handle, *pairs):
+    if isinstance(handle, GraphicsLabel):
+        if len(pairs) != 2 or not isinstance(pairs[0], str):
+            raise Unsupported("set on a staged text label requires one property and value")
+        if not is_graphics(handle):
+            raise NumericalError("set requires a live graphics label")
+        name, value = pairs
+        key = next((prop for prop in handle.properties if prop.casefold() == name.casefold()), name)
+        handle[key] = value
+        return
+    graphics_set_lines(handle, *pairs)
 
 
 def graphics_set_lines(handles, *pairs):

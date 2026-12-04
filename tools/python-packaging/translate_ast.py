@@ -851,7 +851,7 @@ class Emitter:
         plot_helpers = {
             "legend": ("graphics_legend", 1, 1, ("Interpreter", "Location", "Box", "AutoUpdate",
                                                       "Orientation", "NumColumns")),
-            "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
+            "set": ("graphics_set", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color", "Units")),
             "imagesc": ("graphics_scaled_image", 2, 1, ()),
             "clim": ("graphics_set_color_limits", 2, 0, ()),
             "colormap": ("graphics_colormap", 1, 1, ()),

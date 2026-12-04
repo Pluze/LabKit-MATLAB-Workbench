@@ -135,6 +135,8 @@ Axes label calls support `FontSize`, `FontName`, and `FontWeight`;
 `title` also supports explicit left, center, or right `HorizontalAlignment`.
 For explicit placement on 2-D axes, set `ax.Title.Units="normalized"`
 then `ax.Title.Position=[x y 0]`, relative to the plot rectangle.
+For the title and primary 2-D axis labels, `Units="pixels"` exposes the Qt
+ink bounds via `Extent` and permits moving the painted label via `Position`.
 Assign an empty array to clear tick labels while retaining tick positions.
 On linear X and Y rulers, set `XTickLabelMode` or `YTickLabelMode` to
 `"auto"` to regenerate numeric labels for the rendered state.

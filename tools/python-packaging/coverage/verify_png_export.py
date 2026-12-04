@@ -59,6 +59,41 @@ assert measured[1] > baseline[1] and measured[3] > baseline[3]
 assert axis["Title"]["Visible"] == "on"
 close_figure(figure)
 print("PASS staged axes tight inset responds to title size and tick rotation")
+
+
+with TemporaryDirectory(prefix="LabKit label extent ") as directory:
+    source = Path(directory, "labelProbe.m")
+    source.write_text(
+        """function [before,after] = labelProbe(label)
+    units = label.Units;
+    cleanup = onCleanup(@() set(label,'Units',units));
+    label.Units = "pixels";
+    before = label.Extent;
+    label.Position = label.Position + [7 11 0];
+    after = label.Extent;
+    clear cleanup
+    end
+    """, encoding="utf-8",
+    )
+    label_code, _ = link(["labelProbe"], [source.parent])
+label_scope = {}
+exec(label_code, label_scope)
+figure = staged_figure("Visible", "off")
+axis = staged_axes(figure)
+axis["Title"]["String"] = "Title over the plot"
+axis["Title"]["Units"] = "normalized"
+axis["Title"]["Position"] = [0.5, 1.02, 0]
+axis["XLabel"]["String"] = "Horizontal label"
+axis["YLabel"]["String"] = "Rotated vertical label"
+for label_name, units in (("Title", "normalized"), ("XLabel", "data"), ("YLabel", "data")):
+    label = axis[label_name]
+    before, after = label_scope["ENTRIES"]["labelProbe"](label, _m_nargout=2)
+    assert label["Units"] == units
+    assert np.all(before[2:] > 0)
+    np.testing.assert_allclose(after - before, [7, 11, 0, 0], rtol=0, atol=1e-12)
+    assert (before[2] < before[3]) == (label_name == "YLabel")
+close_figure(figure)
+print("PASS compiled pixel label extent, placement, rotation and onCleanup unit restoration")
 root = coverage.parents[2] / "apps" / "image_measurement" / "curvature"
 entry = "curvature.resultFiles.writeOverlayPng"
 code, _ = link([entry], [root])

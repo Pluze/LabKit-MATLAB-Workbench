@@ -132,6 +132,7 @@ class PlotSpec:
     label_fonts: dict = field(default_factory=dict)
     title_alignment: str | None = None
     title_position: tuple | None = None
+    label_pixel_offsets: dict = field(default_factory=dict)
 
     tick_font_name: str | None = None
     tick_font_size: float | None = None
@@ -275,8 +276,7 @@ class PlotView:
         return max(0, round(self.spec.label_sizes.get(name, 0) * 4 / 3) - 16)
 
     @staticmethod
-    def apply_label_font(painter, size, settings, default_family=None):
-        font = painter.font()
+    def styled_label_font(font, size, settings, default_family=None):
         if size is not None:
             font.setPointSizeF(size)
         family = settings.get("FontName", default_family)
@@ -284,11 +284,22 @@ class PlotView:
             font.setFamily(family)
         if "FontWeight" in settings:
             font.setBold(settings["FontWeight"] == "bold")
-        painter.setFont(font)
+        return font
+
+    @classmethod
+    def apply_label_font(cls, painter, size, settings, default_family=None):
+        painter.setFont(cls.styled_label_font(painter.font(), size, settings, default_family))
 
     def label_font(self, painter, name):
         self.apply_label_font(painter, self.spec.label_sizes.get(name),
                               self.spec.label_fonts.get(name, {}), self.spec.tick_font_name)
+
+    def tick_font(self, font):
+        if self.spec.tick_font_name is not None:
+            font.setFamily(self.spec.tick_font_name)
+        if self.spec.tick_font_size is not None:
+            font.setPointSizeF(self.spec.tick_font_size)
+        return font
 
     def available_area(self, rect, metrics):
         right_margin = 76 if self.spec.colorbar else 18
@@ -466,6 +477,36 @@ class PlotView:
                 y = self.point_position(area, low, tick).y()
                 painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
 
+    def title_text(self, area, metrics):
+        dx, dy = self.spec.label_pixel_offsets.get("title", (0, 0))
+        for index, title in enumerate(self.spec.title.splitlines()):
+            x, y = 16, 20 + self.label_extra("title")
+            alignment = self.spec.title_alignment
+            if self.spec.title_position is not None:
+                relative_x, relative_y, _ = self.spec.title_position
+                x = area.left() + relative_x * area.width()
+                y = area.bottom() - relative_y * area.height() - metrics.descent()
+                alignment = alignment or "center"
+            elif alignment is not None:
+                x = {"left": area.left(), "center": area.center().x(), "right": area.right()}[alignment]
+            width = metrics.horizontalAdvance(title)
+            x -= {"center": .5, "right": 1}.get(alignment, 0) * width
+            y += (16 + self.label_extra("title")) * index
+            yield C.QPointF(x + dx, y - dy), title
+
+    def axis_label_position(self, area, metrics, role):
+        dx, dy = self.spec.label_pixel_offsets.get(role, (0, 0))
+        if role == "x_label":
+            offset = ((36 if self.spec.x_tick_labels else 17)
+                      + self.tick_rotation_space(metrics) + self.label_extra(role))
+            y = area.top() - offset if self.spec.x_axis_location == "top" else area.bottom() + offset
+            return area.left() + dx, y - dy, 0
+        extra = self.label_extra(role)
+        if self.spec.y_axis_location == "right":
+            width = self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation)
+            return area.right() + 18 + width + extra + dx, area.top() - dy, 90
+        return 15 + extra + dx, area.bottom() - dy, -90
+
     def paint(self, painter, rect):
         area = self.plot_area(rect, painter.fontMetrics())
         if area.width() <= 0 or area.height() <= 0:
@@ -474,30 +515,12 @@ class PlotView:
             painter.fillRect(area, G.QColor.fromRgbF(*self.spec.background))
         painter.save()
         self.label_font(painter, "title")
-        title_metrics = painter.fontMetrics()
-        for index, title in enumerate(self.spec.title.splitlines()):
-            x, y = 16, 20 + self.label_extra("title")
-            alignment = self.spec.title_alignment
-            if self.spec.title_position is not None:
-                relative_x, relative_y, _ = self.spec.title_position
-                x = area.left() + relative_x * area.width()
-                y = area.bottom() - relative_y * area.height() - title_metrics.descent()
-                alignment = alignment or "center"
-            elif alignment is not None:
-                x = {"left": area.left(), "center": area.center().x(), "right": area.right()}[alignment]
-            width = title_metrics.horizontalAdvance(title)
-            x -= {"center": .5, "right": 1}.get(alignment, 0) * width
-            y += (16 + self.label_extra("title")) * index
-            painter.drawText(C.QPointF(x, y), title)
+        for anchor, title in self.title_text(area, painter.fontMetrics()):
+            painter.drawText(anchor, title)
         painter.restore()
         if self.spec.axes_visible:
             painter.save()
-            font = painter.font()
-            if self.spec.tick_font_name is not None:
-                font.setFamily(self.spec.tick_font_name)
-            if self.spec.tick_font_size is not None:
-                font.setPointSizeF(self.spec.tick_font_size)
-            painter.setFont(font)
+            painter.setFont(self.tick_font(painter.font()))
             left, right, bottom, top = self.viewport
             x_top = self.spec.x_axis_location == "top"
             y_right = self.spec.y_axis_location == "right"
@@ -526,28 +549,16 @@ class PlotView:
                          else area.bottom() - area.height() * fraction)
                     self.paint_y_tick_label(painter, C.QPointF(y_tick_anchor, y), label,
                                             self.spec.y_tick_rotation, right=y_right)
-            title_offset = (36 if self.spec.x_tick_labels else 17) + self.tick_rotation_space(metrics)
             painter.restore()
-            painter.save()
-            painter.setPen(axis_pen(painter.pen(), self.spec.x_color))
-            self.label_font(painter, "x_label")
-            label_offset = title_offset + self.label_extra("x_label")
-            label_y = area.top() - label_offset if x_top else area.bottom() + label_offset
-            painter.drawText(C.QPointF(area.left(), label_y), self.spec.x_label)
-            painter.restore()
-            painter.save()
-            painter.setPen(axis_pen(painter.pen(), self.spec.y_color))
-            self.label_font(painter, "y_label")
-            label_extra = self.label_extra("y_label")
-            if y_right:
-                label_x = y_tick_anchor + self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation)
-                painter.translate(label_x + 12 + label_extra, area.top())
-                painter.rotate(90)
-            else:
-                painter.translate(15 + label_extra, area.bottom())
-                painter.rotate(-90)
-            painter.drawText(0, 0, self.spec.y_label)
-            painter.restore()
+            for role, color in (("x_label", self.spec.x_color), ("y_label", self.spec.y_color)):
+                painter.save()
+                painter.setPen(axis_pen(painter.pen(), color))
+                self.label_font(painter, role)
+                x, y, angle = self.axis_label_position(area, metrics, role)
+                painter.translate(x, y)
+                painter.rotate(angle)
+                painter.drawText(0, 0, getattr(self.spec, role))
+                painter.restore()
             if self.spec.axes_layer == "bottom":
                 self.paint_axis_marks(painter, area)
             if self.spec.right_y is not None:
@@ -958,6 +969,7 @@ def staged_plot_spec(axis):
                        label_sizes=axis.label_sizes.copy(),
                        label_fonts={name: settings.copy() for name, settings in axis.label_fonts.items()},
                        title_alignment=axis.title_alignment, title_position=axis.title_position,
+                       label_pixel_offsets=axis.label_pixel_offsets.copy(),
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
                        tick_length=axis.tick_lengths[0] if axis.tick_lengths is not None else 0,
                        tick_direction=axis.tick_direction,
@@ -966,8 +978,7 @@ def staged_plot_spec(axis):
                        x_color=axis.x_color, y_color=axis.y_color)
 
 
-def axes_tight_inset(axis):
-    """Space reserved by the Qt renderer, in left, bottom, right, top order."""
+def axes_geometry_for_measurement(axis):
     application = G.QGuiApplication.instance()
     if not isinstance(application, G.QGuiApplication):
         raise NumericalError("Measuring axes margins requires an active Qt application.")
@@ -979,11 +990,49 @@ def axes_tight_inset(axis):
         _, _, width, height = axis.geometry(axis, False)
     else:
         raise NumericalError("No axes geometry is available for margin measurement.")
-    rectangle = C.QRectF(0, 0, width, height)
-    spec = staged_plot_spec(axis)
-    area = PlotView(spec, None, ()).available_area(rectangle, G.QFontMetricsF(application.font()))
+    return C.QRectF(0, 0, width, height), application.font()
+
+
+def axes_tight_inset(axis):
+    """Space reserved by the Qt renderer, in left, bottom, right, top order."""
+    rectangle, font = axes_geometry_for_measurement(axis)
+    view = PlotView(staged_plot_spec(axis), None, ())
+    area = view.available_area(rectangle, G.QFontMetrics(font))
     return np.asarray([area.left() - rectangle.left(), rectangle.bottom() - area.bottom(),
                        rectangle.right() - area.right(), area.top() - rectangle.top()])
+
+
+def axes_label_measurement(label):
+    """Return the Qt paint anchor and ink bounds in bottom-left axes pixels."""
+    text = label["String"]
+    if not text:
+        return np.zeros(3), np.zeros(4)
+    role, axis = label.role, label.owner
+    if role == "z_label" or label.side == "right":
+        raise Unsupported("Pixel extents link the title and primary 2-D axis labels")
+    rectangle, font = axes_geometry_for_measurement(axis)
+    view = PlotView.prepare(None, staged_plot_spec(axis), None)
+    area = view.plot_area(rectangle, G.QFontMetrics(font))
+    if area.isEmpty() or role != "title" and not view.spec.axes_visible:
+        return np.zeros(3), np.zeros(4)
+    label_metrics = G.QFontMetrics(view.styled_label_font(
+        G.QFont(font), view.spec.label_sizes.get(role), view.spec.label_fonts.get(role, {}), view.spec.tick_font_name))
+    if role == "title":
+        lines = list(view.title_text(area, label_metrics))
+        anchor = lines[0][0]
+        bounds = C.QRectF()
+        for point, line in lines:
+            if line:
+                bounds = bounds.united(C.QRectF(label_metrics.tightBoundingRect(line)).translated(point))
+    else:
+        x, y, angle = view.axis_label_position(area, G.QFontMetrics(view.tick_font(G.QFont(font))), role)
+        anchor = C.QPointF(x, y)
+        bounds = G.QTransform().translate(x, y).rotate(angle).mapRect(C.QRectF(label_metrics.tightBoundingRect(text)))
+    position = np.asarray([anchor.x() - area.left(), area.bottom() - anchor.y(), 0])
+    extent = (np.zeros(4) if bounds.isEmpty() else
+              np.asarray([bounds.left() - area.left(), area.bottom() - bounds.bottom(),
+                          bounds.width(), bounds.height()]))
+    return position, extent
 
 
 def plot_geometry(widget_ref):
