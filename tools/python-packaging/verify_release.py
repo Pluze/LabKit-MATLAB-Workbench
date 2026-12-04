@@ -14,9 +14,33 @@ sys.path.insert(0, str(TOOL / "target"))
 from bundle_manifest import decode_manifest, payload_entries, verify_payload
 
 
+def verify_source_fingerprints(apps, app_paths, repository):
+    """Match each declared App and SDK source fingerprint to the release checkout."""
+    def verify_files(fingerprints, source_root):
+        if not isinstance(fingerprints, dict) or not fingerprints:
+            raise ValueError("Missing source fingerprints")
+
+        def open_source(name):
+            path = (source_root / name).resolve()
+            if not path.is_relative_to(source_root) or path.suffix != ".m":
+                raise ValueError(f"Invalid release source path: {name}")
+            return path.open("rb")
+
+        verify_payload({"payloadSha256": fingerprints}, open_source)
+
+    for app, details in apps.items():
+        try:
+            verify_files(details.get("sourceSha256"), repository / "apps" / app_paths[app])
+            if "sdkSourceSha256" in details:
+                verify_files(details["sdkSourceSha256"], repository)
+        except ValueError as error:
+            raise ValueError(f"{app}: {error}") from error
+
+
 def verify_release(archives, tag, commit, *, mat_objects=False):
-    expected_apps = {path.rsplit("/", 1)[-1]
-                     for path in release_app_paths(mat_objects=mat_objects)}
+    app_paths = {path.rsplit("/", 1)[-1]: path
+                 for path in release_app_paths(mat_objects=mat_objects)}
+    expected_apps = set(app_paths)
     target_project = TOOL / "target"
     lock_hash = sha256((target_project / "uv.lock").read_bytes()).hexdigest()
     expected_python = MAT_OBJECTS_PYTHON if mat_objects else PYTHON
@@ -78,6 +102,8 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
             payload = (executable, manifest["apps"], dependencies)
             if not executable or reference is not None and payload != reference:
                 raise ValueError("Python payload or dependency versions differ between release archives")
+            if reference is None:
+                verify_source_fingerprints(manifest["apps"], app_paths, TOOL.parents[1])
             reference = payload
         except (OSError, ValueError, KeyError, BadZipFile) as error:
             raise ValueError(f"{path.name}: {error}") from error

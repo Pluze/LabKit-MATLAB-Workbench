@@ -16,6 +16,7 @@ from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, loc
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
 from package_probe import build_package, compile_selection
+from verify_release import verify_source_fingerprints
 
 tool = Path(__file__).resolve().parents[1]
 repository = tool.parents[1]
@@ -177,6 +178,18 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
         assert json.loads(checked.stdout) == {app_id: item["functions"] for app_id, item in decoded["apps"].items()}
         assert decoded["apps"]["cic"]["displayName"] == "CIC"
+        cic_sources = {"cic": decoded["apps"]["cic"]}
+        cic_path = {"cic": "electrochem/cic"}
+        verify_source_fingerprints(cic_sources, cic_path, repository)
+        app_sources = cic_sources["cic"]["sourceSha256"]
+        modified = dict(app_sources, **{next(iter(app_sources)): "0" * 64})
+        try:
+            verify_source_fingerprints(
+                {"cic": dict(cic_sources["cic"], sourceSha256=modified)}, cic_path, repository)
+        except ValueError as error:
+            assert str(error).startswith("cic: ") and "fingerprint" in str(error).lower(), error
+        else:
+            raise AssertionError("Release accepted an App fingerprint from different source bytes")
         assert decoded["apps"]["selection_fixture"]["displayName"] == "Chrono Overlay"
         assert decoded["apps"]["selection_fixture"]["sourceSha256"][label_helper.relative_to(app).as_posix()] == (
             sha256(label_helper.read_bytes()).hexdigest())
