@@ -17,8 +17,8 @@ without invoking MATLAB or supplying an exported plan:
 uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --app-root apps/electrochem/chrono_overlay
 ```
 
-To build the full set of public Apps in the packaged workflow catalog, use
-the same selection as the release builder:
+To build the public Apps in the standard release, use the same catalog
+selection as the release builder:
 
 ```sh
 uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --verified
@@ -104,6 +104,16 @@ interpreter and dependencies. The object profile has been tested on macOS ARM64.
 CPython 3.13.18 and prebuilt wheels. Archives built without the profile
 continue to use the standard CPython 3.14 runtime configuration.
 
+macOS ARM64 source CI exercises the Gait profile against the synthetic Video
+Marker archive in `coverage/references/gait`. To regenerate the reference in
+R2025a, use the existing `gaitWorkflowProject` test helper, load its archive
+with `gait_analysis.sourceFiles.readPoseFile`, and pass the options from
+`oracle.json` to `gait_analysis.analysisRun.computeGait`. The reference records
+the pose coordinates and names plus the frame and step tables. The descriptive
+MAT-file header has been normalized to remove the host and timestamp.
+The pinned `mat-io` release ships no Linux ARM64 wheel, so the standard
+cross-platform release catalog is separate from this profile.
+
 ### Bundles with an embedded runtime
 
 Add `--with-runtime` to the source build command on macOS ARM64 or Ubuntu
@@ -130,7 +140,7 @@ artifacts when enabled.
 Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
 repository root. The workflow catalog in `coverage/workflow_apps.tsv` owns
 App selection for PR routing, source smoke, and release archives. Each
-release archive includes every App in the catalog and runs its workflow
+release archive includes the standard-profile Apps and runs their workflow
 checks against that archive before publishing. The combined test fixture covers Chrono Overlay, CIC, CSC,
 DIC Postprocess and VT Resistance. EMG Review, EIS, RHS Preview,
 Curvature Measurement, DIC Preprocess, ROI Analyzer, Response Review Stats,

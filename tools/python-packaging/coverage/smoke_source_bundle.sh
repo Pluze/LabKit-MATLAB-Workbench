@@ -16,19 +16,25 @@ if [ "$#" -eq 0 ]; then
     done
     PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
         uv run --project "$tool" --locked python "$coverage/verify_mat_read.py" "$stage/mat-read"
-    for app in "${standalone_workflow_apps[@]}"; do
+    smoke_apps=("${standalone_workflow_apps[@]}")
+    if [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ]; then
+        smoke_apps+=("${object_workflow_apps[@]}")
+        mat_python=$(UV_PROJECT_ENVIRONMENT="$stage/build-env" PYTHONPATH="$tool" \
+            uv run --project "$tool" --locked python -c 'from bundle_runtime import MAT_OBJECTS_PYTHON; print(MAT_OBJECTS_PYTHON)')
+    fi
+    for app in "${smoke_apps[@]}"; do
         echo "Verifying $app from its standalone source archive"
         slug=$(standalone_slug "$app")
         builder=(uv run --project "$tool" --locked)
         runtime=(uv run --locked)
-        package_options=(--app-root "$root/apps/$(workflow_app_path "$app")" --output-dir "$stage/build")
+        app_path=$(workflow_app_path "$app")
+        package_options=(--app-root "$root/apps/$app_path" --output-dir "$stage/build")
         suffix=""
         build_env="$stage/build-env"
-        if [ "$app" = roi_analyzer ] && [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ]; then
-            version=$(UV_PROJECT_ENVIRONMENT="$build_env" PYTHONPATH="$tool" "${builder[@]}" \
-                python -c 'from bundle_runtime import MAT_OBJECTS_PYTHON; print(MAT_OBJECTS_PYTHON)')
-            builder+=(--python "$version" --no-build --group mat-objects)
-            runtime+=(--python "$version" --no-build)
+        if [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ] &&
+                { [ "$app" = roi_analyzer ] || awk -v path="$app_path" '$1 == "mat-objects" && $2 == path { found=1 } END { exit !found }' "$workflow_catalog"; }; then
+            builder+=(--python "$mat_python" --no-build --group mat-objects)
+            runtime+=(--python "$mat_python" --no-build)
             package_options+=(--mat-objects)
             suffix="-mat-objects"
             build_env="$stage/mat-objects-build-env"

@@ -29,7 +29,7 @@ elif [ -d "$stage/extracted/LabKit Python DIC-POSTPROCESS" ]; then
     extracted="$stage/extracted/LabKit Python DIC-POSTPROCESS"
     fixtures=$(cd "${2:-$coverage/references/dic}" && pwd)
 else
-    for app in "${standalone_workflow_apps[@]}"; do
+    for app in "${standalone_workflow_apps[@]}" "${object_workflow_apps[@]}"; do
         candidate="$stage/extracted/LabKit Python $(standalone_slug "$app")"
         if [ -d "$candidate" ]; then
             suite=standalone

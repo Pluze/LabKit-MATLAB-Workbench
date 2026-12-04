@@ -82,16 +82,19 @@ class WorkflowContracts(unittest.TestCase):
 
             catalog = ROOT / "tools/python-packaging/coverage/workflow_apps.tsv"
             apps = {row.split("\t")[1].rsplit("/", 1)[1]: {}
-                    for row in catalog.read_text(encoding="utf-8").splitlines()}
+                    for row in catalog.read_text(encoding="utf-8").splitlines()
+                    if not row.startswith("mat-objects\t")}
 
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
-                        runtime_write=None, extra=False, omit_app=None):
+                        runtime_write=None, extra=False, omit_app=None, include_gait=False):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
                 manifest = {"schema": 1, "sourceCommit": source,
                             "apps": {app: value for app, value in apps.items() if app != omit_app},
                             "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
                                               "LICENSES/example.txt": sha256(license_text).hexdigest()}}
+                if include_gait:
+                    manifest["apps"]["gait_analysis"] = {}
                 interpreter = "runtime/bin/python3.14"
                 runtime = suffix.encode()
                 if target:
@@ -120,6 +123,7 @@ class WorkflowContracts(unittest.TestCase):
                 ({"runtime_write": b"tampered runtime"}, 1),
                 ({"extra": True}, 1),
                 ({"omit_app": "image_match"}, 1),
+                ({"include_gait": True}, 1),
             ):
                 with self.subTest(edited=edited):
                     archive("-Linux-arm64", **({"target": "linux-arm64"} | edited))
@@ -159,6 +163,7 @@ class WorkflowContracts(unittest.TestCase):
             ("apps/dic/dic_preprocess/+dic_preprocess/definition.m", True),
             ("apps/image_measurement/roi_analyzer/+roi_analyzer/definition.m", True),
             ("apps/image_measurement/video_marker/+video_marker/definition.m", False),
+            ("apps/gait/gait_analysis/+gait_analysis/definition.m", True),
             ("apps/electrochem/eis/+eis/definition.m", True),
             ("apps/neurophysiology/rhs_preview/+rhs_preview/definition.m", True),
             ("apps/neurophysiology/response_review_stats/+response_review_stats/definition.m", True),

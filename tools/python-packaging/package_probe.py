@@ -252,8 +252,8 @@ def main(argv=None):
                 parser.error("--verified supplies the complete App selection")
             catalog = folder / "coverage" / "workflow_apps.tsv"
             rows = catalog.read_text(encoding="utf-8").splitlines()
-            args.app_root = [root / "apps" / path for _, path, _ in
-                             (row.split("\t") for row in rows)]
+            args.app_root = [root / "apps" / path for suite, path, _ in
+                             (row.split("\t") for row in rows) if suite != "mat-objects"]
         if not args.declared and not args.app_root and not args.app:
             parser.error("Select Apps via --verified, --request, --app, --app-root or --declared")
         if args.private_root and not args.app:

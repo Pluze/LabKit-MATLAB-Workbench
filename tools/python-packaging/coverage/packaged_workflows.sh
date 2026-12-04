@@ -8,11 +8,12 @@ workflow_apps=()
 workflow_roots=()
 workflow_slug=""
 standalone_workflow_apps=()
+object_workflow_apps=()
 release_apps=()
 release_slug=RELEASE
 
 workflow_app_path() {
-    awk -v app="$1" '$1 == "standalone" && $2 ~ ("/" app "$") { print $2; found=1 } END { exit !found }' "$workflow_catalog"
+    awk -v app="$1" '$1 != "combined" && $2 ~ ("/" app "$") { print $2; found=1 } END { exit !found }' "$workflow_catalog"
 }
 
 standalone_slug() {
@@ -23,7 +24,7 @@ verify_standalone_workflow() {
     local path script
     path=$(workflow_app_path "$1")
     shift
-    script=$(awk -v path="$path" '$1 == "standalone" && $2 == path { print $3 }' "$workflow_catalog")
+    script=$(awk -v path="$path" '$1 != "combined" && $2 == path { print $3 }' "$workflow_catalog")
     "$@" -c 'import os, runpy, sys; sys.argv.pop(0); sys.path.append(os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name="__main__")' \
         "$coverage/$script"
 }
@@ -37,6 +38,7 @@ while IFS=$'\t' read -r suite path _; do
             workflow_slug="${workflow_slug:+$workflow_slug-}$(standalone_slug "$app")"
             ;;
         standalone) standalone_workflow_apps+=("$app") ;;
+        mat-objects) object_workflow_apps+=("$app") ;;
         *) echo "Invalid Python workflow suite: $suite" >&2; return 2 ;;
     esac
 done < "$workflow_catalog"

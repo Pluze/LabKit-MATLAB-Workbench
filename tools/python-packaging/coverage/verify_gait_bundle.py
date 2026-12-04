@@ -1,7 +1,6 @@
 """Exercise a Gait archive from MATLAB through the selected-App bundle."""
 import csv
 import json
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import numpy as np
@@ -11,8 +10,9 @@ from declared_runtime import declared_window
 from matlab_subset import Choice
 app = W.QApplication([])
 doc = json.loads(Path("gait_analysis.json").read_text())
-archive = Path(sys.argv[1]).resolve()
-oracle = json.loads(Path(sys.argv[2]).read_text())
+fixture = Path(__file__).resolve().parent / "references" / "gait"
+archive = fixture / "video_marker_project.mat"
+oracle = json.loads((fixture / "oracle.json").read_text(encoding="utf-8"))
 notices = []
 with TemporaryDirectory(prefix="LabKit gait outputs ") as output:
     window = declared_window(
