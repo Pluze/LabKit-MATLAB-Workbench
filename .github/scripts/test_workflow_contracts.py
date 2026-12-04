@@ -116,7 +116,11 @@ class WorkflowContracts(unittest.TestCase):
                 target = "linux-x64" if wrong_target else targets[suffix]
                 path = output / f"LabKit-Python-{tag}{suffix}.zip"
                 manifest = {**deepcopy(expected), "releaseVersion": tag}
-                files = entries | (replace or {})
+                files = dict(entries)
+                if target:
+                    for name in ("uv.lock", ".python-version"):
+                        del files[name]
+                files.update(replace or {})
                 if omit:
                     del files[omit]
                 manifest["payloadSha256"] = fingerprints(files)
@@ -159,8 +163,7 @@ class WorkflowContracts(unittest.TestCase):
                     ({"altered_interpreter": True}, "Invalid payload fingerprint: runtime/bin/python"),
                     ({"unhashed": {"launch.sh": b"unverified launcher"}}, "Invalid payload fingerprint: launch.sh"),
                     ({"extra": True}, "Archive members do not match"),
-                    ({"replace": {"uv.lock": b"foreign lock"}}, "Archived uv.lock differs"),
-                    ({"replace": {".python-version": b"3.13.18"}}, "Archived .python-version differs"),
+                    ({"replace": {"uv.lock": b"foreign lock"}}, "Unexpected release payload: uv.lock"),
                     ({"replace": {"compiled_fixture.py": b"tampered"}}, "Archived compiled_fixture.py differs"),
                     ({"omit": "optional_runtime.py"}, "Archived optional_runtime.py differs"),
                     ({"replace": {"assets/unexpected.txt": b"foreign"}}, "Unexpected release payload"),
@@ -171,6 +174,12 @@ class WorkflowContracts(unittest.TestCase):
                             verifier.verify_release(output, tag, commit)
 
                 archive("-Linux-arm64")
+                for name, content in (("uv.lock", b"foreign lock"), (".python-version", b"3.12")):
+                    with self.subTest(source_input=name):
+                        archive("", replace={name: content})
+                        with self.assertRaisesRegex(ValueError, f"Archived {name} differs"):
+                            verifier.verify_release(output, tag, commit)
+                archive("")
                 paths[-1].unlink()
                 with self.assertRaisesRegex(ValueError, "Windows-x64.zip"):
                     verifier.verify_release(output, tag, commit)
