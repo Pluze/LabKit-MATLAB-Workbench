@@ -255,7 +255,7 @@ def builder_profile_hint(groups):
 
 
 def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
-                  release_version=None):
+                  release_version=None, no_clobber=False):
     """Compile the selected declarations and atomically publish one archive."""
     if bundle_label is not None and not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,39}", bundle_label):
         raise ValueError("Bundle label must contain 1–40 uppercase ASCII letters, digits or hyphens")
@@ -312,6 +312,8 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
         entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
     output_dir = output_dir or Path(mkdtemp(prefix="labkit-python-bundle-"))
     destination = output_dir.resolve() / f"LabKit-Python-{slug}{suffix}.zip"
+    if no_clobber and os.path.lexists(destination):
+        raise FileExistsError(f"Archive already exists: {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     def member(name, mode):
@@ -327,7 +329,7 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
             runtime_stage = Path(cleanup.enter_context(TemporaryDirectory(prefix="LabKit runtime "))).resolve()
             embedded = prepare_runtime(folder / "target", runtime_stage, groups=selected_groups,
                                        version=version, locked_names=wheels)
-        # The candidate shares the destination filesystem for atomic replacement.
+        # Publish the completed archive using one operation on the destination filesystem.
         archive_stage = Path(cleanup.enter_context(
             TemporaryDirectory(prefix="LabKit package ", dir=destination.parent)))
         candidate = archive_stage / destination.name
@@ -356,7 +358,10 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
                 archive.writestr(member("manifest.json", 0o644),
                                  (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode())
             members = len(archive.namelist())
-        candidate.replace(destination)
+        if no_clobber:
+            os.link(candidate, destination)
+        else:
+            candidate.replace(destination)
     return destination, members
 
 
@@ -436,15 +441,16 @@ def main(argv=None):
     parser.add_argument("--release-version", help="record the vX.Y.Z release version in the bundle")
     parser.add_argument("--output-dir", type=Path,
                         help="archive destination directory (defaults to a new system temporary directory)")
+    parser.add_argument("--no-clobber", action="store_true", help="fail if the destination archive already exists")
     args = parser.parse_args(argv)
     try:
         if args.each and (not args.check_source or args.all_public):
             parser.error("--each requires --check-source and an explicit selection")
         if args.list_apps and (args.check_source or args.request or args.verified or args.app or args.app_root
                                or args.with_runtime or args.mat_objects or args.bundle_label
-                               or args.release_version or args.output_dir):
+                               or args.release_version or args.output_dir or args.no_clobber):
             parser.error("--list-apps only supports source discovery options")
-        if args.check_source and (args.bundle_label or args.release_version or args.output_dir):
+        if args.check_source and (args.bundle_label or args.release_version or args.output_dir or args.no_clobber):
             parser.error("--check-source requires source selection and accepts no archive output options")
         if args.all_public:
             if args.list_apps or args.request or args.verified or args.app or args.app_root or args.private_root:
@@ -490,7 +496,8 @@ def main(argv=None):
             return
         destination, members = build_package(args.app_root, output_dir=args.output_dir,
                                              mat_objects=args.mat_objects, with_runtime=args.with_runtime,
-                                             bundle_label=args.bundle_label, release_version=args.release_version)
+                                             bundle_label=args.bundle_label, release_version=args.release_version,
+                                             no_clobber=args.no_clobber)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(f"{destination}: {destination.stat().st_size} bytes, {members} files")

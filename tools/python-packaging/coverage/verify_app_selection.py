@@ -712,6 +712,32 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     assert combined.name.startswith("LabKit-Python-APPS--2-")
     assert {path.name for path in collision_directory.iterdir()} == {single.name, combined.name}
 
+    protected = (root / "protected builds").resolve()
+    first_label, _ = build_package([app], output_dir=protected, bundle_label="CHECKPOINT", no_clobber=True)
+    first_label_payload = first_label.read_bytes()
+    error = build("--app-root", str(collision_sources[0]), "--bundle-label", "CHECKPOINT", "--no-clobber",
+                  output=protected, valid=False)
+    assert "Archive already exists" in error.stderr
+    assert list(protected.iterdir()) == [first_label]
+    assert first_label.read_bytes() == first_label_payload
+
+    # Make another publisher claim the filename immediately before installation.
+    actual_link = os.link
+    concurrent = root / "concurrent publish"
+    def publish_first(candidate, destination):
+        destination.write_bytes(first_label_payload)
+        return actual_link(candidate, destination)
+
+    with patch("package_labkit_app.os.link", side_effect=publish_first):
+        try:
+            build_package(collision_sources, output_dir=concurrent, bundle_label="CHECKPOINT", no_clobber=True)
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError("A concurrent publication must preserve the winning archive")
+    assert list(concurrent.iterdir()) == [concurrent / first_label.name]
+    assert (concurrent / first_label.name).read_bytes() == first_label_payload
+
     ids = ("Facility.Pulse-v2", "facility.pulse-v2")
     other = root / "other App source"
     definition.write_text(original.replace('AppId="selection_fixture"', f'AppId="{ids[0]}"'), encoding="utf-8")

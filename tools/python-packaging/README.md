@@ -275,7 +275,11 @@ to the installed package, including when launched from another directory.
 
 Repeat `--app-root` to select multiple App roots. The CLI
 prints the archive path and defaults to a new system temporary directory.
-Use `--output-dir` to retain a selected deliverable. Multi-App selections use
+Use `--output-dir` to retain a selected deliverable. A successful build replaces
+an existing archive of the same name. Use `--no-clobber` to keep any existing
+archive and make a name collision fail, including when builds publish
+concurrently. This option requires an output filesystem that supports hard
+links. Multi-App selections use
 a short name derived from the sorted App IDs. The Launcher preserves the
 original `Definition.AppId`, including case, periods, and hyphens. The builder
 encodes identifiers that cannot serve as portable Python or archive names.
