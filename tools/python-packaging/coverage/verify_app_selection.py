@@ -107,6 +107,11 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
             "target": "macos-arm64", "python": PYTHON, "entrypoint": "runtime/bin/python3.14",
         }
 
+    _, runtime, _, _ = compile_selection([repository / "apps/image_measurement/image_match"])
+    assert {"chrono.py", "dta_link.py", "dta_tables.py"}.isdisjoint(runtime)
+    _, runtime, _, _ = compile_selection([repository / "apps/electrochem/cic"])
+    assert {"chrono.py", "dta_link.py", "dta_tables.py"} <= runtime
+
     independent = root / "Independent checkout"
     app = independent / "apps" / "electrochem" / "selection"
     shutil.copytree(public, app)

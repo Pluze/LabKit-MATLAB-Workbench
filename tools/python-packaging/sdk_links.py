@@ -3,7 +3,6 @@ from numbers import Real
 
 import numpy as np
 
-from dta_tables import detect_type
 from matlab_values import Cell, NumericalError, StructVector, Text
 
 
@@ -85,6 +84,12 @@ def read_biosignal_recording(*args):
     from biosignal_link import read_recording
 
     return read_recording(*args)
+
+
+def detect_dta_type(filepath):
+    from dta_tables import detect_type
+
+    return detect_type(filepath)
 
 
 def load_dta_file(*args):
