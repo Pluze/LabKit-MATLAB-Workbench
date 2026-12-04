@@ -146,6 +146,23 @@ to build from source. The deployed bundle runs with the normal Ubuntu Qt
 system libraries. The source-only MAT object launcher requires a prebuilt
 or cached wheel for the target and keeps its no-build policy.
 
+### Video Marker source bundle
+
+On macOS ARM64, build the Video Marker source ZIP with the MAT object profile:
+
+```sh
+uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
+  --group mat-objects --group video python tools/python-packaging/package_probe.py \
+  --app labkit_VideoMarker_app --mat-objects
+```
+
+The source ZIP includes the linked video adapter and lock. uv fetches the
+codec wheel when configuring the package. Embedded video packages are
+unavailable while bundled codec redistribution is being evaluated. The
+MATLAB product permits H.264 export on macOS and Windows. Other targets
+preserve its explicit refusal. Indexed reads currently decode from the
+start on a cache miss.
+
 ### Bundles with an embedded runtime
 
 Add `--with-runtime` to the source build command on macOS ARM64 or Ubuntu

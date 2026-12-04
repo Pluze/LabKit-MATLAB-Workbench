@@ -54,6 +54,9 @@ def runtime_requirements(target_references, *, mat_objects=False):
     groups = {"mat"} if target_references.intersection(SCIPY_BUILTINS.values()) else set()
     if target_references.intersection({"_m_runtime.read_cells", "_m_runtime.workbook_sheet_names"}):
         groups.add("workbooks")
+    if target_references.intersection({"_m_runtime.video_reader", "_m_runtime.video_writer"}):
+        modules.add("video_runtime.py")
+        groups.add("video")
     for link in LINKS.values():
         if link.target in target_references:
             modules.update(link.modules)

@@ -577,6 +577,46 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
                     snapshot.subtitle)
 
 
+class VideoHandle:
+    def __deepcopy__(self, memo):
+        return self
+
+
+def video_reader(path):
+    from video_runtime import VideoReader
+    return VideoReader(path)
+
+
+def video_writer(path, profile):
+    from video_runtime import VideoWriter
+    return VideoWriter(path, profile)
+
+
+def read_video(reader, index=None):
+    return reader.read(index)
+
+
+def has_video_frame(reader):
+    return reader.has_frame()
+
+
+def open_video_writer(writer):
+    writer.open()
+
+
+def write_video_frame(writer, frame):
+    writer.write(frame)
+
+
+def replace_file(source, destination, mode):
+    if mode != "f" or Path(source).resolve().parent != Path(destination).resolve().parent:
+        raise Unsupported("movefile links forced replacement within one folder")
+    try:
+        Path(source).replace(destination)
+    except OSError as error:
+        raise NumericalError("Unable to replace the destination file.") from error
+
+
 class GraphicsHandle:
     def __deepcopy__(self, memo):
         return self
@@ -1056,6 +1096,9 @@ def staged_axes(figure):
 
 
 def close_figure(figure):
+    if isinstance(figure, VideoHandle):
+        figure.close()
+        return
     if not isinstance(figure, StagedFigure):
         raise Unsupported("close requires a linked hidden figure")
     figure.closed = True
@@ -1708,6 +1751,9 @@ def graphics_find(root, *options):
 
 
 def delete(value):
+    if isinstance(value, VideoHandle):
+        value.close()
+        return
     if isinstance(value, str):
         if any(character in value for character in "*?"):
             raise Unsupported("delete links one literal file path")
@@ -2045,7 +2091,7 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
-    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine, GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction, Choice)):
+    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine, GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction, Choice, VideoHandle)):
         return value
     if isinstance(value, Table):
         return Table((key, argument(item)) for key, item in value.items())
@@ -2752,7 +2798,7 @@ def assign_scalar_field(record, key, value):
         record = {}
     if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
         return record
-    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage)):
+    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, VideoHandle)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record

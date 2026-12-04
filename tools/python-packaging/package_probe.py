@@ -154,6 +154,8 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         entries[".python-version"] = f"{version}\n".encode()
         entries["launch.sh"] = entries["launch.sh"].replace(b"runtime/bin/python3.14", entrypoint.encode())
     selected_groups = sorted(dependency_groups)
+    if with_runtime and "video" in selected_groups:
+        raise ValueError("Video packages currently require the source form without bundled codec binaries")
     wheels = locked_distributions(folder / "target", selected_groups)
     manifest["dependencies"] = {name: wheel.version for name, wheel in wheels.items()}
     if selected_groups:
