@@ -54,6 +54,9 @@ zones still require additional target support.
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,
 logical, and string vectors with one-based first-occurrence indices.
+The linked `containers.Map` operations preserve handle aliases and copy
+value-shaped entries on reads and writes. They support `char` and
+`int32` keys, `char`, `double`, and `any` values, and `isKey`.
 
 Command selection searches the public `apps/` tree and configured private App
 roots under `private_apps/apps/`, `LABKIT_PRIVATE_APP_ROOTS`, or repeatable

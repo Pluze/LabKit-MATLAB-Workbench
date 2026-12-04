@@ -136,6 +136,8 @@ BUILTINS = {
 
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "isvarname": "_m_runtime.is_variable_name",
+    "containers.Map": "_m_runtime.create_map",
+    "isKey": "_m_runtime.map_has_key",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
 ONE_INPUT = {"isdatetime", "isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "readlines", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
@@ -1104,6 +1106,7 @@ class Emitter:
                                  and not (target == "_m_runtime.staged_axes" and str(arg.n_name) in ("Parent", "Units", "Position"))
                                  and not (target == "_m_runtime.staged_figure" and str(arg.n_name) in
                                           ("Visible", "Color", "Units", "MenuBar", "ToolBar", "HandleVisibility"))
+                                 and not (target == "_m_runtime.create_map" and str(arg.n_name) in ("KeyType", "ValueType"))
                                  and not (target == "_m_runtime.datetime_now" and str(arg.n_name) in ("TimeZone", "Format"))
                                  and not (target == "_m_runtime.make_valid_name"
                                           and str(arg.n_name) == "ReplacementStyle")):

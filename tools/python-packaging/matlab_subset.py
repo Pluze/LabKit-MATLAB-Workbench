@@ -2308,7 +2308,7 @@ def graphics_show_message(axis, message, *pairs):
 def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
                           GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
-                          Choice, VideoHandle, StagedFigure)):
+                          Choice, VideoHandle, StagedFigure, MatlabMap)):
         return value
     if isinstance(value, Timetable):
         return clone(value)
@@ -2972,7 +2972,79 @@ def invoke_anonymous(handle, *args):
     return handle.function(*args)
 
 
+class MatlabMap:
+    """Typed MATLAB handle with value copies at the entry boundary."""
+
+    def __init__(self, key_type, value_type):
+        if key_type not in ("char", "int32") or value_type not in ("char", "double", "any"):
+            raise Unsupported("Map links char and int32 keys with char, double or any values")
+        self.key_type = key_type
+        self.value_type = value_type
+        self.entries = {}
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def key(self, value):
+        if self.key_type == "char" and isinstance(value, str):
+            return str(value)
+        if self.key_type == "int32" and isinstance(value, Real) and not isinstance(value, bool):
+            return int(cast_numeric(value, "int32"))
+        raise NumericalError("Map key does not match KeyType.", identifier="MATLAB:Containers:TypeMismatch")
+
+    def lookup(self, key):
+        try:
+            return argument(self.entries[self.key(key)])
+        except KeyError as error:
+            raise NumericalError("The specified key is not present in this Map.",
+                                 identifier="MATLAB:Containers:Map:NoKey") from error
+
+    def store(self, key, value):
+        if self.value_type == "any":
+            entry = argument(value)
+        elif self.value_type == "char" and isinstance(value, str):
+            entry = str(value)
+        elif self.value_type == "double" and isinstance(value, Real) and not isinstance(value, bool):
+            entry = float(value)
+        else:
+            raise NumericalError("Map value does not match ValueType.", identifier="MATLAB:Containers:TypeMismatch")
+        self.entries[self.key(key)] = entry
+
+    def has_key(self, key):
+        try:
+            return self.key(key) in self.entries
+        except NumericalError:
+            return False
+
+
+def create_map(*pairs, **named):
+    if len(pairs) == 2 and all(isinstance(value, Cell) for value in pairs) and not named:
+        keys, values = map(cell_spread, pairs)
+        if (not keys or len(keys) != len(values) or any(1 not in value.shape for value in pairs)
+                or not all(isinstance(key, str) for key in keys)):
+            raise Unsupported("Paired Map initialization requires nonempty cell vectors with text keys")
+        value_type = ("double" if all(isinstance(value, Real) and not isinstance(value, bool) for value in values)
+                      else "char" if all(isinstance(value, str) for value in values) else "any")
+        result = MatlabMap("char", value_type)
+        for key, value in zip(keys, values, strict=True):
+            result.store(key, value)
+        return result
+    options = named_arguments(pairs, named, ("KeyType", "ValueType"))
+    return MatlabMap("char" if options["KeyType"] is MISSING else options["KeyType"],
+                     "any" if options["ValueType"] is MISSING else options["ValueType"])
+
+
+def map_has_key(mapping, keys):
+    if not isinstance(mapping, MatlabMap):
+        raise Unsupported("isKey requires a Map")
+    if isinstance(keys, Cell):
+        return np.asarray([mapping.has_key(key) for key in cell_spread(keys)], dtype=bool).reshape(keys.shape, order="F")
+    return mapping.has_key(keys)
+
+
 def index(value, key):
+    if isinstance(value, MatlabMap):
+        return value.lookup(key)
     if isinstance(value, AnonymousFunction):
         return invoke_anonymous(value, key)
     if isinstance(value, GraphicsChildren):
@@ -3063,6 +3135,9 @@ def assign_scalar_field(record, key, value):
 
 
 def assign_index(value, key, replacement):
+    if isinstance(value, MatlabMap):
+        value.store(key, replacement)
+        return value
     if value is MISSING:
         dtype = np.asarray(replacement).dtype
         if dtype.kind not in "biufc":
@@ -6344,6 +6419,8 @@ def numeric_class(value, name):
         raise Unsupported("isa requires one scalar class name")
     if name == "function_handle":
         return isinstance(value, (AnonymousFunction, NestedFunction))
+    if name == "containers.Map":
+        return isinstance(value, MatlabMap)
     data = np.asarray(value)
     if name == "double":
         return is_float(value) and data.dtype not in (np.dtype("float32"), np.dtype("complex64"))

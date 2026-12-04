@@ -6,7 +6,8 @@ import numpy as np
 
 from declaration_plan import source_plan
 from link_matlab import link
-from matlab_subset import AnonymousFunction, Text, cast_numeric, index_tensor, invoke_handle, scalar, sort_vector_with_indices, struct
+from matlab_subset import (AnonymousFunction, NumericalError, StructVector, Text, cast_numeric, index_tensor,
+                           invoke_handle, scalar, sort_vector_with_indices, struct)
 
 root = Path(__file__).resolve().parents[3] / "apps" / "image_measurement" / "video_marker"
 nodes = source_plan(root, "fixture")["nodes"]
@@ -127,3 +128,52 @@ tensor = np.arange(24).reshape(3, 4, 2, order="F")
 np.testing.assert_array_equal(index_tensor(tensor, np.array([[2], [1]]), slice(None), 1),
                               tensor[[1, 0], :, 0])
 print("PASS column-shaped tensor indices preserve MATLAB ordering")
+
+with TemporaryDirectory(prefix="LabKit typed map ") as folder:
+    source = Path(folder)
+    (source / "mapProbe.m").write_text("""function [before,after,found,last,typed,missing] = mapProbe()
+mapping = containers.Map(KeyType="char",ValueType="any");
+mapping("entry") = [1 2];
+alias = mapping;
+before = alias("entry");
+before(1) = 10;
+alias("entry") = [3 4];
+after = mapping("entry");
+found = isKey(mapping,{'entry','missing'});
+paired = containers.Map({'repeat','repeat'},{1,2});
+last = paired('repeat');
+numeric = containers.Map('KeyType','int32','ValueType','double');
+numeric(int32(2)) = 3;
+typed = isa(numeric,"containers.Map") && isKey(numeric,2.1);
+missing = "";
+try
+    missing = mapping("missing");
+catch err
+    missing = string(err.identifier);
+end
+end
+""", encoding="utf-8")
+    code, _ = link(["mapProbe"], [source])
+    scope = {}
+    exec(code, scope)
+    before, after, found, last, typed, missing = scope["ENTRIES"]["mapProbe"](_m_nargout=6)
+    np.testing.assert_array_equal(np.atleast_2d(before), [[10, 2]])
+    np.testing.assert_array_equal(np.atleast_2d(after), [[3, 4]])
+    np.testing.assert_array_equal(found, [[True, False]])
+    assert last == 2 and typed and missing == "MATLAB:Containers:Map:NoKey"
+
+figure_root = root.parents[1] / "labkit_core" / "figure_studio"
+entry = "figure_studio.figureDocument.duplicatePanels"
+code, _ = link([entry], [figure_root])
+scope = {}
+exec(code, scope)
+panel = {"id": Text("panel-1"), "name": Text("Source"), "geometry": np.array([[.05, .1, .4, .6]])}
+node = {"id": Text("object-1"), "panelId": Text("panel-1"), "parentId": Text(""), "groupId": Text("")}
+child = {**node, "id": Text("object-2"), "parentId": node["id"], "groupId": node["id"]}
+document = {"panels": StructVector([panel], fields=tuple(panel)),
+            "nodes": StructVector([node, child], fields=tuple(node))}
+duplicate, ids = scope["ENTRIES"][entry](document, np.array([["panel-1"]]), _m_nargout=2)
+assert len(document["panels"]) == 1 and len(document["nodes"]) == 2
+assert ids.tolist() == [["panel-2"]]
+assert duplicate["nodes"][-1]["parentId"] == duplicate["nodes"][-1]["groupId"] == duplicate["nodes"][-2]["id"]
+print("PASS compiled Map handle semantics, typed keys, and Figure Studio panel duplication")
