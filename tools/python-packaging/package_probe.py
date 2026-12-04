@@ -12,7 +12,7 @@ import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions, prepare_runtime, runtime_target
+from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions, prepare_runtime, runtime_entrypoint, runtime_target
 from workflow_catalog import release_app_paths
 
 folder = Path(__file__).resolve().parent
@@ -163,7 +163,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
 
     object_reader = "mat-objects" in dependency_groups
     version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
-    entrypoint = f"runtime/bin/python{version.rsplit('.', 1)[0]}"
+    entrypoint = runtime_entrypoint(version)
     if object_reader:
         if sys.version_info[:2] != (3, 13):
             raise ValueError("--mat-objects requires the builder's Python 3.13 mat-objects group")

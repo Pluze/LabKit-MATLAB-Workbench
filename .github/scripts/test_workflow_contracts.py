@@ -2,7 +2,8 @@
 from pathlib import Path
 from hashlib import sha256
 import json
-from zipfile import ZipFile
+import stat
+from zipfile import ZipFile, ZipInfo
 import os
 import subprocess
 import sys
@@ -96,9 +97,14 @@ class WorkflowContracts(unittest.TestCase):
 
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
                         runtime_write=None, extra=False, omit_app=None, include_gait=False,
-                        mat_objects=False, version="v1.2.3", include_video=False, numpy=None, lock_override=None):
+                        mat_objects=False, version="v1.2.3", include_video=False, numpy=None, lock_override=None, executable=True,
+                        runtime_version=None, interpreter=None, python_pin=None):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
+                expected_python = "3.13.18" if mat_objects else "3.14.4"
+                default_pin = expected_python if mat_objects else (tool / "target/.python-version").read_text().strip()
+                pin_data = f"{python_pin or default_pin}\n".encode()
+                interpreter = interpreter or f"runtime/bin/python{expected_python.rsplit('.', 1)[0]}"
                 actual_lock = lock_data if lock_override is None else lock_override
                 groups = ["mat-objects"] if mat_objects else []
                 dependencies = locked_profiles[str(mat_objects)].copy()
@@ -109,24 +115,29 @@ class WorkflowContracts(unittest.TestCase):
                             "dependencies": dependencies,
                             "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
                                               "LICENSES/example.txt": sha256(license_text).hexdigest(),
-                                              "uv.lock": sha256(actual_lock).hexdigest()}}
+                                              "uv.lock": sha256(actual_lock).hexdigest(),
+                                              ".python-version": sha256(pin_data).hexdigest()}}
                 if include_gait:
                     manifest["apps"]["gait_analysis"] = {"dependencyGroups": groups}
                 if include_video:
                     manifest["apps"]["video_marker"] = {}
-                interpreter = "runtime/bin/python3.14"
                 runtime = suffix.encode()
                 if target:
                     manifest["embeddedRuntime"] = {"target": target, "entrypoint": interpreter,
+                                                   "python": runtime_version or expected_python,
                                                    "payloadSha256": {interpreter: sha256(runtime).hexdigest()}}
                 prefix = "LabKit Python/"
                 with ZipFile(name, "w") as bundle:
                     bundle.writestr(prefix + "manifest.json", json.dumps(manifest))
                     bundle.writestr(prefix + "launcher.py", code if write is None else write)
                     bundle.writestr(prefix + "uv.lock", actual_lock)
+                    bundle.writestr(prefix + ".python-version", pin_data)
                     bundle.writestr(prefix + "LICENSES/example.txt", license_text)
                     if target:
-                        bundle.writestr(prefix + interpreter, runtime if runtime_write is None else runtime_write)
+                        runtime_info = ZipInfo(prefix + interpreter)
+                        runtime_info.create_system = 3
+                        runtime_info.external_attr = (stat.S_IFREG | (0o755 if executable else 0o644)) << 16
+                        bundle.writestr(runtime_info, runtime if runtime_write is None else runtime_write)
                     if extra:
                         bundle.writestr(prefix + "undeclared.txt", b"unlisted")
 
@@ -143,6 +154,10 @@ class WorkflowContracts(unittest.TestCase):
                 ({"source": "different"}, 1),
                 ({"version": "v1.2.4"}, 1),
                 ({"target": "linux-x64"}, 1),
+                ({"executable": False}, 1),
+                ({"runtime_version": "3.14.5"}, 1),
+                ({"interpreter": "runtime/bin/python"}, 1),
+                ({"python_pin": "3.14.5"}, 1),
                 ({"code": b"different-payload"}, 1),
                 ({"numpy": "2.4.3"}, 1),
                 ({"write": b"tampered executable"}, 1),

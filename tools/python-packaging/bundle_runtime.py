@@ -66,6 +66,10 @@ def locked_distributions(versions):
     return wheels
 
 
+def runtime_entrypoint(version):
+    return f"runtime/bin/python{version.rsplit('.', 1)[0]}"
+
+
 def runtime_target():
     host = (platform.system(), platform.machine())
     if host not in HOST_TARGETS:
