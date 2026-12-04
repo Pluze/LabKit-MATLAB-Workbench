@@ -109,9 +109,10 @@ class WorkflowContracts(unittest.TestCase):
 
             static_profiles = json.loads(subprocess.check_output([
                 sys.executable, "-c",
-                "import json; from package_probe import package_files, shared; "
+                "import json; from package_probe import package_files, runtime_import_closure, runtime_root; "
+                "runtime = runtime_import_closure({runtime_root}); "
                 "print(json.dumps({str(objects): {name: str(path) for name, path in "
-                "package_files(shared, ['mat-objects'] if objects else []).items()} "
+                "package_files(runtime, ['mat-objects'] if objects else []).items()} "
                 "for objects in (False, True)}))",
             ], cwd=tool, text=True))
 
