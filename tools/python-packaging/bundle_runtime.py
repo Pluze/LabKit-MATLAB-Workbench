@@ -15,8 +15,8 @@ HOST_TARGETS = {
 }
 
 
-def locked_distributions(project, groups):
-    """Resolve the selected lock closure and locate matching license material."""
+def locked_versions(project, groups):
+    """Resolve the selected lock closure without requiring installed distributions."""
     lock = tomllib.loads((project / "uv.lock").read_text(encoding="utf-8"))
     packages = {}
     for package in lock["package"]:
@@ -48,15 +48,21 @@ def locked_distributions(project, groups):
         # locked license material while uv applies platform markers at install.
         pending.extend(package.get("dependencies", ()))
 
+    return {"PySide6-Essentials" if name == "pyside6-essentials" else name: version
+            for name, version in sorted(selected.items())}
+
+
+def locked_distributions(versions):
+    """Locate matching installed distributions for packaging and license collection."""
     wheels = {}
-    for name, version in sorted(selected.items()):
+    for name, version in versions.items():
         try:
             wheel = distribution(name)
         except PackageNotFoundError as error:
             raise ValueError(f"Builder is missing locked target package {name}=={version}") from error
         if wheel.version != version:
             raise ValueError(f"Builder has {name}=={wheel.version}; target uv.lock requires {version}")
-        wheels["PySide6-Essentials" if name == "pyside6-essentials" else name] = wheel
+        wheels[name] = wheel
     return wheels
 
 

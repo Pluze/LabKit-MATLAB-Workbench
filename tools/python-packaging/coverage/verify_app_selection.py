@@ -12,7 +12,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from ast_probe import ParsedSources
-from bundle_runtime import locked_distributions
+from bundle_runtime import locked_distributions, locked_versions
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
 from package_probe import build_package, compile_selection
@@ -45,7 +45,7 @@ assert controls["alpha"]["Limits"] == [sys.float_info.epsilon, 1 - sys.float_inf
 
 with patch("bundle_runtime.distribution", return_value=SimpleNamespace(version="0.0.0")):
     try:
-        locked_distributions(tool / "target", [])
+        locked_distributions(locked_versions(tool / "target", ()))
     except ValueError as error:
         assert "Builder has numpy==0.0.0; target uv.lock requires" in str(error)
     else:
@@ -71,6 +71,24 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
             assert "createSession.m:" in str(error) and "missing Python target _m_sdk.missing_fixture_adapter" in str(error)
         else:
             raise AssertionError("Accepted a missing runtime target")
+
+    for facade, expected in (
+        (FacadeLink("source_paths", 1, modules=("missing_fixture_runtime.py",)),
+         "Missing Python package files: missing_fixture_runtime.py"),
+        (FacadeLink("source_paths", 1, groups=("missing_fixture_group",)),
+         "Target uv.lock is missing dependency group missing_fixture_group"),
+    ):
+        with patch.dict("link_matlab.LINKS", {"labkit.app.source.paths": facade}):
+            try:
+                compile_selection([(None, public)])
+            except ValueError as error:
+                assert str(error) == expected, error
+            else:
+                raise AssertionError("Accepted an incomplete fixture runtime")
+
+    with patch("bundle_runtime.distribution", side_effect=AssertionError("Source checking inspected installed packages")):
+        checked_manifest, _, _, _ = compile_selection([(None, public)])
+        assert checked_manifest["dependencies"] == locked_versions(tool / "target", ())
 
     independent = root / "Independent checkout"
     app = independent / "apps" / "electrochem" / "selection"

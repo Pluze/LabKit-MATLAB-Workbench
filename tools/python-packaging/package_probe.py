@@ -11,7 +11,7 @@ import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, prepare_runtime, runtime_target
+from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions, prepare_runtime, runtime_target
 from workflow_catalog import release_app_paths
 
 folder = Path(__file__).resolve().parent
@@ -132,6 +132,13 @@ def compile_selection(selections, *, mat_objects=False):
         compiled_entries[f"{module}.py"] = code.encode()
     if not compiled_entries:
         raise ValueError("Select one or more Apps to build")
+    required = runtime | {f"target/{name}" for name in target_files}
+    if "mat-objects" in dependency_groups:
+        required.add("mat-io-build-constraints.txt")
+    missing = sorted(name for name in required if not (folder / name).is_file())
+    if missing:
+        raise ValueError(f"Missing Python package files: {', '.join(missing)}")
+    manifest["dependencies"] = locked_versions(folder / "target", sorted(dependency_groups))
     return manifest, runtime, compiled_entries, dependency_groups
 
 
@@ -163,8 +170,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
     selected_groups = sorted(dependency_groups)
     if with_runtime and "video" in selected_groups:
         raise ValueError("Video packages currently require the source form without bundled codec binaries")
-    wheels = locked_distributions(folder / "target", selected_groups)
-    manifest["dependencies"] = {name: wheel.version for name, wheel in wheels.items()}
+    wheels = locked_distributions(manifest["dependencies"])
     if selected_groups:
         launch = ("uv run --locked" + (f" --python {version} --no-build" if object_reader else "")
                   + "".join(f" --group {group}" for group in selected_groups)).encode()
