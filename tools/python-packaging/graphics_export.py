@@ -1,4 +1,5 @@
 """Write hidden staged figures to raster, SVG, or the Qt clipboard."""
+from math import floor
 from numbers import Real
 from pathlib import Path
 import re
@@ -29,7 +30,8 @@ def export_figure_graphics(target, filename, *pairs, **options):
     elif suffix in (".png", ".jpg", ".jpeg"):
         if content not in (MISSING, "image", "auto"):
             raise Unsupported("PNG and JPEG export require raster content")
-        image = render_figure_image(target, settings["Resolution"], settings["BackgroundColor"])
+        resolution = 150 if settings["Resolution"] is MISSING else settings["Resolution"]
+        image = render_figure_image(target, resolution, settings["BackgroundColor"])
         save_qt_image(image, destination, "PNG" if suffix == ".png" else "JPEG")
     else:
         raise Unsupported("exportgraphics requires a PNG, JPEG or SVG destination")
@@ -102,7 +104,8 @@ def copy_figure_image(target, *pairs, **named):
 def render_staged_png(panels, background, dpi, size):
     width, height = size
     scale = dpi / 96
-    image = G.QImage(round(width * scale), round(height * scale), G.QImage.Format.Format_RGB888)
+    image = G.QImage(floor(width * scale + 0.5), floor(height * scale + 0.5),
+                     G.QImage.Format.Format_RGB888)
     if image.isNull():
         raise Unsupported("Unable to allocate a PNG export at the requested resolution")
     paint_figure(G.QPainter(image), panels, background, size, scale)

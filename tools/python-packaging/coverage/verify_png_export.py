@@ -239,13 +239,15 @@ print("PASS hidden multi-panel figure preserves layout and both series in PNG an
 with TemporaryDirectory(prefix="LabKit vector and JPEG export ") as directory:
     root = Path(directory)
     (root / "formatsProbe.m").write_text(
-        """function formatsProbe(vectorPath, imagePath)
+        """function formatsProbe(vectorPath, imagePath, defaultPath)
 fig = figure(Visible="off", Units="pixels", Color=[0 0 0]);
 fig.Position(3:4) = [320 240];
 ax = axes(fig);
 plot(ax,[0 1],[0 1],"r",LineWidth=5);
 exportgraphics(fig, vectorPath, ContentType="vector", BackgroundColor="white", Padding="figure");
 exportgraphics(fig, imagePath, "Resolution", 144, "BackgroundColor", "white", "Padding", "figure");
+fig.Position(3:4) = [320 200];
+exportgraphics(fig, defaultPath, "Padding", "figure");
 close(fig);
 end
 """, encoding="utf-8")
@@ -253,7 +255,11 @@ end
     scope = {}
     exec(code, scope)
     vector, raster = root / "plot with spaces.svg", root / "plot with spaces.jpg"
-    scope["ENTRIES"]["formatsProbe"](str(vector), str(raster))
+    default = root / "default resolution.png"
+    scope["ENTRIES"]["formatsProbe"](str(vector), str(raster), str(default))
+    default_image = QImage(str(default))
+    assert (default_image.width(), default_image.height()) == (500, 313)
+    assert default_image.dotsPerMeterX() == round(150 / .0254)
     document = ElementTree.parse(vector).getroot()
     svg = "{http://www.w3.org/2000/svg}"
     assert document.tag == svg + "svg" and document.get("viewBox") == "0 0 320 240"
