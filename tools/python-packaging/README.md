@@ -96,6 +96,11 @@ uv run --project tools/python-packaging --python 3.13.18 --locked --no-build --g
   python tools/python-packaging/package_probe.py --app-root apps/gait/gait_analysis --mat-objects
 ```
 
+Use `--verified` in place of `--app-root` to build the standard release set
+together with Gait Analysis in one MAT object package. Add
+`--bundle-label RELEASE` to run the complete catalog against that ZIP with
+`coverage/smoke_source_bundle.sh` or `coverage/smoke_runtime_bundle.sh`.
+
 For ROI Analyzer, use `--app-root apps/image_measurement/roi_analyzer` in
 the same command. Its object-enabled package saves and restores the ROI
 project archive, including source references, measurement tables, and the

@@ -84,7 +84,9 @@ fi
 (cd "$stage" && sh "$bundle/launch.sh" --check)
 listed=$(cd "$stage" && sh "$bundle/launch.sh" --list)
 if [ "$suite" = release ]; then
-    verify_packaged_list "$listed" "${release_apps[@]}"
+    expected_apps=()
+    while IFS= read -r app; do expected_apps+=("$app"); done <<< "$(release_app_list "$bundle/manifest.json")"
+    verify_packaged_list "$listed" "${expected_apps[@]}"
 elif [ "$suite" = all ]; then
     verify_packaged_list "$listed" "${workflow_apps[@]}"
 else

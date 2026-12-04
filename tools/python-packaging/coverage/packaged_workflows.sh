@@ -59,11 +59,23 @@ print("\n".join(sorted(groups)))
 PYTHON
 }
 
+release_app_list() {
+    if bundle_dependency_groups "$1" | grep -Fxq mat-objects; then
+        printf '%s\n' "${release_apps[@]}" "${object_workflow_apps[@]}" | LC_ALL=C sort
+    else
+        printf '%s\n' "${release_apps[@]}"
+    fi
+}
+
 verify_release_workflows() {
     local stage=$1 app
     shift
+    local apps=("${standalone_workflow_apps[@]}")
+    if bundle_dependency_groups manifest.json | grep -Fxq mat-objects; then
+        apps+=("${object_workflow_apps[@]}")
+    fi
     verify_packaged_workflows all "$stage" "$@"
-    for app in "${standalone_workflow_apps[@]}"; do
+    for app in "${apps[@]}"; do
         verify_standalone_workflow "$app" "$@"
     done
 }
