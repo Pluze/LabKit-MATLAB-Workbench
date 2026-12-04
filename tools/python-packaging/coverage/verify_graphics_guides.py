@@ -7,7 +7,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from link_matlab import link
-from matlab_subset import GraphicsAxis, graphics_clear, graphics_delete, graphics_find, graphics_find_all, graphics_guide, is_graphics
+from matlab_subset import GraphicsAxis, graphics_clear, graphics_delete, graphics_find, graphics_find_all, graphics_guide, graphics_plot, is_graphics
 from plot_runtime import PlotSpec, PlotView, staged_plot_spec
 from workbench import Axis
 
@@ -164,3 +164,18 @@ assert view.viewport[1] - view.viewport[0] < x1 - x0
 axis_widget.restore_plot_limits()
 np.testing.assert_allclose(view.viewport, initial.viewport)
 print("PASS linked Mark-10 live plot navigation, dual rulers, data tips and reset")
+
+axis = GraphicsAxis()
+line = graphics_plot(axis, [.25, .75], [.5, .5], "rx", "MarkerSize", 12)
+assert line.appearance.marker == "x" and line.appearance.style == "none"
+spec = staged_plot_spec(axis)
+view = PlotView(spec, None, (0, 1, 0, 1))
+pixels = paint_guides()
+area = view.plot_area(image.rect())
+point = view.point_position(area, .25, .5)
+x, y = round(point.x()), round(point.y())
+for dx, dy in ((-3, -3), (-3, 3), (3, -3), (3, 3)):
+    patch = pixels[y+dy-1:y+dy+2, x+dx-1:x+dx+2]
+    assert np.any(patch == G.QColor("red").rgb())
+assert pixels[y, round(area.center().x())] != G.QColor("red").rgb()
+print("PASS red cross markers without connecting line")

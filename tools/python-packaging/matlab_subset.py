@@ -1659,7 +1659,7 @@ def graphics_plot(axis, x, y, *options, advance_color=True):
     style, marker, color = "-", "", None
     if len(options) % 2:
         specification, *options = options
-        match = (re.fullmatch(r"([kr])?(?:(--|-\.|:|-)?([os.])?|([os.])(--|-\.|:|-))", specification)
+        match = (re.fullmatch(r"([kr])?(?:(--|-\.|:|-)?([os.x])?|([os.x])(--|-\.|:|-))", specification)
                  if isinstance(specification, str) else None)
         if match is None or not any(match.groups()):
             raise Unsupported("Unsupported plot LineSpec")
@@ -1692,7 +1692,7 @@ def graphics_plot(axis, x, y, *options, advance_color=True):
     visible = settings.get("Visible", "on")
     marker = settings.get("Marker", marker or "none")
     style = settings.get("LineStyle", style)
-    if visible not in ("on", "off") or marker not in ("none", "o", "s", ".") or style not in ("-", "--", "-.", ":", "none"):
+    if visible not in ("on", "off") or marker not in ("none", "o", "s", ".", "x") or style not in ("-", "--", "-.", ":", "none"):
         raise Unsupported("Unlinked plot visibility, marker or line style")
     x_values, y_values = graphics_line_vectors(x, y)
     if color is None and axis.color_order is not None:
@@ -1963,7 +1963,7 @@ def graphics_set_lines(handles, *pairs):
         width, marker_size = graphics_line_sizes(options.get("linewidth", line.width),
                                                  options.get("markersize", line.appearance.marker_size))
         marker = options.get("marker", line.appearance.marker or "none")
-        if not isinstance(marker, str) or marker not in {"none", "o", "s", "."}:
+        if not isinstance(marker, str) or marker not in {"none", "o", "s", ".", "x"}:
             raise Unsupported("Unlinked line marker")
         x, y = line.x, line.y
         if update_data:

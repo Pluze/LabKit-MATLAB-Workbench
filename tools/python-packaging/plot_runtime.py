@@ -710,6 +710,10 @@ class PlotView:
                         if appearance.marker == ".":
                             painter.setBrush(edge)
                             painter.drawEllipse(point, radius / 3, radius / 3)
+                        elif appearance.marker == "x":
+                            for direction in (-1, 1):
+                                offset = C.QPointF(radius, direction * radius)
+                                painter.drawLine(point - offset, point + offset)
                         elif appearance.marker == "s":
                             painter.drawRect(C.QRectF(point.x() - radius, point.y() - radius,
                                                        2 * radius, 2 * radius))
