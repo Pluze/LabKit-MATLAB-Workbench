@@ -34,11 +34,13 @@ def main():
     parser.add_argument("--version", action="store_true", help="print release version and source commit")
     parser.add_argument("--check", action="store_true", help="verify extracted package payload fingerprints")
     args = parser.parse_args()
-    if args.check:
+    if args.check or not (args.list or args.version):
         try:
-            count = verify_payload(manifest, lambda name: (ROOT / name).open("rb"))
+            count = verify_payload(manifest, lambda name: (ROOT / name).open("rb"),
+                                   include_runtime=args.check)
         except ValueError as error:
             parser.error(str(error))
+    if args.check:
         print(f"PASS {count} bundle payload files")
         return 0
     if args.list:

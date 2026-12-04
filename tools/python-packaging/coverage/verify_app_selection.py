@@ -332,6 +332,12 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     compiled.write_bytes(content)
     failed = subprocess.run(check, cwd=root, capture_output=True, text=True)
     assert failed.returncode == 2 and "Invalid payload fingerprint: compiled_selection_fixture.py" in failed.stderr
+    launch_damaged = subprocess.run(
+        [sys.executable, "-S", str(bundle_path / "launcher.py"), "selection_fixture"],
+        cwd=root, capture_output=True, text=True,
+    )
+    assert launch_damaged.returncode == 2
+    assert "Invalid payload fingerprint: compiled_selection_fixture.py" in launch_damaged.stderr
     second = root / "second"
     env = {**environment, "LABKIT_PRIVATE_APP_ROOTS": str(independent / "apps")}
     build("--app", public_command, "--app", command, output=second, env=env)

@@ -11,7 +11,8 @@ platform. uv is unnecessary at launch.
 
 Run `./launch.sh --check` to check the extracted payload against its
 manifest fingerprints, including the Python runtime where bundled. On
-Windows, run `./launch.ps1 --check`.
+Windows, run `./launch.ps1 --check`. A normal launch checks the App and
+shared package files before opening the interface.
 
 For a source-only archive, uv prepares a pinned Python environment in the
 archive's `.venv` directory. First launch may require network access.

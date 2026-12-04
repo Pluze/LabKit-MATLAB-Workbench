@@ -56,8 +56,8 @@ def payload_entries(manifest):
     return manifest["payloadSha256"] | manifest.get("embeddedRuntime", {}).get("payloadSha256", {})
 
 
-def verify_payload(manifest, open_file):
-    entries = payload_entries(manifest)
+def verify_payload(manifest, open_file, *, include_runtime=True):
+    entries = payload_entries(manifest) if include_runtime else manifest["payloadSha256"]
     for name, expected in entries.items():
         path = PurePosixPath(name)
         if (path.is_absolute() or not path.parts or ".." in path.parts
