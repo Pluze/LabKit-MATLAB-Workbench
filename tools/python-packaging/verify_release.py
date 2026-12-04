@@ -14,7 +14,7 @@ from bundle_manifest import decode_manifest, payload_entries, verify_payload
 def verify_release(archives, tag, commit, *, mat_objects=False):
     expected_apps = {path.rsplit("/", 1)[-1]
                      for path in release_app_paths(mat_objects=mat_objects)}
-    source = None
+    reference = None
     for suffix, expected_target in (("", None), ("-macOS-arm64", "macos-arm64"), ("-Linux-arm64", "linux-arm64")):
         path = archives / f"LabKit-Python-{tag}{suffix}.zip"
         try:
@@ -32,17 +32,18 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                 raise ValueError("Invalid release provenance")
             if manifest.get("releaseVersion") != tag:
                 raise ValueError("Archive version does not match the release tag")
-            if ("mat-io" in manifest.get("dependencies", {})) != mat_objects:
+            dependencies = manifest.get("dependencies", {})
+            if ("mat-io" in dependencies) != mat_objects:
                 raise ValueError("Unexpected MAT object dependency profile")
             if manifest.get("embeddedRuntime", {}).get("target") != expected_target:
                 raise ValueError("Unexpected runtime target")
             # Wheel license text and distribution metadata can differ across hosts.
             executable = {entry: digest for entry, digest in manifest["payloadSha256"].items()
                           if not entry.startswith("LICENSES/")}
-            payload = (executable, manifest["apps"])
-            if not executable or source is not None and payload != source:
-                raise ValueError("Python payload differs between release archives")
-            source = payload
+            payload = (executable, manifest["apps"], dependencies)
+            if not executable or reference is not None and payload != reference:
+                raise ValueError("Python payload or dependency versions differ between release archives")
+            reference = payload
         except (OSError, ValueError, KeyError, BadZipFile) as error:
             raise ValueError(f"{path.name}: {error}") from error
 

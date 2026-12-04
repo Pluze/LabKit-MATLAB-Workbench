@@ -87,11 +87,12 @@ class WorkflowContracts(unittest.TestCase):
 
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
                         runtime_write=None, extra=False, omit_app=None, include_gait=False,
-                        mat_objects=False, version="v1.2.3", include_video=False):
+                        mat_objects=False, version="v1.2.3", include_video=False, numpy="2.4.4"):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
                 manifest = {"schema": 1, "sourceCommit": source, "releaseVersion": version,
                             "apps": {app: value for app, value in apps.items() if app != omit_app},
+                            "dependencies": {"numpy": numpy},
                             "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
                                               "LICENSES/example.txt": sha256(license_text).hexdigest()}}
                 if include_gait:
@@ -99,7 +100,7 @@ class WorkflowContracts(unittest.TestCase):
                 if include_video:
                     manifest["apps"]["video_marker"] = {}
                 if mat_objects:
-                    manifest["dependencies"] = {"mat-io": "1.0.2"}
+                    manifest["dependencies"]["mat-io"] = "1.0.2"
                 interpreter = "runtime/bin/python3.14"
                 runtime = suffix.encode()
                 if target:
@@ -129,6 +130,7 @@ class WorkflowContracts(unittest.TestCase):
                 ({"version": "v1.2.4"}, 1),
                 ({"target": "linux-x64"}, 1),
                 ({"code": b"different-payload"}, 1),
+                ({"numpy": "2.4.3"}, 1),
                 ({"write": b"tampered executable"}, 1),
                 ({"runtime_write": b"tampered runtime"}, 1),
                 ({"extra": True}, 1),
