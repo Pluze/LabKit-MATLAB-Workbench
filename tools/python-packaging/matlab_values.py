@@ -97,3 +97,12 @@ def strlength(value):
     if isinstance(value, np.ndarray) and value.dtype.kind == "U":
         return np.array([strlength(item) for item in value.flat], dtype=int).reshape(value.shape)
     raise Unsupported("strlength requires a char row or string array")
+
+
+def vector(value):
+    result = np.asarray(value)
+    if result.ndim == 2 and 1 in result.shape:
+        result = result.ravel(order="F")
+    if result.ndim != 1 or result.dtype.kind not in "bifu":
+        raise Unsupported("Expected a real numeric vector")
+    return result

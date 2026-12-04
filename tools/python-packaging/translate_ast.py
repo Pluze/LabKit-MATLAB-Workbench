@@ -12,28 +12,29 @@ from ast_probe import TranslationError, fail, parse
 # namespaces are imported only when the linker finds a reference.
 BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
 LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
-                  "_m_video": "video_runtime", "_m_graphics": "graphics_export"}
+                  "_m_video": "video_runtime", "_m_graphics": "graphics_export",
+                  "_m_numeric": "matlab_numeric"}
 
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
-    "betainc": ("incomplete_beta", None, "mat"),
-    "betaincinv": ("inverse_incomplete_beta", None, "mat"),
-    "who": ("mat_inventory", None, "mat"),
-    "whos": ("mat_details", None, "mat"),
-    "load": ("load_mat", None, "mat"),
-    "save": ("save_mat", None, "mat"),
-    "scatteredInterpolant": ("scattered_nearest", None, "mat"),
-    "fminsearch": ("minimize_simplex", None, "mat"),
-    "filter": ("filter_values", None, "mat"),
-    "turbo": ("turbo", "turbo_colors.py", None),
-    "sheetnames": ("workbook_sheet_names", "workbook_runtime.py", "workbooks"),
-    "readcell": ("read_cells", "workbook_runtime.py", "workbooks"),
-    "openfig": ("open_figure", "fig_runtime.py", "mat-objects"),
-    "savefig": ("save_figure", "fig_export.py", "mat"),
+    "betainc": ("_m_runtime.incomplete_beta", None, "mat"),
+    "betaincinv": ("_m_runtime.inverse_incomplete_beta", None, "mat"),
+    "who": ("_m_runtime.mat_inventory", None, "mat"),
+    "whos": ("_m_runtime.mat_details", None, "mat"),
+    "load": ("_m_runtime.load_mat", None, "mat"),
+    "save": ("_m_runtime.save_mat", None, "mat"),
+    "scatteredInterpolant": ("_m_runtime.scattered_nearest", None, "mat"),
+    "fminsearch": ("_m_runtime.minimize_simplex", None, "mat"),
+    "filter": ("_m_numeric.filter_values", None, "mat"),
+    "turbo": ("_m_runtime.turbo", "turbo_colors.py", None),
+    "sheetnames": ("_m_runtime.workbook_sheet_names", "workbook_runtime.py", "workbooks"),
+    "readcell": ("_m_runtime.read_cells", "workbook_runtime.py", "workbooks"),
+    "openfig": ("_m_runtime.open_figure", "fig_runtime.py", "mat-objects"),
+    "savefig": ("_m_runtime.save_figure", "fig_export.py", "mat"),
 }
 
 BUILTINS = {
-    **{name: f"_m_runtime.{function}" for name, (function, _, _) in OPTIONAL_BUILTINS.items()},
+    **{name: function for name, (function, _, _) in OPTIONAL_BUILTINS.items()},
     "validateattributes": "_m_runtime.validate_attributes",
     "inputParser": "_m_runtime.InputParser",
     "warning": "_m_runtime.warning_state",
@@ -50,7 +51,7 @@ BUILTINS = {
     "log1p": "_m_np.log1p",
     "tempname": "_m_runtime.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
-    "inpolygon": "_m_runtime.in_polygon",
+    "inpolygon": "_m_numeric.in_polygon",
     "det": "_m_runtime.determinant", "norm": "_m_runtime.euclidean_norm",
     "optimset": "_m_runtime.simplex_options",
     "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
@@ -108,12 +109,12 @@ BUILTINS = {
     "jsonencode": "_m_runtime.json_encode", "jsondecode": "_m_runtime.json_decode",
     "fileread": "_m_runtime.read_text_file",
     "ismatrix": "_m_runtime.is_matrix", "intmin": "_m_runtime.integer_min",
-    "isa": "_m_runtime.numeric_class", "rgb2hsv": "_m_runtime.rgb_to_hsv", "hsv2rgb": "_m_runtime.hsv_to_rgb",
+    "isa": "_m_runtime.numeric_class", "rgb2hsv": "_m_numeric.rgb_to_hsv", "hsv2rgb": "_m_numeric.hsv_to_rgb",
     "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
-    "ones": "_m_runtime.ones", "conv2": "_m_runtime.convolve_same",
-    "fillmissing": "_m_runtime.fill_missing", "interp2": "_m_runtime.interpolate_grid", "ind2rgb": "_m_runtime.indexed_rgb",
+    "ones": "_m_runtime.ones", "conv2": "_m_numeric.convolve_same",
+    "fillmissing": "_m_numeric.fill_missing", "interp2": "_m_numeric.interpolate_grid", "ind2rgb": "_m_numeric.indexed_rgb",
     "repelem": "_m_runtime.repeat_elements",
-    "meshgrid": "_m_runtime.mesh_grid", "exp": "_m_np.exp", "ceil": "_m_np.ceil",
+    "meshgrid": "_m_numeric.mesh_grid", "exp": "_m_np.exp", "ceil": "_m_np.ceil",
     "linspace": "_m_runtime.linear_space",
     "size": "_m_runtime.size", "squeeze": "_m_runtime.squeeze_array", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
@@ -124,8 +125,8 @@ BUILTINS = {
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
     "dot": "_m_runtime.vector_dot", "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows", "fliplr": "_m_runtime.flip_columns",
-    "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
-    "fft": "_m_runtime.fft_values", "ifft": "_m_runtime.ifft_values", "nextpow2": "_m_runtime.next_power_exponent", "conj": "_m_np.conjugate",
+    "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_numeric.convolve_vector",
+    "fft": "_m_numeric.fft_values", "ifft": "_m_numeric.ifft_values", "nextpow2": "_m_numeric.next_power_exponent", "conj": "_m_np.conjugate",
     "acosd": "_m_runtime.acosd",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
     "ismember": "_m_runtime.is_member",
@@ -933,10 +934,10 @@ class Emitter:
             if name == "ind2sub":
                 if count != 2 or outputs not in (2, 3):
                     fail(node, "semantic", "ind2sub links dimensions, indices and two or three outputs")
-                return f"_m_runtime.linear_subscripts({args}, outputs={outputs})"
+                return f"_m_numeric.linear_subscripts({args}, outputs={outputs})"
             if count not in (1, 3) or outputs > 1:
                 fail(node, "semantic", f"{name} links a matrix with optional output dimensions")
-            return f"_m_runtime.fft_matrix({args}, inverse={name == 'ifft2'!r})"
+            return f"_m_numeric.fft_matrix({args}, inverse={name == 'ifft2'!r})"
         if (name == "svd" and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
             if len(node.l_args) != 1 or outputs > 3 or isinstance(node.l_args[0], a.Name_Value_Pair):
@@ -1012,7 +1013,7 @@ class Emitter:
                     args.append(self.expression(arg))
             args.append(f"_outputs={outputs}")
             return f"_m_runtime.array_fun({', '.join(args)})"
-        if target == "_m_runtime.fill_missing" and len(node.l_args) != 4:
+        if target == "_m_numeric.fill_missing" and len(node.l_args) != 4:
             fail(node, "semantic", "fillmissing links linear vector interpolation with nearest endpoints")
         if target == "_m_runtime.sort_rows":
             if len(node.l_args) not in (1, 2) or outputs > 2 or any(
@@ -1046,7 +1047,7 @@ class Emitter:
                 fail(node, "semantic", f"{name} requires values and an optional dimension")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.logical_reduce({name!r}, {args})"
-        if target == "_m_runtime.filter_values" and (outputs > 1 or not 3 <= len(node.l_args) <= 4):
+        if target == "_m_numeric.filter_values" and (outputs > 1 or not 3 <= len(node.l_args) <= 4):
             fail(node, "semantic", "filter requires coefficients, data, optional initial state and one output")
         if target == "_m_runtime.values_equal":
             if len(node.l_args) < 2 or outputs > 1:
@@ -1142,7 +1143,7 @@ class Emitter:
             fail(node, "semantic", f"output contract for {name} has {arity}, requested {outputs}")
         args = []
         for index, arg in enumerate(node.l_args):
-            if (target == "_m_runtime.convolve_same" and index == 1
+            if (target == "_m_numeric.convolve_same" and index == 1
                     and isinstance(arg, a.Unary_Operation) and arg.t_op.value == ".'"):
                 # The convolution axis depends on the orientation of an implicit row.
                 args.append(f"_m_runtime.transpose_vector({self.expression(arg.n_expr)}, matrix=True)")

@@ -6,7 +6,7 @@ import sys
 import numpy as np
 
 from link_matlab import link
-from matlab_subset import hsv_to_rgb, rgb_to_hsv
+from matlab_numeric import hsv_to_rgb, rgb_to_hsv
 
 root = Path(__file__).resolve().parents[3] / "apps" / "dic" / "dic_postprocess"
 entry = "dic_postprocess.analysisRun.enhanceReferenceImage"
