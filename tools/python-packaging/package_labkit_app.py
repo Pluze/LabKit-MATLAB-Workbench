@@ -476,7 +476,8 @@ def main(argv=None):
             if args.app or args.app_root:
                 parser.error("--verified supplies the complete App selection")
             args.app_root = [root / "apps" / path
-                             for path in release_app_paths(mat_objects=args.mat_objects)]
+                             for path in release_app_paths(mat_objects=args.mat_objects,
+                                                           with_runtime=args.with_runtime)]
         if not args.app_root and not args.app:
             parser.error("Select Apps via --all-public, --verified, --request, --app, or --app-root")
         if args.private_root and not args.app:

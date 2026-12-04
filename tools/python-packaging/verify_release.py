@@ -1,5 +1,6 @@
 """Check the published Python archive set against the source checkout before tagging."""
 import argparse
+from functools import cache
 from hashlib import sha256
 from pathlib import Path
 import stat
@@ -33,18 +34,23 @@ def verify_compiled_payload(manifest, expected_manifest, entries):
 
 
 def verify_release(archives, tag, commit, *, mat_objects=False):
-    roots = [TOOL.parents[1] / "apps" / path
-             for path in release_app_paths(mat_objects=mat_objects)]
-    expected_manifest, entries, _ = compile_payload(roots, mat_objects=mat_objects)
-    if expected_manifest["sourceCommit"] != commit:
-        raise ValueError("Release verifier checkout does not match the requested commit")
+    @cache
+    def expected_payload(app_paths):
+        roots = [TOOL.parents[1] / "apps" / path for path in app_paths]
+        manifest, entries, _ = compile_payload(roots, mat_objects=mat_objects)
+        if manifest["sourceCommit"] != commit:
+            raise ValueError("Release verifier checkout does not match the requested commit")
+        if ("mat-io" in manifest["dependencies"]) != mat_objects:
+            raise ValueError("Unexpected MAT object dependency profile")
+        return manifest, entries
+
     expected_python = MAT_OBJECTS_PYTHON if mat_objects else PYTHON
-    if ("mat-io" in expected_manifest["dependencies"]) != mat_objects:
-        raise ValueError("Unexpected MAT object dependency profile")
     paths = {archives / f"LabKit-Python-{tag}.zip": None}
     paths.update({archives / f"LabKit-Python-{tag}-{label}.zip": target
                   for target, label in RELEASE_ARCHIVE_LABELS.items()})
     for path, expected_target in paths.items():
+        app_paths = tuple(release_app_paths(mat_objects=mat_objects, with_runtime=expected_target is not None))
+        expected_manifest, entries = expected_payload(app_paths)
         try:
             with ZipFile(path) as archive:
                 name, = [name for name in archive.namelist()

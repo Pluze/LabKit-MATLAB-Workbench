@@ -19,7 +19,7 @@ if [ -d "$stage/extracted/LabKit Python $release_slug" ]; then
     suite=release
     extracted="$stage/extracted/LabKit Python $release_slug"
     expected_apps=()
-    while IFS= read -r app; do expected_apps+=("$app"); done <<< "$(release_app_list "$extracted/manifest.json")"
+    while IFS= read -r app; do expected_apps+=("$app"); done <<< "$(release_app_list "$extracted/manifest.json" --with-runtime)"
 elif [ -d "$stage/extracted/LabKit Python CHRONO-OVERLAY" ]; then
     suite=chrono
     expected_apps=(chrono_overlay)

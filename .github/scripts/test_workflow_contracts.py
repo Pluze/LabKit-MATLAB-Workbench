@@ -189,9 +189,25 @@ class WorkflowContracts(unittest.TestCase):
 
             expected["dependencies"]["mat-io"] = "pinned"
             entries[".python-version"] = f"{MAT_OBJECTS_PYTHON}\n".encode()
-            with patch.object(verifier, "compile_payload", return_value=(expected, entries, {"mat-objects"})):
-                paths = tuple(archive(suffix, version=MAT_OBJECTS_PYTHON) for suffix in targets)
+            video = {"declaration": "video_fixture.json", "module": "compiled_video_fixture", "version": "1.0.0"}
+            video_files = {"video_fixture.json": b"{}", "compiled_video_fixture.py": b"ENTRIES = {}"}
+            source_expected = {**expected, "apps": {**expected["apps"], "video_fixture": video},
+                               "dependencies": {**expected["dependencies"], "av": "pinned"}}
+
+            def compile_profile(roots, *, mat_objects):
+                self.assertTrue(mat_objects)
+                if any(root.name == "video_marker" for root in roots):
+                    return source_expected, entries | video_files, {"mat-objects", "video"}
+                return expected, entries, {"mat-objects"}
+
+            with patch.object(verifier, "compile_payload", side_effect=compile_profile) as compile_profiles:
+                source = archive("", updates=source_expected, replace=video_files)
+                paths = (source, *(archive(suffix, version=MAT_OBJECTS_PYTHON) for suffix in targets if suffix))
                 self.assertEqual(verifier.verify_release(output, tag, commit, mat_objects=True), paths)
+                self.assertEqual(compile_profiles.call_count, 2)
+                archive("")
+                with self.assertRaisesRegex(ValueError, "source fingerprints differ"):
+                    verifier.verify_release(output, tag, commit, mat_objects=True)
 
     def test_release_builder_rejects_dirty_checkout_before_staging(self):
         with tempfile.TemporaryDirectory() as folder:

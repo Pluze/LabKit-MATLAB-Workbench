@@ -58,11 +58,11 @@ PYTHON
 }
 
 release_app_list() {
-    if bundle_dependency_groups "$1" | grep -Fxq mat-objects; then
-        python3 "$tool/workflow_catalog.py" --mat-objects
-    else
-        python3 "$tool/workflow_catalog.py"
-    fi
+    local groups
+    groups=$(bundle_dependency_groups "$1")
+    shift
+    if grep -Fxq mat-objects <<< "$groups"; then set -- "$@" --mat-objects; fi
+    python3 "$tool/workflow_catalog.py" "$@"
 }
 
 verify_release_workflows() {
@@ -71,6 +71,9 @@ verify_release_workflows() {
     local apps=("${standalone_workflow_apps[@]}")
     if bundle_dependency_groups manifest.json | grep -Fxq mat-objects; then
         apps+=("${object_workflow_apps[@]}")
+    fi
+    if bundle_dependency_groups manifest.json | grep -Fxq video; then
+        apps+=("${video_workflow_apps[@]}")
     fi
     verify_packaged_workflows all "$stage" "$@"
     for app in "${apps[@]}"; do

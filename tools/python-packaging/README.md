@@ -454,7 +454,12 @@ anonymous RJPEG from `testfixtures.thermal.writeRjpeg` with the default
 two-by-three raw matrix, compares it with the native temperature reference,
 selects Iron, and checks temperature CSV and image exports.
 
-The MATLAB-object profile also includes Figure Studio. Its smoke test imports
+The MATLAB-object source profile also includes Video Marker. Its linked video
+dependencies are installed by uv when users initialize the source ZIP. The
+MATLAB-object embedded profile selects its Apps separately and omits Video
+Marker under the current FFmpeg redistribution boundary.
+
+Both MATLAB-object profiles include Figure Studio. Its smoke test imports
 a native FIG made with `imagesc([0 .5; .5 1])` and explicit synthetic RGB rows
 `[.125 .25 .5; .375 .5 .625; .75 .875 1]`. It checks the RGB values and the
 editable FIG after reimport. The reference files omit the original file
