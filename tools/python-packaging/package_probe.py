@@ -285,7 +285,7 @@ def main(argv=None):
             rows = catalog.read_text(encoding="utf-8").splitlines()
             args.app_root = [
                 root / "apps" / path for suite, path, _ in (row.split("\t") for row in rows)
-                if suite != "mat-objects" or args.mat_objects
+                if suite in ("combined", "standalone") or (suite == "mat-objects" and args.mat_objects)
             ]
         if not args.declared and not args.app_root and not args.app:
             parser.error("Select Apps via --verified, --request, --app, --app-root or --declared")

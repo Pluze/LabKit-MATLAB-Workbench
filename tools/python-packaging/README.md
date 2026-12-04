@@ -233,7 +233,10 @@ PNG and JPEG export, manifests, changed references and history reset. RHS Previe
 exercises waveforms, range gestures, channel-role editing, and protocol and
 filter JSON exports. Nerve Response Analysis exercises two synthetic RHS
 recordings, event detection, paired response metrics, missing-channel
-diagnostics, JSON export and reset.
+diagnostics, JSON export and reset. With `LABKIT_TEST_MAT_OBJECTS=1`, CI
+also exercises Video Marker from its source archive, including frame
+marking, CSV export and MAT session restore. On macOS the check also
+exercises MP4 export. Video Marker is currently a source-only catalog entry.
 
 The CI job runs on macOS ARM64 and Ubuntu 24.04 ARM64 for main pushes,
 PRs touching cataloged Apps or their tests, and full validation. The

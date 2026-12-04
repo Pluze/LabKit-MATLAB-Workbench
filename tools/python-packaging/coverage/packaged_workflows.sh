@@ -9,6 +9,7 @@ workflow_roots=()
 workflow_slug=""
 standalone_workflow_apps=()
 object_workflow_apps=()
+video_workflow_apps=()
 release_apps=()
 release_slug=RELEASE
 
@@ -39,6 +40,7 @@ while IFS=$'\t' read -r suite path _; do
             ;;
         standalone) standalone_workflow_apps+=("$app") ;;
         mat-objects) object_workflow_apps+=("$app") ;;
+        video-source) video_workflow_apps+=("$app") ;;
         *) echo "Invalid Python workflow suite: $suite" >&2; return 2 ;;
     esac
 done < "$workflow_catalog"

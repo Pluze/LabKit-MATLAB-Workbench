@@ -13,7 +13,7 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
     catalog = (TOOL / "coverage/workflow_apps.tsv").read_text(encoding="utf-8")
     expected_apps = {path.rsplit("/", 1)[-1] for suite, path, _ in
                      (line.split("\t") for line in catalog.splitlines())
-                     if suite != "mat-objects" or mat_objects}
+                     if suite in ("combined", "standalone") or (suite == "mat-objects" and mat_objects)}
     source = None
     for suffix, expected_target in (("", None), ("-macOS-arm64", "macos-arm64"), ("-Linux-arm64", "linux-arm64")):
         path = archives / f"LabKit-Python-{tag}{suffix}.zip"

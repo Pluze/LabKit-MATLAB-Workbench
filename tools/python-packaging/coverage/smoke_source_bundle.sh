@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/packaged_workflows.sh"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/LabKit source smoke.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
-unset PYTHONPATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT
+unset PYTHONPATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT UV_NO_SYNC
 if [ "$#" -eq 0 ]; then
     echo "Building five verified Apps from source"
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv run --project "$tool" --locked python "$tool/package_probe.py" \
@@ -19,7 +19,7 @@ if [ "$#" -eq 0 ]; then
     embedded_objects=0
     smoke_apps=("${standalone_workflow_apps[@]}")
     if [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ]; then
-        smoke_apps+=("${object_workflow_apps[@]}")
+        smoke_apps+=("${object_workflow_apps[@]}" "${video_workflow_apps[@]}")
         mat_python=$(UV_PROJECT_ENVIRONMENT="$stage/build-env" PYTHONPATH="$tool" \
             uv run --project "$tool" --locked python -c 'from bundle_runtime import MAT_OBJECTS_PYTHON; print(MAT_OBJECTS_PYTHON)')
         if [ "$(uname -s)/$(uname -m)" = Linux/aarch64 ]; then
@@ -27,7 +27,7 @@ if [ "$#" -eq 0 ]; then
             echo "Preparing the locked Linux MAT object builder"
             mat_env="$stage/mat-objects-build-env"
             uv venv --python "$mat_python" "$mat_env"
-            uv export --project "$tool" --locked --no-emit-project --group mat-objects >"$stage/mat-requirements.txt"
+            uv export --project "$tool" --locked --no-emit-project --group mat-objects --group video >"$stage/mat-requirements.txt"
             uv pip install --python "$mat_env/bin/python" --require-hashes \
                 --build-constraint "$tool/mat-io-build-constraints.txt" -r "$stage/mat-requirements.txt"
         fi
@@ -38,34 +38,55 @@ if [ "$#" -eq 0 ]; then
         builder=(uv run --project "$tool" --locked)
         runtime=(uv run --locked)
         app_path=$(workflow_app_path "$app")
+        app_suite=$(awk -v path="$app_path" '$2 == path { print $1 }' "$workflow_catalog")
         package_options=(--app-root "$root/apps/$app_path" --output-dir "$stage/build")
         suffix=""
         build_env="$stage/build-env"
         if [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ] &&
-                { [ "$app" = roi_analyzer ] || awk -v path="$app_path" '$1 == "mat-objects" && $2 == path { found=1 } END { exit !found }' "$workflow_catalog"; }; then
+                { [ "$app" = roi_analyzer ] || [ "$app_suite" = mat-objects ] || [ "$app_suite" = video-source ]; }; then
             builder+=(--python "$mat_python" --no-build --group mat-objects)
             runtime+=(--python "$mat_python" --no-build)
             package_options+=(--mat-objects)
             suffix="-mat-objects"
             build_env="$stage/mat-objects-build-env"
-            if [ "$embedded_objects" = 1 ]; then
+            if [ "$app_suite" = video-source ]; then
+                builder+=(--group video)
+            elif [ "$embedded_objects" = 1 ]; then
                 "$mat_env/bin/python" "$tool/package_probe.py" "${package_options[@]}" --with-runtime
                 bash "$coverage/smoke_runtime_bundle.sh" \
                     "$stage/build/LabKit-Python-$slug-experiment$suffix-linux-arm64.zip"
                 continue
             fi
         fi
-        UV_PROJECT_ENVIRONMENT="$build_env" "${builder[@]}" python "$tool/package_probe.py" \
-            "${package_options[@]}"
+        if [ "$embedded_objects" = 1 ] && [ "$app_suite" = video-source ]; then
+            "$mat_env/bin/python" "$tool/package_probe.py" "${package_options[@]}"
+        else
+            UV_PROJECT_ENVIRONMENT="$build_env" "${builder[@]}" python "$tool/package_probe.py" \
+                "${package_options[@]}"
+        fi
         python3 -m zipfile -e "$stage/build/LabKit-Python-$slug-experiment$suffix.zip" "$stage"
         standalone="$stage/LabKit Python $slug"
-        verify_packaged_list "$(cd "$stage" && sh "$standalone/launch.sh" --list)" "$app"
         groups=$(bundle_dependency_groups "$standalone/manifest.json")
+        if [ "$embedded_objects" = 1 ] && [ "$app_suite" = video-source ]; then
+            group_options=()
+            while IFS= read -r group; do group_options+=(--group "$group"); done <<< "$groups"
+            (
+                cd "$standalone"
+                uv venv --python "$mat_python"
+                uv export --locked --no-emit-project "${group_options[@]}" >"$stage/video-requirements.txt"
+                uv pip install --python .venv/bin/python --require-hashes \
+                    --build-constraint mat-io-build-constraints.txt -r "$stage/video-requirements.txt"
+            )
+            export UV_NO_SYNC=1
+            runtime+=(--no-sync)
+        fi
+        verify_packaged_list "$(cd "$stage" && sh "$standalone/launch.sh" --list)" "$app"
         while IFS= read -r group; do
             if [ -n "$group" ]; then runtime+=(--group "$group"); fi
         done <<< "$groups"
         (cd "$standalone" && export QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1
          verify_standalone_workflow "$app" "${runtime[@]}" python)
+        unset UV_NO_SYNC
     done
     archive="$stage/build/LabKit-Python-$workflow_slug-experiment.zip"
 else
