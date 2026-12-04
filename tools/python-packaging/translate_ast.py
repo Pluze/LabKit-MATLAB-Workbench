@@ -14,7 +14,7 @@ BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
 LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_video": "video_runtime", "_m_graphics": "graphics_export",
                   "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime",
-                  "_m_snapshot": "snapshot_contract"}
+                  "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime"}
 
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
@@ -798,7 +798,7 @@ class Emitter:
                 args = [self.context, repr(method), *(self.expression(arg) for arg in fixed)]
                 args.extend(f"{name}={self.expression(option.n_value)}"
                             for name, option in zip(names, options, strict=True))
-                return f"_m_runtime.dialog_context({', '.join(args)})"
+                return f"_m_callback.dialog_context({', '.join(args)})"
             if method == "log":
                 fixed = node.l_args[:3]
                 options = node.l_args[3:]
@@ -812,7 +812,7 @@ class Emitter:
                 args = [self.context, *(self.expression(arg) for arg in fixed)]
                 args.extend(f"{name}={self.expression(option.n_value)}"
                             for name, option in zip(names, options, strict=True))
-                return f"_m_runtime.log_context({', '.join(args)})"
+                return f"_m_callback.log_context({', '.join(args)})"
             if method == "postEvent":
                 if outputs or len(node.l_args) != 2 or not isinstance(node.l_args[1], a.Function_Pointer):
                     fail(node, "semantic", "postEvent requires a semantic ID and a fixed state update handle")
@@ -822,7 +822,7 @@ class Emitter:
                 if target is None or target[1] != 1 or not target[0].startswith("_linked_"):
                     fail(update, "semantic", "postEvent update must be a linked state/context function")
                 callback = f"_m_runtime.NestedFunction({target[0]}, 1)"
-                return f"_m_runtime.post_context({self.context}, {self.expression(event)}, {callback})"
+                return f"_m_callback.post_context({self.context}, {self.expression(event)}, {callback})"
             resource_signatures = {
                 "setResource": (3, 0), "getResource": (1, 1), "removeResource": (1, 0),
             }
@@ -832,13 +832,13 @@ class Emitter:
                         or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
                     fail(node, "semantic", f"Unsupported CallbackContext.{method} signature")
                 args = [self.context, repr(method), *(self.expression(arg) for arg in node.l_args)]
-                return f"_m_runtime.resource_context({', '.join(args)}, clone=_m_runtime.clone)"
+                return f"_m_callback.resource_context({', '.join(args)}, clone=_m_runtime.clone)"
             if method not in ("alert", "inform"):
                 fail(node, "semantic", f"unlinked CallbackContext operation {method}")
             if outputs or len(node.l_args) != 2 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
                 fail(node, "semantic", f"CallbackContext.{method} requires two inputs and no output")
             message, title = (self.expression(arg) for arg in node.l_args)
-            return f"_m_runtime.notify_context({self.context}, {method!r}, {message}, {title})"
+            return f"_m_callback.notify_context({self.context}, {method!r}, {message}, {title})"
         if name in self.nested and name not in self.locals:
             target, arity = self.nested[name]
             args = ", ".join(self.expression(arg) for arg in node.l_args)
