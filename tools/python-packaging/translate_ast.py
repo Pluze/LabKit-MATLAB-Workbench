@@ -105,7 +105,7 @@ BUILTINS = {
     "dot": "_m_runtime.vector_dot", "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows", "fliplr": "_m_runtime.flip_columns",
     "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
-    "fft": "_m_runtime.fft_values", "ifft": "_m_runtime.ifft_values", "conj": "_m_np.conjugate",
+    "fft": "_m_runtime.fft_values", "ifft": "_m_runtime.ifft_values", "nextpow2": "_m_runtime.next_power_exponent", "conj": "_m_np.conjugate",
     "acosd": "_m_runtime.acosd",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
     "ismember": "_m_runtime.is_member",
@@ -548,9 +548,11 @@ class Emitter:
         if isinstance(node, a.Number_Literal):
             token = str(node)
             try:
+                if token.endswith(("i", "j")):
+                    return repr(complex(0, float(token[:-1])))
                 return repr(int(token)) if token.isdecimal() else repr(float(token))
             except ValueError:
-                fail(node, "code generation", f"non-real numeric literal {token}")
+                fail(node, "code generation", f"unsupported numeric literal {token}")
         if isinstance(node, a.String_Literal):
             value = node.t_string.value.replace('""', '"')
             return f"_m_runtime.text({value!r})"
@@ -972,6 +974,8 @@ class Emitter:
                 fail(node, "semantic", f"{name} requires values and an optional dimension")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.logical_reduce({name!r}, {args})"
+        if target == "_m_runtime.filter_values" and (outputs > 1 or not 3 <= len(node.l_args) <= 4):
+            fail(node, "semantic", "filter requires coefficients, data, optional initial state and one output")
         if target == "_m_runtime.values_equal":
             if len(node.l_args) < 2 or outputs > 1:
                 fail(node, "semantic", f"{name} requires at least two values and at most one output")

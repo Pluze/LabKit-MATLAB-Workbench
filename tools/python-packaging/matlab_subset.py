@@ -6249,6 +6249,17 @@ def flip_values(value):
     return np.flip(data, axis=axis).copy()
 
 
+def next_power_exponent(value):
+    data = np.asarray(value)
+    if data.dtype.kind not in "iuf" or not np.isfinite(data).all():
+        raise Unsupported("nextpow2 requires finite real values")
+    if data.dtype.kind in "iu" and (np.any(data > 2**53) or np.any(data < -2**53)):
+        raise Unsupported("nextpow2 integer input exceeds exact double precision")
+    fraction, exponent = np.frexp(np.abs(data.astype(float)))
+    result = (exponent - (fraction == .5)).astype(float)
+    return result[()]
+
+
 def fft_values(value, length=None, dimension=None, *, inverse=False):
     data = np.asarray(value)
     if data.ndim > 2 or data.dtype.kind not in "biufc":
@@ -6276,7 +6287,7 @@ def ifft_values(value, length=None, dimension=None):
     return fft_values(value, length, dimension, inverse=True)
 
 
-def filter_values(numerator, denominator, value):
+def filter_values(numerator, denominator, value, initial=None):
     from scipy.signal import lfilter
 
     data = np.atleast_2d(value)
@@ -6295,7 +6306,18 @@ def filter_values(numerator, denominator, value):
     if not data.size:
         return data.astype(dtype)
     axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
-    return lfilter(b.astype(dtype), a.astype(dtype), data.astype(dtype), axis=axis)
+    if initial is None or (isinstance(initial, np.ndarray) and not initial.size):
+        return lfilter(b.astype(dtype), a.astype(dtype), data.astype(dtype), axis=axis)
+    state = np.asarray(initial)
+    if (1 not in data.shape or state.ndim > 2 or (state.ndim == 2 and 1 not in state.shape)
+            or state.size != max(a.size, b.size) - 1 or state.dtype.kind not in "biufc"):
+        raise Unsupported("filter initial conditions require one state vector for a signal vector")
+    dtype = np.result_type(dtype, state)
+    state_shape = list(data.shape)
+    state_shape[axis] = state.size
+    output, _ = lfilter(b.astype(dtype), a.astype(dtype), data.astype(dtype), axis=axis,
+                        zi=state.astype(dtype).reshape(state_shape, order="F"))
+    return output
 
 
 def fft_matrix(value, *dimensions, inverse=False):
