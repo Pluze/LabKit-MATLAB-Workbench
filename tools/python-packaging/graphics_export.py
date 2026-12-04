@@ -8,7 +8,8 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
 from graphics_colors import graphics_rgb
-from matlab_subset import GraphicsAxis, StagedFigure, named_arguments, save_qt_image
+from image_files import save_qt_image
+from matlab_subset import GraphicsAxis, StagedFigure, named_arguments
 from matlab_values import MISSING, NumericalError, Unsupported
 from plot_runtime import PlotView, staged_plot_spec
 

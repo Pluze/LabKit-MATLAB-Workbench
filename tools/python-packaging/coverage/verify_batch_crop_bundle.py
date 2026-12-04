@@ -9,7 +9,8 @@ from PySide6 import QtCore as C, QtTest, QtWidgets as W
 
 from compiled_batch_crop import ENTRIES
 from declared_runtime import declared_window
-from matlab_subset import Choice, read_image, write_image
+from image_files import read_image, write_image
+from matlab_subset import Choice
 from workbench import Axis
 
 app = W.QApplication([])

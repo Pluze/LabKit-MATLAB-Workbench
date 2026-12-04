@@ -7,7 +7,8 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from link_matlab import link
-from matlab_subset import GraphicsAxis, NumericalError, StructVector, Text, matlab_shape, read_image
+from image_files import read_image
+from matlab_subset import GraphicsAxis, NumericalError, StructVector, Text, matlab_shape
 
 root = Path(__file__).resolve().parents[3]
 entry = "image_match.sourceFiles.readImages"

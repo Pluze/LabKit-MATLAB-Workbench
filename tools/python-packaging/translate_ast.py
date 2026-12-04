@@ -17,7 +17,8 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime",
                   "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime",
                   "_m_background": "background_runtime", "_m_serial": "serial_runtime",
-                  "_m_nidmm": "nidmm_runtime", "_m_mat": "mat_archive"}
+                  "_m_nidmm": "nidmm_runtime", "_m_mat": "mat_archive",
+                  "_m_image_files": "image_files"}
 
 AXES_INTERACTIONS = {"panInteraction": "pan", "zoomInteraction": "zoom",
                      "dataTipInteraction": "dataTip"}
@@ -93,8 +94,8 @@ BUILTINS = {
     "fileparts": "_m_runtime.file_parts", "fopen": "_m_streams.open_file",
     "fclose": "_m_streams.close_file", "fread": "_m_streams.read_file", "strfind": "_m_runtime.strfind", "fwrite": "_m_streams.write_file", "fprintf": "_m_streams.write_formatted",
     "dir": "_m_runtime.directory_entries", "isfile": "_m_runtime.is_file", "isfolder": "_m_runtime.is_folder",
-    "imread": "_m_runtime.read_image", "imfinfo": "_m_runtime.image_dimensions",
-    "isfloat": "_m_runtime.is_float", "imwrite": "_m_runtime.write_image",
+    "imread": "_m_image_files.read_image", "imfinfo": "_m_image_files.image_dimensions",
+    "isfloat": "_m_runtime.is_float", "imwrite": "_m_image_files.write_image",
     "strrep": "_m_runtime.replace_text", "replace": "_m_runtime.replace_string", "erase": "_m_runtime.erase_string",
     "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
     "table2array": "_m_runtime.table_to_array", "movevars": "_m_runtime.move_table_variables",

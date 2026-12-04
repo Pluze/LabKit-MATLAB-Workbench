@@ -265,7 +265,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
         assert not any(name.endswith(("/biosignal_link.py", "/matlab_numeric.py"))
                        for name in bundle.namelist())
-        assert not any(name.endswith(("/workbook_runtime.py", "/mat_archive.py")) for name in bundle.namelist())
+        assert not any(name.endswith(("/workbook_runtime.py", "/mat_archive.py", "/image_files.py")) for name in bundle.namelist())
         assert str(independent).encode() not in manifest
         assert decoded["payloadSha256"][asset_member] == sha256(asset.read_bytes()).hexdigest()
         replaced = dict(payload, **{asset_member: sha256(b"substituted asset").hexdigest()})
