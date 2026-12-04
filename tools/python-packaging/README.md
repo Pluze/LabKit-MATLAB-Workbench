@@ -74,7 +74,18 @@ this condition and the analogous `assignin` capability guard with no
 To request one ZIP containing every public App in the checkout, select
 `--all-public` instead of individual App commands. This selection checks the
 entire public tree and fails before writing an archive if any App cannot be
-linked for the chosen target.
+linked for the chosen target. To assemble the full public source package
+with the current device, MATLAB-object, and video groups, run:
+
+```sh
+uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
+  --group mat-objects --group nidmm --group serial --group video \
+  python tools/python-packaging/package_labkit_app.py --all-public --mat-objects
+```
+
+This is the uv-managed source form that includes Video Marker. Run the
+catalog-backed `--verified --with-runtime` selection when building the
+embedded release form.
 
 For an independent check of every public App, use:
 
