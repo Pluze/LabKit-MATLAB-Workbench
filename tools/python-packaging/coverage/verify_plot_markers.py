@@ -15,7 +15,7 @@ from declaration_plan import PALETTE
 from interaction_runtime import Interval
 from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
-from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
+from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
 from workbench import Axis, Unsupported
 
@@ -211,6 +211,18 @@ np.testing.assert_array_equal(match, [[False], [True], [False]])
 np.testing.assert_array_equal(loc, [[0], [1], [0]])
 assert first == 1 and kept == member_axis.vectors and kept.shape == (1, 1)
 print("PASS graphics membership preserves orientation and matches the first identical handle")
+
+row_handles = GraphicsHandles((member_axis, GraphicsAxis()), column=False)
+column_handles = GraphicsHandles(row_handles, column=True)
+assert tuple(for_columns(row_handles)) == tuple(row_handles)
+column_iteration, = for_columns(column_handles)
+assert column_iteration is not column_handles and column_iteration.shape == (2, 1)
+assert tuple(column_iteration) == tuple(row_handles)
+assert not tuple(for_columns(GraphicsHandles(column=False)))
+assert not tuple(for_columns(GraphicsHandles(empty_square=True)))
+empty_iteration, = for_columns(GraphicsHandles())
+assert empty_iteration.shape == (0, 1)
+print("PASS row, column and empty graphics handle iteration preserves shape and identity")
 
 application = W.QApplication([])
 

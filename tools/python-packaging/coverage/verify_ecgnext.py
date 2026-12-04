@@ -3,17 +3,20 @@ from pathlib import Path
 
 import numpy as np
 from scipy.io import loadmat
+from PySide6 import QtWidgets as W
 
 from link_matlab import link
-from matlab_subset import accumulate_values, cross_correlation, discretize_values
+from matlab_subset import accumulate_values, cross_correlation, discretize_values, struct
+from plot_runtime import renderer_for_callback
+from workbench import Axis
 
 root = Path(__file__).resolve().parents[3]
 package = "ecg_print.analysisRun."
-symbols = [package + name for name in ("ecgNextExtract", "ecgNextAnalysis")]
+symbols = [package + name for name in ("ecgNextExtract", "ecgNextAnalysis", "debugModel", "drawDebug")]
 code, _ = link(symbols, [root / "apps/wearable/ecg_print"])
 module = {}
 exec(code, module)
-extract, analyze = (module["ENTRIES"][symbol] for symbol in symbols)
+extract, analyze, debug_model, draw_debug = (module["ENTRIES"][symbol] for symbol in symbols)
 fixture = root / "tests/specs/apps/wearable/ecg_print/analysisRun/ecgNextOracle.mat"
 oracle = loadmat(fixture, variable_names=("raw", "bandpassed", "fs", "rPeaks", "noise", "plotTime"))
 raw, bandpassed, peaks = (oracle[name] for name in ("raw", "bandpassed", "rPeaks"))
@@ -52,3 +55,22 @@ for index in np.flatnonzero(per_beat["Status"] == "complete"):
     np.testing.assert_allclose(per_beat["QRSNoiseDb"][index], 20 * np.log10(amplitude / (np.sqrt(8) * rms)),
                                rtol=0, atol=1e-12)
 print("PASS compiled ECGNExT independent noise oracle, sample assignment and per-beat measurements")
+
+application = W.QApplication([])
+wrapper = W.QWidget()
+layout = W.QVBoxLayout(wrapper)
+names = ["raw", "template", "residual", "noise", "metricNoise", "beatNoise", "beatPeak", "beatSnr"]
+for name in names:
+    axis = Axis("")
+    axis.setObjectName(name)
+    layout.addWidget(axis)
+render = renderer_for_callback(draw_debug, {"AxisIds": names, "Configuration": {"Layout": "stack"}})
+axes = wrapper.findChildren(Axis)
+for index, overlay in enumerate((False, True, False), start=1):
+    model = debug_model(struct(ecgNext=[]), overlay)
+    render(wrapper, model, index)()
+    assert [axis.isHidden() for axis in axes] == [False] + [overlay] * 4 + [False] * 3
+    assert all(axis.plot_view is not None for axis in axes)
+    assert not axes[0].toolbar.isHidden()
+wrapper.close()
+print("PASS compiled ECGNExT empty debug renderer, overlay layout and restoration")
