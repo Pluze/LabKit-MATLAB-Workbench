@@ -473,7 +473,8 @@ class DeclarationEvaluator:
             symbol = str(node.n_name)
             target = self.resolve(symbol, source)
             if target is None:
-                fail(node, "declaration", f"unresolved callback {symbol}")
+                fail(node, "declaration", f"unresolved MATLAB function handle @{symbol}",
+                     code="unresolved-function-handle", symbol=symbol)
             return {"symbol": symbol, "file": target.relative_to(self.root).as_posix(),
                     "kind": "scopedfunction" if target == source and "." not in symbol else "simple"}
         if isinstance(node, a.Reference):

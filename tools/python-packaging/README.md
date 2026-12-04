@@ -79,10 +79,13 @@ uv run --project tools/python-packaging --locked python tools/python-packaging/p
 The command emits one JSON record per App in command order and exits with
 status 1 if any App fails. Each record contains a linked function count or a
 diagnostic. Source-located diagnostics also include separate `phase` and
-`location` fields for automation. Link failures also identify the unresolved
-`symbol` and a diagnostic `code` such as `unlinked-call` or
-`matlab-workspace-required`. The inventory scans the checkout's public
-`apps/` directory.
+`location` fields for automation. Diagnostics for unsupported calls and
+unresolved function handles also provide a `symbol` and a stable `code`,
+such as `unlinked-call`, `matlab-workspace-required`, or
+`unresolved-function-handle`. For an unresolved function handle, check that
+the named function exists in the declaration's scope. Use its qualified
+package name when it is defined in a package function file. The inventory
+scans the checkout's public `apps/` directory.
 Add `--with-runtime` to apply the bundled-runtime target checks for the
 current host. The inventory does not assemble or install the runtime. Use
 the workflow tests to verify behavior in a delivered package.

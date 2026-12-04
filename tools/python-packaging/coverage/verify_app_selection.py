@@ -208,6 +208,21 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert record["phase"] == "parse" and record["location"].endswith(f"{command}.m:1")
     assert record["diagnostic"].startswith(record["location"] + ": parse:")
     selected_entry.write_bytes(entry_source)
+    definition_source = definition.read_text(encoding="utf-8")
+    missing_handle = "fixtureMissingStateFactory"
+    definition.write_text(definition_source.replace("@createInitialState", "@" + missing_handle), encoding="utf-8")
+    unlinked_handle = subprocess.run([*source_check, "--each"], cwd=root, env=environment,
+                                     capture_output=True, text=True)
+    assert unlinked_handle.returncode == 1, unlinked_handle.stderr
+    records = {row["app"]: row for row in map(json.loads, unlinked_handle.stdout.splitlines())}
+    assert records[public_command]["status"] == "pass"
+    record = records[command]
+    assert record["status"] == "fail" and record["phase"] == "declaration"
+    assert record["code"] == "unresolved-function-handle" and record["symbol"] == missing_handle
+    line, = (number for number, text in enumerate(definition_source.splitlines(), 1)
+             if "@createInitialState" in text)
+    assert record["location"] == f"{definition.resolve()}:{line}", record
+    definition.write_text(definition_source, encoding="utf-8")
     all_public = root / "all public build"
     with patch("package_labkit_app.app_candidates", return_value={command: {app}}) as discover:
         with redirect_stdout(StringIO()):
