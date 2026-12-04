@@ -86,6 +86,7 @@ try:
     table = window.findChild(QTableWidget, "result")
     assert table.rowCount() == 0
     gain = window.controls["gain"]
+    assert gain.value() == float(sys.argv[5])
     gain.setValue(3)
     gain.editingFinished.emit()
     window.findChild(QPushButton, "integrate").click()
@@ -95,7 +96,12 @@ try:
     assert float(table.item(0, 0).text()) == expected
     axis, = window.findChildren(Axis)
     line, = axis.plot_view.spec.lines
-    peak, spacing = map(float, sys.argv[3:])
+    peak, spacing = map(float, sys.argv[3:5])
+    if sys.argv[6] == "metrics":
+        assert table.columnCount() == 2
+        assert table.horizontalHeaderItem(1).text() == "Peak (N)"
+        assert float(table.item(0, 1).text()) == peak
+        assert window.state["session"]["peakN"] == peak
     assert tuple(line.y) == (0, peak, 0)
     assert tuple(line.x) == (0, spacing, 2 * spacing)
     assert not window.isVisible()
@@ -111,30 +117,68 @@ def write_sources(root):
         path.write_text(source, encoding="utf-8")
 
 
-def build_and_check(root, app, label, expected, *, app_id="force_impulse", peak=6, spacing=.5):
+def build_and_check(root, app, label, expected, **expected_state):
     output = root / label
     subprocess.run([sys.executable, str(TOOL / "package_labkit_app.py"), "--app-root", str(app),
                     "--output-dir", str(output)], cwd=root, check=True)
     archive, = output.glob("*.zip")
     with ZipFile(archive) as bundle:
         bundle.extractall(output)
-    manifest = check_extracted(output, expected, app_id=app_id, peak=peak, spacing=spacing)
+    manifest = check_extracted(output, expected, **expected_state)
     assert str(app) not in json.dumps(manifest)
     return manifest
 
 
-def check_extracted(output, expected, *, app_id="force_impulse", peak=6, spacing=.5):
+def check_extracted(output, expected, *, app_id="force_impulse", peak=6, spacing=.5, initial_gain=1, metrics=False):
     extracted, = (path for path in output.iterdir() if path.is_dir())
     manifest = json.loads((extracted / "manifest.json").read_text())
     assert set(manifest["apps"]) == {app_id}
     assert manifest["apps"][app_id]["dependencyGroups"] == ["mat"]
-    subprocess.run([sys.executable, "-c", PROBE, str(expected), app_id, str(peak), str(spacing)], cwd=extracted,
-                   env={**os.environ, "PYTHONPATH": "", "QT_QPA_PLATFORM": "offscreen"}, check=True)
+    subprocess.run([sys.executable, "-c", PROBE, str(expected), app_id, str(peak), str(spacing),
+                    str(initial_gain), "metrics" if metrics else "impulse"],
+                   cwd=extracted, env={**os.environ, "PYTHONPATH": "", "QT_QPA_PLATFORM": "offscreen"}, check=True)
     return manifest
 
 
+def revise_workflow(app):
+    """Change the App inputs, callback, and presentation without touching the compiler."""
+    package = app / "+force_impulse"
+    definition = package / "definition.m"
+    declaration = definition.read_text(encoding="utf-8").replace(
+        'AppId="force_impulse"', 'AppId="Mechanics.Force-Impulse"').replace(
+        'DisplayName="Force Impulse"', 'DisplayName="Calibrated Impulse"').replace(
+        'struct("gain", 1)', 'struct("gain", 2)').replace(
+        '"impulseNs", []', '"impulseNs", [], "peakN", []')
+    definition.write_text(declaration, encoding="utf-8")
+
+    analysis = package / "+analysisRun"
+    asset = analysis / "assets/force.csv"
+    asset.write_text(asset.read_text(encoding="utf-8").replace("0.5,2", "0.5,4"), encoding="utf-8")
+    measure = analysis / "measure.m"
+    measure.write_text(measure.read_text(encoding="utf-8").replace(
+        "timeSeconds = sourceTimeSeconds;", "timeSeconds = 2 .* sourceTimeSeconds;"), encoding="utf-8")
+    callback = analysis / "integrate.m"
+    callback.write_text(callback.read_text(encoding="utf-8").replace(
+        "applicationState.session.forceN = forceN;",
+        "applicationState.session.forceN = forceN;\napplicationState.session.peakN = peakForce(forceN);"),
+        encoding="utf-8")
+    helper = analysis / "private/peakForce.m"
+    helper.parent.mkdir()
+    helper.write_text("function peakN = peakForce(forceN)\npeakN = max(forceN);\nend\n", encoding="utf-8")
+    present = package / "+workbench/present.m"
+    present.write_text(present.read_text(encoding="utf-8").replace(
+        'session.impulseNs, ...\n    Columns="Impulse (N s)"',
+        '[session.impulseNs session.peakN], ...\n    Columns=["Impulse (N s)", "Peak (N)"]'), encoding="utf-8")
+    return helper.relative_to(app).as_posix()
+
+
 if len(sys.argv) > 1:
-    write_sources(Path(sys.argv[1]))
+    destination = Path(sys.argv[1])
+    write_sources(destination)
+    if sys.argv[2:] == ["--revised"]:
+        revise_workflow(destination)
+    elif sys.argv[2:]:
+        raise SystemExit("Expected an optional --revised flag after the source destination")
 else:
     with TemporaryDirectory(prefix="LabKit external impulse ") as directory:
         root = Path(directory)
@@ -158,14 +202,19 @@ else:
         assert baseline["payloadSha256"].keys() == revised["payloadSha256"].keys()
         renamed = root / "Relocated independent App"
         app.rename(renamed)
-        definition = renamed / "+force_impulse/definition.m"
-        definition.write_text(definition.read_text().replace(
-            'AppId="force_impulse"', 'AppId="Mechanics.Force-Impulse"').replace(
-            'DisplayName="Force Impulse"', 'DisplayName="Calibrated Impulse"'), encoding="utf-8")
-        asset = renamed / "+force_impulse/+analysisRun/assets/force.csv"
-        asset.write_text(asset.read_text().replace("0.5,2", "0.5,4"), encoding="utf-8")
-        third = build_and_check(root, renamed, "renamed", 12, app_id="Mechanics.Force-Impulse", peak=12, spacing=1)
-        assert third["apps"]["Mechanics.Force-Impulse"]["displayName"] == "Calibrated Impulse"
+        helper_key = revise_workflow(renamed)
+        third = build_and_check(root, renamed, "renamed", 12, app_id="Mechanics.Force-Impulse",
+                                peak=12, spacing=1, initial_gain=2, metrics=True)
+        rebuilt = third["apps"]["Mechanics.Force-Impulse"]
+        renamed_sources = rebuilt["sourceSha256"]
+        assert set(renamed_sources) - set(after) == {helper_key}
+        assert set(after) <= set(renamed_sources)
+        assert {name for name in after if after[name] != renamed_sources[name]} == {
+            "+force_impulse/definition.m",
+            "+force_impulse/+analysisRun/integrate.m",
+            "+force_impulse/+workbench/present.m",
+        }
+        assert rebuilt["displayName"] == "Calibrated Impulse"
         assert third["dependencies"] == baseline["dependencies"]
         assert not app.exists()
         assert check_extracted(root / "baseline", 3) == baseline

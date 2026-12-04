@@ -723,6 +723,17 @@ addpath(fullfile(pwd, "tools", "python-packaging", "coverage"));
 verifyIndependentAppNative("APP_ROOT", 3, [0 0.5 1]);
 ```
 
+Pass `--revised` after a second source destination to write the evolved
+fixture. It adds a private helper called by the integration callback, a
+peak-force result column, and a new default gain. Its edited asset and
+time-scale formula yield 12 N s and a 12 N peak after setting the gain to
+three. Check it in the same native session:
+
+```matlab
+verifyIndependentAppNative("REVISED_APP_ROOT", 12, [0 1 2], ...
+    InitialGain=2, PeakN=12, CheckPeakColumn=true);
+```
+
 The fixture imports a synthetic force trace using `labkit.biosignal.readRecording`.
 To reproduce the source update, double `sourceTimeSeconds` in
 `+force_impulse/+analysisRun/measure.m`. Repeat the native probe with
