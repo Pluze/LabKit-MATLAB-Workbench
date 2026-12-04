@@ -155,7 +155,7 @@ BUILTINS = {
     "isKey": "_m_runtime.map_has_key",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "readlines", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -1030,11 +1030,12 @@ class Emitter:
             return f"_m_runtime.sort_rows({args}, outputs={outputs})"
         if target == "_m_runtime.read_cells" and not node.l_args:
             fail(node, "semantic", "readcell requires a file path")
-        if target == "_m_runtime.read_csv_table":
+        if target in ("_m_runtime.read_csv_table", "_m_runtime.read_text_lines"):
             args = node.l_args
-            allowed = {"TextType", "VariableNamingRule", "FileType", "CommentStyle"}
+            allowed = ({"EmptyLineRule"} if target == "_m_runtime.read_text_lines"
+                       else {"TextType", "VariableNamingRule", "FileType", "CommentStyle"})
             if outputs != 1 or not args or isinstance(args[0], a.Name_Value_Pair):
-                fail(node, "semantic", "readtable requires one CSV path and named options")
+                fail(node, "semantic", f"{name} requires one file path and named options")
             options = {}
             remaining = iter(args[1:])
             for option in remaining:
@@ -1043,12 +1044,12 @@ class Emitter:
                 elif isinstance(option, (a.String_Literal, a.Char_Array_Literal)):
                     key, value = option.t_string.value, next(remaining, None)
                 else:
-                    fail(option, "semantic", "readtable options require literal names")
+                    fail(option, "semantic", f"{name} options require literal names")
                 if key not in allowed or key in options or value is None or isinstance(value, a.Name_Value_Pair):
-                    fail(option, "semantic", f"Unsupported readtable option {key}")
+                    fail(option, "semantic", f"Unsupported {name} option {key}")
                 options[key] = self.expression(value)
             rendered = [self.expression(args[0]), *(f"{key}={value}" for key, value in options.items())]
-            return f"_m_runtime.read_csv_table({', '.join(rendered)})"
+            return f"{target}({', '.join(rendered)})"
         if target == "_m_runtime.logical_reduce":
             if not 1 <= len(node.l_args) <= 2:
                 fail(node, "semantic", f"{name} requires values and an optional dimension")

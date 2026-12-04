@@ -2994,9 +2994,17 @@ def decode_native_text(value, encoding):
 
 
 def split_text(value, delimiter):
-    if not isinstance(value, Text) or not isinstance(delimiter, str) or not delimiter:
-        raise Unsupported("split links a scalar string and a nonempty scalar delimiter")
-    return np.asarray(value.split(delimiter), dtype=str).reshape(-1, 1)
+    if not isinstance(delimiter, str) or not delimiter:
+        raise Unsupported("split requires a nonempty scalar text delimiter")
+    if isinstance(value, Text):
+        return np.asarray(value.split(delimiter), dtype=str).reshape(-1, 1)
+    if isinstance(value, np.ndarray) and value.dtype.kind == "U" and value.ndim == 2 and value.shape[1] == 1:
+        rows = [line.split(delimiter) for line in value[:, 0]]
+        if len({len(row) for row in rows}) > 1:
+            raise NumericalError("String elements must have the same number of split parts",
+                                 identifier="MATLAB:string:MustHaveSameNumberOf")
+        return np.asarray(rows, dtype=str) if rows else np.empty((0, 1), dtype=str)
+    raise Unsupported("split links a scalar string or a string column")
 
 
 def join_text_vector(value, delimiter=" "):
@@ -3105,8 +3113,13 @@ def read_text_file(path):
         raise NumericalError(f"Unable to read text file: {error}") from error
 
 
-def read_text_lines(path):
-    return np.asarray(read_text_file(path).splitlines(), dtype=str).reshape(-1, 1)
+def read_text_lines(path, *, EmptyLineRule="read"):
+    if EmptyLineRule not in ("read", "skip"):
+        raise Unsupported("readlines links the read and skip EmptyLineRule options")
+    lines = read_text_file(path).splitlines()
+    if EmptyLineRule == "skip":
+        lines = [line for line in lines if line.strip(TRIM_WHITESPACE)]
+    return np.asarray(lines, dtype=str).reshape(-1, 1)
 
 
 def json_decode(source):
@@ -5357,6 +5370,8 @@ def save_qt_image(image, destination, format_name):
 
 
 def str2double(value):
+    if isinstance(value, np.ndarray) and value.dtype.kind == "U":
+        return np.fromiter(map(str2double, value.flat), dtype=float, count=value.size).reshape(value.shape)
     if not isinstance(value, str):
         raise Unsupported("Expected scalar text for str2double")
     try:
