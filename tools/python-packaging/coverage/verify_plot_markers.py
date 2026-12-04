@@ -350,20 +350,25 @@ end
 
 with TemporaryDirectory(prefix="LabKit scatter ") as folder:
     source = Path(folder, "scatterProbe.m")
-    source.write_text("""function scatterProbe(ax)
+    source.write_text("""function h = scatterProbe(ax)
 hold(ax,'on');
 bar(ax,[.25 .75],[.75 .75],.5,FaceColor=[1 1 1]);
 scatter(ax,[.25 .75],[.5 .5],36,[1 0 0],'filled', ...
     MarkerFaceAlpha=.5,MarkerEdgeColor=[0 0 0],MarkerEdgeAlpha=.75,LineWidth=.6,HitTest='off');
+h = scatter(ax,[.25 .75],[.25 .25],DisplayName='Reference');
 end
 """, encoding="utf-8")
     code, _ = link(["scatterProbe"], [source.parent])
     scope = {}
     exec(code, scope)
     axis = GraphicsAxis()
-    scope["ENTRIES"]["scatterProbe"](axis)
-    scatter, = axis.vectors
-    assert axis.paint_order[-1] is scatter
+    outline = scope["ENTRIES"]["scatterProbe"](axis)
+    scatter, = axis.vectors[:-1]
+    assert axis.paint_order[-2] is scatter and outline is axis.vectors[-1]
+    assert outline.kind == "scatter" and outline.display_name == "Reference"
+    assert outline.appearance.marker_face is None and outline.appearance.marker_size == 6
+    assert outline.appearance.marker_edge == (*outline.color, 1)
+    assert graphics_find(axis, "Type", "scatter") == [outline, scatter]
     assert scatter.x == [.25, .75] and scatter.y == [.5, .5]
     assert scatter.width == .6 and scatter.appearance.marker_size == 6
     assert scatter.appearance.marker_face == (1, 0, 0, .5)

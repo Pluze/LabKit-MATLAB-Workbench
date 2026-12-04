@@ -669,7 +669,9 @@ The shared Qt renderer supports `yyaxis(ax, "left")` and
 `yyaxis(ax, "right")` for ordinary line plots, with independent Y bounds,
 scales, and labels on the two sides. It also fills single-series
 `area(ax, x, y)` plots on linear axes, with an optional numeric baseline
-and explicit fill and edge styles.
+and explicit fill and edge styles. Circular `scatter(ax, x, y)` supports
+a common size and color, optional filled markers, and a returned graphics
+handle. Editable MATLAB FIG export covers line objects.
 
 The shared renderer links one truecolor RGB image per axis with default
 pixel-centered coordinates, reversed Y, and equal data units through

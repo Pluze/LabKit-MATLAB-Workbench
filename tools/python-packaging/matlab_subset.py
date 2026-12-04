@@ -893,6 +893,7 @@ class GraphicsLine(GraphicsHandle):
     cap_size: float | None = None
     data_tip_template: dict | None = None
     y_side: str = "left"
+    kind: str = "line"
 
     def __getitem__(self, name):
         if name == "DataTipTemplate":
@@ -958,14 +959,7 @@ def graphics_area(axis, x, y, *options):
     if not isinstance(alpha, Real) or not 0 <= alpha <= 1 or not isinstance(label, str):
         raise NumericalError("Area requires a valid FaceAlpha and text DisplayName")
     width, _ = graphics_line_sizes(settings.get("LineWidth", .5), 1)
-    palette = GRAPHICS_PALETTE.get()
-    series = len(axis.paint_order) if axis.held else 0
-    if palette is None:
-        color_hex = DEFAULT_STAGE_LINE_COLORS[series % len(DEFAULT_STAGE_LINE_COLORS)]
-        default_color = tuple(int(color_hex[index:index + 2], 16) / 255 for index in (1, 3, 5))
-    else:
-        default_color = palette[series % len(palette)]
-    color = settings.get("FaceColor", default_color)
+    color = settings["FaceColor"] if "FaceColor" in settings else graphics_series_color(axis)
     edge = settings.get("EdgeColor", (0., 0., 0.))
     item = GraphicsArea(axis, tuple(xs), tuple(ys),
                         float(base), graphics_rgb(color),
@@ -1533,29 +1527,48 @@ def graphics_line(axis, x, y, *options):
         axis.held, axis.line_width = held, width
 
 
-def graphics_scatter(axis, x, y, area, color, fill, *options):
+SCATTER_OPTIONS = ("MarkerFaceAlpha", "MarkerEdgeColor", "MarkerEdgeAlpha",
+                   "LineWidth", "HitTest", "DisplayName")
+
+
+def graphics_scatter(axis, x, y, *options):
     axis = graphics_axis(axis)
-    if not isinstance(area, Real) or not np.isfinite(area) or area <= 0 or fill != "filled":
-        raise Unsupported("scatter links filled circles with one positive marker area")
-    settings = named_arguments(options, {}, (
-        "MarkerFaceAlpha", "MarkerEdgeColor", "MarkerEdgeAlpha", "LineWidth", "HitTest",
-    ))
+    positional = list(options)
+    area = positional.pop(0) if positional and not isinstance(positional[0], str) else 36
+    color = positional.pop(0) if positional and not isinstance(positional[0], str) else None
+    filled = bool(positional and isinstance(positional[0], str) and positional[0] == "filled")
+    if filled:
+        positional.pop(0)
+    if np.asarray(area).size == 0:
+        area = 36
+    if not isinstance(area, Real) or not np.isfinite(area) or area <= 0:
+        raise Unsupported("scatter links circles with one positive marker area")
+    settings = named_arguments(positional, {}, SCATTER_OPTIONS)
     face_alpha, edge_alpha = (1 if settings[name] is MISSING else settings[name]
                              for name in ("MarkerFaceAlpha", "MarkerEdgeAlpha"))
     if any(not isinstance(alpha, Real) or not 0 <= alpha <= 1 for alpha in (face_alpha, edge_alpha)):
         raise NumericalError("Scatter marker alpha must be between zero and one")
+    if color is None or np.asarray(color).size == 0:
+        color = graphics_series_color(axis)
     face = graphics_rgb(color)
     edge_option = settings["MarkerEdgeColor"]
-    edge = face if edge_option is MISSING else graphics_rgb(edge_option)
-    if face is None or edge is None:
-        raise Unsupported("scatter requires explicit RGB colors")
+    if edge_option is MISSING:
+        edge = (*face, 0 if filled else edge_alpha)
+    elif isinstance(edge_option, str) and edge_option == "none":
+        edge = (*face, 0)
+    else:
+        edge = (*graphics_rgb(edge_option), edge_alpha)
     width = .5 if settings["LineWidth"] is MISSING else settings["LineWidth"]
     hit_test = "off" if settings["HitTest"] is MISSING else settings["HitTest"]
+    label = "" if settings["DisplayName"] is MISSING else settings["DisplayName"]
     axes_width = axis.line_width
     line = graphics_plot(axis, x, y, "o", "Color", face, "MarkerSize", np.sqrt(area),
-                         "LineWidth", width, "HitTest", hit_test)
+                         "LineWidth", width, "HitTest", hit_test, "DisplayName", label)
     axis.line_width = axes_width
-    line.appearance = replace(line.appearance, marker_face=(*face, face_alpha), marker_edge=(*edge, edge_alpha))
+    line.kind = "scatter"
+    line.appearance = replace(line.appearance, marker_face=(*face, face_alpha) if filled else None,
+                              marker_edge=edge)
+    return line
 
 
 BOXCHART_OPTIONS = ("BoxWidth", "BoxFaceColor", "BoxFaceAlpha", "BoxEdgeColor",
@@ -1721,6 +1734,15 @@ def graphics_rgb(value):
 GRAPHICS_PALETTE = ContextVar("graphics_palette", default=None)
 
 
+def graphics_series_color(axis):
+    series = len(axis.paint_order) if axis.held else 0
+    palette = GRAPHICS_PALETTE.get()
+    if palette is not None:
+        return palette[series % len(palette)]
+    color_hex = DEFAULT_STAGE_LINE_COLORS[series % len(DEFAULT_STAGE_LINE_COLORS)]
+    return tuple(int(color_hex[index:index + 2], 16) / 255 for index in (1, 3, 5))
+
+
 def graphics_lines(count):
     if not isinstance(count, Real) or not np.isfinite(count) or int(count) != count or count < 0:
         raise NumericalError("Expected a nonnegative line color count")
@@ -1786,7 +1808,7 @@ def graphics_type(handle):
     if isinstance(handle, StagedFigure):
         return "figure"
     if isinstance(handle, GraphicsLine):
-        return "line" if handle.cap_size is None else "errorbar"
+        return handle.kind if handle.cap_size is None else "errorbar"
     if isinstance(handle, GraphicsPatch):
         return "patch"
     if isinstance(handle, GraphicsArea):
@@ -1929,7 +1951,7 @@ def graphics_find(root, *options, include_hidden=False):
                 or not isinstance(options[index + 1], str)):
             raise Unsupported(f"{operation} requires supported graphics property clauses")
         expected = options[index + 1]
-        if key.lower() == "type" and expected.lower() not in ("line", "patch", "errorbar", "image", "text"):
+        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "errorbar", "image", "text"):
             raise Unsupported(f"Unlinked {operation} graphics type {expected!r}")
         if key.lower() == "handlevisibility" and expected not in ("on", "off"):
             raise Unsupported(f"{operation} HandleVisibility requires on or off")
