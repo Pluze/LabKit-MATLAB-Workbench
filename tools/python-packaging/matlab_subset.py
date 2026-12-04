@@ -1660,7 +1660,7 @@ def graphics_rectangle(axis, *options):
     axis = graphics_axis(axis)
     names = options[::2]
     if (len(options) % 2 or len(set(names)) != len(names)
-            or set(names) - {"Position", "Curvature", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts"}):
+            or set(names) - {"Position", "Curvature", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts", "HandleVisibility"}):
         raise Unsupported("Unsupported rectangle graphics options")
     settings = dict(zip(names, options[1::2], strict=True))
     rect = np.asarray(settings.get("Position", (0, 0, 1, 1)))
@@ -1671,24 +1671,29 @@ def graphics_rectangle(axis, *options):
     if min(width, height) <= 0:
         raise Unsupported("Graphics rectangle extent must be positive")
     curvature = np.asarray(settings.get("Curvature", [0, 0]))
-    if np.array_equal(curvature, [0, 0]):
+    if (curvature.dtype.kind not in "iuf" or curvature.shape not in ((), (2,), (1, 2))
+            or not np.all((curvature >= 0) & (curvature <= 1))):
+        raise NumericalError("Rectangle Curvature requires one or two fractions between zero and one")
+    rx, ry = np.broadcast_to(curvature.ravel(), (2,)) * (width, height) / 2
+    if rx == 0 or ry == 0:
         x_data = [x, x + width, x + width, x, x]
         y_data = [y, y, y + height, y + height, y]
-    elif np.array_equal(curvature, [1, 1]):
-        angles = np.linspace(0, 2 * np.pi, 129)
-        x_data = x + width * (1 + np.cos(angles)) / 2
-        y_data = y + height * (1 + np.sin(angles)) / 2
     else:
-        raise Unsupported("Rectangle Curvature currently links square corners and ellipses")
-    held, line_width = axis.held, axis.line_width
-    axis.held = True
-    try:
-        graphics_plot(axis, x_data, y_data,
-                      "Color", settings.get("EdgeColor", "k"), "LineWidth", settings.get("LineWidth", .5),
-                      "LineStyle", settings.get("LineStyle", "-"), "Tag", settings.get("Tag", ""),
-                      "HandleVisibility", "on" if "Tag" in settings else "off")
-    finally:
-        axis.held, axis.line_width = held, line_width
+        # Each corner is one quarter of an ellipse. The intervening edges
+        # connect the tangent points, including for asymmetric curvature.
+        angles = np.linspace(0, np.pi / 2, 33) + np.arange(4)[:, None] * np.pi / 2
+        cx = np.array([x + width - rx, x + rx, x + rx, x + width - rx])
+        cy = np.array([y + height - ry, y + height - ry, y + ry, y + ry])
+        xs = (cx[:, None] + rx * np.cos(angles)).ravel()
+        ys = (cy[:, None] + ry * np.sin(angles)).ravel()
+        x_data = np.append(xs, xs[0])
+        y_data = np.append(ys, ys[0])
+    line = graphics_line(axis, x_data, y_data,
+                         "Color", settings.get("EdgeColor", "k"), "LineWidth", settings.get("LineWidth", .5),
+                         "LineStyle", settings.get("LineStyle", "-"), "Tag", settings.get("Tag", ""),
+                         "HandleVisibility", settings.get("HandleVisibility", "on"))
+    line.kind = "rectangle"
+    return line
 
 
 def graphics_plot(axis, x, y, *options):
@@ -2159,7 +2164,7 @@ def graphics_find(root, *options, include_hidden=False):
                 or not isinstance(options[index + 1], str)):
             raise Unsupported(f"{operation} requires supported graphics property clauses")
         expected = options[index + 1]
-        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "boxchart", "errorbar", "image", "text", "surface", "constantline"):
+        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "boxchart", "errorbar", "image", "text", "surface", "constantline", "rectangle"):
             raise Unsupported(f"Unlinked {operation} graphics type {expected!r}")
         if key.lower() == "handlevisibility" and expected not in ("on", "off"):
             raise Unsupported(f"{operation} HandleVisibility requires on or off")
@@ -2416,7 +2421,7 @@ def graphics_legend(axis, labels=None, *options):
         if automatic:
             if labels is not None and not showing:
                 options = (labels, *options)
-            labels = GraphicsHandles(line for line in axis.vectors if line.handle_visible)
+            labels = GraphicsHandles(line for line in axis.vectors if line.handle_visible and line.kind != "rectangle")
     if isinstance(labels, GraphicsLine):
         labels = GraphicsHandles([labels])
     if isinstance(labels, GraphicsHandles):

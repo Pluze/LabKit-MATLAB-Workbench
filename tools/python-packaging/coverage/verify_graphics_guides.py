@@ -2,11 +2,13 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import numpy as np
+
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from link_matlab import link
 from matlab_subset import GraphicsAxis, graphics_clear, graphics_delete, graphics_find, graphics_find_all, graphics_guide, is_graphics
-from plot_runtime import PlotSpec, PlotView
+from plot_runtime import PlotSpec, PlotView, staged_plot_spec
 
 axis = GraphicsAxis()
 graphics_guide(axis, "y", 0.5, "--", "Guide", "Color", [1, 0, 0],
@@ -23,7 +25,13 @@ with TemporaryDirectory(prefix="LabKit guides ") as folder:
         "setappdata(h,'GuideRole',name);\n"
         "valid = isgraphics(h,'constantline');\n"
         "end\n", encoding="utf-8")
-    code, _ = link(["guideProbe"], [root])
+    (root / "rectangleProbe.m").write_text(
+        "function h = rectangleProbe(ax)\n"
+        "h = rectangle(ax, Position=[1 2 8 6], Curvature=[.5 .25], "
+        "EdgeColor=[1 0 0], Tag='outline', HitTest='off', PickableParts='none');\n"
+        "h.LineWidth = 2;\n"
+        "end\n", encoding="utf-8")
+    code, _ = link(["guideProbe", "rectangleProbe"], [root])
 namespace = {}
 exec(code, namespace)
 handle, name, valid = namespace["ENTRIES"]["guideProbe"](axis, _m_nargout=3)
@@ -55,3 +63,15 @@ assert not is_graphics(vertical) and vertical not in axis.paint_order
 graphics_clear(axis)
 assert not axis.guides and not is_graphics(horizontal)
 print("PASS MATLAB guide properties, dashed Qt paint and axes clear")
+
+rectangle = namespace["ENTRIES"]["rectangleProbe"](axis)
+assert is_graphics(rectangle, "rectangle") and rectangle.width == 2
+assert list(graphics_find(axis, "Type", "rectangle", "Tag", "outline")) == [rectangle]
+np.testing.assert_allclose([min(rectangle.x), min(rectangle.y), max(rectangle.x), max(rectangle.y)], [1, 2, 9, 8])
+np.testing.assert_allclose((rectangle.x[0], rectangle.y[0]), (9, 7.25))
+assert (rectangle.x[0], rectangle.y[0]) == (rectangle.x[-1], rectangle.y[-1])
+rectangle_spec = staged_plot_spec(axis)
+assert len(rectangle_spec.lines) == 1
+graphics_delete(rectangle)
+assert not is_graphics(rectangle) and not axis.paint_order
+print("PASS compiled rounded rectangle geometry, style and handle lifecycle")

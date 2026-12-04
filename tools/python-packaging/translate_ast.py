@@ -850,7 +850,7 @@ class Emitter:
             "colorbar": ("graphics_colorbar", 1, 1, ()),
             "image": ("graphics_image", 1, 1, ("CData", "XData", "YData", "HitTest", "PickableParts", "CDataMapping")),
             "box": ("graphics_box", 2, 0, ()),
-            "rectangle": ("graphics_rectangle", 1, 0, ("Position", "Curvature", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts")),
+            "rectangle": ("graphics_rectangle", 1, 1, ("Position", "Curvature", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts", "HandleVisibility")),
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts")),
             "uistack": ("graphics_stack", 2, 0, ()),
             "plot": ("graphics_plot", 3, 1, ("LineWidth", "Color", "Tag", "MarkerFaceColor",
