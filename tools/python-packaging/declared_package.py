@@ -1,6 +1,7 @@
 """Compile an App declaration for the generic, capability-checked workbench target."""
 from copy import deepcopy
 from hashlib import sha256
+from math import isfinite
 from ntpath import isreserved
 import re
 
@@ -52,6 +53,16 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
     for node in runtime["nodes"]:
         kind, node_id = node["Kind"], node["Id"]
         config = node["Configuration"]
+        widths = config.get("ColumnWidths", [])
+        if widths and kind in ("group", "plotArea"):
+            count = len(node["ChildIds"] if kind == "group" else node["AxisIds"])
+            if (not isinstance(widths, list) or len(widths) != count
+                    or any(not (type(width) in (int, float) and isfinite(width) and 0 < width <= 16777215
+                                or isinstance(width, str) and width in ("fit", "1x"))
+                           for width in widths)):
+                raise TranslationError(f"{app}: invalid ColumnWidths for {node_id}")
+            if kind == "group" and config["Layout"] != "horizontal":
+                raise TranslationError(f"{app}: group ColumnWidths requires horizontal layout: {node_id}")
         if kind == "fileList" and config.get("PathFilter"):
             role = f"configuration.{node_id}.PathFilter"
             references.append({**config["PathFilter"], "owner": role})

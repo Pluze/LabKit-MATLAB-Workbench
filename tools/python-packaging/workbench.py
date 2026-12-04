@@ -16,6 +16,14 @@ class Unsupported(ValueError):
     pass
 
 
+def add_layout_column(layout, widget, width):
+    if width == "fit":
+        widget.setSizePolicy(W.QSizePolicy.Policy.Fixed, widget.sizePolicy().verticalPolicy())
+    elif width not in (None, "1x"):
+        widget.setFixedWidth(max(1, round(width)))
+    layout.addWidget(widget, int(width == "1x"))
+
+
 def bind_callback(callback, accepts_payload, context):
     """Adapt the declaration's MATLAB event signature to the Qt dispatcher."""
     def update(state, node, value):
@@ -290,8 +298,10 @@ class Workbench(W.QWidget):
     def container(self, node, widget):
         direction = node["Configuration"].get("Layout", "vertical")
         layout = W.QHBoxLayout(widget) if direction == "horizontal" else W.QVBoxLayout(widget)
-        for child in node["ChildIds"]:
-            layout.addWidget(self.build(child))
+        children = node["ChildIds"]
+        widths = node["Configuration"].get("ColumnWidths") or [None] * len(children)
+        for child, width in zip(children, widths, strict=True):
+            add_layout_column(layout, self.build(child), width)
         return layout
 
     def build(self, node_id):
@@ -359,10 +369,11 @@ class Workbench(W.QWidget):
                 if not titles:
                     titles = [""] * len(node["AxisIds"])
                 axes = {}
-                for name, title in zip(node["AxisIds"], titles, strict=True):
+                widths = (config.get("ColumnWidths") if config["Layout"] == "pair" else None) or [None] * len(titles)
+                for name, title, width in zip(node["AxisIds"], titles, widths, strict=True):
                     axis = Axis(title)
                     axis.setObjectName(name)
-                    axes_layout.addWidget(axis)
+                    add_layout_column(axes_layout, axis, width)
                     axes[name] = axis
                 for interaction in config.get("Interactions", []):
                     settings = interaction["Configuration"]

@@ -17,7 +17,7 @@ from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
 from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
-from workbench import Axis, Unsupported
+from workbench import Axis, Unsupported, add_layout_column
 
 with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
     Path(folder, "markerProbe.m").write_text(
@@ -291,6 +291,21 @@ def verify_stacked_axes_layout():
 
 
 verify_stacked_axes_layout()
+
+
+panel = W.QWidget()
+horizontal = W.QHBoxLayout(panel)
+flexible, scale = Axis(""), Axis("")
+add_layout_column(horizontal, flexible, "1x")
+add_layout_column(horizontal, scale, 70)
+horizontal.setGeometry(C.QRect(0, 0, 800, 400))
+assert scale.width() == 70 and flexible.width() > 600
+scale_spec = PlotSpec("", y_label="deg C", y_ticks=(27, 30, 32),
+                     y_tick_labels=("27.0", "30.0", "32.0"))
+scale_view = PlotView.prepare(None, scale_spec, None)
+assert scale_view.plot_area(scale.rect(), scale.fontMetrics()).width() >= 12
+panel.close()
+print("PASS Qt flexible and fixed plot columns preserve room for a narrow temperature scale")
 with TemporaryDirectory(prefix="LabKit nested axis geometry ") as folder:
     root = Path(folder)
     (root / "pixelProbe.m").write_text("""function [local, recursive] = pixelProbe(ax)

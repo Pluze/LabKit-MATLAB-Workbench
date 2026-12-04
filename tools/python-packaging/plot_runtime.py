@@ -322,6 +322,8 @@ class PlotView:
             right_margin += y_margin
         else:
             left_margin = y_margin
+        if not self.spec.colorbar and self.spec.right_y is None and self.spec.y_axis_location == "left" and not self.spec.legend:
+            right_margin = min(right_margin, max(4, rect.width() - left_margin - 12))
         top = 30 + 16 * (title_lines - 1) + title_lines * self.label_extra("title")
         bottom = 56 if self.spec.x_tick_labels else 37
         bottom += self.label_extra("x_label") + self.tick_rotation_space(metrics)
