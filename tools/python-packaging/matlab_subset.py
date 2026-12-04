@@ -3162,7 +3162,31 @@ def max2(x):
     return values[index0], index0 + 1
 
 
-def sort_vector_with_indices(x, direction="ascend"):
+def sort_vector_with_indices(x, dimension_or_direction="ascend", direction=None):
+    if isinstance(dimension_or_direction, Real) and not isinstance(dimension_or_direction, (bool, np.bool_)):
+        dimension = dimension_or_direction
+        if not np.isfinite(dimension) or dimension < 1 or int(dimension) != dimension:
+            raise NumericalError("Sort dimension must be a positive integer")
+        direction = "ascend" if direction is None else direction
+        if direction not in ("ascend", "descend"):
+            raise Unsupported("Sort direction must be ascending or descending")
+        values = np.asarray(x)
+        if values.dtype.kind not in "bifu":
+            raise Unsupported("Explicit sort dimensions currently link real numeric and logical arrays")
+        shaped = np.atleast_2d(values)
+        axis = int(dimension) - 1
+        if axis >= shaped.ndim:
+            return values.copy(), np.ones(values.shape, dtype=np.intp)
+        if direction == "ascend":
+            indices = np.argsort(shaped, axis=axis, stable=True)
+        else:
+            reversed_indices = np.argsort(np.flip(shaped, axis), axis=axis, stable=True)
+            indices = shaped.shape[axis] - 1 - np.flip(reversed_indices, axis)
+        ordered = np.take_along_axis(shaped, indices, axis=axis)
+        return ordered.reshape(values.shape), (indices + 1).reshape(values.shape)
+    if direction is not None:
+        raise Unsupported("A second sort direction requires an explicit dimension")
+    direction = dimension_or_direction
     if isinstance(x, Cell):
         if isinstance(x, CellRows) or not all(type(value) is str for value in x):
             raise Unsupported("Cell sorting requires a vector of character rows")
@@ -3241,8 +3265,8 @@ def unique_with_indices(value, order="sorted", *options):
     return values, (first + 1)[:, None]
 
 
-def sort_vector(x, direction="ascend"):
-    return sort_vector_with_indices(x, direction)[0]
+def sort_vector(x, dimension_or_direction="ascend", direction=None):
+    return sort_vector_with_indices(x, dimension_or_direction, direction)[0]
 
 
 def moving_median(x, width):

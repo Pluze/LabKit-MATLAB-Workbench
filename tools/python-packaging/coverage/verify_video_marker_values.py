@@ -6,7 +6,7 @@ import numpy as np
 
 from declaration_plan import source_plan
 from link_matlab import link
-from matlab_subset import AnonymousFunction, Text, cast_numeric, invoke_handle, scalar, struct
+from matlab_subset import AnonymousFunction, Text, cast_numeric, invoke_handle, scalar, sort_vector_with_indices, struct
 
 root = Path(__file__).resolve().parents[3] / "apps" / "image_measurement" / "video_marker"
 nodes = source_plan(root, "fixture")["nodes"]
@@ -66,3 +66,25 @@ assert decoded == [1, 2, 3, 2]
 np.testing.assert_array_equal(cast_numeric([-1., .5, np.inf, np.nan], "uint64"),
                                np.array([0, 1, 2**64 - 1, 0], dtype=np.uint64))
 print("PASS Video Marker preset choices, marker CSV round trip and decoded-frame cache")
+
+
+with TemporaryDirectory(prefix="LabKit dimension sort ") as folder:
+    source = Path(folder)
+    (source / "sortDimensionProbe.m").write_text("""function [rows, columns, indices, singleton] = sortDimensionProbe()
+values = [3 1 3; 2 4 2];
+rows = sort(values, 2);
+[columns, indices] = sort(values, 1, "descend");
+singleton = sort(values, 3);
+end
+""", encoding="utf-8")
+    code, _ = link(["sortDimensionProbe"], [source])
+    scope = {}
+    exec(code, scope)
+    rows, columns, indices, singleton = scope["ENTRIES"]["sortDimensionProbe"]()
+    np.testing.assert_array_equal(rows, [[1, 3, 3], [2, 2, 4]])
+    np.testing.assert_array_equal(columns, [[3, 4, 3], [2, 1, 2]])
+    np.testing.assert_array_equal(indices, [[1, 2, 1], [2, 1, 2]])
+    np.testing.assert_array_equal(singleton, [[3, 1, 3], [2, 4, 2]])
+    _, row_order = sort_vector_with_indices(rows, 2, "descend")
+    np.testing.assert_array_equal(row_order, [[2, 3, 1], [3, 1, 2]])
+print("PASS compiled explicit dimension sort, stable ties and one-based indices")
