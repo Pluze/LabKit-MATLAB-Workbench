@@ -58,6 +58,8 @@ def runtime_requirements(target_references, *, mat_objects=False):
                    if any(target.startswith(alias + ".") for target in target_references))
     if {"_m_runtime.graphics_surface", BUILTINS["openfig"]} & target_references:
         modules.add("surface_geometry.py")
+    if "serial_runtime.py" in modules:
+        groups.add("serial")
     if "video_runtime.py" in modules:
         groups.add("video")
     needs_timetable_writer = {BUILTINS["timetable"], BUILTINS["save"]} <= target_references
@@ -74,13 +76,11 @@ ANCHOR_RUNTIME_ENTRIES = {
 }
 # Public data and scientific facades may link their generic MATLAB source.
 # App SDK calls cross the target runtime boundary unless explicitly shared.
-SOURCE_FACADES = frozenset({"biosignal", "dta", "image", "rhs", "thermal"})
+SOURCE_FACADES = frozenset({"biosignal", "dta", "image", "mark10", "rhs", "thermal"})
 SHARED_SOURCE_SYMBOLS = frozenset({
     "labkit.app.interaction.interpolateAnchorPath",
     "labkit.app.interaction.scaleBarGeometry",
     "labkit.app.interaction.scaleCalibration",
-    "labkit.mark10.decodeSample",
-    "labkit.mark10.decodeSettings",
 })
 
 

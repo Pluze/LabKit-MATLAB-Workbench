@@ -104,6 +104,29 @@ outputs and a single worker. Pollable queues carry copied values and preserve
 opaque handle identity. Cancellation is cooperative at linked `pause` and
 `poll` calls. Workers own their own resources and run cleanup on exit.
 
+The serial target links local serial ports, synchronous unsigned-byte reads and
+writes, and buffer clearing. Port enumeration reads the OS inventory without
+opening devices. A busy or inaccessible port can still appear in the list and
+is checked when connecting. The compiler includes the locked pySerial group
+only when the linked App uses serial transport.
+
+The Mark-10 Monitor can be selected explicitly with the MAT object profile for
+recording and playback. Build it from the checkout using:
+
+```sh
+uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
+  --group mat-objects --group serial python tools/python-packaging/package_probe.py \
+  --app labkit_Mark10Monitor_app --mat-objects
+```
+
+The packaged workflow has been exercised against a simulated device on macOS
+ARM64. For a POSIX smoke test, initialize the unpacked source package with
+`launch.sh --check`, then run `coverage/verify_mark10_serial_bundle.py` from the
+builder checkout using the package's `.venv/bin/python`. Set `PYTHONPATH` to the
+unpacked package directory and pass that same directory as the argument. The
+test opens a temporary pseudoterminal. Physical devices and other OS serial
+backends require separate validation.
+
 The graphics runtime supports `colormap(ax, rgb)` with an explicit RGB
 matrix and `colormap(ax)` on axes with an initialized target palette.
 Returned RGB matrices are independent values and can be applied to

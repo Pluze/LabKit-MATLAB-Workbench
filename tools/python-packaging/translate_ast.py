@@ -16,7 +16,7 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_video": "video_runtime", "_m_graphics": "graphics_export",
                   "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime",
                   "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime",
-                  "_m_background": "background_runtime"}
+                  "_m_background": "background_runtime", "_m_serial": "serial_runtime"}
 
 AXES_INTERACTIONS = {"panInteraction": "pan", "zoomInteraction": "zoom",
                      "dataTipInteraction": "dataTip"}
@@ -44,6 +44,9 @@ BUILTINS = {
     **{name: function for name, (function, _, _) in OPTIONAL_BUILTINS.items()},
     "validateattributes": "_m_runtime.validate_attributes",
     "inputParser": "_m_runtime.InputParser",
+    "serialport": "_m_serial.open_port", "serialportlist": "_m_serial.list_ports",
+    "write": "_m_serial.write_bytes", "flush": "_m_serial.flush",
+    "log2": "_m_np.log2",
     "backgroundPool": "_m_background.background_pool",
     "parallel.pool.PollableDataQueue": "_m_background.PollableDataQueue",
     "parfeval": "_m_background.parfeval", "poll": "_m_background.poll",
@@ -1043,7 +1046,12 @@ class Emitter:
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot) if self.resolve else None
             target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
-        if target in ("_m_background.send", "_m_background.fetch_outputs",
+        if target == "_m_video.read_video" and name == "read" and len(node.l_args) == 3:
+            precision = node.l_args[2]
+            if not isinstance(precision, (a.Char_Array_Literal, a.String_Literal)) or precision.t_string.value != "uint8":
+                fail(precision, "semantic", "serial read links explicit uint8 precision")
+            target = "_m_serial.read_bytes"
+        if target in ("_m_serial.write_bytes", "_m_serial.flush", "_m_background.send", "_m_background.fetch_outputs",
                       "_m_background.cancel", "_m_background.pause"):
             arity = 0
         if target == "_m_runtime.function_input_count":
@@ -1318,6 +1326,7 @@ class Emitter:
                         ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun",
                          "table") and not (
                                      target == "_m_runtime.timetable" and str(arg.n_name) == "VariableNames")
+                                 and not (target == "_m_serial.open_port" and str(arg.n_name) == "Timeout")
                                  and not (target == "_m_runtime.read_cells"
                                      and str(arg.n_name) in ("FileType", "Delimiter", "Sheet"))
                                  and not (target == "_m_runtime.staged_axes" and str(arg.n_name) in ("Parent", "Units", "Position"))

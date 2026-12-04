@@ -130,6 +130,8 @@ def package_files(runtime, dependency_groups):
     files["LICENSES/LabKit.txt"] = root / "LICENSE"
     if "turbo_colors.py" in runtime:
         files["LICENSES/Turbo-Apache-2.0.txt"] = folder / "licenses" / "Turbo-Apache-2.0.txt"
+    if "serial" in dependency_groups:
+        files["LICENSES/pyserial/BSD-3-Clause.txt"] = folder / "licenses" / "pyserial-BSD-3-Clause.txt"
     if "mat-objects" in dependency_groups:
         constraints = "mat-io-build-constraints.txt"
         files[constraints] = folder / constraints
