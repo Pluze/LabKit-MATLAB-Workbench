@@ -151,6 +151,8 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
     if object_reader:
         if sys.version_info[:2] != (3, 13):
             raise ValueError("--mat-objects requires the builder's Python 3.13 mat-objects group")
+        constraints = "mat-io-build-constraints.txt"
+        entries[constraints] = (folder / constraints).read_bytes()
         entries[".python-version"] = f"{version}\n".encode()
         entries["launch.sh"] = entries["launch.sh"].replace(b"runtime/bin/python3.14", entrypoint.encode())
     selected_groups = sorted(dependency_groups)

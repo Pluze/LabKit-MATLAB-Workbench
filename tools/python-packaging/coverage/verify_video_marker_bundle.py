@@ -99,9 +99,8 @@ with TemporaryDirectory(prefix="LabKit Video Marker ") as directory:
             assert len(frames) == 3
             assert frames[1][11, 11, 2] > 170
         else:
-            window.findChild(QPushButton, "exportAnnotatedVideo").click()
+            assert not window.findChild(QPushButton, "exportAnnotatedVideo").isEnabled()
             assert not (folder / "gui.mp4").exists()
-            assert "available only on macOS and Windows" in notices.pop()[1]
         assert not any(item[0] == "alert" for item in notices), notices
         print("PASS hidden Video Marker clicks, frame annotations, marker CSV and platform video policy")
     finally:

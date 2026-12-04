@@ -156,6 +156,25 @@ uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
   --app labkit_VideoMarker_app --mat-objects
 ```
 
+For an Ubuntu ARM64 source bundle, use the constrained builder described
+above and add `--group video` when exporting the builder requirements. On
+the destination, install the ordinary Qt libraries and a C toolchain.
+From the extracted directory, configure the locked environment once:
+
+```sh
+uv venv --python 3.13.18 .venv
+requirements=$(mktemp)
+uv export --locked --no-emit-project --group mat --group mat-objects --group video > "$requirements"
+uv pip install --python .venv/bin/python --require-hashes \
+  --build-constraint mat-io-build-constraints.txt -r "$requirements"
+rm -f "$requirements"
+UV_NO_SYNC=1 sh launch.sh
+```
+
+Reuse that environment with `UV_NO_SYNC=1 sh launch.sh` until replacing the
+bundle. Configuration on Ubuntu requires a compiler for `mat-io` because
+the pinned release has no ARM64 wheel.
+
 The source ZIP includes the linked video adapter and lock. uv fetches the
 codec wheel when configuring the package. Embedded video packages are
 unavailable while bundled codec redistribution is being evaluated. The
