@@ -5,6 +5,11 @@ on:
     branches-ignore:
       - main
   workflow_dispatch:
+    inputs:
+      python_packaging:
+        description: Run the Python packaging matrix instead of MATLAB feedback
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +20,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  python-packaging:
+    if: github.event_name == 'workflow_dispatch' && inputs.python_packaging
+    uses: ./.github/workflows/python-packaging.yml
+
   focused-feedback:
+    if: github.event_name != 'workflow_dispatch' || !inputs.python_packaging
     name: Latest Linux / MATLAB / changed paths
     runs-on: ubuntu-latest
     timeout-minutes: 40

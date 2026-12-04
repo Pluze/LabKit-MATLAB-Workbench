@@ -20,7 +20,7 @@ def workflow(name):
 
 
 def action_steps(job, action):
-    return [s for s in job["steps"] if s.get("uses", "").split("@")[0] == action]
+    return [s for s in job.get("steps", []) if s.get("uses", "").split("@")[0] == action]
 
 
 class WorkflowContracts(unittest.TestCase):
@@ -321,7 +321,21 @@ class WorkflowContracts(unittest.TestCase):
                 self.assertEqual(needs_python_packaging(paths, validation_scope(paths)), expected)
 
     def test_python_packaging_checks_source_and_embedded_targets(self):
-        job = workflow("ci")["jobs"]["python-packaging"]
+        reusable = "./.github/workflows/python-packaging.yml"
+        required_job = workflow("ci")["jobs"]["python-packaging"]
+        self.assertEqual(required_job["uses"], reusable)
+        self.assertEqual(required_job["needs"], "policy")
+        self.assertIn("needs.policy.outputs.python-packaging", required_job["if"])
+        feedback = workflow("development-feedback")
+        self.assertFalse(feedback[True]["workflow_dispatch"]["inputs"]["python_packaging"]["default"])
+        self.assertEqual(feedback["jobs"]["python-packaging"]["uses"], reusable)
+        self.assertEqual(feedback["jobs"]["python-packaging"]["if"],
+                         "github.event_name == 'workflow_dispatch' && inputs.python_packaging")
+        self.assertEqual(feedback["jobs"]["focused-feedback"]["if"],
+                         "github.event_name != 'workflow_dispatch' || !inputs.python_packaging")
+        spec = workflow("python-packaging")
+        self.assertIn("workflow_call", spec[True])
+        job = spec["jobs"]["python-packaging"]
         self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
         self.assertEqual({item["runner"]: item.get("target") for item in job["strategy"]["matrix"]["include"]},
                          {"macos-15": "macos-arm64", "ubuntu-24.04-arm": "linux-arm64",
@@ -439,7 +453,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("main", spec[True]["push"]["branches-ignore"])
         self.assertTrue(spec["concurrency"]["cancel-in-progress"])
         for job in spec["jobs"].values():
-            for step in job["steps"]:
+            for step in job.get("steps", []):
                 if step.get("uses", "").startswith("matlab-actions/"):
                     self.assertEqual(step["if"], "steps.handoff.outputs.should_run == 'true'")
 
