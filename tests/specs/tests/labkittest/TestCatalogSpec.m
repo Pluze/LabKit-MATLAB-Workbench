@@ -714,6 +714,18 @@ classdef TestCatalogSpec < matlab.unittest.TestCase
                 "LabKit:TestPlan:UnknownOwnership");
         end
 
+        function pythonPackagingPathsBelongToPythonCI(testCase)
+            paths = ["tools/python-packaging/README.md", ...
+                "tools/python-packaging/matlab_subset.py", ...
+                "tools/python-packaging/coverage/ecgPreparationReference.m"];
+            result = labkittest.plan(Profile="changed", ChangedPaths=paths);
+            testCase.verifyEmpty(result.Descriptors);
+            testCase.verifyEqual(string({result.Classifications.Kind}), ...
+                repmat("ignored", 1, numel(paths)));
+            testCase.verifyEqual(string({result.Classifications.Role}), ...
+                repmat("python-packaging", 1, numel(paths)));
+        end
+
         function ignoredDocumentationPathDoesNotInventAutomatedEvidence(testCase)
             result = labkittest.plan("Profile", "changed", ...
                 "ChangedPaths", "docs/develop/testing.md");

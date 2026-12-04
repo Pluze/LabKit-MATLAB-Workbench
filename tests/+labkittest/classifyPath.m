@@ -66,6 +66,11 @@ function classification = classifyPath(file)
             "independently callable static-analysis and report behavior");
         return;
     end
+    if startsWith(file, "tools/python-packaging/")
+        classification = ignored(file, "python-packaging", ...
+            "the Python packaging CI job owns build and workflow evidence");
+        return;
+    end
     if startsWith(file, "tools/deployment/")
         classification = mapped(file, "deployment-tool", "tools/deployment", ...
             "independently callable packaging and version-management behavior");
