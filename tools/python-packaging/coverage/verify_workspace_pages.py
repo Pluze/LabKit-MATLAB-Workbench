@@ -66,19 +66,18 @@ end
         raise AssertionError("Undeclared initial page was accepted")
 
 application = W.QApplication([])
-document = {"schema": 1, "definition": {"Title": "Fixture"}, "nodes": nodes,
-            "initialProject": {}, "initialSession": {}}
+document = {"schema": 1, "definition": {"Title": "Fixture"}, "nodes": nodes}
 snapshot = snapshot_operation(Snapshot(), "text", "second", "Current context")
 prepare = presenter({"lifecycle.PresentWorkbench": lambda state: snapshot if state else Snapshot()},
                     None, {}, "Fixture")
-window = Workbench(document, {}, prepare_view=prepare)
+window = Workbench(document, {}, initial_state={"show": True}, prepare_view=prepare)
 workspace = window.findChild(W.QTabWidget, "workspace")
 assert [workspace.tabText(i) for i in range(workspace.count())] == ["First", "Second"]
 assert workspace.currentIndex() == 1
 assert window.controls["second"].text() == "Current context"
 workspace.setCurrentIndex(0)
 assert workspace.currentWidget().objectName() == "first"
-apply = prepare(window, {}, None)
+apply = prepare(window, {})
 assert window.controls["second"].text() == "Current context"
 apply()
 assert window.controls["second"].text() == ""

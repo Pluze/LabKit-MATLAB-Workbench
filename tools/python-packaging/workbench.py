@@ -8,12 +8,19 @@ import logging
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
+from matlab_table import Table
 from matlab_values import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
 from interaction_runtime import AnchorPath, Interval, PairedAnchors, PointSlots, Rectangle, RegionSelection, ScaleReference
 
 class Unsupported(ValueError):
     pass
+
+
+def checked_state(value):
+    if not isinstance(value, dict) or isinstance(value, Table):
+        raise Unsupported("Application state must be a scalar struct")
+    return value
 
 
 def add_layout_column(layout, widget, width):
@@ -254,15 +261,14 @@ class Workbench(W.QWidget):
     committed = C.Signal(str, object)
     posted = C.Signal(str, object)
 
-    def __init__(self, document, handlers, source_picker=None, prepare=None, prepare_view=None,
-                 manage_sources=False, refresh_sources=None, file_panels=None, close_resources=None, interaction_entries=None):
+    def __init__(self, document, handlers, *, initial_state, source_picker=None, prepare_view=None,
+                 manage_sources=False, file_panels=None, close_resources=None, interaction_entries=None):
         super().__init__()
         if document["schema"] != 1:
             raise Unsupported("Unknown experiment declaration schema")
         self.nodes = {node["Id"]: node for node in document["nodes"]}
         self.interactions = {}
-        self.state = {"project": deepcopy(document["initialProject"]),
-                      "session": deepcopy(document.get("initialSession", {}))}
+        self.state = deepcopy(checked_state(initial_state))
         self.handlers = handlers
         self.source_picker = source_picker
         self.file_panels = file_panels
@@ -276,11 +282,8 @@ class Workbench(W.QWidget):
         self.posted.connect(self._retain_posted_event)
         self.interaction_entries = interaction_entries or {}
         self.manage_sources = manage_sources or file_panels is not None
-        self.refresh_sources = refresh_sources
         self.sliders = {}
-        self.prepare = prepare
         self.prepare_view = prepare_view
-        self.view_model = None
         self.controls = {}
         self.writers = {}
         self.setWindowTitle(document["definition"]["Title"])
@@ -312,7 +315,7 @@ class Workbench(W.QWidget):
         layout.addWidget(self.status)
         self.sync()
         if self.prepare_view:
-            self.prepare_view(self, self.state, self.view_model)()
+            self.prepare_view(self, self.state)()
 
     @property
     def project(self):
@@ -701,33 +704,29 @@ class Workbench(W.QWidget):
                 if self._closed:
                     break
                 try:
-                    self._publish_update(update, "Posted event")
+                    self._publish_update(update)
                 except Exception:
                     logging.getLogger("labkit.app").exception("Posted application event failed: %s", event_id)
         finally:
             self._transition_depth -= 1
             self._arm_posted_events()
 
-    def _publish_update(self, update, operation):
-        candidate = update(deepcopy(self.state))
-        if not isinstance(candidate, dict) or set(candidate) != {"project", "session"}:
-            raise Unsupported(f"{operation} must return project and session state")
-        view_model = self.prepare(candidate["project"]) if self.prepare else self.view_model
-        apply = self.prepare_view(self, candidate, view_model) if self.prepare_view else None
+    def _publish_update(self, update):
+        candidate = checked_state(update(deepcopy(self.state)))
+        apply = self.prepare_view(self, candidate) if self.prepare_view else None
         if not self._closed:
-            self.publish_state(candidate, view_model, apply)
+            self.publish_state(candidate, apply)
 
     def start(self, callback, context):
         self._transition_depth += 1
         try:
-            self._publish_update(lambda state: callback(state, context), "OnStart")
+            self._publish_update(lambda state: callback(state, context))
         finally:
             self._transition_depth -= 1
             self._arm_posted_events()
 
-    def publish_state(self, candidate, view_model, apply):
+    def publish_state(self, candidate, apply):
         self.state = candidate
-        self.view_model = view_model
         self.sync()
         if apply:
             apply()
@@ -763,22 +762,16 @@ class Workbench(W.QWidget):
                         raise Unsupported(f"{ref['symbol']} ({ref['file']})")
                     changed = handler(candidate, node, value)
                     if changed is not None:
-                        candidate = changed
-            if self.prepare and candidate["project"] != self.project:
-                view_model = self.prepare(candidate["project"])
-            else:
-                view_model = self.view_model
-            if self.refresh_sources and event == "sourcesChanged":
-                self.refresh_sources(candidate, view_model)
-            apply = self.prepare_view(self, candidate, view_model) if self.prepare_view else None
+                        candidate = checked_state(changed)
+            apply = self.prepare_view(self, candidate) if self.prepare_view else None
         except (ValueError, OSError, MatlabUnsupported) as exc:
             self.sync()
             if self.prepare_view:
-                self.prepare_view(self, self.state, self.view_model)()
+                self.prepare_view(self, self.state)()
             self.status.setText(str(exc))
             return False
         else:
-            self.publish_state(candidate, view_model, apply)
+            self.publish_state(candidate, apply)
             self.committed.emit(node["Id"], value)
             return True
         finally:

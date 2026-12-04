@@ -19,7 +19,7 @@ def presenter(entries, file_panels, renderers, base_title):
     if custom is None and file_panels is None and not renderers:
         return None
 
-    def prepare(workbench, candidate, model):
+    def prepare(workbench, candidate):
         snapshot = custom(candidate) if custom else Snapshot()
         if not isinstance(snapshot, Snapshot):
             raise ValueError("PresentWorkbench must return a Snapshot")
@@ -96,10 +96,8 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
     context = CallbackContext(log=log, dialog=dialog or (lambda *args: choose(window, *args)), alert=lambda message, title: deliver("alert", message, title),
                               inform=lambda message, title: deliver("inform", message, title))
     try:
-        state = entries["lifecycle.CreateState"](context, np.array([]))
-        if not isinstance(state, dict) or set(state) != {"project", "session"}:
-            raise ValueError("Compiled App requires project and session state")
-        configured = {**document, "initialProject": state["project"], "initialSession": state["session"]}
+        create_state = entries.get("lifecycle.CreateState")
+        state = {} if create_state is None else create_state(context, np.array([]))
         handlers = {}
         for node in document["nodes"]:
             for signal in node["Signals"]:
@@ -115,7 +113,7 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
         renderers = {node["Renderer"]["symbol"]: renderer_for_callback(entries[node["Renderer"]["symbol"]], node, document.get("graphicsPalette"))
                      for node in document["nodes"] if node["Kind"] == "plotArea"}
         prepare_view = presenter(entries, file_panels, renderers, document["definition"]["Title"])
-        window = Workbench(configured, handlers, prepare_view=prepare_view, file_panels=file_panels,
+        window = Workbench(document, handlers, initial_state=state, prepare_view=prepare_view, file_panels=file_panels,
                            close_resources=context.close_resources, interaction_entries=entries)
         context.post_event = window.posted.emit
         start = entries.get("lifecycle.OnStart")

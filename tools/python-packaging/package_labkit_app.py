@@ -209,7 +209,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
             raise ValueError(f"Duplicate App identifier: {app}")
         name, module = app_entrypoints(app)
         plan_bytes = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
-        manifest["apps"][app] = {"displayName": declaration["definition"].get("DisplayName") or app,
+        manifest["apps"][app] = {"displayName": declaration["definition"]["DisplayName"],
                                 "version": declaration["definition"]["AppVersion"], "declaration": name,
                                 "module": module, "mode": "declared", "functions": len(closure),
                                 "planSha256": sha256(plan_bytes).hexdigest(),

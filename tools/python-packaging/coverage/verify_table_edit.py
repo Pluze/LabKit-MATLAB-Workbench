@@ -18,7 +18,7 @@ table = next(node for node in plan["nodes"] if node["Id"] == "strainWindows")
 workbench["ChildIds"] = [table["Id"]]
 workbench["Configuration"]["HeaderAction"] = ""
 initial = {"analysis": {"windows": CellRows([[True, "Test window", 1.5, 5.0]]), "resultRevision": 2}}
-plan.update(nodes=[workbench, table], initialProject={}, initialSession=initial)
+plan.update(nodes=[workbench, table])
 symbol = next(signal["Callback"]["symbol"] for signal in table["Signals"] if signal["Signal"] == "cellEdited")
 code, _ = link([symbol], [root])
 scope = {}
@@ -32,13 +32,13 @@ def edit(state, _, value):
 
     return callback(state, value, context)
 
-def present(window, state, _):
+def present(window, state):
     view = snapshot_operation(Snapshot(), "tableData", table["Id"], state["session"]["analysis"]["windows"],
                               Columns=table["Configuration"]["Columns"], ColumnEditable=True)
     return prepare_snapshot(window, view.operations, {})
 
 app = W.QApplication([])
-window = Workbench(plan, {symbol: edit}, prepare_view=present)
+window = Workbench(plan, {symbol: edit}, initial_state={"project": {}, "session": initial}, prepare_view=present)
 try:
     widget = window.findChild(W.QTableWidget, table["Id"])
     widget.item(0, 2).setText("2.125")

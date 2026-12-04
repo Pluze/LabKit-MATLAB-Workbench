@@ -98,15 +98,15 @@ widget.nodes = {
 }
 prepare = presenter({"lifecycle.PresentWorkbench": lambda state: combined if state else Snapshot()},
                     None, {}, "Fixture")
-apply = prepare(widget, True, None)
+apply = prepare(widget, True)
 assert widget.windowTitle() == "Fixture" and status.text() == ""
 apply()
 assert widget.windowTitle() == "Fixture — Synthetic run" and status.text() == "one\ntwo"
 assert results.item(1, 0).text() == "second" and results.item(1, 1).text() == "2"
-prepare(widget, False, None)()
+prepare(widget, False)()
 assert widget.windowTitle() == "Fixture" and status.text() == ""
 prepare = presenter({"lifecycle.PresentWorkbench": lambda state: probe(7)}, None, {}, "Fixture")
-apply = prepare(widget, None, None)
+apply = prepare(widget, None)
 assert empty.text() == missing.text() == "stale"
 apply()
 assert empty.text() == missing.text() == ""

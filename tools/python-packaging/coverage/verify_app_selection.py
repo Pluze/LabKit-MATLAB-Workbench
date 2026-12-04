@@ -47,6 +47,10 @@ assert controls["alternative"]["Choices"] == [
 ]
 assert controls["alpha"]["Limits"] == [sys.float_info.epsilon, 1 - sys.float_info.epsilon]
 
+studio = repository / "apps" / "labkit_core" / "figure_studio"
+studio_manifest, _, _, _ = compile_selection([studio], mat_objects=True)
+assert studio_manifest["apps"]["figure_studio"]["displayName"] == "Figure Studio"
+
 with patch("bundle_runtime.distribution", return_value=SimpleNamespace(version="0.0.0")):
     try:
         locked_distributions(locked_versions(tool / "target", ()))
@@ -196,6 +200,14 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         (definition, "app = labkit.app.Definition( ...",
          "app = labkit.app.Definition(UnsupportedFixtureOption=true, ...",
          "invalid-definition-options", "labkit.app.Definition"),
+        (definition, 'AppVersion="1.9.0", ...', 'AppVersion="01.9.0", ...',
+         "invalid-definition-options", "AppVersion"),
+        (definition, 'Title="Gamry Multi-DTA Plot Export GUI", ...\n', '',
+         "invalid-definition-options", "Title"),
+        (definition, 'DisplayName=fixtureLabel()', 'DisplayName=""',
+         "invalid-definition-options", "DisplayName"),
+        (definition, 'Updated="2026-11-25"', 'Updated="2025-02-29"',
+         "invalid-definition-options", "Updated"),
         (layout, 'files = labkit.app.layout.fileList("files", ...',
          'files = labkit.app.layout.fileList("files", UnsupportedFixtureOption=true, ...',
          "invalid-layout-options", "labkit.app.layout.fileList"),
@@ -206,7 +218,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     )
     for path, original_call, invalid_call, expected_code, expected_symbol in invalid_declarations:
         original_source = path.read_text(encoding="utf-8")
-        line, = (number for number, text in enumerate(original_source.splitlines(), 1) if original_call in text)
+        locator = "app = labkit.app.Definition(" if path == definition else original_call
+        line, = (number for number, text in enumerate(original_source.splitlines(), 1) if locator in text)
         path.write_text(original_source.replace(original_call, invalid_call), encoding="utf-8")
         try:
             result = subprocess.run([*source_check, "--each"], cwd=root, env=environment,

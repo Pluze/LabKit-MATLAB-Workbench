@@ -31,8 +31,6 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
         ref = definition.pop(role, None)
         if ref:
             references.append({**ref, "owner": f"lifecycle.{role}"})
-    if not any(ref["owner"] == "lifecycle.CreateState" for ref in references):
-        raise TranslationError(f"{app}: no declared CreateState entry")
     seen = {node["Id"] for node in runtime["nodes"]}
     if len(seen) != len(runtime["nodes"]):
         raise TranslationError(f"{app}: duplicate layout node")

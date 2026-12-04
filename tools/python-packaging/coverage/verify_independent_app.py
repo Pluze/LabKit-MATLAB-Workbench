@@ -1,4 +1,4 @@
-"""Build and drive an independently authored force impulse App."""
+"""Build and drive independently authored LabKit App workflows."""
 from hashlib import sha256
 import json
 import os
@@ -172,13 +172,86 @@ def revise_workflow(app):
     return helper.relative_to(app).as_posix()
 
 
+def write_checklist(app, *, interactive):
+    package = app / "+alignment_checklist"
+    package.mkdir(parents=True, exist_ok=True)
+    (app / "labkit_AlignmentChecklist_app.m").write_text(
+        "function varargout = labkit_AlignmentChecklist_app(varargin)\n"
+        "[varargout{1:nargout}] = alignment_checklist.definition().launch(varargin{:});\nend\n",
+        encoding="utf-8")
+    definition = package / "definition.m"
+    source = """function app = definition()
+status = labkit.app.layout.statusPanel("alignment", Text="Check the reference marker.");
+workbench = labkit.app.layout.workbench({status});
+app = labkit.app.Definition(Entrypoint="labkit_AlignmentChecklist_app", ...
+    AppId="alignment_checklist", Title="Alignment Checklist", Family="Calibration", ...
+    AppVersion="1.0.0", Updated="2026-12-04", Workbench=workbench);
+end
+"""
+    if interactive:
+        source = source.replace("{status}", '''{status, ...
+    labkit.app.layout.button("confirm", "Confirm reference", @confirm)}''')
+        source += """
+function state = confirm(state, ~)
+if isfield(state, "confirmations")
+    state.confirmations = state.confirmations + 1;
+else
+    state.confirmations = 1;
+end
+end
+"""
+    definition.write_text(source, encoding="utf-8")
+
+
+def verify_checklist(root):
+    app = root / "External alignment checklist"
+    for mode in ("static", "interactive"):
+        write_checklist(app, interactive=mode == "interactive")
+        output = root / ("checklist-" + mode)
+        subprocess.run([sys.executable, str(TOOL / "package_labkit_app.py"), "--app-root", str(app),
+                        "--output-dir", str(output)], cwd=root, check=True)
+        archive, = output.glob("*.zip")
+        with ZipFile(archive) as bundle:
+            bundle.extractall(output)
+        extracted, = (path for path in output.iterdir() if path.is_dir())
+        probe = """
+import sys
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from launcher import MANIFEST_NAME, ROOT, decode_manifest, open_app
+
+qt = QApplication([])
+entry = decode_manifest((ROOT / MANIFEST_NAME).read_bytes())["apps"]["alignment_checklist"]
+assert entry["displayName"] == "Alignment Checklist"
+assert entry["functions"] == (1 if sys.argv[1] == "interactive" else 0)
+for _ in range(2):
+    window = open_app(entry)
+    try:
+        assert window.state == {} and not window.isVisible()
+        assert window.findChild(QLabel, "alignment").text() == "Check the reference marker."
+        if sys.argv[1] == "interactive":
+            button = window.findChild(QPushButton, "confirm")
+            button.click()
+            button.click()
+            assert window.state == {"confirmations": 2} and not window.status.text()
+    finally:
+        assert window.close()
+        qt.processEvents()
+"""
+        subprocess.run([sys.executable, "-c", probe, mode], cwd=extracted, check=True,
+                       env={**os.environ, "PYTHONPATH": "", "QT_QPA_PLATFORM": "offscreen"})
+
+
 if len(sys.argv) > 1:
     destination = Path(sys.argv[1])
-    write_sources(destination)
-    if sys.argv[2:] == ["--revised"]:
-        revise_workflow(destination)
-    elif sys.argv[2:]:
-        raise SystemExit("Expected an optional --revised flag after the source destination")
+    options = sys.argv[2:]
+    if options in (["--checklist-static"], ["--checklist-interactive"]):
+        write_checklist(destination, interactive=options == ["--checklist-interactive"])
+    elif options in ([], ["--revised"]):
+        write_sources(destination)
+        if options:
+            revise_workflow(destination)
+    else:
+        raise SystemExit("Expected --revised, --checklist-static, or --checklist-interactive after the source destination")
 else:
     with TemporaryDirectory(prefix="LabKit external impulse ") as directory:
         root = Path(directory)
@@ -219,4 +292,6 @@ else:
         assert not app.exists()
         assert check_extracted(root / "baseline", 3) == baseline
         assert check_extracted(root / "revised", 6, spacing=1) == revised
+        verify_checklist(root)
+    print("PASS independent alignment checklist with default state and App-owned fields")
     print("PASS external Force Impulse App, public import facade, analytic oracle, asset update and regeneration")

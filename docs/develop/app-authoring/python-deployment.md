@@ -15,7 +15,7 @@ Use the same MATLAB App source for the MATLAB and Python targets. The Python com
 
 | Area | Source convention |
 | --- | --- |
-| App identity | Give the owning folder one `labkit_*_app.m` entrypoint and one package `definition.m`. Keep the declared entrypoint, primary function, and filename consistent. Use the public Definition and layout constructors. |
+| App identity | Give the owning folder one `labkit_*_app.m` entrypoint and one package `definition.m`. Keep the declared entrypoint, primary function, and filename consistent. Use the public Definition and layout constructors. Supply the required Definition metadata, with an `X.Y.Z` App version and a valid `YYYY-MM-DD` update date. A missing display name defaults to the App title. |
 | Dependencies | Use fixed calls and handle references so the compiler can resolve them. Keep private helpers in the owning caller's `private` folder and declare the public LabKit facades and their compatibility ranges in Definition. |
 | Product behavior | Declare bindings, events, callbacks and renderer factories through the SDK. Keep scientific decisions and export semantics in the App. Use public context and interaction operations for platform behavior. |
 | Numeric and cell data | Make row, column, matrix, and empty shapes explicit where they affect results. Use MATLAB indexing and reshape semantics in App code. Preserve cell contents, and account for column-major order when expanding a matrix of cells or indexing an array linearly. |
@@ -30,7 +30,7 @@ These conventions apply across Apps. The executable boundary is the compiler for
 | --- | --- |
 | Calls and control flow | Use fixed package calls, private helpers, local functions, and supported function handles. Preflight checks reachable branches, loops, exception handling, argument blocks, named options, and requested output counts. Use an explicit capability guard around a MATLAB-only outcome such as workspace export. |
 | Array semantics | Preserve MATLAB dimensions, one-based indices, column-major linear order, and the distinction between matrix and elementwise operators. Validate empty and missing data alongside ordinary arrays. Use the public facade where the operation already has a documented scientific contract. |
-| Data values | Pass domain values and explicit records across callbacks and renderers. Verify shapes, cell indexing, text forms, table columns, and archive types against the actual workflow. Platform resources enter the App through shared SDK or facade contracts. |
+| Data values | Use scalar struct App state. Omitted `CreateState` starts with an empty struct. The App defines its fields, including whether it uses project and session fields. Pass domain values and explicit records across callbacks and renderers. Verify shapes, cell indexing, text forms, table columns, and archive types against the actual workflow. Platform resources enter the App through shared SDK or facade contracts. |
 | UI and graphics | Express product structure with Definition and layout nodes. Keep render-time data in the prepared model and bind events through public SDK signatures. Graphics operations need a linked implementation for their specific axes, inputs, and options. |
 | Files and devices | Resolve assets within the App source root. Preflight checks the selected dependency profile, while package tests verify import and export formats, target initialization, and device diagnostics. Check device availability through its public facade. |
 

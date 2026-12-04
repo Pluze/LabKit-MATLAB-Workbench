@@ -1,9 +1,12 @@
 """Normalize the supported App SDK declaration graph for the Python workbench."""
 from copy import deepcopy
+from datetime import date
 from math import isfinite
+import re
 
 from build_diagnostics import TranslationError, source_error
 from declaration_source import evaluate_declaration
+from target.bundle_manifest import package_app_key
 
 # R2025a default lines palette, verified against the native reference.
 PALETTE = [[.066, .443, .745], [.866, .329, 0], [.929, .694, .125],
@@ -60,15 +63,46 @@ def reject_options(options, reason, *, code, symbol):
     raise source_error(location, "declaration", reason, code=code, symbol=symbol)
 
 
+def validate_definition_metadata(definition):
+    required = ("AppId", "Title", "Family", "AppVersion", "Updated", "Workbench")
+    for field in required:
+        if field not in definition:
+            reject_options(definition, f"Definition requires {field}",
+                           code="invalid-definition-options", symbol=field)
+    for field in ("Title", "Family", "DisplayName"):
+        value = definition.get(field, definition["Title"])
+        if not isinstance(value, str) or not value:
+            reject_options(definition, f"Definition {field} must be nonempty scalar text",
+                           code="invalid-definition-options", symbol=field)
+    try:
+        package_app_key(definition["AppId"])
+    except ValueError as error:
+        reject_options(definition, str(error), code="invalid-definition-options", symbol="AppId")
+    version = definition["AppVersion"]
+    part = r"(?:0|[1-9][0-9]*)"
+    if not isinstance(version, str) or not re.fullmatch(rf"{part}[.]{part}[.]{part}", version):
+        reject_options(definition, "Definition AppVersion must use X.Y.Z syntax",
+                       code="invalid-definition-options", symbol="AppVersion")
+    updated = definition["Updated"]
+    try:
+        if not isinstance(updated, str) or date.fromisoformat(updated).isoformat() != updated:
+            raise ValueError
+    except ValueError:
+        reject_options(definition, "Definition Updated must be a valid YYYY-MM-DD date",
+                       code="invalid-definition-options", symbol="Updated")
+    definition.setdefault("DisplayName", definition["Title"])
+
+
 def source_plan(source_root, commit, *, source_files=None, parsed_sources=None):
     definition = evaluate_declaration(source_root, source_files=source_files, parsed_sources=parsed_sources)
-    workbench = definition.pop("Workbench", None)
     permitted = {"AppId", "AppVersion", "Entrypoint", "Title", "DisplayName", "Family", "Updated",
-                 "Requirements", "CreateState", "RefreshState", "PresentWorkbench", "OnStart"}
+                 "Requirements", "Workbench", "CreateState", "RefreshState", "PresentWorkbench", "OnStart"}
     unknown = set(definition) - permitted
     if unknown:
         reject_options(definition, f"Unsupported Definition options: {sorted(unknown)}",
                        code="invalid-definition-options", symbol="labkit.app.Definition")
+    validate_definition_metadata(definition)
+    workbench = definition.pop("Workbench")
     for role in ("RefreshState", "PresentWorkbench", "OnStart"):
         definition.setdefault(role, [])
     requirements = definition.get("Requirements", {})

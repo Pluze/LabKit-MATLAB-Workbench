@@ -22,7 +22,7 @@ table = next(node for node in plan['nodes'] if node['Id'] == 'stepTable')
 file_panel = next(node for node in plan['nodes'] if node['Id'] == 'poseFile')
 root['ChildIds'] = ['stepTable', 'poseFile']
 root['Configuration']['HeaderAction'] = ''
-plan.update(nodes=[root, table, file_panel], initialProject={}, initialSession={'cells': []})
+plan.update(nodes=[root, table, file_panel])
 callback = table['Signals'][0]['Callback']['symbol']
 assert table['Signals'][0]['PayloadClass'] == 'labkit.app.event.TableCellSelection'
 app = W.QApplication([])
@@ -37,7 +37,7 @@ def handler(state, node, event):
 
 instant = datetime(2025, 2, 3, 4, 5, 6, tzinfo=UTC)
 
-def present(window, state, _):
+def present(window, state):
     data = CellRows([[DateTimeValue(instant, "yyyyMMdd_HHmmss"),
                       not_a_time(1, TimeZone="UTC"), 2, 3],
                      [4, 5, 6, 7]], shape=(2, 4))
@@ -47,7 +47,7 @@ def present(window, state, _):
     view = snapshot_operation(view, "text", "poseFile", "No pose file loaded")
     return prepare_snapshot(window, view.operations, {})
 
-window = Workbench(plan, {callback: handler}, prepare_view=present)
+window = Workbench(plan, {callback: handler}, initial_state={"project": {}, "session": {"cells": []}}, prepare_view=present)
 try:
     widget = window.findChild(W.QTableWidget, 'stepTable')
     assert widget.rowCount() == 2 and not observed
