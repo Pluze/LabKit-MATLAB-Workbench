@@ -78,9 +78,7 @@ linked for the chosen target. To assemble the full public source package
 with the current device, MATLAB-object, and video groups, run:
 
 ```sh
-uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
-  --group mat-objects --group nidmm --group serial --group video \
-  python tools/python-packaging/package_labkit_app.py --all-public --mat-objects
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py --all-public --mat-objects
 ```
 
 This is the uv-managed source form that includes Video Marker. Its CI
@@ -146,8 +144,7 @@ The Mark-10 Monitor can be selected explicitly with the MAT object profile for
 recording and playback. Build it from the checkout using:
 
 ```sh
-uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
-  --group mat-objects --group serial python tools/python-packaging/package_labkit_app.py \
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py \
   --app labkit_Mark10Monitor_app --mat-objects
 ```
 
@@ -168,8 +165,7 @@ checks startup without a driver. Validation with an installed Windows driver
 and a physical instrument remains open.
 
 ```sh
-uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
-  --group mat-objects --group nidmm python tools/python-packaging/package_labkit_app.py \
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py \
   --app labkit_NIDMMRecorder_app --mat-objects
 ```
 
@@ -315,7 +311,7 @@ starting with a letter or digit. The embedded
 launcher, embedded runtime, and dependency manifest use the same target
 `uv.lock`. The linker records the runtime capabilities used by each App. The builder
 uses those capabilities to select optional modules and lock groups, and
-checks installed distributions before copying their license material.
+checks or provisions locked distributions before collecting their license material.
 Declaration evaluation and linking check that Apps declare the public LabKit
 facades they call from layouts, reachable callbacks, and renderers. The App SDK and contract helpers are implicit, and
 shared SDK code owns its own dependencies. Preflight reports missing App
@@ -332,15 +328,14 @@ objects. ROI Analyzer uses MATLAB strings and measurement tables in its
 project archives. Select the optional object profile for these workflows:
 
 ```sh
-uv run --project tools/python-packaging --python 3.13.18 --locked --no-build --group mat-objects \
-  python tools/python-packaging/package_labkit_app.py --app-root apps/gait/gait_analysis --mat-objects
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py --app-root apps/gait/gait_analysis --mat-objects
 ```
 
 For a Launcher request, replace the App selection above with
-`--request REQUEST_PATH` and keep `--mat-objects`. Add the reported Python
-and dependency options before `python` in the uv invocation. The packager
-reports these options when a selected workflow needs a builder profile
-that is missing or mismatched.
+`--request REQUEST_PATH` and keep `--mat-objects` for these workflows. The
+linker selects required groups for the requested Apps. If the builder
+environment lacks their locked distributions, uv provisions them from the
+target project in a temporary environment to collect their license material.
 
 Use `--verified` in place of `--app-root` to build the standard release set
 together with Gait Analysis in one MAT object package. Add
@@ -403,15 +398,13 @@ this dependency because it would redistribute those codec binaries.
 On macOS ARM64, build the Video Marker source ZIP with the MAT object profile:
 
 ```sh
-uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
-  --group mat-objects --group video python tools/python-packaging/package_labkit_app.py \
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py \
   --app labkit_VideoMarker_app --mat-objects
 ```
 
-For an Ubuntu ARM64 source bundle, use the constrained builder described
-above and add `--group video` when exporting the builder requirements.
-Install the ordinary Qt libraries and a C toolchain on the destination,
-then run `sh launch.sh` from the bundle. uv initializes the locked
+On Ubuntu ARM64, install the Qt libraries and a C toolchain on the build
+and destination machines. Use the same build command and run
+`sh launch.sh` from the extracted bundle. uv initializes the locked
 environment and builds the pinned `mat-io` release for ARM64.
 
 The source ZIP includes the linked video adapter and lock. uv fetches the

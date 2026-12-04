@@ -14,7 +14,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from ast_probe import ParsedSources
-from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions
+from bundle_runtime import PYTHON, locked_distributions, locked_versions
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
 from package_labkit_app import build_package, check_public_sources, compile_payload, compile_selection, main
@@ -136,15 +136,6 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     ecg_plan = json.loads(ecg_entries[ecg_manifest["apps"]["ecg_print"]["declaration"]])
     ecg_nodes = {node["Id"] for node in ecg_plan["nodes"]}
     assert "exportRegionFile" in ecg_nodes and "exportRegionWorkspace" not in ecg_nodes
-
-    if sys.version_info[:2] != (3, 13):
-        try:
-            build_package([repository / "apps/gait/gait_analysis"], mat_objects=True)
-        except ValueError as error:
-            assert f"Use uv run --locked --python {MAT_OBJECTS_PYTHON} --no-build --group mat-objects" in str(error)
-            assert "--group mat " not in str(error)
-        else:
-            raise AssertionError("The MAT object builder accepted an unsupported Python version")
 
     independent = root / "Independent checkout"
     app = independent / "apps" / "electrochem" / "selection"

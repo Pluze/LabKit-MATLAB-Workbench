@@ -57,7 +57,7 @@ if [ "$#" -eq 0 ]; then
             UV_PROJECT_ENVIRONMENT="$mat_env" uv sync --project "$tool" \
                 --locked --python "$mat_python" --no-build "${public_groups[@]}"
         fi
-        PYTHONPATH="$tool" "$mat_env/bin/python" "$coverage/verify_public_bundle.py"
+        PYTHONPATH="$tool" "$stage/build-env/bin/python" "$coverage/verify_public_bundle.py"
         for check in ecg_timetable mat_object_strings; do
             PYTHONPATH="$tool" "$mat_env/bin/python" "$coverage/verify_$check.py"
         done

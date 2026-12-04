@@ -11,11 +11,10 @@ import re
 import stat
 import subprocess
 import sys
-import tomllib
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions, prepare_runtime, runtime_entrypoint, runtime_target
+from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, dependency_license_files, locked_versions, prepare_runtime, runtime_entrypoint, runtime_target
 from target.bundle_manifest import app_entrypoints, package_app_key
 from workflow_catalog import release_app_paths
 
@@ -255,14 +254,6 @@ def compile_payload(source_roots, *, mat_objects=False, with_runtime=False):
     return manifest, entries, groups
 
 
-def builder_profile_hint(groups):
-    builder_project = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
-    available = builder_project.get("dependency-groups", {})
-    options = [f"--python {MAT_OBJECTS_PYTHON}", "--no-build"] if "mat-objects" in groups else []
-    options.extend(f"--group {group}" for group in groups if group in available)
-    return "Use uv run --locked " + " ".join(options) if options else ""
-
-
 def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
                   release_version=None, no_clobber=False):
     """Compile the selected declarations and atomically publish one archive."""
@@ -286,23 +277,8 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     object_reader = "mat-objects" in dependency_groups
     version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
     selected_groups = sorted(dependency_groups)
-    if object_reader and sys.version_info[:2] != (3, 13):
-        hint = builder_profile_hint(selected_groups)
-        raise ValueError(f"MAT object packaging requires Python 3.13. {hint}")
-    try:
-        wheels = locked_distributions(manifest["dependencies"])
-    except ValueError as error:
-        hint = builder_profile_hint(selected_groups)
-        if not hint:
-            raise
-        raise ValueError(f"{error}. {hint}") from error
-    for name, wheel in wheels.items():
-        for file in wheel.files:
-            parts = file.parts
-            if ".dist-info" in parts[0] and len(parts) > 1 and (
-                    parts[1].lower().startswith(("license", "notice", "copying"))):
-                entries[f"LICENSES/{name}/{'/'.join(parts[1:])}"] = wheel.locate_file(file).read_bytes()
-        entries[f"LICENSES/{name}/METADATA.txt"] = wheel.read_text("METADATA").encode()
+    entries.update(dependency_license_files(folder / "target", manifest["dependencies"],
+                                            selected_groups, version))
 
     app_ids = sorted(manifest["apps"])
     if len(app_ids) == 1 and package_app_key(app_ids[0]) == app_ids[0]:
@@ -337,7 +313,7 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
         if with_runtime:
             runtime_stage = Path(cleanup.enter_context(TemporaryDirectory(prefix="LabKit runtime "))).resolve()
             embedded = prepare_runtime(folder / "target", runtime_stage, groups=selected_groups,
-                                       version=version, locked_names=wheels)
+                                       version=version, locked_names=manifest["dependencies"])
         # Publish the completed archive using one operation on the destination filesystem.
         archive_stage = Path(cleanup.enter_context(
             TemporaryDirectory(prefix="LabKit package ", dir=destination.parent)))

@@ -1,10 +1,13 @@
 """Assemble a host-matched runtime using uv's Python and lock."""
 import csv
-from importlib.metadata import PackageNotFoundError, distribution
+from importlib.metadata import PackageNotFoundError, distribution, distributions
+import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 import tomllib
 
 PYTHON = "3.14.4"
@@ -72,6 +75,47 @@ def locked_distributions(versions):
             raise ValueError(f"Builder has {name}=={wheel.version}; target uv.lock requires {version}")
         wheels[name] = wheel
     return wheels
+
+
+def dependency_license_files(project, versions, groups, version):
+    """Read license files from matching installs or provision the selected target lock."""
+    try:
+        available = locked_distributions(versions)
+    except ValueError:
+        pass
+    else:
+        return license_files(available)
+    uv = shutil.which("uv")
+    if uv is None:
+        raise ValueError("uv is required to provision the locked target dependencies")
+    with TemporaryDirectory(prefix="LabKit target dependencies ") as temporary:
+        env = Path(temporary).resolve() / "venv"
+        environment = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(env)}
+        group_options = [argument for group in groups for argument in ("--group", group)]
+        subprocess.run([uv, "sync", "--locked", "--python", version, *group_options],
+                       cwd=project, env=environment, check=True)
+        site = (env / "Lib" / "site-packages" if os.name == "nt"
+                else env / "lib" / f"python{version.rsplit('.', 1)[0]}" / "site-packages")
+        installed = {re.sub(r"[-_.]+", "-", dist.metadata["Name"].lower()): dist for dist in distributions(path=[site])}
+        selected = {}
+        for name, expected in versions.items():
+            wheel = installed.get(re.sub(r"[-_.]+", "-", name.lower()))
+            if wheel is None or wheel.version != expected:
+                raise ValueError(f"Target environment is missing locked package {name}=={expected}")
+            selected[name] = wheel
+        return license_files(selected)
+
+
+def license_files(wheels):
+    files = {}
+    for name, wheel in wheels.items():
+        for file in wheel.files:
+            parts = file.parts
+            if ".dist-info" in parts[0] and len(parts) > 1 and (
+                    parts[1].lower().startswith(("license", "notice", "copying"))):
+                files[f"LICENSES/{name}/{'/'.join(parts[1:])}"] = wheel.locate_file(file).read_bytes()
+        files[f"LICENSES/{name}/METADATA.txt"] = wheel.read_text("METADATA").encode()
+    return files
 
 
 def runtime_entrypoint(version, target=None):

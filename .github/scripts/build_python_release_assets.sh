@@ -58,42 +58,21 @@ PYTHON
 )
 read -r target label <<< "$platform"
 
-builder=(uv run --project "$tool" --locked)
+builder=(uv run --project "$tool" --locked python)
 build=("$tool/package_labkit_app.py" --verified
        --release-version "$tag" --bundle-label "$release_slug" --output-dir "$stage")
 suffix=""
 if [ "$profile" = mat-objects ]; then
-    mat_python=$("$launcher" -B - "$tool" <<'PYTHON'
-import sys
-
-sys.path.insert(0, sys.argv[1])
-from bundle_runtime import MAT_OBJECTS_PYTHON
-
-print(MAT_OBJECTS_PYTHON)
-PYTHON
-)
     build+=(--mat-objects)
     suffix="-mat-objects"
-    if [ "$target" = linux-arm64 ]; then
-        uv venv --python "$mat_python" "$UV_PROJECT_ENVIRONMENT"
-        uv export --locked --project "$tool" --no-emit-project --group mat-objects >"$stage/build-requirements.txt"
-        builder=("$UV_PROJECT_ENVIRONMENT/bin/python")
-        uv pip install --directory "$tool/target" --python "${builder[0]}" --require-hashes \
-            -r "$stage/build-requirements.txt"
-    else
-        builder+=(--python "$mat_python" --no-build --group mat-objects)
-    fi
 fi
 
 pure="$stage/LabKit-Python-$release_slug$suffix.zip"
 embedded="$stage/LabKit-Python-$release_slug$suffix-$target.zip"
 if [ "$target" = macos-arm64 ]; then
-    source_builder=("${builder[@]}")
-    if [ "$profile" = mat-objects ]; then source_builder+=(--group video); fi
-    "${source_builder[@]}" python "${build[@]}"
+    "${builder[@]}" "${build[@]}"
     bash "$tool/coverage/smoke_source_bundle.sh" "$pure"
 fi
-if [ "${builder[0]}" = uv ]; then builder+=(python); fi
 "${builder[@]}" "${build[@]}" --with-runtime
 if [ "$target" = windows-x64 ]; then
     pwsh -NoProfile -File "$(cygpath -w "$tool/coverage/smoke_runtime_bundle.ps1")" "$(cygpath -w "$embedded")"

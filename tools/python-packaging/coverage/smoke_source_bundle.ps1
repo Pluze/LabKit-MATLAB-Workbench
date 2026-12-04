@@ -93,9 +93,7 @@ try {
 
     $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "object-build-env"
     $env:PYTHONPATH = $sourceTool
-    uv run --project $sourceTool --locked --python 3.13.18 --no-build `
-        --group mat-objects --group nidmm --group serial --group video `
-        python "$sourceTool/coverage/verify_public_bundle.py"
+    uv run --project $sourceTool --locked python "$sourceTool/coverage/verify_public_bundle.py"
     Remove-Item Env:PYTHONPATH
 
     foreach ($row in Get-Content -LiteralPath "$PSScriptRoot/workflow_apps.tsv") {
