@@ -346,7 +346,9 @@ and exercises it after relocation with an empty HOME and no uv on PATH.
 Windows x64 has a separate source-package check in the same CI matrix.
 It invokes `launch.ps1` from outside the extracted package, then runs a
 hidden Chrono Overlay import and verifies CIC and VT Resistance workflows
-against native CSV references. Windows embedded runtimes are unavailable.
+against native CSV references. The same archive checks DIC registration,
+crop, mask, image export and reset through the linked numerical runtime.
+Windows embedded runtimes are unavailable.
 The existing CI Gate requires the job to pass when scheduled.
 
 At source commit `0e159668218a5b6a49ad42cd4a47d23e8dbfcf97`, an Ubuntu

@@ -6,11 +6,12 @@ $root = (Resolve-Path (Join-Path $tool "../..")).Path
 $previousEnvironment = $env:UV_PROJECT_ENVIRONMENT
 $previousPythonPath = $env:PYTHONPATH
 $previousQtPlatform = $env:QT_QPA_PLATFORM
+$previousBytecodeSetting = $env:PYTHONDONTWRITEBYTECODE
 try {
     $foreignEnvironment = Join-Path $stage "build-env"
     $env:UV_PROJECT_ENVIRONMENT = $foreignEnvironment
     $env:PYTHONPATH = $null
-    Write-Host "Building three Apps from a LabKit source archive"
+    Write-Host "Building four Apps from a LabKit source archive"
     $sourceCommit = git -C $root rev-parse HEAD
     $sourceArchive = Join-Path $stage "LabKit source.tar"
     $sourceTree = (New-Item -ItemType Directory -Path (Join-Path $stage "LabKit source")).FullName
@@ -25,7 +26,8 @@ try {
         $env:PATH = Join-Path $stage "no-tools"
         & $buildPython "$sourceTool/package_probe.py" `
             --app-root "$sourceTree/apps/electrochem/chrono_overlay" --app-root "$sourceTree/apps/electrochem/cic" `
-            --app-root "$sourceTree/apps/electrochem/vt_resistance" --bundle-label WORKFLOW-SMOKE --output-dir $stage
+            --app-root "$sourceTree/apps/electrochem/vt_resistance" --app-root "$sourceTree/apps/dic/dic_preprocess" `
+            --bundle-label WORKFLOW-SMOKE --output-dir $stage
     } finally {
         $env:PATH = $previousPath
     }
@@ -43,8 +45,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Packaged launcher integrity check failed" }
         $listed = & "$bundle/launch.ps1" --list
         $listedIds = @($listed | ForEach-Object { ($_ -split ' ', 2)[0] })
-        if ($LASTEXITCODE -ne 0 -or ($listedIds -join ',') -ne 'chrono_overlay,cic,vt_resistance') {
-            throw "Packaged launcher did not list the three selected Apps: $listed"
+        if ($LASTEXITCODE -ne 0 -or ($listedIds -join ',') -ne 'chrono_overlay,cic,dic_preprocess,vt_resistance') {
+            throw "Packaged launcher did not list the four selected Apps: $listed"
         }
         & "$bundle/launch.ps1" unknown_app
         if ($LASTEXITCODE -ne 2 -or $PWD.Path -ne $stage) {
@@ -62,12 +64,15 @@ try {
     Remove-Item Env:UV_PROJECT_ENVIRONMENT
     Remove-Item Env:PYTHONPATH
     $env:QT_QPA_PLATFORM = "offscreen"
+    $env:PYTHONDONTWRITEBYTECODE = "1"
     Push-Location -LiteralPath $bundle
     try {
         uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
             "$PSScriptRoot/probe_chrono_import.py" "$PSScriptRoot/synthetic-pulse.DTA"
         uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
             "$PSScriptRoot/verify_pulse_bundle.py" "$PSScriptRoot/synthetic-pulse.DTA" "$PSScriptRoot/references"
+        uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
+            "$PSScriptRoot/verify_dic_preprocess_bundle.py"
     } finally {
         Pop-Location
     }
@@ -93,5 +98,6 @@ try {
     $env:UV_PROJECT_ENVIRONMENT = $previousEnvironment
     $env:PYTHONPATH = $previousPythonPath
     $env:QT_QPA_PLATFORM = $previousQtPlatform
+    $env:PYTHONDONTWRITEBYTECODE = $previousBytecodeSetting
     Remove-Item -LiteralPath $stage -Recurse -Force
 }
