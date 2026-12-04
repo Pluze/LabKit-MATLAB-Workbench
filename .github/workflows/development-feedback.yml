@@ -24,7 +24,12 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: development-feedback-${{ github.ref }}
+  group: >-
+    development-feedback-${{ github.ref }}-${{
+    github.event_name == 'workflow_dispatch' && (
+    inputs.python_release_profile != 'none' && format('python-release-{0}', inputs.python_release_profile)
+    || inputs.python_packaging && 'python-packaging'
+    ) || 'matlab' }}
   cancel-in-progress: true
 
 jobs:

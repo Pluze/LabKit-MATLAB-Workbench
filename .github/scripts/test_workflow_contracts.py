@@ -472,6 +472,13 @@ class WorkflowContracts(unittest.TestCase):
         # PyYAML's YAML 1.1 resolver reads the GitHub key `on` as True.
         self.assertIn("main", spec[True]["push"]["branches-ignore"])
         self.assertTrue(spec["concurrency"]["cancel-in-progress"])
+        group = spec["concurrency"]["group"]
+        self.assertIn("development-feedback-${{ github.ref }}", group)
+        self.assertIn("github.event_name == 'workflow_dispatch' && (", group)
+        release = group.index("inputs.python_release_profile != 'none' && format('python-release-{0}', inputs.python_release_profile)")
+        packaging = group.index("inputs.python_packaging && 'python-packaging'")
+        self.assertLess(release, packaging)
+        self.assertTrue(group.endswith(") || 'matlab' }}"))
         for job in spec["jobs"].values():
             for step in job.get("steps", []):
                 if step.get("uses", "").startswith("matlab-actions/"):
