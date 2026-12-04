@@ -224,6 +224,29 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         assert linked_asset.returncode == 2 and "missing or linked App asset assets/calibration.txt" in linked_asset.stderr
         asset.unlink()
     asset.write_text("synthetic calibration v1", encoding="utf-8")
+    asset_source = definition.read_text()
+    definition.write_text(asset_source.replace('"calibration.txt"', '"NUL.txt"'), encoding="utf-8")
+    reserved = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+    assert reserved.returncode == 2 and "nonportable App asset path:" in reserved.stderr
+    assert "assets/NUL.txt" in reserved.stderr and "definition.m:" in reserved.stderr
+    calibration_line = next(line for line in asset_source.splitlines() if "state.session.fixtureCalibration" in line)
+    definition.write_text(asset_source.replace(
+        calibration_line, calibration_line + "\n" +
+        calibration_line.replace("fixtureCalibration", "fixtureAlias").replace("calibration.txt", "Calibration.txt")),
+        encoding="utf-8")
+    alias = asset.with_name("Calibration.txt")
+    distinct_alias = not alias.exists()
+    if distinct_alias:
+        alias.write_text("synthetic calibration alias", encoding="utf-8")
+    try:
+        collision = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+        assert collision.returncode == 2 and "App asset paths collide" in collision.stderr
+        assert "calibration.txt" in collision.stderr and "Calibration.txt" in collision.stderr
+    finally:
+        if distinct_alias:
+            alias.unlink()
+        definition.write_text(asset_source, encoding="utf-8")
+
     request = root / "Package request.json"
     request_data = {"schema": 1, "target": "python", "apps": [
         {"command": public_command, "root": str(repository / "apps/electrochem/cic")},

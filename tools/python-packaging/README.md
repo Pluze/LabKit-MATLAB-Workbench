@@ -90,7 +90,9 @@ path with literal components, for example
 `fullfile(fileparts(mfilename("fullpath")), "assets", "calibration.txt")`.
 Keep the file in the `assets` folder next to the calling MATLAB source.
 The linker checks that the file exists inside the owning App and records it
-in the bundle's payload fingerprints. The generated path resolves relative
+in the bundle's payload fingerprints. Paths that collide under case folding
+or contain Windows-reserved components fail during source checking. The
+generated path resolves relative
 to the installed package, including when launched from another directory.
 The R2025a reference below remains available for differential verification.
 

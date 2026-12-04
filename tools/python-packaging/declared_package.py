@@ -1,6 +1,7 @@
 """Compile an App declaration for the generic, capability-checked workbench target."""
 from copy import deepcopy
 from hashlib import sha256
+from ntpath import isreserved
 import re
 
 from ast_probe import TranslationError
@@ -23,7 +24,7 @@ def package_app_key(app):
         raise TranslationError("Expected a valid LabKit Definition AppId")
     if len(app) <= 63 and re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", app):
         # Windows reserves device names even when followed by an extension.
-        if not re.fullmatch(r"con|prn|aux|nul|(?:com|lpt)[1-9]", app):
+        if not isreserved(app):
             return app
     return "app-id-" + sha256(app.encode("ascii")).hexdigest()
 

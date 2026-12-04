@@ -4,6 +4,7 @@ import ast
 from collections import deque
 from dataclasses import dataclass
 from importlib import import_module
+from ntpath import isreserved
 from pathlib import Path
 import re
 
@@ -190,6 +191,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     source_functions = {}
     named_targets = {}
     owners = {}
+    asset_members = {}
 
     def load(source):
         used_sources.add(source)
@@ -282,9 +284,23 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                            for part in parts)):
                 fail(location, "link", "expected a portable asset path within the owning App")
             candidate = source.parent.joinpath(*parts)
+            relative = candidate.relative_to(source_root)
+            if any(isreserved(part) for part in relative.parts):
+                fail(location, "link", f"nonportable App asset path: {relative.as_posix()}")
+            name = f"assets/{app}/{relative.as_posix()}"
+            # A ZIP can contain paths that collapse to one file or directory on
+            # Windows and on default macOS volumes.
+            for member in (*relative.parents, relative):
+                if member == Path("."):
+                    continue
+                spelling = member.as_posix()
+                entry = (spelling, member == relative)
+                previous = asset_members.setdefault(spelling.casefold(), entry)
+                if previous != entry:
+                    fail(location, "link", f"App asset paths collide on case-insensitive filesystems: "
+                                          f"{previous[0]} and {spelling}")
             if not candidate.is_file() or candidate.resolve() != candidate:
                 fail(location, "link", f"missing or linked App asset {'/'.join(parts)}")
-            name = f"assets/{app}/{candidate.relative_to(source_root).as_posix()}"
             if name not in assets:
                 assets[name] = candidate.read_bytes()
             return name
