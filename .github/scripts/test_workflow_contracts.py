@@ -66,9 +66,16 @@ class WorkflowContracts(unittest.TestCase):
     def test_release_checks_python_provenance_before_tagging(self):
         spec = workflow("release")
         self.assertFalse(spec[True]["workflow_dispatch"]["inputs"]["include_python"]["default"])
+        profile = spec[True]["workflow_dispatch"]["inputs"]["python_profile"]
+        self.assertEqual(profile["default"], "standard")
+        self.assertEqual(profile["options"], ["standard", "mat-objects"])
         jobs = spec["jobs"]
         self.assertEqual(jobs["python-assets"]["needs"], "validate-request")
         self.assertEqual(jobs["python-assets"]["if"], "inputs.include_python")
+        build = next(step for step in jobs["python-assets"]["steps"]
+                     if "build_python_release_assets.sh" in step.get("run", ""))
+        self.assertEqual(build["env"]["PYTHON_PROFILE"], "${{ inputs.python_profile }}")
+        self.assertIn('"$PYTHON_PROFILE"', build["run"])
         self.assertEqual({row["platform"] for row in jobs["python-assets"]["strategy"]["matrix"]["include"]},
                          {"macos-arm64", "linux-arm64", "linux-x64", "windows-x64"})
         draft = jobs["create-draft"]
@@ -80,6 +87,8 @@ class WorkflowContracts(unittest.TestCase):
         tag_index = next(i for i, step in enumerate(steps) if step["name"] == "Push validated tag")
         self.assertLess(verify_index, tag_index)
         self.assertEqual(verify["if"], "inputs.include_python")
+        self.assertEqual(verify["env"]["PYTHON_PROFILE"], build["env"]["PYTHON_PROFILE"])
+        self.assertIn('verifier_args=(--mat-objects)', verify["run"])
         self.assertIn("uv run --project tools/python-packaging --locked", verify["run"])
         self.assertIn("verify_release.py artifacts/python-release", verify["run"])
         self.assertIn('"$RELEASE_TAG" "$RELEASE_SHA"', verify["run"])
