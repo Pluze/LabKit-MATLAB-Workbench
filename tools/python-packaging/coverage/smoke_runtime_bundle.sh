@@ -42,7 +42,6 @@ else
 fi
 bundle="$stage/moved/Relocated LabKit"
 mv "$extracted" "$bundle"
-printf '[]\n' > "$stage/empty events.json"
 
 # Use the bundled Python with only system paths available.
 clean=(env -i PATH=/usr/bin:/bin HOME="$stage/empty home" QT_QPA_PLATFORM=offscreen UV_OFFLINE=1)
@@ -56,13 +55,25 @@ clean=(env -i PATH=/usr/bin:/bin HOME="$stage/empty home" QT_QPA_PLATFORM=offscr
     "${clean[@]}" sh "$bundle/launch.sh" --check
     listed=$("${clean[@]}" sh "$bundle/launch.sh" --list)
     verify_packaged_list "$listed" "${expected_apps[@]}"
-    "${clean[@]}" sh "$bundle/launch.sh" "${expected_apps[0]}" --verify-events "$stage/empty events.json"
 )
 entrypoint=$(python3 -c 'import json, pathlib, sys; print(json.loads(pathlib.Path(sys.argv[1]).read_text())["embeddedRuntime"]["entrypoint"])' \
     "$bundle/manifest.json")
 runtime=("${clean[@]}" "./$entrypoint" -E -s -B)
 (
     cd "$bundle"
+    "${runtime[@]}" - "${expected_apps[0]}" <<'PYTHON'
+import sys
+
+from PySide6.QtWidgets import QApplication
+from launcher import ROOT, decode_manifest, open_app
+
+manifest = decode_manifest((ROOT / "manifest.json").read_bytes())
+app = QApplication([])
+window = open_app(manifest["apps"][sys.argv[1]])
+assert not window.isVisible()
+window.close()
+print(f"PASS hidden Launcher startup and close: {sys.argv[1]}")
+PYTHON
     if [ "$suite" = dic ]; then
         verify_dic_workflow "$fixtures" "${runtime[@]}"
     elif [ "$suite" = standalone ]; then

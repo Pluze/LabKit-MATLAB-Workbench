@@ -391,11 +391,9 @@ MATLAB R2025a reference by adding `coverage` to the path and running
 `writelines(jsonencode(cycleChoiceProbe()), output)`. Verify with
 `PYTHONPATH=. uv run --locked python coverage/verify_cycle_choice.py REFERENCE_JSON`.
 
-CSC now builds from its own declaration and initializes the empty Qt
-workbench from the extracted archive on macOS ARM64. The launcher's
-`--verify-events` option accepts a JSON file containing `[]` for that smoke
-check. The shared loader accepts the public synthetic CV/CT fixture. CSC analysis,
-plotting on imported data and CSV export still need workflow validation.
+The relocated runtime check opens and closes a hidden App window using the
+bundle Launcher's startup code. The CSC workflow also checks synthetic CV/CT
+import, plotting, result rows and CSV exports against MATLAB.
 
 ## Python-only declaration evaluation
 
