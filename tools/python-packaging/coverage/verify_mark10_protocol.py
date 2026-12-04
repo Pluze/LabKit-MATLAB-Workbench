@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from link_matlab import link
-from matlab_values import Cell, NumericalError, Text
+from matlab_values import AnonymousFunction, Cell, NestedFunction, NumericalError, Text
 
 with TemporaryDirectory(prefix="LabKit protocol decoding ") as folder:
     root = Path(folder)
@@ -44,3 +44,51 @@ end
         raise AssertionError("Cell input must preserve the source-owned protocol error")
 
 print("PASS source-linked Mark-10 sample and settings decoding for text, bytes and invalid inputs")
+
+# Stand and gauge requests share the same live transport across struct copies.
+class SyntheticTransport:
+    def __init__(self):
+        self.commands = []
+        self.flushes = 0
+
+    def __deepcopy__(self, memo):
+        raise AssertionError("Copying a MATLAB function handle must preserve its transport")
+
+    def write(self, data):
+        self.commands.append(data.tobytes())
+
+    def flush(self, *, _m_nargout):
+        assert _m_nargout == 0
+        self.flushes += 1
+
+    def read_until(self, lines, timeout):
+        assert timeout == .3
+        payload = b"2.500 lbf\r\n0.125 IN\r\n" if lines == 2 else b"*10\r\n"
+        return np.frombuffer(payload, dtype=np.uint8)[:, None]
+
+
+repository = Path(__file__).resolve().parents[3]
+private = repository / "+labkit/+mark10/private"
+requests = ("mark10StandRequest", "mark10GaugeRequest")
+code, _ = link(requests, [repository], declared_sources={
+    name: (private / f"{name}.m", name) for name in requests
+})
+scope = {}
+exec(code, scope)
+transport = SyntheticTransport()
+connection = {"Type": Text("labkit.mark10.connection"), "Port": Text("synthetic"),
+              "Timeout": .3, "SampleCount": 0, "RestoreAutoOutput": Text(""), "LastFailure": {},
+              "Transport": {"Write": AnonymousFunction(transport.write, 1),
+                            "Flush": NestedFunction(transport.flush, 0),
+                            "ReadUntil": AnonymousFunction(transport.read_until, 2),
+                            "ReadFor": AnonymousFunction(lambda _: None, 1),
+                            "Pause": AnonymousFunction(lambda _: None, 1),
+                            "Close": AnonymousFunction(lambda: None, 0),
+                            "IsOpen": AnonymousFunction(lambda: True, 0)}}
+stand, status, _ = scope["ENTRIES"][requests[0]](connection, Text("n"), 2, True)
+gauge, gauge_status = scope["ENTRIES"][requests[1]](connection, Text("?C"))
+assert stand.tobytes() == b"2.500 lbf\r\n0.125 IN\r\n" and status == "RESPONSE"
+assert gauge.tobytes() == b"*10\r\n" and gauge_status == "ERROR_RESPONSE"
+assert transport.commands == [b"n", b"/", b"?C\r", b"\\"]
+assert transport.flushes == 4
+print("PASS source-linked requests preserve bound transport identity and protocol framing")

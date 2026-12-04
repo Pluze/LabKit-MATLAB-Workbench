@@ -34,11 +34,17 @@ class AnonymousFunction:
     function: object
     arity: int
 
+    def __deepcopy__(self, memo):
+        return self
+
 
 @dataclass(frozen=True)
 class NestedFunction:
     function: object
     outputs: int
+
+    def __deepcopy__(self, memo):
+        return self
 
 
 @dataclass(frozen=True)
