@@ -911,6 +911,23 @@ samples = [min(canvas.pixelColor(k, row).lightness() for row in range(y - 1, y +
 assert 160 < min(samples) < 230 and max(samples) == 255
 print("PASS major and minor grids follow stored coordinates, direction, and independent alpha")
 
+aspect_axis = GraphicsAxis()
+aspect_axis["DataAspectRatio"] = [2, 1, 1]
+view = PlotView(staged_plot_spec(aspect_axis), None, (0, 8, 0, 2))
+rect = C.QRect(0, 0, 400, 300)
+area = view.plot_area(rect)
+assert np.isclose(area.width() / area.height(), 2)
+view.viewport = (0, 4, 0, 2)
+area = view.plot_area(rect)
+assert np.isclose(area.width() / area.height(), 1)
+aspect_axis["DataAspectRatioMode"] = "auto"
+aspect_axis["PlotBoxAspectRatio"] = [3, 2, 1]
+view = PlotView(staged_plot_spec(aspect_axis), None, (0, 8, 0, 2))
+area = view.plot_area(rect)
+assert np.isclose(area.width() / area.height(), 1.5)
+print("PASS manual data aspect follows viewport while a fixed plot-box aspect stays constant")
+
+
 
 
 

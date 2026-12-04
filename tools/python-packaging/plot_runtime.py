@@ -88,6 +88,8 @@ class PlotSpec:
     y_domain: tuple | None = None
     annotations: tuple = ()
     equal_data_units: bool = False
+    data_aspect: tuple | None = None
+    box_aspect: float | None = None
     guides: tuple = ()
     paint_order: tuple = ()
     raster: G.QImage | None = None
@@ -276,14 +278,19 @@ class PlotView:
 
     def plot_area(self, rect, metrics=None):
         area = self.available_area(rect, metrics)
-        if self.spec.equal_data_units and area.width() > 0 and area.height() > 0:
+        if area.width() <= 0 or area.height() <= 0:
+            return area
+        box_ratio = self.spec.box_aspect
+        if self.spec.equal_data_units or self.spec.data_aspect is not None:
             left, right, bottom, top = self.viewport
-            x_span, y_span = right - left, top - bottom
-            scale = min(area.width() / x_span, area.height() / y_span)
-            width, height = scale * x_span, scale * y_span
-            center = area.center()
-            return C.QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
-        return area
+            data_x, data_y = self.spec.data_aspect or (1., 1.)
+            box_ratio = ((right - left) / data_x) / ((top - bottom) / data_y)
+        if box_ratio is None:
+            return area
+        height = min(area.height(), area.width() / box_ratio)
+        width = height * box_ratio
+        center = area.center()
+        return C.QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
 
     def paint_axis_marks(self, painter, area):
         painter.save()
@@ -768,6 +775,8 @@ def staged_plot_spec(axis):
                 or axis.right_y is not None or axis.x_bounds is not None or axis.y_bounds is not None
                 or axis.colorbar is not None or axis.annotations or axis.guides or axis.legend):
             raise Unsupported("The orthographic surface preview requires a single linear mesh with automatic limits")
+        if axis.data_aspect_mode == "manual" or axis.plot_box_aspect_mode == "manual":
+            raise Unsupported("Three-dimensional manual aspect ratios are not linked")
         if axis.grid or axis.x_grid or axis.y_grid or axis.z_grid or axis.x_minor_grid or axis.y_minor_grid or axis.z_minor_grid:
             raise Unsupported("Three-dimensional grid rendering is not linked")
         surface = surfaces[0]
@@ -779,6 +788,8 @@ def staged_plot_spec(axis):
         y_bounds = padded_plot_bounds([y for patch in patches for y in patch.y]) if patches else (0, 1)
         return PlotSpec(axis.title, x_domain=x_bounds, y_domain=y_bounds, paint_order=patches,
                         axes_visible=False, equal_data_units=True, background=axis.background)
+    if axis.data_aspect_mode == "manual" and axis.plot_box_aspect_mode == "manual":
+        raise Unsupported("Simultaneous manual data and plot-box aspect ratios require adjustable limits")
     if axis.view_angles not in (None, (0., 90.)):
         raise Unsupported("A three-dimensional view requires a linked surface")
     labels = (*axis.x_tick_labels, *axis.y_tick_labels,
@@ -788,7 +799,7 @@ def staged_plot_spec(axis):
         raise Unsupported("Qt tick labels require literal text or plain TeX labels without markup")
     raster, colorbar = raster_spec(axis)
     log_x, log_y = axis.x_scale == "log", axis.y_scale == "log"
-    if (log_x or log_y) and (raster is not None or axis.equal_data_units):
+    if (log_x or log_y) and (raster is not None or axis.data_aspect_mode == "manual"):
         raise Unsupported("Logarithmic raster and equal-data-unit plots are not linked")
     if (log_x or log_y) and any(isinstance(item, GraphicsArea) for item in axis.paint_order):
         raise Unsupported("Area plots require linear axes")
@@ -800,7 +811,7 @@ def staged_plot_spec(axis):
     right_y = axis.right_y
     right_ruler = None
     if right_y is not None:
-        if raster is not None or axis.equal_data_units or any(not isinstance(item, GraphicsLine) for item in axis.paint_order):
+        if raster is not None or axis.data_aspect_mode == "manual" or any(not isinstance(item, GraphicsLine) for item in axis.paint_order):
             raise Unsupported("Dual Y rulers link ordinary line axes")
         log_right = right_y.y_scale == "log"
         if log_right and right_y.y_bounds is None:
@@ -845,6 +856,9 @@ def staged_plot_spec(axis):
                        legend_location=axis.legend_location, legend_box=axis.legend_box,
                        annotations=tuple(replace(note, owner=None) for note in axis.annotations),
                        equal_data_units=axis.equal_data_units,
+                       data_aspect=axis.data_aspect_ratio[:2] if axis.data_aspect_mode == "manual" else None,
+                       box_aspect=(axis.plot_box_aspect_ratio[0] / axis.plot_box_aspect_ratio[1]
+                                   if axis.plot_box_aspect_mode == "manual" else None),
                        guides=tuple(axis.guides), paint_order=paint_order(axis),
                        raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,

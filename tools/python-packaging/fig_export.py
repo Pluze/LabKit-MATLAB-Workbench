@@ -125,8 +125,10 @@ def write_editable_figure(figure, filename):
             limits = axis.indexed_raster[1] if axis.indexed_raster is not None else axis.surface_color_limits
             if limits is not None:
                 properties["CLim"] = limits
-        if axis.equal_data_units:
-            properties["DataAspectRatio"] = [1., 1., 1.]
+        for name in ("DataAspectRatio", "PlotBoxAspectRatio"):
+            if axis[name + "Mode"] == "manual":
+                properties[name] = axis[name]
+                properties[name + "Mode"] = "manual"
         special = list(range(len(primitives) + 1, len(primitives) + 5))
         return node("axes", properties, [*primitives, *labels], special)
 

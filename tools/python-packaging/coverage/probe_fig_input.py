@@ -104,6 +104,8 @@ first.YMinorGrid = "on";
 first.ZGrid = "on";
 first.ZMinorGrid = "on";
 first.MinorGridAlpha = .45;
+first.DataAspectRatio = [2 1 1];
+second.PlotBoxAspectRatio = [3 2 1];
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
 plot(second,[0 1],[3 4],DisplayName="second");
@@ -194,6 +196,10 @@ end
         assert back["Color"] == "none" and staged_plot_spec(back).background is None
         assert all(back[name] == "on" for name in ("XGrid", "YMinorGrid", "ZGrid", "ZMinorGrid"))
         assert staged_plot_spec(back).minor_grid_alpha == .45
+        assert back["DataAspectRatioMode"] == "manual"
+        assert front["PlotBoxAspectRatioMode"] == "manual"
+        assert staged_plot_spec(back).data_aspect == (2., 1.)
+        assert staged_plot_spec(front).box_aspect == 1.5
         assert staged_plot_spec(back).x_tick_labels == ("x_0", "x_1")
         back["TickLabelInterpreter"] = "tex"
         try:

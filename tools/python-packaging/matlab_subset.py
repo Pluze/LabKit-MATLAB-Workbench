@@ -651,7 +651,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
     title: str = ""
     x_label: str = ""
@@ -675,7 +675,10 @@ class GraphicsAxis(GraphicsHandle):
     legend_box: bool = True
     annotations: list = field(default_factory=list)
     guides: list = field(default_factory=list)
-    equal_data_units: bool = False
+    data_aspect_ratio: tuple = (1., 1., 1.)
+    plot_box_aspect_ratio: tuple | None = None
+    data_aspect_mode: str = "auto"
+    plot_box_aspect_mode: str = "auto"
     x_scale: str = "linear"
     y_scale: str = "linear"
     tight: bool = False
@@ -733,6 +736,15 @@ class GraphicsAxis(GraphicsHandle):
     x_axis_location: str = "bottom"
     y_axis_location: str = "left"
 
+    @property
+    def equal_data_units(self):
+        return self.data_aspect_mode == "manual" and self.data_aspect_ratio[0] == self.data_aspect_ratio[1]
+
+    @equal_data_units.setter
+    def equal_data_units(self, enabled):
+        self.data_aspect_mode = "manual" if enabled else "auto"
+        self.data_aspect_ratio = (1., 1., 1.)
+
     def y_state(self, side=None):
         side = self.active_y_side if side is None else side
         return self.right_y if side == "right" else self
@@ -756,6 +768,19 @@ class GraphicsAxis(GraphicsHandle):
         if property_name in ("Layer", "TickDir", "GridAlpha"):
             return {"Layer": Text(self.axes_layer), "TickDir": Text(self.tick_direction),
                     "GridAlpha": self.grid_alpha}[property_name]
+        if property_name == "DataAspectRatio":
+            return np.asarray(self.data_aspect_ratio)
+        if property_name == "DataAspectRatioMode":
+            return Text(self.data_aspect_mode)
+        if property_name == "PlotBoxAspectRatio":
+            if self.plot_box_aspect_ratio is not None:
+                return np.asarray(self.plot_box_aspect_ratio)
+            if self.pixel_position is not None:
+                width, height = self.pixel_position[2:]
+                return np.asarray((width, height, height)) / width
+            return np.ones(3)
+        if property_name == "PlotBoxAspectRatioMode":
+            return Text(self.plot_box_aspect_mode)
         if property_name == "TickLength":
             return np.asarray(self.tick_lengths if self.tick_lengths is not None else (.01, .025))
         if property_name == "Color":
@@ -903,9 +928,25 @@ class GraphicsAxis(GraphicsHandle):
         elif property_name in ("XScale", "YScale") and isinstance(value, str) and value in ("linear", "log"):
             setattr(self if property_name == "XScale" else self.y_state(),
                     "x_scale" if property_name == "XScale" else "y_scale", value)
-        elif property_name == "DataAspectRatioMode" and value == "auto":
-            self.equal_data_units = False
-        elif property_name in ("XTickMode", "YTickMode", "PlotBoxAspectRatioMode") and value == "auto":
+        elif property_name in ("DataAspectRatio", "PlotBoxAspectRatio"):
+            ratio = np.asarray(value)
+            if (ratio.shape not in ((3,), (1, 3)) or ratio.dtype.kind not in "iuf"
+                    or not np.isfinite(ratio).all() or np.any(ratio <= 0)):
+                raise NumericalError("Aspect ratio requires three finite positive values")
+            if property_name == "DataAspectRatio":
+                self.data_aspect_ratio = tuple(map(float, ratio.flat))
+                self.data_aspect_mode = "manual"
+            else:
+                self.plot_box_aspect_ratio = tuple(map(float, ratio.flat))
+                self.plot_box_aspect_mode = "manual"
+        elif property_name in ("DataAspectRatioMode", "PlotBoxAspectRatioMode") and value in ("auto", "manual"):
+            if property_name == "DataAspectRatioMode":
+                self.data_aspect_mode = str(value)
+            else:
+                if self.plot_box_aspect_ratio is None and value == "manual":
+                    self.plot_box_aspect_ratio = tuple(self["PlotBoxAspectRatio"])
+                self.plot_box_aspect_mode = str(value)
+        elif property_name in ("XTickMode", "YTickMode") and value == "auto":
             return
         else:
             raise Unsupported(f"Unlinked axes property: {property_name}={value!r}")

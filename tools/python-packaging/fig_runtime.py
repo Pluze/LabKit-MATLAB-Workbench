@@ -149,7 +149,7 @@ def read_legacy_axes(figure, node):
     require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
                              "Box Visible Layer XGrid YGrid ZGrid XMinorGrid YMinorGrid ZMinorGrid GridAlpha MinorGridAlpha TickDir XTickLabelRotation YTickLabelRotation "
                              "TickLabelInterpreter XAxisLocation YAxisLocation FontSize FontName LineWidth XLim YLim XTick YTick "
-                             "TickLength XTickLabel YTickLabel Color DataAspectRatio View Colormap CLim ZLim")
+                             "TickLength XTickLabel YTickLabel Color DataAspectRatio DataAspectRatioMode PlotBoxAspectRatio PlotBoxAspectRatioMode View Colormap CLim ZLim")
     if "Position" in values:
         axis = staged_axes(figure, "Units", legacy_text(values, "Units"), "Position", values["Position"])
     else:
@@ -204,10 +204,11 @@ def read_legacy_axes(figure, node):
             axis[name] = Cell(str(np.asarray(item).item()) for item in np.asarray(values[name]).flat)
     if "Color" in values:
         axis["Color"] = legacy_color(values["Color"])
-    if "DataAspectRatio" in values:
-        if not np.array_equal(np.asarray(values["DataAspectRatio"]).ravel(), [1, 1, 1]):
-            raise Unsupported("Editable FIG import requires equal data units or automatic aspect")
-        axis.equal_data_units = True
+    for name in ("DataAspectRatio", "PlotBoxAspectRatio"):
+        if name in values:
+            axis[name] = values[name]
+        if name + "Mode" in values:
+            axis[name + "Mode"] = scalar(values, name + "Mode", "auto")
     if "View" in values:
         graphics_view(axis, *np.asarray(values["View"]).ravel())
     if "Colormap" in values:
@@ -276,6 +277,10 @@ def read_hidden_figure(path, visibility):
         for name in ("XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "GridAlpha", "MinorGridAlpha"):
             if f"{name}_I" in source_axes:
                 axis[name] = scalar(source_axes, f"{name}_I", None)
+        for name in ("DataAspectRatio", "PlotBoxAspectRatio"):
+            if f"{name}_I" in source_axes:
+                axis[name] = source_axes[f"{name}_I"]
+            axis[name + "Mode"] = scalar(source_axes, name + "Mode", "auto")
         axis["TickLength"] = source_axes.get("TickLength_I", (.01, .025))
         axis["TickDir"] = scalar(source_axes, "TickDir_I", "in")
         axis["XAxisLocation"] = scalar(source_axes, "XAxisLocation_I", "bottom")
