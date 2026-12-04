@@ -13,7 +13,8 @@ from ast_probe import TranslationError
 from declaration_plan import PALETTE
 from interaction_runtime import Interval
 from link_matlab import link
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
+from graphics_colors import GRAPHICS_PALETTE
+from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback, staged_plot_spec
 from workbench import Axis
 

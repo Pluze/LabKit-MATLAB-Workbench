@@ -17,7 +17,7 @@ from workflow_catalog import release_app_paths
 
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
-shared = {"workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.py",
+shared = {"graphics_colors.py", "workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.py",
           "matlab_subset.py", "matlab_values.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py", "interaction_runtime.py"}
 target_files = (".python-version", "README.md", "bundle_manifest.py", "launch.ps1",
                 "launch.sh", "launcher.py", "pyproject.toml", "uv.lock")

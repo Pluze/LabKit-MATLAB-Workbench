@@ -5,7 +5,8 @@ from pathlib import Path
 import numpy as np
 from scipy.io import savemat
 
-from matlab_subset import DEFAULT_STAGE_LINE_COLORS, GraphicsLine, StagedFigure, write_mat_file
+from graphics_colors import DEFAULT_STAGE_LINE_COLORS
+from matlab_subset import GraphicsLine, StagedFigure, write_mat_file
 from matlab_values import Unsupported
 
 NODE_FIELDS = ("type", "handle", "properties", "children", "special")
