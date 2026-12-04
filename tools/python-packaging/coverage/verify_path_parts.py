@@ -7,7 +7,11 @@ from link_matlab import link
 from matlab_subset import Text, json_encode
 
 coverage = Path(__file__).resolve().parent
-code, _ = link(["pathPartsProbe", "uniqueFieldsProbe"], [coverage])
+refs = set()
+code, _ = link(["pathPartsProbe", "uniqueFieldsProbe"], [coverage], target_references=refs)
+assert "_m_paths.file_parts" in refs
+record_code, _ = link(["uniqueFieldsProbe"], [coverage])
+assert "file_paths_runtime" not in record_code
 namespace = {}
 exec(code, namespace)
 entries = namespace["ENTRIES"]

@@ -130,6 +130,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert {"chrono.py", "dta_link.py", "dta_tables.py", "graphics_export.py"}.isdisjoint(runtime)
     _, runtime, _, _ = compile_selection([repository / "apps/electrochem/cic"])
     assert {"chrono.py", "dta_link.py", "dta_tables.py"} <= runtime
+    assert "file_paths_runtime.py" not in runtime
     ecg = repository / "apps/wearable/ecg_print"
     ecg_manifest, _, ecg_entries, ecg_groups = compile_selection([ecg], mat_objects=True)
     assert "mat-objects" in ecg_groups
@@ -279,6 +280,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         manifest = bundle.read(manifest_name)
         decoded = json.loads(manifest)
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
+        assert any(name.endswith("/file_paths_runtime.py") for name in bundle.namelist())
         expected, entries, _ = compile_payload([repository / "apps" / "electrochem" / "cic", app])
         verify_compiled_payload(decoded, expected, entries)
         payload = decoded["payloadSha256"]

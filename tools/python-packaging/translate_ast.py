@@ -18,7 +18,7 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime",
                   "_m_background": "background_runtime", "_m_serial": "serial_runtime",
                   "_m_nidmm": "nidmm_runtime", "_m_mat": "mat_archive",
-                  "_m_image_files": "image_files"}
+                  "_m_image_files": "image_files", "_m_paths": "file_paths_runtime"}
 
 # Target functions with explicit keyword contracts outside MATLAB arguments blocks.
 TARGET_OPTIONS = {
@@ -93,7 +93,7 @@ BUILTINS = {
     "VideoReader": "_m_video.VideoReader", "VideoWriter": "_m_video.VideoWriter",
     "read": "_m_video.read_video", "readFrame": "_m_video.read_video",
     "hasFrame": "_m_video.has_video_frame", "open": "_m_video.open_video_writer",
-    "writeVideo": "_m_video.write_video_frame", "movefile": "_m_runtime.replace_file",
+    "writeVideo": "_m_video.write_video_frame", "movefile": "_m_paths.replace_file",
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
     "hot": "_m_runtime.hot",
     "datetime": "_m_runtime.datetime_now",
@@ -101,7 +101,7 @@ BUILTINS = {
     "NaT": "_m_runtime.not_a_time",
     "isnat": "_m_runtime.is_not_a_time",
     "log1p": "_m_np.log1p",
-    "tempname": "_m_runtime.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
+    "tempname": "_m_paths.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
     "inpolygon": "_m_numeric.in_polygon",
     "det": "_m_runtime.determinant", "norm": "_m_runtime.euclidean_norm",
@@ -125,14 +125,14 @@ BUILTINS = {
     "allchild": "_m_runtime.graphics_children", "findobj": "_m_runtime.graphics_find", "findall": "_m_runtime.graphics_find_all",
     "linkaxes": "_m_runtime.graphics_link_axes", "dataTipTextRow": "_m_runtime.data_tip_row", "lines": "_m_runtime.graphics_lines",
     "arrayfun": "_m_runtime.array_fun", "cellfun": "_m_runtime.cell_fun",
-    "tempdir": "_m_runtime.tempdir", "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_runtime.pwd", "getenv": "_m_runtime.get_environment",
-    "fileparts": "_m_runtime.file_parts", "fopen": "_m_streams.open_file",
+    "tempdir": "_m_paths.tempdir", "height": "_m_runtime.table_height", "width": "_m_runtime.table_width", "pwd": "_m_paths.pwd", "getenv": "_m_paths.get_environment",
+    "fileparts": "_m_paths.file_parts", "fopen": "_m_streams.open_file",
     "fclose": "_m_streams.close_file", "fread": "_m_streams.read_file", "strfind": "_m_runtime.strfind", "fwrite": "_m_streams.write_file", "fprintf": "_m_streams.write_formatted",
-    "dir": "_m_runtime.directory_entries", "isfile": "_m_runtime.is_file", "isfolder": "_m_runtime.is_folder",
+    "dir": "_m_paths.directory_entries", "isfile": "_m_paths.is_file", "isfolder": "_m_paths.is_folder",
     "imread": "_m_image_files.read_image", "imfinfo": "_m_image_files.image_dimensions",
     "isfloat": "_m_runtime.is_float", "imwrite": "_m_image_files.write_image",
     "strrep": "_m_runtime.replace_text", "replace": "_m_runtime.replace_string", "erase": "_m_runtime.erase_string",
-    "fullfile": "_m_runtime.fullfile", "exist": "_m_runtime.exists",
+    "fullfile": "_m_paths.fullfile", "exist": "_m_paths.exists",
     "table2array": "_m_runtime.table_to_array", "movevars": "_m_runtime.move_table_variables",
     "struct2cell": "_m_runtime.struct_to_cell",
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
@@ -635,7 +635,7 @@ class Emitter:
                     return f"{target[0]}(_m_nargout=1)"
                 return "_m_runtime.listfonts()"
             if name in ("newline", "pwd", "tic", "tempdir", "tempname"):
-                return f"_m_runtime.{name}()"
+                return f"{BUILTINS[name]}()"
             if name in constants:
                 return constants[name]
             target = self.bare_call(node)
@@ -788,7 +788,7 @@ class Emitter:
                         fail(node, "semantic", "source-relative assets require literal assets/ path components")
                     bundled = self.asset_path(node, [part.t_string.value for part in parts])
                     string_result = any(isinstance(part, a.String_Literal) for part in parts)
-                    return f"_m_runtime.bundled_asset(__file__, {bundled!r}, string_result={string_result!r})"
+                    return f"_m_paths.bundled_asset(__file__, {bundled!r}, string_result={string_result!r})"
         if (name == "clear" and isinstance(node, a.Function_Call) and node.variant == "command"
                 and name not in self.locals and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
@@ -929,16 +929,18 @@ class Emitter:
             return f"_m_runtime.logical_matrix({', '.join(args)})"
         if (name in ("writecell", "writetable", "writematrix", "mkdir") and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
-            function, count = {"writecell": ("write_csv_cells", 2), "writetable": ("write_csv_table", 2), "writematrix": ("write_csv_matrix", 2),
-                               "mkdir": ("make_directory", 1)}[name]
+            target, count = {"writecell": ("_m_runtime.write_csv_cells", 2),
+                             "writetable": ("_m_runtime.write_csv_table", 2),
+                             "writematrix": ("_m_runtime.write_csv_matrix", 2),
+                             "mkdir": ("_m_paths.make_directory", 1)}[name]
             if (outputs > (3 if name == "mkdir" else 0) or len(node.l_args) != count
                     or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
                 fail(node, "semantic", f"Unsupported {name} signature")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             if name == "mkdir" and outputs:
-                result = f"_m_runtime.{function}({args}, outputs={outputs})"
+                result = f"{target}({args}, outputs={outputs})"
                 return result + "[0]" if outputs == 1 else result
-            return f"_m_runtime.{function}({args})"
+            return f"{target}({args})"
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility", "DisplayName", "Tag", "LabelOrientation")
         plot_helpers = {
