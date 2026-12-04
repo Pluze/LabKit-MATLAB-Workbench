@@ -599,6 +599,7 @@ class GraphicsAxis(GraphicsHandle):
     linked_x_axes: tuple = field(default=(), repr=False, compare=False)
     y_bounds: tuple | None = None
     legend: tuple = ()
+    legend_handle: "GraphicsLegend | None" = None
     legend_handles: tuple | None = None
     legend_location: str = "best"
     legend_box: bool = True
@@ -672,7 +673,7 @@ class GraphicsAxis(GraphicsHandle):
             attribute = {"XLabel": self.x_label, "YLabel": self.y_state().y_label, "ZLabel": self.z_label, "Title": self.title}
             return {"String": Text(attribute[property_name])}
         if property_name == "Legend":
-            return {"String": np.asarray(self.legend, dtype=str)[None, :]} if self.legend else np.array([])
+            return self.legend_handle if self.legend_handle is not None else np.array([])
         if property_name in ("XTick", "YTick"):
             return np.asarray(self.x_ticks if property_name == "XTick" else self.y_state().y_ticks)
         if property_name == "Children":
@@ -1058,6 +1059,8 @@ def passive_graphics_property(handle, key):
 
 
 def graphics_has_property(handle, key):
+    if isinstance(handle, GraphicsLegend):
+        return key in handle.properties
     if passive_graphics_property(handle, key) or isinstance(handle, GraphicsBar) and key == "BaseLine":
         return True
     raise Unsupported(f"Unlinked graphics property query {key}")
@@ -1231,7 +1234,7 @@ def copy_graphics_object(source, parent):
             raise Unsupported("copyobj requires a valid axes and an empty staged figure")
         context = {"figure", "panel", "geometry", "linked_x_axes", "y_limit_listeners",
                    "toolbar", "default_interactivity",
-                   "legend", "legend_handles", "colorbar", "vectors", "paint_order",
+                   "legend", "legend_handles", "legend_handle", "colorbar", "vectors", "paint_order",
                    "annotations", "guides", "raster_handle"}
         values = {item.name: deepcopy(getattr(source, item.name)) for item in fields(source)
                   if item.name not in context}
@@ -1827,6 +1830,8 @@ def graphics_type(handle):
         return "patch"
     if isinstance(handle, GraphicsSurface):
         return "surface"
+    if isinstance(handle, GraphicsLegend):
+        return "legend"
     if isinstance(handle, GraphicsArea):
         return "area"
     if isinstance(handle, GraphicsBoxChart):
@@ -1845,6 +1850,8 @@ def is_graphics(handles, kind=None):
         return np.asarray([is_graphics(handle, kind) for handle in handles], dtype=bool)
     if kind is not None and (not isinstance(kind, str) or graphics_type(handles) != kind.lower()):
         return False
+    if isinstance(handles, GraphicsLegend):
+        return handles.owner.legend_handle is handles and is_graphics(handles.owner)
     if isinstance(handles, AxesLimitListener):
         return handles in handles.owner.y_limit_listeners
     if isinstance(handles, GraphicsLine):
@@ -2015,6 +2022,9 @@ def delete(value):
 
 
 def graphics_delete(handles):
+    if isinstance(handles, GraphicsLegend) and is_graphics(handles):
+        clear_graphics_legend(handles.owner)
+        return
     if isinstance(handles, StagedFigure):
         close_figure(handles)
         return
@@ -2121,19 +2131,92 @@ def graphics_limits(axis, name, value, *, side=None):
                 invoke_anonymous(listener.callback, {"Name": Text("YLim")}, {"AffectedObject": axis})
 
 
+@dataclass(eq=False)
+class GraphicsLegend(GraphicsHandle):
+    owner: GraphicsAxis
+    visible: bool = True
+    reverse: bool = False
+    properties = frozenset({"String", "Visible", "Direction", "Location", "Box", "Interpreter", "AutoUpdate"})
+
+    def __getitem__(self, key):
+        if not is_graphics(self):
+            raise NumericalError("Expected a live legend")
+        values = {
+            "String": np.asarray(self.owner.legend, dtype=str)[None, :],
+            "Visible": Text("on" if self.visible else "off"),
+            "Direction": Text("reverse" if self.reverse else "normal"),
+            "Location": Text(self.owner.legend_location),
+            "Box": Text("on" if self.owner.legend_box else "off"),
+            "Interpreter": Text("none"),
+            "AutoUpdate": Text("off"),
+        }
+        if key not in values:
+            raise Unsupported(f"Unlinked legend property: {key}")
+        return values[key]
+
+    def __setitem__(self, key, value):
+        if not is_graphics(self):
+            raise NumericalError("Expected a live legend")
+        axis = self.owner
+        if key == "String":
+            labels = legend_labels(value)
+            if len(labels) != len(axis.legend):
+                raise NumericalError("Expected one legend label per linked line")
+            axis.legend = labels
+        elif key == "Location" and isinstance(value, str) and value in LEGEND_LOCATIONS:
+            axis.legend_location = value
+        elif key == "Box" and isinstance(value, str) and value in ("on", "off"):
+            axis.legend_box = value == "on"
+        elif key == "Visible" and isinstance(value, str) and value in ("on", "off"):
+            self.visible = value == "on"
+        elif key == "Direction" and isinstance(value, str) and value in ("normal", "reverse"):
+            self.reverse = value == "reverse"
+        elif (key == "Interpreter" and value == "none") or (key == "AutoUpdate" and value == "off"):
+            return
+        else:
+            raise Unsupported(f"Unlinked legend property assignment: {key}")
+
+
+LEGEND_LOCATIONS = ("best", "eastoutside", "northeastoutside")
+
+
+def legend_labels(labels):
+    if isinstance(labels, str):
+        return (labels,)
+    if isinstance(labels, Cell):
+        labels = cell_spread(labels)
+    elif isinstance(labels, np.ndarray) and labels.dtype.kind == "U" and (labels.ndim == 1 or 1 in labels.shape):
+        labels = labels.ravel(order="F").tolist()
+    if not isinstance(labels, (tuple, list)) or not all(isinstance(label, str) for label in labels):
+        raise Unsupported("Legend labels must be a text vector")
+    return tuple(labels)
+
+
+def clear_graphics_legend(axis):
+    axis.legend = ()
+    axis.legend_handles = None
+    axis.legend_handle = None
+
+
 def graphics_legend(axis, labels=None, *options):
     axis = graphics_axis(axis)
     if isinstance(labels, str) and labels == "off" and not options:
-        axis.legend = ()
-        axis.legend_handles = None
-        return
-    settings = {"Interpreter": "none", "Location": "best", "Box": "on"}
-    automatic = labels is None or isinstance(labels, str) and labels in settings and bool(options)
-    if automatic:
-        if labels is not None:
-            options = (labels, *options)
-        labels = GraphicsHandles(line for line in axis.vectors if line.handle_visible)
+        clear_graphics_legend(axis)
+        return np.array([])
+    showing = isinstance(labels, str) and labels == "show"
+    current = axis.legend_handle if labels is None or showing else None
+    settings = {"Interpreter": "none", "Location": "best", "Box": "on", "AutoUpdate": "off"}
     handles = None
+    if current is not None:
+        settings.update(Location=axis.legend_location, Box="on" if axis.legend_box else "off")
+        labels, handles = axis.legend, axis.legend_handles
+        automatic = False
+    else:
+        automatic = showing or labels is None or isinstance(labels, str) and labels in settings and bool(options)
+        if automatic:
+            if labels is not None and not showing:
+                options = (labels, *options)
+            labels = GraphicsHandles(line for line in axis.vectors if line.handle_visible)
     if isinstance(labels, GraphicsLine):
         labels = GraphicsHandles([labels])
     if isinstance(labels, GraphicsHandles):
@@ -2144,12 +2227,7 @@ def graphics_legend(axis, labels=None, *options):
         labels = tuple(line.display_name or f"data{index}" for index, line in enumerate(handles, 1))
         if options and isinstance(options[0], (Cell, np.ndarray)):
             labels, *options = options
-    if isinstance(labels, Cell):
-        labels = cell_spread(labels)
-    elif isinstance(labels, np.ndarray) and labels.dtype.kind == "U" and (labels.ndim == 1 or 1 in labels.shape):
-        labels = labels.ravel(order="F").tolist()
-    if not isinstance(labels, (tuple, list)) or not all(isinstance(label, str) for label in labels):
-        raise Unsupported("Legend labels must be a text vector")
+    labels = legend_labels(labels)
     if len(labels) != len(handles if handles is not None else axis.vectors):
         raise NumericalError("Expected one legend label per staged line")
 
@@ -2157,13 +2235,18 @@ def graphics_legend(axis, labels=None, *options):
     if len(options) % 2 or any(not isinstance(name, str) or name not in settings for name in names) or len(set(names)) != len(names):
         raise Unsupported("Unsupported or duplicate legend option")
     settings.update(zip(names, options[1::2], strict=True))
-    if (settings["Interpreter"] != "none" or settings["Location"] not in ("best", "eastoutside", "northeastoutside")
-            or settings["Box"] not in ("on", "off")):
-        raise Unsupported("Legend requires plain text, a linked placement and Box on or off")
+    if (settings["Interpreter"] != "none" or settings["Location"] not in LEGEND_LOCATIONS
+            or settings["Box"] not in ("on", "off") or settings["AutoUpdate"] != "off"):
+        raise Unsupported("Legend requires plain text, a linked placement, Box on or off, and AutoUpdate off")
     axis.legend = tuple(labels)
     axis.legend_handles = handles
     axis.legend_location = settings["Location"]
     axis.legend_box = settings["Box"] == "on"
+    if axis.legend_handle is None:
+        axis.legend_handle = GraphicsLegend(axis)
+    if showing:
+        axis.legend_handle.visible = True
+    return axis.legend_handle
 
 
 def graphics_font_size(size):
@@ -2238,8 +2321,7 @@ def graphics_clear_axes(axis, *pairs):
     axis.y_bounds = None
     axis.tight = False
     if settings["ClearLegend"]:
-        axis.legend = ()
-        axis.legend_handles = None
+        clear_graphics_legend(axis)
     if settings["ResetScale"]:
         axis.x_scale = axis.y_scale = "linear"
 
@@ -2394,7 +2476,7 @@ def graphics_show_message(axis, message, *pairs):
 
 def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
-                          GraphicsPatch, GraphicsSurface, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
+                          GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
                           Choice, VideoHandle, StagedFigure, MatlabMap, InputParser)):
         return value
     if isinstance(value, Timetable):
@@ -3291,7 +3373,7 @@ def assign_scalar_field(record, key, value):
         record = {}
     if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
         return record
-    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, VideoHandle, InputParser)):
+    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, VideoHandle, InputParser)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record
@@ -4297,8 +4379,8 @@ def _equal_pair(left, right, missing_equal):
         return (isinstance(left, Cell) and isinstance(right, Cell) and left.shape == right.shape
                 and all(_equal_pair(a, b, missing_equal)
                         for a, b in zip(cell_spread(left), cell_spread(right), strict=True)))
-    if isinstance(left, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles)) or isinstance(
-            right, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles)):
+    if isinstance(left, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles, GraphicsLegend)) or isinstance(
+            right, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles, GraphicsLegend)):
         if left is right:
             return True
         raise Unsupported("Property comparison between graphics handles is not linked")
@@ -5617,6 +5699,24 @@ def text_equal_ignore_case(left, right):
 
 
 eps = float(np.finfo(float).eps)
+
+
+def floating_spacing(value="double"):
+    if isinstance(value, str):
+        if value not in ("single", "double"):
+            raise NumericalError("eps requires single or double.")
+        return np.finfo(np.float32 if value == "single" else np.float64).eps
+    data = np.asarray(value, dtype=np.float64) if type(value) in (int, float) else np.asarray(value)
+    if data.dtype not in (np.dtype("float32"), np.dtype("float64")):
+        raise NumericalError("eps requires a single or double input.")
+    info = np.finfo(data.dtype)
+    # Clamp zero and subnormals to the spacing of the smallest normal value.
+    _, power = np.frexp(data)
+    exponent = np.where(data == 0, info.minexp, np.maximum(power - 1, info.minexp))
+    spacing = np.ldexp(np.ones_like(data), exponent - info.nmant)
+    result = np.where(np.isfinite(data), spacing, np.nan)
+    return result[()] if result.ndim == 0 else result
+
 realmin = float(np.finfo(float).tiny)
 
 

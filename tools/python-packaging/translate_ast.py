@@ -44,6 +44,7 @@ BUILTINS = {
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
     "hot": "_m_runtime.hot",
     "datetime": "_m_runtime.datetime_now",
+    "eps": "_m_runtime.floating_spacing",
     "NaT": "_m_runtime.not_a_time",
     "isnat": "_m_runtime.is_not_a_time",
     "log1p": "_m_np.log1p",
@@ -823,7 +824,7 @@ class Emitter:
                          "LabelVerticalAlignment", "HandleVisibility")
         plot_helpers = {
             "copygraphics": ("copy_figure_image", 1, 0, ("ContentType", "Resolution")),
-            "legend": ("graphics_legend", 2, 0, ("Interpreter", "Location", "Box")),
+            "legend": ("graphics_legend", 1, 1, ("Interpreter", "Location", "Box", "AutoUpdate")),
             "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
             "imagesc": ("graphics_scaled_image", 2, 1, ()),
             "clim": ("graphics_set_color_limits", 2, 0, ()),
@@ -1121,6 +1122,8 @@ class Emitter:
                 fail(node, "semantic", "orderfields requires a structure, optional order and up to two outputs")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.order_fields({args}, outputs={outputs})"
+        if target == "_m_runtime.floating_spacing" and len(node.l_args) > 1:
+            fail(node, "semantic", "eps requires zero or one input")
         if target == "_m_runtime.datetime_now" and (
                 outputs != 1 or not node.l_args or not isinstance(node.l_args[0], (a.String_Literal, a.Char_Array_Literal))
                 or node.l_args[0].t_string.value != "now"):

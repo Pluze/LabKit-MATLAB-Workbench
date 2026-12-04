@@ -82,6 +82,14 @@ explicit RGB colormap. Truecolor CData uses normalized RGB values.
 Mixed plot objects, camera interactions, and general three-dimensional
 axes styling require additional support.
 
+Line legends return a handle for plain-text labels and linked placements.
+Use `AutoUpdate="off"` for fixed membership. The handle supports label
+replacement, direction, visibility and box settings. `legend(ax,"show")`
+reuses an existing legend, and `legend(ax,"off")` removes it.
+
+`eps` supports double and single precision scalars and arrays, and accepts
+`"single"` or `"double"` for spacing at one.
+
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,
 logical, and string vectors with one-based first-occurrence indices.

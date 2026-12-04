@@ -720,6 +720,13 @@ def staged_plot_spec(axis):
                    if line in indices]
         labels = tuple(label for label, _ in entries)
         legend_order = tuple(index for _, index in entries)
+    if axis.legend_handle is not None:
+        if not axis.legend_handle.visible:
+            labels, legend_order = (), None
+        elif axis.legend_handle.reverse:
+            labels = labels[::-1]
+            legend_order = (tuple(range(len(labels) - 1, -1, -1))
+                            if legend_order is None else legend_order[::-1])
     return PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
                        tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
                                                appearance=line.appearance, visible=line.visible,

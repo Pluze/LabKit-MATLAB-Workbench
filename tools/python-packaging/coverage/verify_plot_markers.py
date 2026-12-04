@@ -73,7 +73,7 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         encoding="utf-8",
     )
     Path(folder, "legendProbe.m").write_text(
-        "function legendProbe(axes,~)\n"
+        "function legendProbe(axes,reverseOrder)\n"
         "ax = axes.main; hold(ax,'on');\n"
         "first = plot(ax,[0 1],[1 0],Color=[0 0 1]);\n"
         "second = plot(ax,[0 1],[0 1],Color=[1 0 0]);\n"
@@ -84,7 +84,13 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "    if i == 2, continue; end\n"
         "    assertLabels(i) = \"Red\" + newline + assertLabels(i);\n"
         "end\n"
-        "legend(ax,[second first],assertLabels,Interpreter=\"none\",Location=\"eastoutside\",Box=\"off\");\n"
+        "lgd = legend(ax,[second first],assertLabels,Interpreter=\"none\",Location=\"eastoutside\",Box=\"off\",AutoUpdate=\"off\");\n"
+        "assert(isgraphics(lgd,'legend') && isprop(lgd,'Direction'));\n"
+        "lgd.Direction = 'reverse';\n"
+        "lgd.Visible = 'off';\n"
+        "legend(ax,'show');\n"
+        "assert(isequal(lgd.Visible, string('on')));\n"
+        "if ~reverseOrder, lgd.Direction = 'normal'; end\n"
         "if isempty(ax.Legend) || ~isequal(ax.Legend.String,assertLabels)\n"
         "    error('probe:Legend','Legend labels not preserved');\n"
         "end\n"
@@ -257,6 +263,16 @@ column = round(area.right() + 20)
 pixels = [image.pixelColor(column, row) for row in range(round(area.top()), round(area.bottom()))]
 assert G.QColor("red") in pixels and G.QColor("blue") in pixels
 assert pixels.index(G.QColor("red")) < pixels.index(G.QColor("blue"))
+legend_axis = GraphicsAxis()
+legend_probe({"main": legend_axis}, True)
+reversed_legend = staged_plot_spec(legend_axis)
+assert reversed_legend.legend == ("Blue", "Red\nSeries") and reversed_legend.legend_order == (0, 1)
+handle = legend_axis["Legend"]
+handle["Visible"] = "off"
+assert not staged_plot_spec(legend_axis).legend
+graphics_delete(handle)
+assert not legend_axis.legend and not legend_axis["Legend"].size
+
 entry = "eis.overlayPlot.plotOverlay"
 nyquist_fit = "eis.overlayPlot.fitNyquistViewport"
 code, _ = link([entry, nyquist_fit], [repository / "apps/electrochem/eis"])
@@ -777,3 +793,31 @@ end
     graphics_delete(mesh)
     assert not axis.paint_order
 print("PASS compiled orthographic surface, original coordinates, camera projection and RGB paint")
+
+
+with TemporaryDirectory(prefix="LabKit floating spacing ") as folder:
+    source = Path(folder, "spacingProbe.m")
+    source.write_text(
+        """function [value, defaults, singleValue] = spacingProbe(x)
+value = eps(x);
+defaults = eps();
+singleValue = eps("single");
+end
+""",
+        encoding="utf-8",
+    )
+    code, _ = link(["spacingProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    spacing = scope["ENTRIES"]["spacingProbe"]
+    for dtype in (np.float32, np.float64):
+        info = np.finfo(dtype)
+        subnormal = np.nextafter(dtype(0), dtype(1))
+        inputs = np.array([[0, -1, 2, info.max, info.tiny, subnormal, np.inf, np.nan]], dtype=dtype)
+        values, defaults, single_value = spacing(inputs, _m_nargout=3)
+        expected = np.array([[subnormal, info.eps, 2 * info.eps, np.ldexp(dtype(1), info.maxexp - 1 - info.nmant),
+                              subnormal, subnormal, np.nan, np.nan]], dtype=dtype)
+        assert values.dtype == dtype and isinstance(single_value, np.float32)
+        np.testing.assert_array_equal(values, expected)
+        assert defaults == 2. ** -52 and single_value == 2. ** -23
+print("PASS compiled floating-point spacing at scalar, array and precision boundaries")
