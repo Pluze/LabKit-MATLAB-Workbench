@@ -14,12 +14,26 @@ sample = labkit.mark10.decodeSample(sampleInput);
 settings = labkit.mark10.decodeSettings(settingsInput);
 end
 """, encoding="utf-8")
+    package = root / "+fixture" / "+service"
+    package.mkdir(parents=True)
+    (package / "queueToken.m").write_text("function token = queueToken()\ntoken = 17;\nend\n",
+                                         encoding="utf-8")
+    (root / "qualifiedProbe.m").write_text("""function output = qualifiedProbe()
+output = [fixture.service.queueToken localSelection()];
+end
+
+function output = localSelection()
+fixture = struct("service",struct("queueToken",2));
+output = fixture.service.queueToken;
+end
+""", encoding="utf-8")
     sources = set()
-    code, _ = link(["decodeProbe"], [root], source_files=sources)
+    code, _ = link(["decodeProbe", "qualifiedProbe"], [root], source_files=sources)
     assert {"decodeSample.m", "decodeSettings.m"} <= {path.name for path in sources}
     scope = {}
     exec(code, scope)
     decode = scope["ENTRIES"]["decodeProbe"]
+    np.testing.assert_array_equal(scope["ENTRIES"]["qualifiedProbe"](), [17, 2])
 
     sample_input = "99.0 N\r\n2.500 lbf\r\n0.125 IN\r\n"
     settings_input = ("1.25 N\r\nV1.00;N;CUR;FLTC3;FLTP1;aout25;AOFF5;FULL;"

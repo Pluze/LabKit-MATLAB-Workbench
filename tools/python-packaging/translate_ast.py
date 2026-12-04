@@ -506,13 +506,29 @@ class Emitter:
 
     def concatenation_item(self, item):
         if isinstance(item, a.Selection):
-            return f"*_m_runtime.field_values({self.expression(item.n_prefix)}, {str(item.n_field)!r})"
+            return self.qualified_value(item) or f"*_m_runtime.field_values({self.expression(item.n_prefix)}, {str(item.n_field)!r})"
         if isinstance(item, a.Dynamic_Selection):
             key = self.expression(item.n_field)
             return f"*_m_runtime.field_values({self.expression(item.n_prefix)}, _m_runtime.field({key}))"
         if self.is_cell_spread(item):
             return self.spread(item)
         return self.expression(item)
+
+    def qualified_value(self, node):
+        head = node.n_prefix
+        while isinstance(head, a.Selection):
+            head = head.n_prefix
+        if isinstance(head, a.Identifier) and ident(head) not in self.locals:
+            name = str(node)
+            target = self.links.get(name)
+            if target is None and self.resolve is not None:
+                target = self.resolve(name, None)
+            if target is not None:
+                function, arity = target
+                if arity < 1:
+                    fail(node, "semantic", f"{name} requires an output in a value expression")
+                return f"{function}(_m_nargout=1)" if function.startswith("_linked_") else f"{function}()"
+        return None
 
     def condition(self, node):
         if isinstance(node, a.Binary_Operation) and node.t_op.value in ("&", "|"):
@@ -586,7 +602,7 @@ class Emitter:
             bindings = [*parameters, *(f"{name}=_m_runtime.clone({name})" for name in captures)]
             return f"_m_runtime.AnonymousFunction(lambda {', '.join(bindings)}: {body}, {len(parameters)})"
         if isinstance(node, a.Selection):
-            return f"{self.expression(node.n_prefix)}[{str(node.n_field)!r}]"
+            return self.qualified_value(node) or f"{self.expression(node.n_prefix)}[{str(node.n_field)!r}]"
         if isinstance(node, a.Dynamic_Selection):
             return f"{self.expression(node.n_prefix)}[_m_runtime.field({self.expression(node.n_field)})]"
         if isinstance(node, a.Cell_Reference):
