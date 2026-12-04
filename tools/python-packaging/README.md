@@ -70,7 +70,10 @@ guarantee that every selected App is supported by the compiler.
 
 The MATLAB Launcher can save the checked Apps and chosen Python target as
 a local JSON build request. Invoke this CLI with `--request REQUEST_PATH`
-from the checkout to build it. The Launcher writes the request using Base
+from the checkout to build it. Add `--check-source` to preflight that same
+request without installing dependencies or writing an archive. The check
+uses the requested target when checking package compatibility. The Launcher
+writes the request using Base
 MATLAB and the terminal invocation runs uv independently. The request
 contains local source paths, so retain it in the authorized workspace.
 

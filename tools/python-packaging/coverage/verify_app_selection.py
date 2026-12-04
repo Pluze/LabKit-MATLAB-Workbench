@@ -224,6 +224,26 @@ assert ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCalibration
         {"command": command, "root": str(app)},
     ]}
     request.write_text(json.dumps(request_data), encoding="utf-8")
+    request_check = [sys.executable, str(tool / "package_probe.py"), "--check-source", "--request", str(request)]
+    files_before = set(root.rglob("*"))
+    checked_request = subprocess.run(request_check, cwd=root, env=environment, check=True,
+                                     capture_output=True, text=True)
+    assert json.loads(checked_request.stdout) == json.loads(checked.stdout)
+    assert set(root.rglob("*")) == files_before
+
+    video_root = repository / "apps/image_measurement/video_marker"
+    request.write_text(json.dumps({"schema": 1, "target": "python-runtime", "apps": [
+        {"command": "labkit_VideoMarker_app", "root": str(video_root)},
+    ]}), encoding="utf-8")
+    unsupported_target = subprocess.run([*request_check, "--mat-objects"], cwd=root, env=environment,
+                                        capture_output=True, text=True)
+    assert unsupported_target.returncode == 2
+    failure = build("--request", str(request), "--mat-objects", output=root / "unsupported runtime", valid=False)
+    assert failure.stderr == unsupported_target.stderr
+    assert "Video packages currently require the source form" in failure.stderr
+    assert set(root.rglob("*")) == files_before
+
+    request.write_text(json.dumps(request_data), encoding="utf-8")
     third = root / "third"
     build("--request", str(request), output=third)
     requested_zip, = third.glob("*.zip")

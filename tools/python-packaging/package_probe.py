@@ -81,7 +81,7 @@ def load_package_request(path):
     return roots, target == "python-runtime"
 
 
-def compile_selection(selections, *, mat_objects=False):
+def compile_selection(selections, *, mat_objects=False, with_runtime=False):
     """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
@@ -138,6 +138,8 @@ def compile_selection(selections, *, mat_objects=False):
     missing = sorted(name for name in required if not (folder / name).is_file())
     if missing:
         raise ValueError(f"Missing Python package files: {', '.join(missing)}")
+    if with_runtime and "video" in dependency_groups:
+        raise ValueError("Video packages currently require the source form without bundled codec binaries")
     manifest["dependencies"] = locked_versions(folder / "target", sorted(dependency_groups))
     return manifest, runtime, compiled_entries, dependency_groups
 
@@ -150,7 +152,8 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
     if release_version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release_version):
         raise ValueError("Expected a vX.Y.Z release version")
 
-    manifest, runtime, compiled_entries, dependency_groups = compile_selection(selections, mat_objects=mat_objects)
+    manifest, runtime, compiled_entries, dependency_groups = compile_selection(
+        selections, mat_objects=mat_objects, with_runtime=with_runtime)
     if release_version is not None:
         manifest["releaseVersion"] = release_version
     entries = {name: (folder / name).read_bytes() for name in runtime}
@@ -168,8 +171,6 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         entries[".python-version"] = f"{version}\n".encode()
         entries["launch.sh"] = entries["launch.sh"].replace(b"runtime/bin/python3.14", entrypoint.encode())
     selected_groups = sorted(dependency_groups)
-    if with_runtime and "video" in selected_groups:
-        raise ValueError("Video packages currently require the source form without bundled codec binaries")
     wheels = locked_distributions(manifest["dependencies"])
     if selected_groups:
         launch = ("uv run --locked" + (f" --python {version} --no-build" if object_reader else "")
@@ -279,9 +280,8 @@ def main(argv=None):
                                or args.with_runtime or args.mat_objects or args.bundle_label
                                or args.release_version or args.output_dir):
             parser.error("--list-apps only supports source discovery options")
-        if args.check_source and (args.request or args.declared or args.with_runtime or args.bundle_label
-                                  or args.release_version or args.output_dir):
-            parser.error("--check-source requires source selection and accepts no archive options")
+        if args.check_source and (args.declared or args.bundle_label or args.release_version or args.output_dir):
+            parser.error("--check-source requires source selection and accepts no archive output options")
         if args.app or args.list_apps:
             configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
                                 if path]
@@ -309,7 +309,8 @@ def main(argv=None):
 
         selections = [*args.declared, *((None, path) for path in args.app_root)]
         if args.check_source:
-            manifest, _, _, _ = compile_selection(selections, mat_objects=args.mat_objects)
+            manifest, _, _, _ = compile_selection(
+                selections, mat_objects=args.mat_objects, with_runtime=args.with_runtime)
             print(json.dumps({app: details["functions"] for app, details in manifest["apps"].items()},
                              sort_keys=True))
             return
