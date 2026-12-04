@@ -69,10 +69,18 @@ for app_id, info in manifest["apps"].items():
     window.close()
     print(f"PASS hidden Launcher startup and close: {app_id}")
 '@
-        $run = 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")'
+        $run = 'import os, runpy, sys; sys.argv.pop(0); sys.path.append(os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name="__main__")'
         & $python -E -s -B -c $run "$PSScriptRoot/probe_chrono_import.py" "$PSScriptRoot/synthetic-pulse.DTA"
+        & $python -E -s -B -c $run "$PSScriptRoot/verify_csc_import.py" "$PSScriptRoot/references/cvct normal.DTA" "$PSScriptRoot/references"
         & $python -E -s -B -c $run "$PSScriptRoot/verify_pulse_bundle.py" "$PSScriptRoot/synthetic-pulse.DTA" "$PSScriptRoot/references"
-        & $python -E -s -B -c $run "$PSScriptRoot/verify_dic_preprocess_bundle.py"
+        & $python -E -s -B -c $run "$PSScriptRoot/verify_dic_bundle.py" "$PSScriptRoot/references/dic"
+        foreach ($row in Get-Content -LiteralPath "$PSScriptRoot/workflow_apps.tsv") {
+            $suite, $appPath, $script = $row -split "`t", 3
+            $appId = ($appPath -split "/")[-1]
+            if ($suite -eq "standalone" -and $expected -ccontains $appId) {
+                & $python -E -s -B -c $run (Join-Path $PSScriptRoot $script)
+            }
+        }
     } finally {
         Pop-Location
     }
