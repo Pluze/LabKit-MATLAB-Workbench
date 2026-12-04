@@ -313,7 +313,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertNotIn("if", preflight)
         self.assertLess(steps.index(preflight), steps.index(smoke))
         embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.sh" in step.get("run", ""))
-        self.assertIn("--with-runtime", embedded["run"])
+        self.assertIn("--verified --with-runtime", embedded["run"])
         self.assertEqual(embedded["env"]["LABKIT_RUNTIME_TARGET"], "${{ matrix.target }}")
         self.assertLess(steps.index(smoke), steps.index(embedded))
         self.assertEqual(smoke["if"], "runner.os != 'Windows'")

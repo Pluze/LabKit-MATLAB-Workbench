@@ -378,7 +378,7 @@ jobs:
           LABKIT_TEST_MAT_OBJECTS: "1"
         run: bash tools/python-packaging/coverage/smoke_source_bundle.sh
 
-      - name: Verify relocated embedded runtime
+      - name: Verify relocated embedded release package
         if: runner.os != 'Windows'
         shell: bash
         env:
@@ -389,9 +389,9 @@ jobs:
           export UV_PROJECT_ENVIRONMENT="$stage/build-env"
           tool=tools/python-packaging
           uv run --project "$tool" --locked python "$tool/package_probe.py" \
-            --app-root apps/electrochem/chrono_overlay --with-runtime --output-dir "$stage"
+            --verified --with-runtime --bundle-label RELEASE --output-dir "$stage"
           bash "$tool/coverage/smoke_runtime_bundle.sh" \
-            "$stage/LabKit-Python-CHRONO-OVERLAY-$LABKIT_RUNTIME_TARGET.zip"
+            "$stage/LabKit-Python-RELEASE-$LABKIT_RUNTIME_TARGET.zip"
 
       - name: Verify Windows source package through PowerShell
         if: runner.os == 'Windows'
