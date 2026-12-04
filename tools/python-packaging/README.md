@@ -60,6 +60,8 @@ when checking the MAT object profile. Use the packaged workflow tests for
 installed dependency, runtime, and deployment verification. The build also
 checks declared facade version ranges against the checkout's MATLAB version
 metadata. Target support for the reachable calls is checked by the linker.
+MATLAB workspace exports such as `assignin` fail target preflight. Define a
+file export for data that needs to leave a standalone App.
 
 For a public compatibility inventory, use:
 

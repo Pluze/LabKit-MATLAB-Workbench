@@ -20,8 +20,12 @@ elseif mode == 2
     out = regexp(value, pattern, 'once', 'tokens');
 elseif mode == 3
     out = regexp(value, pattern);
-else
+elseif mode == 4
     out = regexp(value, pattern, 'once');
+elseif mode == 5
+    out = regexp(value, pattern, 'split');
+else
+    out = regexp(value, pattern, 'split', 'once');
 end
 end
 """
@@ -49,6 +53,11 @@ np.testing.assert_array_equal(regex(Text("ababa"), "b", 3), [2, 4])
 assert regex(Text("ababa"), "b", 4) == 2
 assert regex(Text("ab"), "^|$", 3).shape == (0, 0)
 assert regex(Text("a\nz"), "a.z", 4) == 1
+split = regex(",a,b,", "(,)", 5)
+assert type(split) is Cell and split.shape == (1, 4) and split == ["", "a", "b", ""]
+np.testing.assert_array_equal(regex(Text("a,b,"), ",", 5), [["a", "b", ""]])
+assert regex("a,b,", ",", 6) == ["a", "b,"]
+assert regex("abc", "(?=b)", 5) == ["abc"]
 try:
     regex(Text("a"), "(", 4)
 except Unsupported:

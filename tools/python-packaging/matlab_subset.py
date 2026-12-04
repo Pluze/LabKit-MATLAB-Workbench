@@ -3742,9 +3742,10 @@ def subscript(vector, key):
             raise NumericalError("Logical index outside the available range")
         return slice(0, int(key))
     if isinstance(key, np.ndarray) and key.dtype.kind == "b":
-        if key.shape != vector.shape:
-            raise Unsupported("Mask size must match vector size")
-        return key
+        indices = np.flatnonzero(key.ravel(order="F"))
+        if indices.size and indices[-1] >= vector.size:
+            raise NumericalError("Logical index outside the available range", identifier="MATLAB:badsubscript")
+        return indices
     if isinstance(key, np.ndarray) and key.dtype.kind in "iuf":
         if (not np.all(np.isfinite(key)) or np.any(key != np.trunc(key))
                 or np.any(key < 1) or np.any(key > len(vector))):
@@ -7362,9 +7363,9 @@ def regex_match(value, pattern, *options):
         raise Unsupported("regexp currently links scalar text and char rows")
     if not all(isinstance(option, str) for option in options):
         raise Unsupported("regexp requires scalar text options")
-    if len(set(options)) != len(options) or set(options) - {"once", "tokens", "start", "ignorecase"}:
-        raise Unsupported("regexp currently supports start, tokens, once and ignorecase")
-    if "tokens" in options and "start" in options:
+    if len(set(options)) != len(options) or set(options) - {"once", "tokens", "start", "split", "ignorecase"}:
+        raise Unsupported("regexp currently supports start, tokens, split, once and ignorecase")
+    if len(set(options) & {"tokens", "start", "split"}) > 1:
         raise Unsupported("regexp currently links one output kind")
     try:
         pattern = re.compile(pattern, re.DOTALL | (re.IGNORECASE if "ignorecase" in options else 0))
@@ -7375,6 +7376,14 @@ def regex_match(value, pattern, *options):
     if once:
         match = next(matches, None)
         matches = () if match is None else (match,)
+    if "split" in options:
+        parts = []
+        start = 0
+        for match in matches:
+            parts.append(value[start:match.start()])
+            start = match.end()
+        parts.append(value[start:])
+        return np.asarray([parts], dtype=str) if isinstance(value, Text) else Cell(parts)
     if "tokens" not in options:
         starts = [strlength(value[:match.start()]) + 1 for match in matches]
         if not starts:
