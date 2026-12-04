@@ -4,7 +4,7 @@ from numbers import Real
 
 import numpy as np
 
-from matlab_subset import AnonymousFunction, invoke_anonymous, named_arguments, real_double_matrix
+from matlab_subset import AnonymousFunction, invoke_anonymous, matlab_shape, named_arguments, real_double_matrix
 from matlab_values import MISSING, NumericalError, Unsupported, vector
 
 
@@ -134,17 +134,42 @@ def interpolate_grid(*args):
     return np.where(valid_x & valid_y, blend(above, below, wy), outside)
 
 
+def cumulative_max(value, dimension=None, missing=None):
+    data = np.asarray(value)
+    if data.dtype.kind not in "biuf":
+        raise Unsupported("cummax requires real numeric or logical input")
+    if isinstance(dimension, str) and missing is None:
+        dimension, missing = None, dimension
+    shape = matlab_shape(value)
+    if dimension is None:
+        axis = next((index for index, length in enumerate(shape) if length != 1), 0)
+    elif isinstance(dimension, Real) and np.isfinite(dimension) and dimension >= 1 and int(dimension) == dimension:
+        axis = int(dimension) - 1
+    else:
+        raise Unsupported("cummax requires a positive integer dimension")
+    if missing not in (None, "omitnan", "includenan"):
+        raise Unsupported("cummax requires omitnan or includenan")
+    if axis < len(shape):
+        operation = np.maximum if missing == "includenan" else np.fmax
+        data = operation.accumulate(data.reshape(shape), axis=axis)
+    return data.reshape(np.shape(value))[()]
+
+
 def convolve_vector(value, kernel, shape="full"):
     data, weights = np.asarray(value), np.asarray(kernel)
-    if (shape not in ("full", "same") or any(
+    if (shape not in ("full", "same", "valid") or any(
             item.ndim > 2 or item.ndim == 2 and 1 not in item.shape or item.dtype.kind not in "iuf"
             for item in (data, weights))):
-        raise Unsupported("conv requires real vectors and the full or same shape")
-    if not data.size or not weights.size:
-        return np.empty(0)
+        raise Unsupported("conv requires real vectors and the full, same or valid shape")
     dtype = np.float32 if np.dtype("float32") in (data.dtype, weights.dtype) else float
-    result = np.convolve(data.ravel().astype(dtype, copy=False),
-                         weights.ravel().astype(dtype, copy=False), mode="full")
+    if shape == "valid" and (not weights.size or data.size < weights.size):
+        result = np.empty(0, dtype=dtype)
+    elif not data.size or not weights.size:
+        return np.empty(0)
+    else:
+        mode = "valid" if shape == "valid" else "full"
+        result = np.convolve(data.ravel().astype(dtype, copy=False),
+                             weights.ravel().astype(dtype, copy=False), mode=mode)
     if shape == "same":
         start = weights.size // 2
         result = result[start:start + data.size]

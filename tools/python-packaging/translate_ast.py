@@ -86,6 +86,7 @@ BUILTINS = {
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "eye": "_m_runtime.identity_matrix", "cov": "_m_runtime.sample_covariance",
     "sqrtm": "_m_runtime.symmetric_matrix_sqrt", "real": "_m_np.real",
+    "cummax": "_m_numeric.cumulative_max",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "cumsum": "_m_runtime.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
     "sortrows": "_m_runtime.sort_rows",
@@ -1051,6 +1052,9 @@ class Emitter:
                 fail(node, "semantic", f"{name} requires values and an optional dimension")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.logical_reduce({name!r}, {args})"
+        if target == "_m_numeric.cumulative_max" and (outputs != 1 or not 1 <= len(node.l_args) <= 3
+                or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", "cummax links one output with optional dimension and NaN mode")
         if target == "_m_numeric.filter_values" and (outputs > 1 or not 3 <= len(node.l_args) <= 4):
             fail(node, "semantic", "filter requires coefficients, data, optional initial state and one output")
         if target == "_m_runtime.values_equal":
