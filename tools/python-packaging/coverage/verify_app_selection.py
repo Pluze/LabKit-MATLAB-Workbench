@@ -78,6 +78,16 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
                           .replace("if isempty(initialInput)",
                                    'if isempty(initialInput) && fixtureLabel() == "Chrono Overlay"'),
                           encoding="utf-8")
+    asset = definition.parent / "assets" / "calibration.txt"
+    asset.parent.mkdir()
+    asset.write_text("synthetic calibration v1", encoding="utf-8")
+    (asset.parent / "unused.txt").write_text("synthetic scratch", encoding="utf-8")
+    definition.write_text(definition.read_text().replace(
+        '"session", chrono_overlay.createSession(project, context));',
+        '"session", chrono_overlay.createSession(project, context));\n'
+        'state.session.fixtureCalibration = fileread(fullfile(fileparts(mfilename("fullpath")), '
+        '"assets", "calibration.txt"));'), encoding="utf-8")
+    asset_member = f"assets/selection_fixture/{asset.relative_to(app).as_posix()}"
     private_helpers = definition.parent / "private"
     private_helpers.mkdir()
     label_helper = private_helpers / "fixtureLabel.m"
@@ -107,6 +117,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
         assert not any(name.endswith("/biosignal_link.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
+        assert decoded["payloadSha256"][asset_member] == sha256(asset.read_bytes()).hexdigest()
+        assert not any(name.endswith("/unused.txt") for name in bundle.namelist())
     extracted = root / "relocated package"
     with ZipFile(first_zip) as bundle:
         bundle.extractall(extracted)
@@ -136,6 +148,13 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
     )
     check = [sys.executable, str(bundle_path / "launcher.py"), "--check"]
     subprocess.run(check, cwd=root, check=True, capture_output=True)
+    asset_probe = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from compiled_selection_fixture import ENTRIES
+assert ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCalibration"] == sys.argv[2]
+"""
+    subprocess.run([sys.executable, "-c", asset_probe, str(bundle_path), asset.read_text()], cwd=root, check=True)
     compiled = bundle_path / "compiled_selection_fixture.py"
     content = bytearray(compiled.read_bytes())
     content[-1] ^= 1
@@ -147,6 +166,29 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
     build("--app", public_command, "--app", command, output=second, env=env)
     second_zip, = second.glob("*.zip")
     assert first_zip.read_bytes() == second_zip.read_bytes()
+    asset.write_text("synthetic calibration v2", encoding="utf-8")
+    revised = root / "revised"
+    build("--app", public_command, "--app", command, output=revised, env=env)
+    revised_zip, = revised.glob("*.zip")
+    with ZipFile(revised_zip) as bundle:
+        prefix = bundle.namelist()[0].split("/", 1)[0]
+        updated = json.loads(bundle.read(f"{prefix}/manifest.json"))
+        assert updated["apps"] == decoded["apps"]
+        assert {name for name, digest in updated["payloadSha256"].items()
+                if digest != decoded["payloadSha256"][name]} == {asset_member}
+        bundle.extractall(revised)
+    subprocess.run([sys.executable, "-c", asset_probe, str(revised / prefix), asset.read_text()], cwd=root, check=True)
+    asset.unlink()
+    missing_asset = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+    assert missing_asset.returncode == 2 and "missing or linked App asset assets/calibration.txt" in missing_asset.stderr
+    if os.name != "nt":
+        outside_asset = root / "calibration.txt"
+        outside_asset.write_text("external synthetic calibration", encoding="utf-8")
+        asset.symlink_to(outside_asset)
+        linked_asset = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+        assert linked_asset.returncode == 2 and "missing or linked App asset assets/calibration.txt" in linked_asset.stderr
+        asset.unlink()
+    asset.write_text("synthetic calibration v1", encoding="utf-8")
     request = root / "Package request.json"
     request_data = {"schema": 1, "target": "python", "apps": [
         {"command": public_command, "root": str(repository / "apps/electrochem/cic")},
@@ -251,11 +293,11 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
         assert prefix + "LICENSES/scipy/LICENSE.txt" in bundle.namelist()
     nested_definition = original.replace("project = initialInput;", "project = readProject(initialInput);")
     nested_definition = nested_definition.replace(
-        '    "session", chrono_overlay.createSession(project, context));\nend',
-        '    "session", chrono_overlay.createSession(project, context));\n'
+        '\nend\n\nfunction state = refreshState',
+        '\n'
         '    function data = readProject(path)\n'
         '        data = load(path, "project");\n'
-        '    end\nend',
+        '    end\nend\n\nfunction state = refreshState',
     )
     definition.write_text(nested_definition, encoding="utf-8")
     nested_output = root / "with nested mat"

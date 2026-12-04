@@ -3,8 +3,9 @@ import argparse
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+import re
 
-from ast_probe import ParsedSources, TranslationError
+from ast_probe import ParsedSources, TranslationError, fail
 from translate_ast import BUILTINS, OPTIONAL_BUILTINS, Emitter, named_constraints
 
 
@@ -147,7 +148,7 @@ def source_owner(source, roots):
 
 
 def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None,
-         target_references=None, parsed_sources=None, runtime_entries=()):
+         target_references=None, parsed_sources=None, runtime_entries=(), app_assets=None):
     roots = tuple(Path(root).resolve() for root in roots)
     facade_links = {name: (link.target, link.outputs) for name, link in LINKS.items()} | (facade_links or {})
     declared_sources = declared_sources or {}
@@ -246,7 +247,22 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 return None
             return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
 
-        encoder = Emitter({}, resolve=resolve, named_targets=named_targets)
+        def asset_path(location, parts):
+            app, source_root, assets = app_assets
+            if (not source.is_relative_to(source_root)
+                    or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]*", part) or part.endswith((" ", "."))
+                           for part in parts)):
+                fail(location, "link", "expected a portable asset path within the owning App")
+            candidate = source.parent.joinpath(*parts)
+            if not candidate.is_file() or candidate.resolve() != candidate:
+                fail(location, "link", f"missing or linked App asset {'/'.join(parts)}")
+            name = f"assets/{app}/{candidate.relative_to(source_root).as_posix()}"
+            if name not in assets:
+                assets[name] = candidate.read_bytes()
+            return name
+
+        encoder = Emitter({}, resolve=resolve, named_targets=named_targets,
+                          asset_path=asset_path if app_assets is not None else None)
         python_name = schedule(owner, source, function)[0]
         emitted[(owner, function)] = encoder.function(
             node, generated_name=python_name, context_slot=context_slots.get((owner, source, function)))
@@ -273,7 +289,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
 
 
 def link_declaration(references, repository, roots, facade_links=None, *, source_files=None, target_references=None,
-                     parsed_sources=None, runtime_entries=()):
+                     parsed_sources=None, runtime_entries=(), app_assets=None):
     """Compile extracted roles using the exact source identified by MATLAB."""
     sources = {}
     renderer_factories = {}
@@ -317,7 +333,7 @@ def link_declaration(references, repository, roots, facade_links=None, *, source
     return link(sources, roots, facade_links, declared_sources=sources, context_roles=roles,
                 source_files=source_files, renderer_factories=renderer_factories,
                 target_references=target_references, parsed_sources=parsed_sources,
-                runtime_entries=runtime_entries)
+                runtime_entries=runtime_entries, app_assets=app_assets)
 
 
 if __name__ == "__main__":

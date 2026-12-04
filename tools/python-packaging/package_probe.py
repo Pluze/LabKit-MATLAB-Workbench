@@ -107,7 +107,7 @@ def compile_selection(selections, *, mat_objects=False):
         target_references = set()
         app, declaration, code, closure = compile_declared(
             document, source_root, source_files=source_files, target_references=target_references,
-            parsed_sources=parsed_sources)
+            parsed_sources=parsed_sources, assets=compiled_entries)
         if app in manifest["apps"]:
             raise ValueError(f"Duplicate App identifier: {app}")
         name, module = f"{app}.json", f"compiled_{app}"

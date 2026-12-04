@@ -5658,6 +5658,11 @@ def tempdir():
     return os.path.join(gettempdir(), "")
 
 
+def bundled_asset(module_file, relative, *, string_result):
+    convert = Text if string_result else str
+    return convert(str(Path(module_file).resolve().parent / relative))
+
+
 def file_parts(path):
     if not isinstance(path, str):
         raise Unsupported("fileparts requires a scalar text path")

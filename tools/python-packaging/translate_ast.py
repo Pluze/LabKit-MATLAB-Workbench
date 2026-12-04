@@ -193,13 +193,15 @@ def named_constraints(node):
 
 
 class Emitter:
-    def __init__(self, targets, links=None, resolve=None, *, target_references=None, named_targets=None):
+    def __init__(self, targets, links=None, resolve=None, *, target_references=None, named_targets=None,
+                 asset_path=None):
         self.targets = targets
         self.links = links or {}
         self.resolve = resolve
         self.features = set()
         self.target_references = target_references if target_references is not None else set()
         self.named_targets = named_targets if named_targets is not None else {}
+        self.asset_path = asset_path
         self.index_target = None
         self.lambda_captures = None
 
@@ -318,7 +320,8 @@ class Emitter:
         for child in node.l_nested:
             name, _ = self.nested[str(child.n_sig.n_name)]
             emitter = Emitter(self.targets, links=self.links, resolve=self.resolve,
-                              target_references=self.target_references, named_targets=self.named_targets)
+                              target_references=self.target_references, named_targets=self.named_targets,
+                              asset_path=self.asset_path)
             code = emitter.function(child, generated_name=name, enclosing=self)
             body.extend("    " + line for line in code.splitlines())
         statements = self.statements(node.n_body, 1) + [f"    return {self.output}"]
@@ -637,6 +640,25 @@ class Emitter:
     def call(self, node, outputs=1):
         callee = node.n_name if isinstance(node, a.Function_Call) else node.n_ident
         name = str(callee)
+        if name == "fullfile" and self.asset_path is not None and node.l_args and name not in self.locals:
+            root, *parts = node.l_args
+            if isinstance(root, a.Reference) and str(root.n_ident) == "fileparts" and len(root.l_args) == 1:
+                filename = root.l_args[0]
+                if isinstance(filename, a.Reference) and str(filename.n_ident) == "mfilename":
+                    for builtin in ("fullfile", "fileparts", "mfilename"):
+                        if (builtin in self.locals or builtin in self.nested
+                                or self.resolve is not None and self.resolve(builtin, None) is not None):
+                            fail(node, "semantic", "source-relative assets require the MATLAB path builtins")
+                    literals = (a.String_Literal, a.Char_Array_Literal)
+                    if (outputs != 1 or len(filename.l_args) != 1
+                            or not isinstance(filename.l_args[0], literals)
+                            or filename.l_args[0].t_string.value != "fullpath"
+                            or len(parts) < 2 or any(not isinstance(part, literals) for part in parts)
+                            or parts[0].t_string.value != "assets"):
+                        fail(node, "semantic", "source-relative assets require literal assets/ path components")
+                    bundled = self.asset_path(node, [part.t_string.value for part in parts])
+                    string_result = any(isinstance(part, a.String_Literal) for part in parts)
+                    return f"_m_runtime.bundled_asset(__file__, {bundled!r}, string_result={string_result!r})"
         if (name == "clear" and isinstance(node, a.Function_Call) and node.variant == "command"
                 and name not in self.locals and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
