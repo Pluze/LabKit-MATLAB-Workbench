@@ -911,9 +911,9 @@ The target supports a scaled image with explicit color limits and a
 numeric colormap, plus a side colorbar with a label. The axes adapter
 shares its hold state with `NextPlot` for `add` and `replace`;
 the FLIR source renderer uses this to overlay readings on its raster.
-The axes adapter also supports `linkaxes` in `x` and `off` modes for
-linear axes in one renderer. ECG Print's linked plots share horizontal
-zoom while keeping their vertical ranges independent. Numeric
+The axes adapter also supports `linkaxes` in `x`, `y`, `xy`, and `off` modes
+for linear rulers in one renderer. Linked limits follow zoom on either
+axis. Y linking requires one Y ruler per axes. Numeric
 `dataTipTextRow` vectors with default formatting are exposed as hover
 tips on the corresponding curve samples in the Qt plot.
 The source-linked ECG detector exercises local, Pan–Tompkins, streaming

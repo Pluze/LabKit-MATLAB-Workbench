@@ -837,16 +837,22 @@ def resize_plot(axis):
     return resize
 
 
-def notify_y_limits(axis, bounds):
+def notify_y_limits(axis, bounds, peers=()):
     data = tuple(10 ** bound for bound in bounds) if axis.y_scale == "log" else bounds
     graphics_limits(axis, "y_bounds", data, side="left")
     updated = graphics_get_limits(axis, "y_bounds", "left")
+    for peer, widget_ref in peers:
+        widget = widget_ref()
+        if widget is not None:
+            view = widget.plot_view
+            view.viewport = (*view.viewport[:2], *graphics_get_limits(peer, "y_bounds", "left"))
+            widget.update()
     return transformed_domain(updated, axis.y_scale == "log")
 
 
 def notify_linked_x_limits(axis, peers, bounds):
     graphics_limits(axis, "x_bounds", bounds)
-    for widget_ref in peers:
+    for _, widget_ref in peers:
         widget = widget_ref()
         if widget is not None:
             view = widget.plot_view
@@ -894,21 +900,24 @@ def renderer_for_callback(callback, node, palette=None):
         widgets = {id(stage): ref(axes[name]) for name, stage in staging.items()}
         links = {}
         for name, stage in staging.items():
-            if stage.linked_x_axes:
-                if any(id(peer) not in widgets or peer.x_scale != "linear" for peer in stage.linked_x_axes):
-                    raise Unsupported("Linked x-axes must belong to the same renderer and have linear scales")
-                links[name] = tuple(widgets[id(peer)] for peer in stage.linked_x_axes if peer is not stage)
+            for dimension, group in (("x", stage.linked_x_axes), ("y", stage.linked_y_axes)):
+                if any(id(peer) not in widgets or getattr(peer, f"{dimension}_scale") != "linear"
+                       or dimension == "y" and peer.right_y is not None for peer in group):
+                    raise Unsupported("Linked axes must belong to the same renderer and have linear linked rulers")
+                links[(name, dimension)] = tuple((peer, widgets[id(peer)]) for peer in group if peer is not stage)
         specs = {name: staged_plot_spec(stage) for name, stage in staging.items()}
         apply = prepare_axes(axes, specs, revision)
 
         def commit():
             apply()
             for name, stage in staging.items():
-                if name in links:
+                if links[(name, "x")]:
                     axes[name].plot_view.x_limits_changed = (
-                        lambda bounds, axis=stage, peers=links[name]: notify_linked_x_limits(axis, peers, bounds))
-                if stage.y_limit_listeners:
-                    axes[name].plot_view.y_limits_changed = lambda bounds, axis=stage: notify_y_limits(axis, bounds)
+                        lambda bounds, axis=stage, peers=links[(name, "x")]:
+                        notify_linked_x_limits(axis, peers, bounds))
+                if stage.y_limit_listeners or links[(name, "y")]:
+                    axes[name].plot_view.y_limits_changed = (
+                        lambda bounds, axis=stage, peers=links[(name, "y")]: notify_y_limits(axis, bounds, peers))
                 if stage.panel is not None and stage.panel.resize_callback is not None:
                     axes[name].plot_view.size_changed = resize_plot(stage)
         return commit

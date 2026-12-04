@@ -597,6 +597,7 @@ class GraphicsAxis(GraphicsHandle):
     paint_order: list = field(default_factory=list)
     x_bounds: tuple | None = None
     linked_x_axes: tuple = field(default=(), repr=False, compare=False)
+    linked_y_axes: tuple = field(default=(), repr=False, compare=False)
     y_bounds: tuple | None = None
     legend: tuple = ()
     legend_handle: "GraphicsLegend | None" = None
@@ -1243,7 +1244,7 @@ def copy_graphics_object(source, parent):
             raise Unsupported("copyobj does not support dual Y rulers")
         if not is_graphics(source) or not isinstance(parent, StagedFigure) or parent.closed or parent.axes:
             raise Unsupported("copyobj requires a valid axes and an empty staged figure")
-        context = {"figure", "panel", "geometry", "linked_x_axes", "y_limit_listeners",
+        context = {"figure", "panel", "geometry", "linked_x_axes", "linked_y_axes", "y_limit_listeners",
                    "toolbar", "default_interactivity",
                    "legend", "legend_handles", "legend_handle", "colorbar", "vectors", "paint_order",
                    "annotations", "guides", "raster_handle"}
@@ -2137,22 +2138,35 @@ def graphics_get_limits(axis, name, side=None):
     return np.asarray(limits if limits is not None else (0., 1.))
 
 
-def graphics_link_axes(axes, mode):
+def graphics_link_axes(axes, mode="xy"):
     if (not isinstance(axes, GraphicsHandles) or len(axes) < 2
-            or any(not isinstance(axis, GraphicsAxis) or axis.x_scale != "linear" for axis in axes)
+            or any(not isinstance(axis, GraphicsAxis) or not is_graphics(axis) for axis in axes)
             or len({id(axis) for axis in axes}) != len(axes)
-            or not isinstance(mode, str) or mode not in ("x", "off")):
-        raise Unsupported("linkaxes supports distinct linear axes with x or off mode")
-    for axis in axes:
-        for peer in axis.linked_x_axes:
-            peer.linked_x_axes = ()
-    if mode == "x":
-        domains = [graphics_get_limits(axis, "x_bounds") for axis in axes]
-        bounds = (min(domain[0] for domain in domains), max(domain[1] for domain in domains))
-        group = tuple(axes)
+            or not isinstance(mode, str) or mode not in ("x", "y", "xy", "off")):
+        raise Unsupported("linkaxes requires distinct live axes and x, y, xy or off mode")
+    dimensions = () if mode == "off" else tuple(mode)
+    if any(("x" in dimensions and axis.x_scale != "linear")
+           or ("y" in dimensions and (axis.y_scale != "linear" or axis.right_y is not None))
+           for axis in axes):
+        raise Unsupported("linkaxes requires linear linked rulers and a single Y ruler")
+    group = tuple(axes)
+    limits = {}
+    for dimension in dimensions:
+        domains = [graphics_get_limits(axis, f"{dimension}_bounds") for axis in group]
+        limits[dimension] = (min(domain[0] for domain in domains), max(domain[1] for domain in domains))
+    for axis in group:
+        for attribute in ("linked_x_axes", "linked_y_axes"):
+            for peer in getattr(axis, attribute):
+                setattr(peer, attribute, ())
+    if dimensions:
         for axis in group:
-            axis.linked_x_axes = group
-            axis.x_bounds = bounds
+            if axis.tight:
+                axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
+                axis.tight = False
+    for dimension, bounds in limits.items():
+        for axis in group:
+            setattr(axis, f"linked_{dimension}_axes", group)
+            setattr(axis, f"{dimension}_bounds", bounds)
 
 
 def graphics_limits(axis, name, value, *, side=None):
@@ -2165,17 +2179,18 @@ def graphics_limits(axis, name, value, *, side=None):
             raise NumericalError("Expected finite increasing axes limits")
         limits = tuple(array.ravel().tolist())
     axis = graphics_axis(axis)
-    if axis.tight:
-        axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
-        axis.tight = False
-    setattr(axis.y_state(side) if name == "y_bounds" else axis, name, limits)
-    if name == "x_bounds":
-        for peer in axis.linked_x_axes:
-            peer.x_bounds = limits
+    targets = (axis.linked_y_axes if name == "y_bounds" else axis.linked_x_axes) or (axis,)
+    for peer in targets:
+        if peer.tight:
+            peer.x_bounds, peer.y_bounds = graphics_tight_bounds(peer.vectors)
+            peer.tight = False
+        state = peer.y_state(side) if name == "y_bounds" else peer
+        setattr(state, name, limits)
     if name == "y_bounds":
-        for listener in tuple(axis.y_limit_listeners):
-            if listener in axis.y_limit_listeners:
-                invoke_anonymous(listener.callback, {"Name": Text("YLim")}, {"AffectedObject": axis})
+        for peer in targets:
+            for listener in tuple(peer.y_limit_listeners):
+                if listener in peer.y_limit_listeners:
+                    invoke_anonymous(listener.callback, {"Name": Text("YLim")}, {"AffectedObject": peer})
 
 
 @dataclass(eq=False)

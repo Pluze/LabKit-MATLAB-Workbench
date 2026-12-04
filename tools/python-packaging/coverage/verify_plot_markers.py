@@ -595,6 +595,42 @@ wrapper.close()
 print("PASS compiled ECG time axes link, zoom together, keep independent y bounds and unlink on recording view")
 
 
+with TemporaryDirectory(prefix="LabKit linked plot dimensions ") as folder:
+    source = Path(folder, "linkedDimensionsProbe.m")
+    source.write_text(
+        """function linkedDimensionsProbe(axes, mode)
+a = axes.first; b = axes.second;
+plot(a,[0 2],[-2 2]); plot(b,[1 4],[-4 3]);
+a.XLim = [0 2]; b.XLim = [1 4];
+a.YLim = [-2 2]; b.YLim = [-4 3];
+linkaxes([a b],mode);
+end
+""", encoding="utf-8")
+    code, _ = link(["linkedDimensionsProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    callback = scope["ENTRIES"]["linkedDimensionsProbe"]
+    wrapper = W.QWidget()
+    first, second = (Axis("") for _ in range(2))
+    first.setParent(wrapper)
+    second.setParent(wrapper)
+    first.setObjectName("first")
+    second.setObjectName("second")
+    prepare = renderer_for_callback(callback, {"Configuration": {}, "AxisIds": ["first", "second"]})
+    try:
+        for revision, mode in enumerate(("y", "xy", "off"), 1):
+            prepare(wrapper, mode, revision)()
+            first_view, second_view = first.plot_view, second.plot_view
+            assert (first_view.viewport[:2] == second_view.viewport[:2]) == (mode == "xy")
+            assert (first_view.viewport[2:] == second_view.viewport[2:]) == (mode != "off")
+            first_view.zoom(.5, .5, 1)
+            assert (first_view.viewport[:2] == second_view.viewport[:2]) == (mode == "xy")
+            assert (first_view.viewport[2:] == second_view.viewport[2:]) == (mode != "off")
+    finally:
+        wrapper.close()
+print("PASS compiled Y and XY linking, independent X zoom and unlinking")
+
+
 entry = "ecg_print.analysisRun.drawMorphology"
 code, _ = link([entry], [root])
 scope = {}
