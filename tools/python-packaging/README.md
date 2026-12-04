@@ -104,7 +104,8 @@ interpreter and dependencies. The object profile has been tested on macOS ARM64.
 CPython 3.13.18 and prebuilt wheels. Archives built without the profile
 continue to use the standard CPython 3.14 runtime configuration.
 
-macOS ARM64 source CI exercises the Gait profile against the synthetic Video
+CI exercises the Gait profile using a source bundle on macOS ARM64 and an
+embedded bundle on Ubuntu ARM64 against the synthetic Video
 Marker archive in `coverage/references/gait`. To regenerate the reference in
 R2025a, use the existing `gaitWorkflowProject` test helper, load its archive
 with `gait_analysis.sourceFiles.readPoseFile`, and pass the options from

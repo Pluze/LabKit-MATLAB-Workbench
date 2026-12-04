@@ -16,11 +16,21 @@ if [ "$#" -eq 0 ]; then
     done
     PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
         uv run --project "$tool" --locked python "$coverage/verify_mat_read.py" "$stage/mat-read"
+    embedded_objects=0
     smoke_apps=("${standalone_workflow_apps[@]}")
     if [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ]; then
         smoke_apps+=("${object_workflow_apps[@]}")
         mat_python=$(UV_PROJECT_ENVIRONMENT="$stage/build-env" PYTHONPATH="$tool" \
             uv run --project "$tool" --locked python -c 'from bundle_runtime import MAT_OBJECTS_PYTHON; print(MAT_OBJECTS_PYTHON)')
+        if [ "$(uname -s)/$(uname -m)" = Linux/aarch64 ]; then
+            embedded_objects=1
+            echo "Preparing the locked Linux MAT object builder"
+            mat_env="$stage/mat-objects-build-env"
+            uv venv --python "$mat_python" "$mat_env"
+            uv export --project "$tool" --locked --no-emit-project --group mat-objects >"$stage/mat-requirements.txt"
+            uv pip install --python "$mat_env/bin/python" --require-hashes \
+                --build-constraint "$tool/mat-io-build-constraints.txt" -r "$stage/mat-requirements.txt"
+        fi
     fi
     for app in "${smoke_apps[@]}"; do
         echo "Verifying $app from its standalone source archive"
@@ -38,6 +48,12 @@ if [ "$#" -eq 0 ]; then
             package_options+=(--mat-objects)
             suffix="-mat-objects"
             build_env="$stage/mat-objects-build-env"
+            if [ "$embedded_objects" = 1 ]; then
+                "$mat_env/bin/python" "$tool/package_probe.py" "${package_options[@]}" --with-runtime
+                bash "$coverage/smoke_runtime_bundle.sh" \
+                    "$stage/build/LabKit-Python-$slug-experiment$suffix-linux-arm64.zip"
+                continue
+            fi
         fi
         UV_PROJECT_ENVIRONMENT="$build_env" "${builder[@]}" python "$tool/package_probe.py" \
             "${package_options[@]}"

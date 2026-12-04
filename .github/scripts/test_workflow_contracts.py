@@ -185,6 +185,8 @@ class WorkflowContracts(unittest.TestCase):
         smoke = next(step for step in steps if "coverage/smoke_source_bundle.sh" in step.get("run", ""))
         self.assertEqual(linux["if"], "runner.os == 'Linux'")
         self.assertLess(steps.index(linux), steps.index(smoke))
+        self.assertIn("build-essential", linux["run"])
+        self.assertEqual(smoke["env"]["LABKIT_TEST_MAT_OBJECTS"], "1")
 
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):
         selector = ROOT / ".github/scripts/pr_scope.py"
