@@ -83,9 +83,15 @@ def run_worker(device, root, output):
             state = playback_window.state["session"]["playback"]
             assert state["loaded"] and state["cursor"] == len(rows), playback_window.status.text()
             playback_window.findChild(QPushButton, "playRecording").click()
-            pump(7)
             state = playback_window.state["session"]["playback"]
-            assert state["cursor"] == len(rows) and not state["playing"], playback_window.status.text()
+            assert state["playing"] and state["cursor"] == 0, state
+            # The App targets about ten seconds at fixed spacing, plus event-loop latency.
+            deadline = monotonic() + 30
+            while state["playing"] and monotonic() < deadline:
+                application.processEvents()
+                sleep(.005)
+                state = playback_window.state["session"]["playback"]
+            assert state["cursor"] == len(rows) and not state["playing"], (state, playback_window.status.text())
             print("PASS same MAT recording reopens and runs through original workbench playback")
         finally:
             playback_window.close()

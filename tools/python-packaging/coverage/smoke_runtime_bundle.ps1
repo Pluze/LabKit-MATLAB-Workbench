@@ -5,7 +5,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $stage = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "LabKit runtime $([guid]::NewGuid())")).FullName
 $previous = @{}
 foreach ($key in @("PATH", "HOME", "USERPROFILE", "QT_QPA_PLATFORM", "UV_OFFLINE", "UV_PROJECT_ENVIRONMENT")) {
-    $previous[$key] = [Environment]::GetEnvironmentVariable($key)
+    $previous[$key] = Get-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue
 }
 try {
     Expand-Archive -LiteralPath (Resolve-Path -LiteralPath $Archive).Path -DestinationPath "$stage/extracted"
@@ -93,7 +93,11 @@ for app_id, info in manifest["apps"].items():
     }
 } finally {
     foreach ($key in $previous.Keys) {
-        [Environment]::SetEnvironmentVariable($key, $previous[$key])
+        if ($null -eq $previous[$key]) {
+            Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue
+        } else {
+            Set-Item -LiteralPath "Env:$key" -Value $previous[$key].Value
+        }
     }
     Remove-Item -LiteralPath $stage -Recurse -Force
 }
