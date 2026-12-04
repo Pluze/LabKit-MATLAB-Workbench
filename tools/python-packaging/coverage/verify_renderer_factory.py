@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PySide6.QtTest import QSignalSpy
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from declaration_plan import _constructor, layout_nodes
 from declaration_source import DeclarationEvaluator
@@ -28,6 +28,8 @@ end
 """)
     (root / "drawData.m").write_text("""function drawData(axesById, value)
 plot(axesById.main, [0.0, 1.0], [0.0, value]);
+xlabel(axesById.main, ["Time"; "Seconds"]);
+ylabel(axesById.main, {"Force", "Newtons"});
 end
 """)
     declaration = root / "renderer.m"
@@ -54,6 +56,8 @@ axis.setParent(parent)
 for renderer, expected in ((first, 11), (first, 12), (second, 11), (first, 13)):
     renderer(parent, 10, expected)()
     assert axis.plot_view.spec.lines[0].y == (0, expected)
+    assert axis.plot_view.spec.x_label == "Time\nSeconds"
+    assert axis.plot_view.spec.y_label == "Force\nNewtons"
 parent.close()
 print("PASS compiled renderer factory, captured handle and independent Qt renderer instances")
 
@@ -84,7 +88,8 @@ for path, handler, modes in consumers:
 
     def present(state):
         mode = state["session"]["view"]["previewMode"]
-        return snapshot_operation(Snapshot(), "value", "preview", mode)
+        snapshot = snapshot_operation(Snapshot(), "value", "preview", mode)
+        return snapshot_operation(snapshot, "text", "preview", f"Preview: {mode}")
 
     window = declared_window(document, {
         "lifecycle.CreateState": lambda *_: {"project": {}, "session": {"view": {"previewMode": modes[0]}}},
@@ -95,6 +100,8 @@ for path, handler, modes in consumers:
     try:
         commits = QSignalSpy(window.committed)
         selector = window.controls["preview"]
+        title = window.findChild(QLabel, "preview_title")
+        assert title.text() == f"Preview: {modes[0]}"
         assert selector.currentText() == modes[0]
         selector.setCurrentText(modes[1])
         selector.textActivated.emit(modes[1])
@@ -103,6 +110,7 @@ for path, handler, modes in consumers:
         selector.setCurrentText("Rejected")
         selector.textActivated.emit("Rejected")
         assert selector.currentText() == modes[1] and commits.count() == 1
+        assert title.text() == f"Preview: {modes[1]}"
         assert window.status.text() == "Synthetic rejection"
     finally:
         window.close()

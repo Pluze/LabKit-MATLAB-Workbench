@@ -135,12 +135,16 @@ def prepare_snapshot(workbench, operations, renderers):
         elif kind == "text" and isinstance(value, str):
             if node["Kind"] == "fileList":
                 label = wrapper.findChild(W.QLabel, target + "_status")
+            elif node["Kind"] == "plotArea":
+                label = wrapper.findChild(W.QLabel, target + "_title")
             elif isinstance(widget, W.QSlider):
                 label = wrapper.findChild(W.QLabel, target + "_label")
             else:
                 label = widget
             if not isinstance(label, (W.QLabel, W.QPushButton)):
                 raise Unsupported(f"Unsupported Snapshot text target: {target}")
+            if node["Kind"] == "plotArea":
+                planned.append((1, label, lambda label=label, value=value: label.setVisible(bool(value))))
             planned.append((1, label, lambda label=label, value=value: label.setText(value)))
         elif kind == "enabled" and wrapper is not None and type(value) is bool:
             planned.append((1, wrapper, lambda wrapper=wrapper, value=value: wrapper.setEnabled(value)))

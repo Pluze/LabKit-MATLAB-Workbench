@@ -306,6 +306,14 @@ class PlotView:
     def label_extra(self, name):
         return max(0, round(self.spec.label_sizes.get(name, 0) * 4 / 3) - 16)
 
+    def label_spacing(self, name):
+        return 16 + self.label_extra(name)
+
+    def axis_label_lines(self, role):
+        outward = 1 if role == "x_label" and self.spec.x_axis_location != "top" else -1
+        return [(outward * index * self.label_spacing(role), line)
+                for index, line in enumerate(getattr(self.spec, role).split("\n"))]
+
     @staticmethod
     def styled_label_font(font, size, settings, default_family=None):
         if size is not None:
@@ -337,7 +345,7 @@ class PlotView:
         if self.spec.right_y is not None:
             ruler = self.spec.right_y
             label_width = self.y_tick_width(metrics, ruler.labels, ruler.tick_rotation)
-            right_margin = max(48, 26 + label_width)
+            right_margin = max(48, 26 + label_width) + ruler.title.count("\n") * max(16, round((ruler.label_size or 0) * 4 / 3))
         legend_bottom = 0
         if self.spec.legend and self.spec.legend_location.endswith("outside"):
             if self.spec.legend_font_size is not None:
@@ -353,7 +361,7 @@ class PlotView:
                 right_margin += sum(widths) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
         y_margin = max(48, 26 + self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation))
-        y_margin += self.label_extra("y_label")
+        y_margin += self.label_extra("y_label") + self.spec.y_label.count("\n") * self.label_spacing("y_label")
         if self.spec.y_axis_location == "right":
             left_margin = 18
             right_margin += y_margin
@@ -363,7 +371,8 @@ class PlotView:
             right_margin = min(right_margin, max(4, rect.width() - left_margin - 12))
         top = 30 + 16 * (title_lines - 1) + title_lines * self.label_extra("title")
         bottom = 56 if self.spec.x_tick_labels else 37
-        bottom += self.label_extra("x_label") + self.tick_rotation_space(metrics)
+        bottom += (self.label_extra("x_label") + self.tick_rotation_space(metrics)
+                   + self.spec.x_label.count("\n") * self.label_spacing("x_label"))
         if self.spec.x_axis_location == "top":
             top += bottom - 12
             bottom = 12
@@ -473,7 +482,9 @@ class PlotView:
         painter.translate(area.right() + width + 13, area.top())
         painter.rotate(90)
         self.apply_label_font(painter, ruler.label_size, ruler.label_font, self.spec.tick_font_name)
-        painter.drawText(0, -3, ruler.title)
+        spacing = max(16, round((ruler.label_size or 0) * 4 / 3))
+        for index, line in enumerate(ruler.title.split("\n")):
+            painter.drawText(0, -3 - index * spacing, line)
         painter.restore()
 
     def paint_grid(self, painter, area):
@@ -596,7 +607,8 @@ class PlotView:
                 x, y, angle = self.axis_label_position(area, metrics, role)
                 painter.translate(x, y)
                 painter.rotate(angle)
-                painter.drawText(0, 0, getattr(self.spec, role))
+                for offset, line in self.axis_label_lines(role):
+                    painter.drawText(C.QPointF(0, offset), line)
                 painter.restore()
             if self.spec.axes_layer == "bottom":
                 self.paint_axis_marks(painter, area)
@@ -1103,7 +1115,12 @@ def axes_label_measurement(label):
     else:
         x, y, angle = view.axis_label_position(area, G.QFontMetrics(view.tick_font(G.QFont(font))), role)
         anchor = C.QPointF(x, y)
-        bounds = G.QTransform().translate(x, y).rotate(angle).mapRect(C.QRectF(label_metrics.tightBoundingRect(text)))
+        transform = G.QTransform().translate(x, y).rotate(angle)
+        bounds = C.QRectF()
+        for offset, line in view.axis_label_lines(role):
+            if line:
+                ink = C.QRectF(label_metrics.tightBoundingRect(line)).translated(0, offset)
+                bounds = bounds.united(transform.mapRect(ink))
     position = np.asarray([anchor.x() - area.left(), area.bottom() - anchor.y(), 0])
     extent = (np.zeros(4) if bounds.isEmpty() else
               np.asarray([bounds.left() - area.left(), area.bottom() - bounds.bottom(),

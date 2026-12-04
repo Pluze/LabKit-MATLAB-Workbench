@@ -2540,7 +2540,7 @@ def graphics_text_lines(value):
 
 
 def graphics_text(axis, name, text, *options):
-    if name == "title":
+    if name in ("title", "x_label", "y_label"):
         text = graphics_text_lines(text)
     if not isinstance(text, str):
         raise NumericalError("Axes labels must be scalar text")

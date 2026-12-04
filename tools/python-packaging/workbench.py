@@ -371,8 +371,13 @@ class Workbench(W.QWidget):
                 widget = W.QWidget()
                 view_modes = config.get("ViewModes", [])
                 axes_layout_type = W.QHBoxLayout if config["Layout"] == "pair" else W.QVBoxLayout
+                layout = W.QVBoxLayout(widget)
+                title = W.QLabel(config["Title"])
+                title.setObjectName(node_id + "_title")
+                title.setTextFormat(C.Qt.TextFormat.PlainText)
+                title.setVisible(bool(config["Title"]))
+                layout.addWidget(title)
                 if view_modes:
-                    layout = W.QVBoxLayout(widget)
                     selector = W.QComboBox(widget)
                     selector.setObjectName(node_id + "_viewMode")
                     selector.addItems([view_modes] if isinstance(view_modes, str) else view_modes)
@@ -381,11 +386,9 @@ class Workbench(W.QWidget):
                     selector.textActivated.connect(partial(self.activate_plot_mode, node))
                     self.controls[node_id] = selector
                     layout.addWidget(selector)
-                    axes_layout = axes_layout_type()
-                    axes_layout.setContentsMargins(0, 0, 0, 0)
-                    layout.addLayout(axes_layout)
-                else:
-                    axes_layout = axes_layout_type(widget)
+                axes_layout = axes_layout_type()
+                axes_layout.setContentsMargins(0, 0, 0, 0)
+                layout.addLayout(axes_layout)
                 titles = config["AxisTitles"]
                 if isinstance(titles, str):
                     titles = [titles]
