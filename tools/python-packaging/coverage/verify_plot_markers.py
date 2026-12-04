@@ -816,8 +816,12 @@ def verify_named_title_style():
     with TemporaryDirectory(prefix="LabKit title style ") as folder:
         source = Path(folder, "titleProbe.m")
         source.write_text(
-            """function titleProbe(ax,alignment)
+            """function titleProbe(ax,alignment,position)
     title(ax,"Signal chain",FontWeight="bold",FontSize=16,HorizontalAlignment=alignment);
+    if nargin == 3
+        ax.Title.Units = "normalized";
+        ax.Title.Position = position;
+    end
     end
     """, encoding="utf-8",
         )
@@ -825,12 +829,7 @@ def verify_named_title_style():
     scope = {}
     exec(code, scope)
     target = GraphicsAxis()
-    coordinates = []
-    for alignment in ("left", "center", "right"):
-        scope["ENTRIES"]["titleProbe"](target, alignment)
-        label = target["Title"]
-        assert label["HorizontalAlignment"] == alignment
-        assert label["FontWeight"] == "bold" and label["FontSize"] == 16
+    def ink_bounds():
         view = PlotView(staged_plot_spec(target), None, (0, 1, 0, 1))
         image = G.QImage(420, 240, G.QImage.Format.Format_RGB32)
         image.fill(G.QColor("white"))
@@ -839,12 +838,35 @@ def verify_named_title_style():
             view.paint(painter, image.rect())
         finally:
             painter.end()
-        ink = [x for y in range(30) for x in range(image.width())
+        ink = [(x, y) for y in range(30) for x in range(image.width())
                if image.pixelColor(x, y).red() < 128]
         assert ink
-        coordinates.append(min(ink))
+        return min(x for x, _ in ink), max(y for _, y in ink)
+
+    coordinates = []
+    for alignment in ("left", "center", "right"):
+        scope["ENTRIES"]["titleProbe"](target, alignment)
+        label = target["Title"]
+        assert label["HorizontalAlignment"] == alignment
+        assert label["FontWeight"] == "bold" and label["FontSize"] == 16
+        coordinates.append(ink_bounds()[0])
     assert coordinates[0] < coordinates[1] < coordinates[2]
-    print("PASS compiled named title styles and Qt-rendered horizontal alignment")
+
+    position = np.array([.25, 1.02, 0])
+    scope["ENTRIES"]["titleProbe"](target, "left", position)
+    assert target["Title"]["Units"] == "normalized"
+    np.testing.assert_array_equal(target["Title"]["Position"], position)
+    shifted_x, shifted_y = ink_bounds()
+    assert shifted_x > coordinates[0]
+    target["Title"]["Position"] = [.25, 1.08, 0]
+    assert ink_bounds()[1] < shifted_y
+    try:
+        target["Title"]["Position"] = [0, 1, 1]
+    except NumericalError as error:
+        assert "normalized 2-D" in str(error)
+    else:
+        raise AssertionError("Accepted a 3-D normalized title position")
+    print("PASS compiled title style, horizontal alignment and normalized placement in Qt")
 
 
 verify_named_title_style()

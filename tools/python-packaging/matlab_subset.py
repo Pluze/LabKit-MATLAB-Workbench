@@ -595,7 +595,7 @@ class GraphicsLabel(GraphicsHandle):
     @property
     def properties(self):
         common = frozenset({"String", "Interpreter", "FontSize", "FontName", "FontWeight", "Visible"})
-        return common | {"HorizontalAlignment"} if self.role == "title" else common
+        return common | {"HorizontalAlignment", "Units", "Position"} if self.role == "title" else common
 
     def __getitem__(self, key):
         if key == "Interpreter":
@@ -603,8 +603,13 @@ class GraphicsLabel(GraphicsHandle):
         if key == "Visible":
             return Text("on")
         state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
-        if key == "HorizontalAlignment" and self.role == "title":
-            return Text(state.title_alignment or "left")
+        if self.role == "title":
+            if key == "HorizontalAlignment":
+                return Text(state.title_alignment or ("center" if state.title_position is not None else "left"))
+            if key == "Units" and state.title_uses_normalized_units:
+                return Text("normalized")
+            if key == "Position" and state.title_position is not None:
+                return np.asarray(state.title_position)
         if key == "String":
             return Text(getattr(state, self.role))
         if key == "FontSize":
@@ -624,6 +629,14 @@ class GraphicsLabel(GraphicsHandle):
             setattr(state, self.role, value)
         elif key == "HorizontalAlignment" and self.role == "title" and value in ("left", "center", "right"):
             state.title_alignment = str(value)
+        elif key == "Units" and self.role == "title" and value == "normalized":
+            state.title_uses_normalized_units = True
+        elif key == "Position" and self.role == "title" and state.title_uses_normalized_units:
+            position = np.asarray(value)
+            if (position.shape not in ((3,), (1, 3)) or position.dtype.kind not in "iuf"
+                    or not np.isfinite(position).all() or position.flat[2] != 0):
+                raise NumericalError("A normalized 2-D title position requires [x y 0]")
+            state.title_position = tuple(map(float, position.flat))
         elif key == "FontSize":
             state.label_sizes[self.role] = graphics_font_size(value)
         elif isinstance(value, str) and ((key == "FontName" and value)
@@ -740,6 +753,8 @@ class GraphicsAxis(GraphicsHandle):
     })
     title: str = ""
     title_alignment: str | None = field(default=None, kw_only=True)
+    title_uses_normalized_units: bool = field(default=False, kw_only=True)
+    title_position: tuple | None = field(default=None, kw_only=True)
     x_label: str = ""
     y_label: str = ""
     z_label: str = ""
