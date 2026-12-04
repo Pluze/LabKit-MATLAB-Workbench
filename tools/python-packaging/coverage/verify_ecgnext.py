@@ -41,6 +41,7 @@ np.testing.assert_array_equal(result["beatIndex"].ravel(), nearest)
 signal = {"values": raw, "time": time, "fs": fs, "metadata": {}}
 source = analyze(signal, {**signal, "values": bandpassed}, {"index": peaks})
 assert source["ok"]
+assert source["noise"].shape == source["time"].shape == source["beatIndex"].shape == (oracle["noise"].size, 1)
 np.testing.assert_allclose(source["noise"].ravel(), oracle["noise"].ravel(), rtol=0, atol=1e-12)
 np.testing.assert_allclose(source["time"].ravel(), oracle["plotTime"].ravel(), rtol=0, atol=1e-12)
 per_beat = source["perBeat"]
@@ -72,5 +73,17 @@ for index, overlay in enumerate((False, True, False), start=1):
     assert [axis.isHidden() for axis in axes] == [False] + [overlay] * 4 + [False] * 3
     assert all(axis.plot_view is not None for axis in axes)
     assert not axes[0].toolbar.isHidden()
+populated = debug_model(struct(ecgNext=struct(**source, unit="mV"),
+                               signal=struct(displayName="Synthetic ECG")), False)
+for name in ("noise", "beatNoise", "beatPeak", "beatSnr"):
+    trace = populated[name]
+    assert trace["time"].shape == trace["values"].shape
+    assert trace["values"].ndim == 2 and trace["values"].shape[1] == 1
+render(wrapper, populated, 4)()
+noise_line, = axes[names.index("noise")].plot_view.spec.lines
+np.testing.assert_allclose(noise_line.x, oracle["plotTime"].ravel(), rtol=0, atol=1e-12)
+np.testing.assert_allclose(noise_line.y, oracle["noise"].ravel(), rtol=0, atol=1e-12)
+assert all(axis.plot_view.spec.lines for axis in axes)
 wrapper.close()
+print("PASS compiled ECGNExT populated separate traces match the independent noise oracle")
 print("PASS compiled ECGNExT empty debug renderer, overlay layout and restoration")

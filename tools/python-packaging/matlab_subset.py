@@ -3076,7 +3076,7 @@ def argument(value):
     if isinstance(value, Timetable):
         return clone(value)
     if isinstance(value, Table):
-        return Table((key, argument(item)) for key, item in value.items())
+        return Table((key, table_column_storage(argument(item))) for key, item in value.items())
     if isinstance(value, dict):
         return {key: argument(item) for key, item in value.items()}
     if isinstance(value, CellRows):
@@ -3088,6 +3088,8 @@ def argument(value):
                             empty_square=value.empty_square)
     if isinstance(value, (tuple, list, np.ndarray)):
         array = np.asarray(value)
+        if isinstance(value, TableColumn) and array.ndim == 1:
+            array = array.reshape(-1, 1)
         missing_text = array.dtype.kind == "O" and all(
             item is None or isinstance(item, str) for item in array.flat)
         if array.ndim == 0 and array.dtype.kind in "bifu":
@@ -4944,8 +4946,7 @@ def column(values):
             elif value.shape[0]:
                 rows.append(list(value))
         return cell_literal_rows(rows) if rows and width else Cell(shape=(sum(value.shape[0] for value in nonempty), width))
-    parts = [np.atleast_2d(value) for value in values if np.shape(value) not in ((0,), (0, 0))]
-    return np.concatenate(parts, axis=0) if parts else np.empty((0, 0))
+    return concatenate_rows(values)
 
 
 def matrix(rows):
@@ -4972,7 +4973,7 @@ def matlab_shape(value):
     if not shape:
         return (1, 1)
     if len(shape) == 1:
-        return (1, shape[0])
+        return (shape[0], 1) if isinstance(value, TableColumn) else (1, shape[0])
     while len(shape) > 2 and shape[-1] == 1:
         shape = shape[:-1]
     return shape
@@ -5159,7 +5160,7 @@ def squeeze_array(value):
     return data.reshape((*shape, *((1,) * max(0, 2 - len(shape))))).copy()
 
 
-def transpose_vector(value, *, matrix=False, conjugate=False):
+def transpose_vector(value, *, conjugate=False):
     if isinstance(value, Cell):
         if conjugate:
             raise Unsupported("Conjugate transpose is not linked for cells")
@@ -5173,7 +5174,7 @@ def transpose_vector(value, *, matrix=False, conjugate=False):
     if conjugate and data.dtype.kind == "c":
         data = data.conj()
         value = data[()] if data.ndim == 0 else data
-    return np.atleast_2d(data).T if data.ndim == 2 or matrix and data.ndim == 1 else value
+    return data.reshape(matlab_shape(value)).T if data.ndim else value
 
 
 def matrix_indices(value, row, column):
@@ -7169,17 +7170,27 @@ def vertcat(*values):
         names = tuple(values[0])
         if any(tuple(value) != names for value in values):
             raise Unsupported("Table concatenation requires the same columns in order")
-        return Table((name, np.concatenate([value[name] for value in values])) for name in names)
-    if values and all(value is None or isinstance(value, Text) or isinstance(value, np.ndarray)
-                      and (value.dtype.kind == "U" or value.dtype.kind == "O"
-                           and all(item is None or isinstance(item, str) for item in value.flat)) for value in values):
-        arrays = [np.atleast_2d(value) for value in values]
-        arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
-        if any(item.ndim != 2 or item.shape[1] != arrays[0].shape[1] for item in arrays):
-            raise NumericalError("Matrices must have the same column count for vertical concatenation.",
-                                 identifier="MATLAB:catenate:dimensionMismatch")
-        return np.concatenate(arrays, axis=0)
-    return np.concatenate([vector(value) for value in values]) if values else np.array([])
+        return Table((name, np.concatenate([table_column_storage(value[name]) for value in values]))
+                     for name in names)
+    return concatenate_rows(values)
+
+
+def concatenate_rows(values):
+    arrays = []
+    for value in values:
+        array = np.atleast_2d(value)
+        if isinstance(value, TableColumn) and value.ndim == 1:
+            array = array.T
+        elif np.shape(value) == (0,):
+            array = array.reshape(0, 0)
+        arrays.append(array)
+    arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
+    if not arrays:
+        return np.empty((0, 0))
+    if any(item.ndim != 2 or item.shape[1] != arrays[0].shape[1] for item in arrays):
+        raise NumericalError("Matrices must have the same column count for vertical concatenation.",
+                             identifier="MATLAB:catenate:dimensionMismatch")
+    return np.concatenate(arrays, axis=0)
 
 
 name_length_max = 63
@@ -7267,6 +7278,8 @@ def switch_matches(value, case):
 
 def find(values, count=None, direction="first", *, outputs=1):
     data = np.asarray(values)
+    if isinstance(values, TableColumn) and data.ndim == 1:
+        data = data.reshape(-1, 1)
     if data.dtype.kind not in "bifu" or data.ndim > 2:
         raise Unsupported("find requires a real numeric or logical array")
     indices = np.flatnonzero(data.ravel(order="F")) + 1

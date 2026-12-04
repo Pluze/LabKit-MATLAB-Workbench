@@ -639,9 +639,8 @@ class Emitter:
             if op == "~":
                 return f"_m_np.logical_not({expr})"
             if op in (".'", "'"):
-                has_row_shape = isinstance(node.n_expr, (a.Range_Expression, a.Matrix_Expression))
                 conjugate = op == "'"
-                return f"_m_runtime.transpose_vector({expr}, matrix={has_row_shape!r}, conjugate={conjugate!r})"
+                return f"_m_runtime.transpose_vector({expr}, conjugate={conjugate!r})"
             if op in ("-", "+"):
                 return f"({op}{expr})"
             fail(node, "code generation", f"unary operator {op}")
@@ -1212,12 +1211,8 @@ class Emitter:
         if outputs > arity:
             fail(node, "semantic", f"output contract for {name} has {arity}, requested {outputs}")
         args = []
-        for index, arg in enumerate(node.l_args):
-            if (target == "_m_numeric.convolve_same" and index == 1
-                    and isinstance(arg, a.Unary_Operation) and arg.t_op.value == ".'"):
-                # The convolution axis depends on the orientation of an implicit row.
-                args.append(f"_m_runtime.transpose_vector({self.expression(arg.n_expr)}, matrix=True)")
-            elif target == "_m_runtime.vertcat":
+        for arg in node.l_args:
+            if target == "_m_runtime.vertcat":
                 args.append(self.concatenation_item(arg))
             elif self.is_cell_spread(arg):
                 args.append(self.spread(arg))
