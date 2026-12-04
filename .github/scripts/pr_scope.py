@@ -5,7 +5,6 @@ from pathlib import Path
 
 GOVERNANCE = re.compile(Path(__file__).with_name("agent_governance_text.pattern").read_text().strip())
 APP = re.compile(r"(?:apps|tests/specs/apps)/[^/]+/[^/]+/.+\.m")
-PYTHON_WORKFLOWS = Path(__file__).resolve().parents[2] / "tools/python-packaging/coverage/workflow_apps.tsv"
 
 
 def validation_scope(paths):
@@ -25,10 +24,8 @@ def validation_scope(paths):
     return scope
 
 
-def needs_python_packaging(paths, scope):
-    apps = tuple(line.split("\t")[1] for line in PYTHON_WORKFLOWS.read_text(encoding="utf-8").splitlines())
-    prefixes = tuple(f"{root}/{app}/" for root in ("apps", "tests/specs/apps") for app in apps)
-    return scope == "full" or any(path.startswith(prefixes) for path in paths)
+def needs_python_packaging(scope):
+    return scope in {"full", "apps"}
 
 
 def merge_paths():
@@ -44,7 +41,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         print(scope)
     elif sys.argv[1:] == ["--python-packaging"]:
-        print("true" if needs_python_packaging(paths, scope) else "false")
+        print("true" if needs_python_packaging(scope) else "false")
     elif sys.argv[1:] == ["--app-paths"] and scope == "apps":
         for path in paths:
             if APP.fullmatch(path):

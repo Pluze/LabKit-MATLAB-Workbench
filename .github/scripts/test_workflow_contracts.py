@@ -239,6 +239,7 @@ class WorkflowContracts(unittest.TestCase):
         for path, expected in (
             ("apps/electrochem/chrono_overlay/+chrono_overlay/definition.m", True),
             ("apps/electrochem/csc/+csc/definition.m", True),
+            ("apps/labkit_core/figure_studio/+figure_studio/definition.m", True),
             ("apps/electrochem/cic/+cic/definition.m", True),
             ("apps/electrochem/vt_resistance/+vt_resistance/definition.m", True),
             ("apps/dic/dic_postprocess/+dic_postprocess/definition.m", True),
@@ -256,7 +257,27 @@ class WorkflowContracts(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 paths = [path]
-                self.assertEqual(needs_python_packaging(paths, validation_scope(paths)), expected)
+                self.assertEqual(needs_python_packaging(validation_scope(paths)), expected)
+
+    def test_python_public_preflight_keeps_exceptions_at_the_known_call_sites(self):
+        from verify_python_public_preflight import verify
+
+        success = {"app": "labkit_NewApp_app", "status": "pass"}
+        blocked = {"app": "labkit_FLIRThermal_app", "status": "fail", "phase": "semantic",
+                   "code": "unlinked-call", "symbol": "parula",
+                   "location": r"+labkit\+thermal\renderImage.m:98"}
+        verify([success, blocked], 1)
+        verify([success, {"app": blocked["app"], "status": "pass"}], 0)
+        for change in (
+            {"app": success["app"]}, {"symbol": "anotherMap"},
+            {"location": "apps/image_measurement/flir/+flir/definition.m:19"},
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Unexpected public"):
+                verify([blocked | change], 1)
+        with self.assertRaisesRegex(ValueError, "exit status disagrees"):
+            verify([success], 1)
+        with self.assertRaisesRegex(ValueError, "no results"):
+            verify([], 0)
 
     def test_python_packaging_checks_source_and_embedded_targets(self):
         reusable = "./.github/workflows/python-packaging.yml"
@@ -286,7 +307,8 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("build-essential", linux["run"])
         self.assertEqual(smoke["env"]["LABKIT_TEST_MAT_OBJECTS"], "1")
         preflight = next(step for step in steps if "--check-source" in step.get("run", ""))
-        self.assertIn("--verified --mat-objects", preflight["run"])
+        self.assertIn("--all-public --mat-objects", preflight["run"])
+        self.assertIn("verify_python_public_preflight.py", preflight["run"])
         self.assertNotIn("if", preflight)
         self.assertLess(steps.index(preflight), steps.index(smoke))
         embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.sh" in step.get("run", ""))
@@ -337,7 +359,7 @@ class WorkflowContracts(unittest.TestCase):
             commit("+labkit/shared.m")
             git("merge", "--no-ff", "topic", "-m", "merge fixture")
             for options, expected in (([], "apps"), (["--app-paths"], app),
-                                      (["--python-packaging"], "false")):
+                                      (["--python-packaging"], "true")):
                 actual = subprocess.check_output([sys.executable, selector, *options], cwd=root, text=True)
                 self.assertEqual(actual.strip(), expected)
 

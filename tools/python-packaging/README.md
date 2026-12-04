@@ -424,8 +424,10 @@ Linux x86-64, and Windows x64 when enabled.
 ### Python-only CI smoke
 
 Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
-repository root. The workflow catalog in `coverage/workflow_apps.tsv` owns
-App selection for PR routing, source smoke, and release archives. Each
+repository root. App changes trigger source preflight for the entire public
+App tree. CI accepts the two known, source-located Parula failures and rejects
+new failures. The workflow catalog in `coverage/workflow_apps.tsv` selects
+Apps for source smoke and release archives. Each
 release archive includes the standard-profile Apps and runs their workflow
 checks against that archive before publishing. The release builder checks for
 a clean checkout and the same source commit before exposing the archives.
