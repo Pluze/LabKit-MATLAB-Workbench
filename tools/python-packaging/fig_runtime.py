@@ -53,9 +53,8 @@ def read_image_axes(axis, source_axes, child):
     graphics_image(axis, "XData", image["XData_I"], "YData", image["YData_I"],
                    "CData", pixels, "CDataMapping", mapping)
     if np.ndim(pixels) == 2:
-        if "Colormap_I" not in source_axes:
-            raise Unsupported("FIG indexed images require an explicitly stored axes colormap")
-        graphics_colormap(axis, source_axes["Colormap_I"])
+        if axis.colormap is None:
+            raise Unsupported("FIG indexed images require an explicitly stored colormap")
         if mapping == "scaled":
             color = properties(source_axes["ColorSpace_I"], "matlab.graphics.axis.colorspace.MapColorSpace")
             graphics_set_color_limits(axis, color["CLim_I"])
@@ -90,9 +89,8 @@ def read_surface(axis, source_axes, child):
     graphics_surface(axis, *(surface[name] for name in ("XData_I", "YData_I", "ZData_I", "CData_I")),
                      "DisplayName", scalar(surface, "DisplayName_I", ""))
     if np.ndim(surface["CData_I"]) == 2:
-        if "Colormap_I" not in source_axes:
-            raise Unsupported("FIG scalar surface requires an explicitly stored axes colormap")
-        graphics_colormap(axis, source_axes["Colormap_I"])
+        if axis.colormap is None:
+            raise Unsupported("FIG scalar surfaces require an explicitly stored colormap")
         color = properties(source_axes["ColorSpace_I"], "matlab.graphics.axis.colorspace.MapColorSpace")
         graphics_set_color_limits(axis, color["CLim_I"])
 
@@ -270,6 +268,9 @@ def read_hidden_figure(path, visibility):
         axis = (staged_axes(figure, "Units", "pixels", "Position", axis_position)
                 if axis_position is not None and units == "pixels" else staged_axes(figure))
         axis["Tag"] = scalar(source_axes, "Tag_I", "")
+        palette = source_axes.get("Colormap_I", source.get("Colormap_I"))
+        if palette is not None:
+            graphics_colormap(axis, palette)
         if "ColorOrder_I" in source_axes:
             axis["ColorOrder"] = source_axes["ColorOrder_I"]
         for name in ("FontName", "FontSize"):

@@ -61,6 +61,17 @@ def verify_linked_reader(directory, reference):
             "axesValue = axesValue(true(size(axesValue)));\n"
             "parent = ancestor(axesValue(1),'figure');\n"
             "end\n", encoding="utf-8")
+        (root / "paletteProbe.m").write_text(
+            """function [values, diagnostic] = paletteProbe(ax)
+diagnostic = "";
+try
+    values = colormap(ax);
+catch err
+    values = [];
+    diagnostic = string(err.identifier);
+end
+end
+""", encoding="utf-8")
         (root / "closeProbe.m").write_text(
             "function value = closeProbe(figureValue)\n"
             "delete(figureValue);\n"
@@ -71,11 +82,13 @@ def verify_linked_reader(directory, reference):
             "savefig(figureValue,path);\n"
             "end\n", encoding="utf-8")
         (root / "overlayProbe.m").write_text(
-            """function handles = overlayProbe(ax)
+            """function [handles, filtered] = overlayProbe(ax)
 hold(ax,"on");
 plot(ax,[2 4],[5 7],"k",DisplayName="Measurement trace");
 hold(ax,"off");
 handles = flipud(allchild(ax));
+filtered = handles;
+filtered(filtered == handles(1)) = [];
 end
 """, encoding="utf-8")
         (root / "multiPanelProbe.m").write_text(
@@ -107,6 +120,7 @@ first.MinorGridAlpha = .45;
 first.DataAspectRatio = [2 1 1];
 first.ColorOrder = [.1 .3 .5; .8 .2 .4];
 first.ColorOrderIndex = 1;
+colormap(first,[1 0 0; 0 0 1]);
 second.PlotBoxAspectRatio = [3 2 1];
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
@@ -116,7 +130,7 @@ close(fig);
 end
 """, encoding="utf-8")
         targets = set()
-        generated, _ = link(["figureProbe", "closeProbe", "saveProbe", "multiPanelProbe", "overlayProbe"], [root], target_references=targets)
+        generated, _ = link(["figureProbe", "closeProbe", "saveProbe", "multiPanelProbe", "overlayProbe", "paletteProbe"], [root], target_references=targets)
         assert runtime_requirements(targets) == ({"fig_runtime.py", "fig_export.py", "surface_geometry.py"},
                                                 ["mat", "mat-objects"])
         scope = {}
@@ -128,6 +142,9 @@ end
         line, = axis.vectors
         assert is_graphics(figure, "figure") and is_graphics(axis, "axes")
         assert axis["Tag"] == ""
+        query_palette = scope["ENTRIES"]["paletteProbe"]
+        values, diagnostic = query_palette(axis, _m_nargout=2)
+        assert values.size == 0 and diagnostic == "labkit:python:ColormapUnavailable"
         native_axes, _ = single_primitive(directory / "line.fig", "matlab.graphics.chart.primitive.Line")
         for dimension in ("X", "Y", "Z"):
             ruler = native_axes[f"{dimension}Ruler_I"].properties
@@ -203,6 +220,9 @@ end
         assert staged_plot_spec(back).data_aspect == (2., 1.)
         np.testing.assert_array_equal(back["ColorOrder"], [[.1, .3, .5], [.8, .2, .4]])
         assert back["ColorOrderIndex"] == 1
+        values, diagnostic = query_palette(back, _m_nargout=2)
+        np.testing.assert_array_equal(values, [[1, 0, 0], [0, 0, 1]])
+        assert diagnostic == ""
         assert tuple(line.color for line in back.vectors) == ((.1, .3, .5), (.8, .2, .4))
         assert staged_plot_spec(front).box_aspect == 1.5
         assert staged_plot_spec(back).x_tick_labels == ("x_0", "x_1")
@@ -232,8 +252,9 @@ end
             assert image_axis.raster_domain == (1, 5, 4, 8)
             assert image_axis.reverse_y
             np.testing.assert_array_equal(mapped_raster(image_axis), rgb)
-            handles = scope["ENTRIES"]["overlayProbe"](image_axis)
+            handles, filtered = scope["ENTRIES"]["overlayProbe"](image_axis, _m_nargout=2)
             assert handles[0] is image and handles[1].display_name == "Measurement trace"
+            assert filtered == [handles[1]] and is_graphics(image)
             output = directory / f"editable {filename}"
             scope["ENTRIES"]["saveProbe"](image_figure, str(output))
             editable, (editable_axis,), _ = load(str(output), _m_nargout=3)

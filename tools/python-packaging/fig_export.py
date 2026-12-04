@@ -122,9 +122,9 @@ def write_editable_figure(figure, filename):
             properties["View"] = axis.view_angles or (0., 90.)
         if axis.surface_color_limits is not None:
             properties["CLim"] = axis.surface_color_limits
+        if axis.colormap is not None:
+            properties["Colormap"] = axis.colormap
         if meshes or raster is not None:
-            if axis.colormap is not None:
-                properties["Colormap"] = axis.colormap
             limits = axis.indexed_raster[1] if axis.indexed_raster is not None else axis.surface_color_limits
             if limits is not None:
                 properties["CLim"] = limits

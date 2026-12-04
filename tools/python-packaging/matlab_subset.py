@@ -1798,7 +1798,8 @@ def graphics_colormap(axis, colors=MISSING):
     axis = graphics_axis(axis)
     if colors is MISSING:
         if axis.colormap is None:
-            raise Unsupported("colormap requires an initialized target axes palette")
+            raise NumericalError("No color map is available for the selected axes.",
+                                 identifier="labkit:python:ColormapUnavailable")
         return axis.colormap.copy()
     data = np.asarray(colors)
     if (data.ndim != 2 or not len(data) or data.shape[1] != 3 or data.dtype.kind not in "iuf"
@@ -3884,8 +3885,14 @@ def assign_index(value, key, replacement):
         updated[indices] = source.item() if source.size == 1 else source
         return char_from_units(updated)
     if isinstance(value, GraphicsHandles):
+        if isinstance(replacement, np.ndarray) and not replacement.size:
+            positions = np.arange(len(value))
+            offsets = subscript(positions, flatten(key) if isinstance(key, np.ndarray) else key)
+            keep = np.ones(len(value), dtype=bool)
+            keep[offsets] = False
+            return GraphicsHandles((value[i] for i in positions[keep]), column=value.column)
         if not isinstance(replacement, GraphicsHandle):
-            raise Unsupported("Graphics arrays accept scalar staged graphics handles")
+            raise Unsupported("Graphics arrays accept scalar staged graphics handles or an empty deletion value")
         updated = GraphicsHandles(value)
         updated[scalar_list_offset(value, key)] = replacement
         return updated
