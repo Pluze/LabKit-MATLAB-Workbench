@@ -1030,7 +1030,9 @@ class Emitter:
                 if (str(arg.n_name) not in self.named_targets.get(target, ()) and name not in
                         ("struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun",
                          "table", "labkit.image.resizeToFit") and not (target == "_m_runtime.read_cells"
-                                     and str(arg.n_name) in ("FileType", "Delimiter", "Sheet"))):
+                                     and str(arg.n_name) in ("FileType", "Delimiter", "Sheet"))
+                                 and not (target == "_m_runtime.make_valid_name"
+                                          and str(arg.n_name) == "ReplacementStyle")):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")
                 self.features.add("Name_Value_Pair")
                 args.append(f"{ident(arg.n_name)}={self.expression(arg.n_value)}")

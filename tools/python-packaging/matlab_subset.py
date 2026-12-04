@@ -5704,34 +5704,43 @@ def vertcat(*values):
 name_length_max = 63
 
 
-def make_valid_name(value):
+def make_valid_name(value, *pairs, **named):
+    options = named_arguments(pairs, named, ("ReplacementStyle",))
+    style = options["ReplacementStyle"]
+    if style not in (MISSING, "underscore", "delete"):
+        raise Unsupported("makeValidName links underscore and delete replacement styles")
     if isinstance(value, Cell):
-        return Cell(make_valid_name(item) for item in value)
+        if isinstance(value, CellRows):
+            raise Unsupported("makeValidName currently links cell vectors")
+        return Cell((make_valid_name(item, *pairs, **named) for item in value), shape=value.shape)
     if not isinstance(value, str) or not value.isascii():
         raise Unsupported("makeValidName currently links ASCII names only")
     value = re.sub(r"\s+([a-z])", lambda part: part[1].upper(), value.strip())
     value = re.sub(r"\s", "", value)
-    value = re.sub(r"[^a-zA-Z0-9_]", "_", value)
+    value = re.sub(r"[^a-zA-Z0-9_]", "" if style == "delete" else "_", value)
     if not value or not value[0].isalpha():
         value = "x" + value
     return value[:name_length_max]
 
 
-def make_unique_strings(values, excluded, max_length):
-    if not isinstance(values, Cell) or not isinstance(excluded, Cell) or max_length != name_length_max:
-        raise Unsupported("Expected explicit cell-name uniqueness arguments")
-    used = set(excluded)
+def make_unique_strings(values, excluded=None, max_length=name_length_max):
+    if (not isinstance(values, Cell) or isinstance(values, CellRows)
+            or excluded is not None and not isinstance(excluded, Cell) or max_length != name_length_max
+            or not all(type(value) is str for value in values)):
+        raise Unsupported("makeUniqueStrings links cell vectors with optional cell exclusions")
+    used = set(excluded or ())
+    reserved = {value[:max_length] for value in values}
     result = []
     for raw in values:
         base = raw[:max_length]
         name, index = base, 1
-        while name in used:
+        while name in used or (index > 1 and name in reserved):
             suffix = f"_{index}"
             name = base[:max_length-len(suffix)] + suffix
             index += 1
         used.add(name)
         result.append(name)
-    return Cell(result)
+    return Cell(result, shape=values.shape)
 
 
 def raise_error(message, *values):

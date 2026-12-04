@@ -77,7 +77,13 @@ rows = sort(values, 2);
 singleton = sort(values, 3);
 end
 """, encoding="utf-8")
-    code, _ = link(["sortDimensionProbe"], [source])
+    (source / "nameProbe.m").write_text("""function [valid, unique] = nameProbe()
+valid = matlab.lang.makeValidName({'Left hip';'4-toe';'a#b';'#';'a _b'}, ...
+    ReplacementStyle="delete");
+unique = matlab.lang.makeUniqueStrings({'hip';'hip';'hip_1';'kip';'hip'});
+end
+""", encoding="utf-8")
+    code, _ = link(["sortDimensionProbe", "nameProbe"], [source])
     scope = {}
     exec(code, scope)
     rows, columns, indices, singleton = scope["ENTRIES"]["sortDimensionProbe"]()
@@ -87,4 +93,9 @@ end
     np.testing.assert_array_equal(singleton, [[3, 1, 3], [2, 4, 2]])
     _, row_order = sort_vector_with_indices(rows, 2, "descend")
     np.testing.assert_array_equal(row_order, [[2, 3, 1], [3, 1, 2]])
+    valid, unique = scope["ENTRIES"]["nameProbe"]()
+    assert valid == ["LeftHip", "x4toe", "ab", "x", "a_b"]
+    assert unique == ["hip", "hip_2", "hip_1", "kip", "hip_3"]
+    assert valid.shape == unique.shape == (5, 1)
+print("PASS compiled MATLAB identifier deletion, unique suffixes and column shape")
 print("PASS compiled explicit dimension sort, stable ties and one-based indices")
