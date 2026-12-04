@@ -84,7 +84,7 @@ for app_id, info in manifest["apps"].items():
         foreach ($row in Get-Content -LiteralPath "$PSScriptRoot/workflow_apps.tsv") {
             $suite, $appPath, $script = $row -split "`t", 3
             $appId = ($appPath -split "/")[-1]
-            if ($suite -eq "standalone" -and $expected -ccontains $appId) {
+            if ($suite -in @("standalone", "mat-objects") -and $expected -ccontains $appId) {
                 & $python -E -s -B -c $run (Join-Path $PSScriptRoot $script)
             }
         }

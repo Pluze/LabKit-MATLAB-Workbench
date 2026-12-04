@@ -49,6 +49,9 @@ def write_editable_figure(figure, filename):
     handles = count(1)
 
     def node(kind, properties, children=(), special=()):
+        # SciPy's legacy MAT writer expects plain strings for char properties.
+        properties = {key: str(value) if isinstance(value, str) else value
+                      for key, value in properties.items()}
         return (kind, float(next(handles)), properties, nodes(children), np.asarray(special, dtype=float))
 
     def plot_panel(axis):

@@ -8,6 +8,7 @@ workflow_apps=()
 workflow_roots=()
 workflow_slug=WORKFLOW-SMOKE
 standalone_workflow_apps=()
+candidate_workflow_apps=()
 object_workflow_apps=()
 video_workflow_apps=()
 release_slug=RELEASE
@@ -36,7 +37,8 @@ while IFS=$'\t' read -r suite path _; do
             workflow_apps+=("$app")
             workflow_roots+=(--app-root "$root/apps/$path")
             ;;
-        standalone|candidate) standalone_workflow_apps+=("$app") ;;
+        standalone) standalone_workflow_apps+=("$app") ;;
+        candidate) candidate_workflow_apps+=("$app") ;;
         mat-objects) object_workflow_apps+=("$app") ;;
         video-source) video_workflow_apps+=("$app") ;;
         *) echo "Invalid Python workflow suite: $suite" >&2; return 2 ;;

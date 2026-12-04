@@ -449,6 +449,17 @@ source inputs. A versioned release build requires a clean LabKit checkout.
 The graphical selector lists the bundled App display names and App versions from MATLAB
 Definitions. Command-line selection continues to use App IDs.
 
+The standard profile includes FLIR Thermal. Its smoke test imports an
+anonymous RJPEG from `testfixtures.thermal.writeRjpeg` with the default
+two-by-three raw matrix, compares it with the native temperature reference,
+selects Iron, and checks temperature CSV and image exports.
+
+The MATLAB-object profile also includes Figure Studio. Its smoke test imports
+a native FIG made with `imagesc([0 .5; .5 1])` and explicit synthetic RGB rows
+`[.125 .25 .5; .375 .5 .625; .75 .875 1]`. It checks the RGB values and the
+editable FIG after reimport. The reference files omit the original file
+creation time.
+
 The combined test fixture covers Chrono Overlay, CIC, CSC, DIC Postprocess
 and VT Resistance. EMG Review, EIS, RHS Preview,
 Curvature Measurement, DIC Preprocess, ROI Analyzer, Response Review Stats,

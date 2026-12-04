@@ -39,7 +39,7 @@ if [ "$#" -eq 0 ]; then
     PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
         uv run --project "$tool" --locked python "$coverage/verify_mat_read.py" "$stage/mat-read"
     embedded_objects=0
-    smoke_apps=("${standalone_workflow_apps[@]}")
+    smoke_apps=("${standalone_workflow_apps[@]}" "${candidate_workflow_apps[@]}")
     if [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ]; then
         smoke_apps+=("${object_workflow_apps[@]}" "${video_workflow_apps[@]}")
         mat_python=$(UV_PROJECT_ENVIRONMENT="$stage/build-env" PYTHONPATH="$tool" \

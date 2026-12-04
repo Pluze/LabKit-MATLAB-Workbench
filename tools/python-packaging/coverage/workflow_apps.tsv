@@ -15,6 +15,8 @@ standalone	image_measurement/image_match	verify_image_match_bundle.py
 standalone	neurophysiology/nerve_response_analysis	verify_nerve_response_bundle.py
 standalone	image_measurement/image_enhance	verify_image_enhance_bundle.py
 standalone	image_measurement/batch_crop	verify_batch_crop_bundle.py
+standalone	image_measurement/flir_thermal	verify_flir_bundle.py
+mat-objects	labkit_core/figure_studio	verify_figure_studio_bundle.py
 mat-objects	gait/gait_analysis	verify_gait_bundle.py
 mat-objects	wearable/ecg_print	verify_ecg_print_bundle.py
 video-source	image_measurement/video_marker	verify_video_marker_bundle.py
