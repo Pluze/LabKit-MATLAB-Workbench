@@ -239,8 +239,10 @@ marking, CSV export and MAT session restore. On macOS the check also
 exercises MP4 export. Video Marker is currently a source-only catalog entry.
 
 The CI job runs on macOS ARM64 and Ubuntu 24.04 ARM64 for main pushes,
-PRs touching cataloged Apps or their tests, and full validation. The
-existing CI Gate requires the job to pass when scheduled.
+PRs touching cataloged Apps or their tests, and full validation. On both
+platforms CI also builds a Chrono Overlay archive with the embedded runtime
+and exercises it after relocation with an empty HOME and no uv on PATH.
+The existing CI Gate requires the job to pass when scheduled.
 
 At source commit `0e159668218a5b6a49ad42cd4a47d23e8dbfcf97`, an Ubuntu
 24.04.5 ARM64 guest with no MATLAB, Octave, or host directory mounts passed

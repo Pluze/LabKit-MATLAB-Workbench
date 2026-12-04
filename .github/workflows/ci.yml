@@ -327,7 +327,7 @@ jobs:
           tasks: docsCheck
 
   python-packaging:
-    name: Python-only source package / ${{ matrix.platform }}
+    name: Python packaging / ${{ matrix.platform }}
     needs: policy
     if: github.event_name == 'push' || needs.policy.outputs.python-packaging == 'true'
     strategy:
@@ -336,8 +336,10 @@ jobs:
         include:
           - platform: macOS ARM64
             runner: macos-15
+            target: macos-arm64
           - platform: Ubuntu ARM64
             runner: ubuntu-24.04-arm
+            target: linux-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -360,6 +362,20 @@ jobs:
         env:
           LABKIT_TEST_MAT_OBJECTS: "1"
         run: bash tools/python-packaging/coverage/smoke_source_bundle.sh
+
+      - name: Verify relocated embedded runtime
+        shell: bash
+        env:
+          LABKIT_RUNTIME_TARGET: ${{ matrix.target }}
+        run: |
+          stage=$(mktemp -d "${RUNNER_TEMP}/labkit-python-runtime.XXXXXX")
+          trap 'rm -rf "$stage"' EXIT
+          export UV_PROJECT_ENVIRONMENT="$stage/build-env"
+          tool=tools/python-packaging
+          uv run --project "$tool" --locked python "$tool/package_probe.py" \
+            --app-root apps/electrochem/chrono_overlay --with-runtime --output-dir "$stage"
+          bash "$tool/coverage/smoke_runtime_bundle.sh" \
+            "$stage/LabKit-Python-CHRONO-OVERLAY-experiment-$LABKIT_RUNTIME_TARGET.zip"
 
   ci-gate:
     name: CI Gate

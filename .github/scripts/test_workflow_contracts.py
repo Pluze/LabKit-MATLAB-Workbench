@@ -220,8 +220,8 @@ class WorkflowContracts(unittest.TestCase):
     def test_python_packaging_runs_on_verified_arm_targets(self):
         job = workflow("ci")["jobs"]["python-packaging"]
         self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
-        self.assertEqual({item["runner"] for item in job["strategy"]["matrix"]["include"]},
-                         {"macos-15", "ubuntu-24.04-arm"})
+        self.assertEqual({item["runner"]: item["target"] for item in job["strategy"]["matrix"]["include"]},
+                         {"macos-15": "macos-arm64", "ubuntu-24.04-arm": "linux-arm64"})
         steps = job["steps"]
         linux = next(step for step in steps if step.get("name") == "Install Linux Qt system libraries")
         smoke = next(step for step in steps if "coverage/smoke_source_bundle.sh" in step.get("run", ""))
@@ -229,6 +229,10 @@ class WorkflowContracts(unittest.TestCase):
         self.assertLess(steps.index(linux), steps.index(smoke))
         self.assertIn("build-essential", linux["run"])
         self.assertEqual(smoke["env"]["LABKIT_TEST_MAT_OBJECTS"], "1")
+        embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.sh" in step.get("run", ""))
+        self.assertIn("--with-runtime", embedded["run"])
+        self.assertEqual(embedded["env"]["LABKIT_RUNTIME_TARGET"], "${{ matrix.target }}")
+        self.assertLess(steps.index(smoke), steps.index(embedded))
 
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):
         selector = ROOT / ".github/scripts/pr_scope.py"
