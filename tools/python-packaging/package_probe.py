@@ -156,8 +156,13 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
     missing = sorted(name for name in required if not (folder / name).is_file())
     if missing:
         raise ValueError(f"Missing Python package files: {', '.join(missing)}")
-    if with_runtime and "video" in dependency_groups:
-        raise ValueError("Video packages currently require the source form without bundled codec binaries")
+    if with_runtime:
+        if "video" in dependency_groups:
+            raise ValueError("Video packages currently require the source form without bundled codec binaries")
+        target, _ = runtime_target()
+        version = MAT_OBJECTS_PYTHON if "mat-objects" in dependency_groups else PYTHON
+        manifest["embeddedRuntime"] = {"target": target, "python": version,
+                                       "entrypoint": runtime_entrypoint(version)}
     manifest["dependencies"] = locked_versions(folder / "target", sorted(dependency_groups))
     return manifest, runtime, compiled_entries, dependency_groups
 
@@ -218,9 +223,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         slug = bundle_label
     suffix = "-mat-objects" if object_reader else ""
     if with_runtime:
-        runtime_platform, _ = runtime_target()
-        manifest["embeddedRuntime"] = {"target": runtime_platform, "python": version, "entrypoint": entrypoint}
-        suffix += f"-{runtime_platform}"
+        suffix += f"-{manifest['embeddedRuntime']['target']}"
     manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
                                  for name, contents in entries.items()}
     if not with_runtime:

@@ -12,7 +12,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from ast_probe import ParsedSources
-from bundle_runtime import locked_distributions, locked_versions
+from bundle_runtime import PYTHON, locked_distributions, locked_versions
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
 from package_probe import build_package, compile_selection
@@ -90,6 +90,22 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         checked_manifest, modules, _, _ = compile_selection([(None, public)])
         assert "file_stream_runtime.py" not in modules
         assert checked_manifest["dependencies"] == locked_versions(tool / "target", ())
+
+    with patch("bundle_runtime.platform.system", return_value="Windows"), patch(
+            "bundle_runtime.platform.machine", return_value="AMD64"):
+        try:
+            compile_selection([(None, public)], with_runtime=True)
+        except ValueError as error:
+            assert str(error) == "Bundled Python is unavailable for Windows AMD64"
+        else:
+            raise AssertionError("Embedded source check accepted an unsupported host")
+
+    with patch("bundle_runtime.platform.system", return_value="Darwin"), patch(
+            "bundle_runtime.platform.machine", return_value="arm64"):
+        embedded_manifest, _, _, _ = compile_selection([(None, public)], with_runtime=True)
+        assert embedded_manifest["embeddedRuntime"] == {
+            "target": "macos-arm64", "python": PYTHON, "entrypoint": "runtime/bin/python3.14",
+        }
 
     independent = root / "Independent checkout"
     app = independent / "apps" / "electrochem" / "selection"
