@@ -1,4 +1,5 @@
 """Experimental Qt consumer of the extracted workbench subset."""
+from html import escape
 from copy import deepcopy
 from decimal import Decimal
 from functools import partial
@@ -149,6 +150,14 @@ class Axis(W.QWidget):
             event.accept()
         else:
             super().wheelEvent(event)
+
+    def event(self, event):
+        if event.type() == C.QEvent.Type.ToolTip and self.plot_view is not None:
+            tip = self.plot_view.data_tip(self.rect(), self.fontMetrics(), event.pos())
+            if tip:
+                W.QToolTip.showText(event.globalPos(), "<qt>" + escape(tip).replace("\n", "<br>") + "</qt>", self)
+                return True
+        return super().event(event)
 
     def paintEvent(self, event):
         painter = G.QPainter(self)

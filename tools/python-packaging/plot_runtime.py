@@ -30,15 +30,18 @@ class Line:
     appearance: LineAppearance = LineAppearance()
     visible: bool = True
     cap_size: float = 0
+    data_tip_rows: tuple = ()
 
     @classmethod
     def from_vectors(cls, x, y, *, color=None, width=None, appearance=LineAppearance(),
-                     visible=True, bars=(), cap_size=0):
+                     visible=True, bars=(), cap_size=0, data_tip_rows=()):
         x, y = coordinates(x), coordinates(y)
         if len(x) != len(y):
             raise Unsupported("Plot coordinates must be paired")
+        if any(len(row.values) != len(x) for row in data_tip_rows):
+            raise Unsupported("A data tip row must pair one value with each sample")
         return cls(x, y, bars=bars, color=color, width=width, appearance=appearance,
-                   visible=visible, cap_size=cap_size)
+                   visible=visible, cap_size=cap_size, data_tip_rows=data_tip_rows)
 
     def segments(self):
         points = []
@@ -147,6 +150,34 @@ class PlotView:
         if self.x_limits_changed is not None:
             self.x_limits_changed(x_limits)
         self.viewport = (*x_limits, *y_limits)
+
+    def point_position(self, area, x, y):
+        left, right, bottom, top = self.viewport
+        fraction = (y - bottom) / (top - bottom)
+        if self.spec.reverse_y:
+            fraction = 1 - fraction
+        return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
+                         area.bottom() - area.height() * fraction)
+
+    def data_tip(self, rect, metrics, point):
+        area = self.plot_area(rect, metrics)
+        if not area.contains(point):
+            return ""
+        nearest, text = 8 ** 2, ""
+        for line in self.spec.lines:
+            if not line.visible or not line.data_tip_rows:
+                continue
+            for index, (x, y) in enumerate(zip(line.x, line.y, strict=True)):
+                if (x is None or y is None or (self.spec.log_x and x <= 0)
+                        or (self.spec.log_y and y <= 0)):
+                    continue
+                pixel = self.point_position(area, log10(x) if self.spec.log_x else x,
+                                            log10(y) if self.spec.log_y else y)
+                distance = (pixel.x() - point.x()) ** 2 + (pixel.y() - point.y()) ** 2
+                if distance < nearest and area.contains(pixel):
+                    nearest = distance
+                    text = "\n".join(f"{row.label}: {row.values[index]:g}" for row in line.data_tip_rows)
+        return text
 
     def legend_width(self, rect, metrics):
         width = max(metrics.horizontalAdvance(part)
@@ -300,11 +331,7 @@ class PlotView:
                   "none": C.Qt.PenStyle.NoPen}
 
         def position(x, y):
-            fraction = (y - bottom) / (top - bottom)
-            if self.spec.reverse_y:
-                fraction = 1 - fraction
-            return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
-                             area.bottom() - area.height() * fraction)
+            return self.point_position(area, x, y)
 
         if self.spec.raster is not None:
             image = self.spec.raster
@@ -562,7 +589,9 @@ def staged_plot_spec(axis):
     return PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
                        tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
                                                appearance=line.appearance, visible=line.visible,
-                                               bars=line.error_arms, cap_size=line.cap_size or 0)
+                                               bars=line.error_arms, cap_size=line.cap_size or 0,
+                                               data_tip_rows=line.data_tip_template["DataTipRows"]
+                                               if line.data_tip_template else ())
                              for line in axis.vectors),
                        axis.line_width, labels, log_x=log_x, log_y=log_y,
                        x_domain=transformed_domain(axis.x_bounds, log_x),

@@ -718,7 +718,9 @@ shares its hold state with `NextPlot` for `add` and `replace`;
 the FLIR source renderer uses this to overlay readings on its raster.
 The axes adapter also supports `linkaxes` in `x` and `off` modes for
 linear axes in one renderer. ECG Print's linked plots share horizontal
-zoom while keeping their vertical ranges independent.
+zoom while keeping their vertical ranges independent. Numeric
+`dataTipTextRow` vectors with default formatting are exposed as hover
+tips on the corresponding curve samples in the Qt plot.
 The shared
 `coverage/verify_scaled_image.py` fixture checks color bins, image
 orientation, hidden axes decorations, and colorbar removal.

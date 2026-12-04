@@ -3,13 +3,15 @@ from math import log10
 from pathlib import Path
 from sys import float_info
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 import numpy as np
 
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
+from declaration_plan import PALETTE
 from link_matlab import link
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsHandles, NumericalError, Table, Text, get_graphics_appdata, graphics_find
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback, staged_plot_spec
 from workbench import Axis
 
@@ -537,3 +539,37 @@ axes["wave"].plot_view.zoom(.5, .5, 1)
 assert axes["noise"].plot_view.viewport == noise_bounds
 wrapper.close()
 print("PASS compiled ECG time axes link, zoom together, keep independent y bounds and unlink on recording view")
+
+
+entry = "ecg_print.analysisRun.drawMorphology"
+code, _ = link([entry], [root])
+scope = {}
+exec(code, scope)
+names = ("selected", "noise", "all")
+wrapper = W.QWidget()
+axes = {name: Axis("") for name in names}
+for name, axis in axes.items():
+    axis.setObjectName(name)
+    axis.setParent(wrapper)
+    axis.resize(500, 300)
+prepare = renderer_for_callback(scope["ENTRIES"][entry], {"Configuration": {}, "AxisIds": names}, PALETTE)
+time = np.array([-.1, 0, .1])
+beat = np.array([-1., 2., 1.])
+model = {"unit": "mV", "time": time, "beats": beat.reshape(1, 3), "beatNumbers": np.array([7]),
+         "template": beat * .75, "window": 2, "windowCount": 2,
+         "noiseBeats": StructVector([{"time": time, "values": beat, "beat": 7, "sourceWindow": 5}]),
+         "templates": StructVector([{"time": time, "values": beat, "window": 2}])}
+prepare(wrapper, model, 1)()
+for name, labels in {"selected": ["Beat: 7"], "noise": ["Beat: 7", "SNR window: 5"],
+                     "all": ["Window: 2"]}.items():
+    axis = axes[name]
+    view = axis.plot_view
+    area = view.plot_area(axis.rect(), axis.fontMetrics())
+    pixel = view.point_position(area, 0, 2).toPoint()
+    event = G.QHelpEvent(C.QEvent.Type.ToolTip, pixel, pixel)
+    with mock.patch.object(W.QToolTip, "showText") as tooltip:
+        application.sendEvent(axis, event)
+        tooltip.assert_called_once_with(pixel, "<qt>" + "<br>".join(["X: 0", "Y: 2", *labels]) + "</qt>", axis)
+    assert not view.data_tip(axis.rect(), axis.fontMetrics(), C.QPointF(1, 1))
+wrapper.close()
+print("PASS compiled ECG morphology tooltips retain beat, window and sample coordinates")

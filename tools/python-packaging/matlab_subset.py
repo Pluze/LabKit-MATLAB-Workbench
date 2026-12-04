@@ -894,6 +894,24 @@ class LineAppearance:
     marker_edge: tuple | None = None
 
 
+@dataclass(frozen=True)
+class DataTipRow:
+    label: str
+    values: tuple
+
+
+class DataTipRows(tuple):
+    pass
+
+
+def data_tip_row(label, value):
+    data = np.asarray(value)
+    if (not isinstance(label, str) or data.dtype.kind not in "biuf"
+            or data.ndim > 2 or (data.ndim == 2 and 1 not in data.shape)):
+        raise Unsupported("dataTipTextRow requires a text label and numeric vector")
+    return DataTipRow(label, tuple(data.ravel(order="F").tolist()))
+
+
 @dataclass(eq=False)
 class GraphicsLine(GraphicsHandle):
     x: list
@@ -908,8 +926,14 @@ class GraphicsLine(GraphicsHandle):
     visible: bool = True
     error_arms: tuple = ()
     cap_size: float | None = None
+    data_tip_template: dict | None = None
 
     def __getitem__(self, name):
+        if name == "DataTipTemplate":
+            if self.data_tip_template is None:
+                rows = DataTipRows((DataTipRow("X", tuple(self.x)), DataTipRow("Y", tuple(self.y))))
+                self.data_tip_template = {"DataTipRows": rows}
+            return self.data_tip_template
         if name not in ("XData", "YData"):
             raise Unsupported(f"Unlinked line property {name}")
         return np.asarray(self.x if name == "XData" else self.y)
@@ -2605,7 +2629,7 @@ def numel(value):
         return len(value.handles())
     if isinstance(value, CellRows):
         return len(value) * (len(value[0]) if value else 0)
-    if isinstance(value, (Cell, StructVector, GraphicsHandles)):
+    if isinstance(value, (Cell, StructVector, GraphicsHandles, DataTipRows)):
         return len(value)
     if type(value) is str:
         return strlength(value)
@@ -2845,6 +2869,13 @@ def assign_scalar_field(record, key, value):
 
 
 def assign_index(value, key, replacement):
+    if isinstance(value, DataTipRows):
+        if not isinstance(replacement, DataTipRow):
+            raise Unsupported("DataTipRows require a data tip row")
+        if is_append(key, len(value)):
+            return DataTipRows((*value, replacement))
+        offset = scalar_list_offset(value, key)
+        return DataTipRows((*value[:offset], replacement, *value[offset + 1:]))
     if isinstance(value, dict) and not isinstance(value, Table):
         updated = assign_index(StructVector([value]), key, replacement)
         return updated[0] if len(updated) == 1 else updated
@@ -3601,6 +3632,8 @@ def pairwise(op, left, right):
 
 
 def row(values):
+    if values and all(isinstance(item, GraphicsAxis) for item in values):
+        return GraphicsHandles(values, column=False)
     if values and all(isinstance(item, (GraphicsHandles, GraphicsLine, GraphicsPatch)) for item in values):
         return vertcat(*values)
     if values and all(isinstance(item, Cell) for item in values):
