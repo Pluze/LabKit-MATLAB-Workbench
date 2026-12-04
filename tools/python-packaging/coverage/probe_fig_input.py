@@ -8,7 +8,7 @@ import numpy as np
 from matio import load_from_mat
 from scipy.io import loadmat
 from link_matlab import link, runtime_requirements
-from matlab_subset import NumericalError, Unsupported, is_graphics
+from matlab_subset import NumericalError, Unsupported, is_graphics, mapped_raster
 from plot_runtime import staged_plot_spec
 
 
@@ -145,6 +145,23 @@ end
         assert tuple(line.display_name for line in front.paint_order) == ("second",)
         assert tuple(line.display_name for line in back.paint_order) == ("first", "front")
         assert not scope["ENTRIES"]["closeProbe"](panels)
+        for filename, mode, pixels, rgb in (
+                ("indexed.fig", "direct", np.array([[0, 1], [2, 9]], dtype=np.uint8),
+                 [[[255, 0, 0], [0, 0, 255]], [[0, 255, 0], [0, 255, 0]]]),
+                ("scaled.fig", "scaled", np.array([[-2., -.5], [.25, 2.]]),
+                 [[[255, 0, 0], [255, 0, 0]], [[0, 0, 255], [0, 255, 0]]]),
+        ):
+            image_figure, (image_axis,) = load(str(directory / filename), _m_nargout=2)
+            image = image_axis.raster_handle
+            assert is_graphics(image, "image") and image["CDataMapping"] == mode
+            assert image["CData"].dtype == pixels.dtype
+            np.testing.assert_array_equal(image["CData"], pixels)
+            np.testing.assert_array_equal(image["XData"].ravel(), [2, 4])
+            np.testing.assert_array_equal(image["YData"].ravel(), [5, 7])
+            assert image_axis.raster_domain == (1, 5, 4, 8)
+            assert image_axis.reverse_y
+            np.testing.assert_array_equal(mapped_raster(image_axis), rgb)
+            assert not scope["ENTRIES"]["closeProbe"](image_figure)
         corrupt = root / "corrupt.fig"
         corrupt.write_bytes(b"not a MAT file")
         for path, error_type in ((directory / "raster.fig", Unsupported), (corrupt, NumericalError)):
@@ -154,7 +171,7 @@ end
                 pass
             else:
                 raise AssertionError(f"Unexpectedly linked {path.name}")
-    print("PASS linked FIG lines and surfaces, editable surface export, disposal and unsupported input")
+    print("PASS linked FIG lines, surfaces, indexed and scaled images, editable exports and disposal")
 
 
 if __name__ == "__main__":

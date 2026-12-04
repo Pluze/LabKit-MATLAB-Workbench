@@ -832,7 +832,7 @@ class Emitter:
             "surface": ("graphics_surface", 5, 1, ("DisplayName",)),
             "view": ("graphics_view", 3, 0, ()),
             "colorbar": ("graphics_colorbar", 1, 1, ()),
-            "image": ("graphics_image", 1, 1, ("CData", "XData", "YData", "HitTest", "PickableParts")),
+            "image": ("graphics_image", 1, 1, ("CData", "XData", "YData", "HitTest", "PickableParts", "CDataMapping")),
             "box": ("graphics_box", 2, 0, ()),
             "rectangle": ("graphics_rectangle", 1, 0, ("Position", "Curvature", "EdgeColor", "LineWidth", "LineStyle", "Tag", "HitTest", "PickableParts")),
             "patch": ("graphics_patch", 4, 1, ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts")),

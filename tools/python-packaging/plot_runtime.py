@@ -7,7 +7,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
-from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, mapped_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -593,10 +593,10 @@ class PlotView:
 
 
 def raster_spec(axis):
-    raster = scaled_raster(axis) if axis.indexed_raster is not None else axis.raster
+    raster = mapped_raster(axis) if axis.indexed_raster is not None else axis.raster
     colorbar = None
     if axis.colorbar is not None:
-        if axis.indexed_raster is None or axis.colormap is None:
+        if axis.indexed_raster is None or axis.indexed_raster[1] is None or axis.colormap is None:
             raise Unsupported("A linked colorbar requires a scaled image and an explicit colormap")
         label = axis.colorbar.label["String"]
         if not isinstance(label, str):

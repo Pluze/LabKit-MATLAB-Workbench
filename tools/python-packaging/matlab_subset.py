@@ -774,6 +774,8 @@ class GraphicsImage(GraphicsHandle):
     data: np.ndarray
     owner: GraphicsAxis
     tag: str = ""
+    coordinates: tuple | None = None
+    mapping: str = "direct"
 
     def __setitem__(self, key, value):
         if key == "Tag" and isinstance(value, str):
@@ -782,9 +784,16 @@ class GraphicsImage(GraphicsHandle):
             super().__setitem__(key, value)
 
     def __getitem__(self, name):
-        if name != "CData":
-            raise Unsupported(f"Unlinked image property: {name}")
-        return self.data
+        if name == "CData":
+            return self.data.copy()
+        if name == "CDataMapping":
+            return Text(self.mapping)
+        if name in ("XData", "YData"):
+            index = 0 if name == "XData" else 1
+            if self.coordinates is not None:
+                return np.array(self.coordinates[index], copy=True)
+            return np.asarray([1, self.data.shape[1 - index]])
+        raise Unsupported(f"Unlinked image property: {name}")
 
 
 @dataclass(frozen=True, eq=False)
@@ -1386,34 +1395,49 @@ def graphics_axis(axis):
 def graphics_image(axis, *args):
     axis = graphics_axis(axis)
     coordinates = None
+    mapping = "direct"
     if len(args) == 1:
         value = args[0]
     elif len(args) == 3:
         x, y, value = args
         coordinates = x, y
     else:
-        names = ("CData", "XData", "YData", "HitTest", "PickableParts")
+        names = ("CData", "XData", "YData", "HitTest", "PickableParts", "CDataMapping")
         settings = named_arguments(args, {}, names)
         value = settings["CData"]
         if (settings["HitTest"] not in (MISSING, "off")
                 or settings["PickableParts"] not in (MISSING, "none")):
             raise Unsupported("Positioned images require passive graphics controls")
-        coordinates = settings["XData"], settings["YData"]
-    if np.ndim(value) != 3:
-        raise Unsupported("image currently links truecolor RGB arrays")
+        if settings["XData"] is not MISSING or settings["YData"] is not MISSING:
+            coordinates = settings["XData"], settings["YData"]
+        if settings["CDataMapping"] is not MISSING:
+            mapping = settings["CDataMapping"]
+    if mapping not in ("direct", "scaled"):
+        raise Unsupported("image requires direct or scaled CData mapping")
+    if np.ndim(value) == 2 and mapping == "scaled":
+        return graphics_scaled_image(axis, *(coordinates or ()), value)
+    data = np.array(value, copy=True, order="C")
+    if data.ndim == 2:
+        if (not data.size or data.dtype.kind not in "buf" or not np.isfinite(data).all()):
+            raise Unsupported("Direct image CData requires a finite floating, unsigned integer or logical matrix")
+        raster = None
+    else:
+        if data.ndim != 3:
+            raise Unsupported("image requires indexed matrix or truecolor RGB CData")
+        raster = image_pixels(data)
     domain = None
     if coordinates is not None:
-        rows, columns, _ = np.shape(value)
+        rows, columns = data.shape[:2]
         x, y = coordinates
         domain = (*raster_edges(x, columns), *raster_edges(y, rows))
-    data = np.array(value, copy=True, order="C")
-    raster = image_pixels(data)
-    prepare_raster(axis, raster.shape[:2])
+    prepare_raster(axis, data.shape[:2])
     if domain is not None:
         axis.raster_domain = domain
         axis.x_bounds, axis.y_bounds = domain[:2], domain[2:]
     axis.raster = raster
-    axis.raster_handle = GraphicsImage(data, axis)
+    axis.raster_handle = GraphicsImage(data, axis, coordinates=coordinates, mapping=mapping)
+    if raster is None:
+        axis.indexed_raster = (data, None)
     return axis.raster_handle
 
 
@@ -1475,7 +1499,8 @@ def graphics_scaled_image(axis, *args):
             axis.x_bounds = x_bounds
         if axis.y_bounds is None or not axis.held:
             axis.y_bounds = y_bounds
-    axis.raster_handle = GraphicsImage(data.copy(), axis)
+    axis.raster_handle = GraphicsImage(data.copy(), axis, coordinates=(x, y) if coordinates else None,
+                                       mapping="scaled")
     axis.indexed_raster = (axis.raster_handle.data, limits)
     if axis.colormap is None:
         # The Python target supplies a neutral default ramp. Explicit App maps
@@ -1489,7 +1514,7 @@ def graphics_scaled_image(axis, *args):
 def graphics_set_color_limits(axis, limits):
     axis = graphics_axis(axis)
     limits = graphics_color_limits(limits)
-    if axis.indexed_raster is not None:
+    if axis.indexed_raster is not None and axis.indexed_raster[1] is not None:
         axis.indexed_raster = (axis.indexed_raster[0], limits)
     elif any(isinstance(item, GraphicsSurface) for item in axis.paint_order):
         axis.surface_color_limits = limits
@@ -1523,12 +1548,16 @@ def graphics_colorbar(axis, mode=None):
     return axis.colorbar
 
 
-def scaled_raster(axis):
+def mapped_raster(axis):
     if axis.indexed_raster is None or axis.colormap is None:
-        raise Unsupported("Scaled images require an explicit numeric colormap")
+        raise Unsupported("Indexed images require an explicit numeric colormap")
     data, limits = axis.indexed_raster
-    fraction = np.clip((data - limits[0]) / (limits[1] - limits[0]), 0, 1)
-    index = np.minimum((fraction * len(axis.colormap)).astype(np.intp), len(axis.colormap) - 1)
+    if limits is None:
+        offset = 1 if data.dtype.kind == "f" else 0
+        index = np.clip(np.trunc(data) - offset, 0, len(axis.colormap) - 1).astype(np.intp)
+    else:
+        fraction = np.clip((data - limits[0]) / (limits[1] - limits[0]), 0, 1)
+        index = np.minimum((fraction * len(axis.colormap)).astype(np.intp), len(axis.colormap) - 1)
     return image_pixels(axis.colormap[index])
 
 

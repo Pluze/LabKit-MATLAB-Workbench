@@ -712,9 +712,12 @@ R2025a saves the tested figures as MCOS objects in `hgM_080000`. The locked
 `mat-io` backend recovers selected data and style fields without
 instantiating native graphics. The Python adapter links
 `openfig(path,'invisible')` into the shared staged figure model. It handles
-one numeric axes with line graphics or a single flat orthographic mesh
-with its stored RGB palette and color limits. Mixed graphics, custom
-surface styling and raster graphics require additional target support.
+one numeric axes with line graphics, a single flat orthographic mesh,
+or a single opaque image. Indexed images retain their raw CData,
+coordinate endpoints, mapping and stored RGB palette. Scaled images
+also retain the recorded color limits. Mixed graphics, custom surface
+styling and indexed images without a stored palette require additional
+target support.
 Figure Studio still has additional source and graphics requirements.
 
 Generate the synthetic references in Base MATLAB with hidden figures:
@@ -745,6 +748,20 @@ clim(a, [-1 1]);
 view(a, 25, 40);
 zlabel(a, "Height");
 savefig(f, fullfile(folder, "surface.fig"));
+close(f);
+map = [1 0 0; 0 0 1; 0 1 0];
+f = figure("Visible", "off");
+a = axes(f);
+image(a, [2 4], [5 7], uint8([0 1; 2 9]));
+colormap(a, map);
+savefig(f, fullfile(folder, "indexed.fig"));
+close(f);
+f = figure("Visible", "off");
+a = axes(f);
+imagesc(a, [2 4], [5 7], [-2 -0.5; 0.25 2]);
+clim(a, [-1 1]);
+colormap(a, map);
+savefig(f, fullfile(folder, "scaled.fig"));
 close(f);
 writelines(jsonencode(r), fullfile(folder, "figure-reference.json"));
 disp(folder);
