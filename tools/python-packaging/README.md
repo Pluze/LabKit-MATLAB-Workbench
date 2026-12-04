@@ -33,6 +33,10 @@ used by the MATLAB Launcher. For example:
 uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --app labkit_CIC_app --app labkit_CSC_app
 ```
 
+Use `--list-apps` with the same root options to see discoverable App
+commands. Duplicate commands appear once with an `ambiguous` marker.
+Listing neither executes App source nor reports compiler compatibility.
+
 Command selection searches the public `apps/` tree and configured private App
 roots under `private_apps/apps/`, `LABKIT_PRIVATE_APP_ROOTS`, or repeatable
 `--private-root` options. Specify the App checkout or its `apps/` folder for

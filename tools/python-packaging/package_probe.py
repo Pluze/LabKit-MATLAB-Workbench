@@ -21,25 +21,30 @@ target_files = (".python-version", "README.md", "bundle_manifest.py", "launch.ps
                 "launch.sh", "launcher.py", "pyproject.toml", "uv.lock")
 
 
-def app_sources(repository, commands, private_roots):
-    """Resolve MATLAB Launcher commands without invoking an App."""
+def app_candidates(repository, private_roots):
+    """Discover source entry points without invoking an App."""
     roots = [repository / "apps", repository / "private_apps" / "apps"]
     for private_root in private_roots:
         roots.append(private_root if private_root.name == "apps" else private_root / "apps")
-    candidates = {command: set() for command in commands}
+    candidates = {}
     for app_root in dict.fromkeys(path.resolve() for path in roots):
         for path, directories, filenames in os.walk(app_root):
             directories[:] = sorted(name for name in directories
                                     if name != "private" and not name.startswith((".", "+", "@")))
             directory = Path(path)
             for filename in filenames:
-                if not filename.endswith(".m") or filename[:-2] not in candidates:
+                if not re.fullmatch(r"labkit_[A-Za-z0-9_]+_app\.m", filename):
                     continue
                 entry = directory / filename
                 if entry.is_file() and entry.resolve().parent == directory:
-                    candidates[entry.stem].add(directory)
+                    candidates.setdefault(entry.stem, set()).add(directory)
+    return candidates
+
+
+def app_sources(commands, candidates):
     selected = []
-    for command, matches in candidates.items():
+    for command in dict.fromkeys(commands):
+        matches = candidates.get(command, ())
         if not matches:
             raise ValueError(f"No App entry point for {command}")
         if len(matches) != 1:
@@ -232,6 +237,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--request", type=Path, help="read a Python package request saved by the MATLAB Launcher")
+    parser.add_argument("--list-apps", action="store_true", help="list discoverable MATLAB App commands")
     parser.add_argument("--verified", action="store_true",
                         help="select verified Apps for the requested dependency profile")
     parser.add_argument("--app", action="append", default=[], metavar="COMMAND",
@@ -252,6 +258,18 @@ def main(argv=None):
                         help="archive destination directory (defaults to a new system temporary directory)")
     args = parser.parse_args(argv)
     try:
+        if args.list_apps and (args.request or args.verified or args.app or args.app_root or args.declared
+                               or args.with_runtime or args.mat_objects or args.bundle_label
+                               or args.release_version or args.output_dir):
+            parser.error("--list-apps only supports source discovery options")
+        if args.app or args.list_apps:
+            configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
+                                if path]
+            candidates = app_candidates(root, [*args.private_root, *configured_roots])
+            if args.list_apps:
+                for command, matches in sorted(candidates.items()):
+                    print(command if len(matches) == 1 else f"{command}\tambiguous")
+                return
         if args.request:
             if args.verified or args.app or args.app_root or args.declared or args.private_root or args.with_runtime:
                 parser.error("--request supplies both the App selection and target")
@@ -268,11 +286,9 @@ def main(argv=None):
         if not args.declared and not args.app_root and not args.app:
             parser.error("Select Apps via --verified, --request, --app, --app-root or --declared")
         if args.private_root and not args.app:
-            parser.error("--private-root requires --app")
+            parser.error("--private-root requires --app or --list-apps")
         if args.app:
-            configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
-                                if path]
-            discovered = app_sources(root, args.app, [*args.private_root, *configured_roots])
+            discovered = app_sources(args.app, candidates)
             args.app_root = list(dict.fromkeys(path.resolve() for path in [*args.app_root, *discovered]))
 
         selections = [*args.declared, *((None, path) for path in args.app_root)]

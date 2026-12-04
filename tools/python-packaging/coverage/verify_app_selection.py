@@ -152,6 +152,22 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
     (hidden / "labkit_HiddenFixture_app.m").touch()
     error = build("--app", "labkit_HiddenFixture_app", output=first, env=env, valid=False)
     assert "No App entry point" in error.stderr
+    catalog_command = [sys.executable, str(tool / "package_probe.py"), "--list-apps"]
+    listed = subprocess.run(catalog_command, env=env, check=True, capture_output=True, text=True)
+    commands = listed.stdout.splitlines()
+    assert commands == sorted(commands)
+    assert {public_command, command} <= set(commands)
+    assert "labkit_HiddenFixture_app" not in commands
+    assert str(independent) not in listed.stdout
+    duplicate = root / "duplicate" / "apps" / "other"
+    duplicate.mkdir(parents=True)
+    (duplicate / f"{command}.m").touch()
+    private_options = ("--private-root", str(duplicate.parents[1]))
+    listed = subprocess.run([*catalog_command, *private_options], env=env, check=True,
+                            capture_output=True, text=True)
+    assert f"{command}\tambiguous" in listed.stdout.splitlines()
+    error = build("--app", command, *private_options, output=first, env=env, valid=False)
+    assert "Multiple App entry points" in error.stderr
     original = definition.read_text()
     definition.write_text(original.replace(
         "project = initialInput;", 'project = struct("message", "_m_runtime.load_mat(");'),
