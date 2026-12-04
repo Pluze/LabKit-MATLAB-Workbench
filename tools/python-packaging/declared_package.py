@@ -1,5 +1,6 @@
 """Compile an App declaration for the generic, capability-checked workbench target."""
 from copy import deepcopy
+from hashlib import sha256
 import re
 
 from ast_probe import TranslationError
@@ -16,6 +17,17 @@ def has_callback(value):
     return isinstance(value, list) and any(has_callback(item) for item in value)
 
 
+def package_app_key(app):
+    """Keep common identifiers readable and encode other valid IDs for archive paths."""
+    if not isinstance(app, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", app):
+        raise TranslationError("Expected a valid LabKit Definition AppId")
+    if len(app) <= 63 and re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", app):
+        # Windows reserves device names even when followed by an extension.
+        if not re.fullmatch(r"con|prn|aux|nul|(?:com|lpt)[1-9]", app):
+            return app
+    return "app-id-" + sha256(app.encode("ascii")).hexdigest()
+
+
 def compile_declared(document, source_root, *, source_files=None, target_references=None, parsed_sources=None,
                      assets=None):
     if document.get("schema") != 1:
@@ -23,8 +35,7 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
     runtime = deepcopy(document)
     definition = runtime["definition"]
     app = definition["AppId"]
-    if not isinstance(app, str) or not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", app):
-        raise TranslationError("Expected a normalized App identifier")
+    asset_key = package_app_key(app)
     references = []
     for role in ("CreateState", "RefreshState", "PresentWorkbench", "OnStart"):
         ref = definition.pop(role, None)
@@ -95,7 +106,7 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
         references, source_root, [source_root], source_files=source_files,
         target_references=target_references, parsed_sources=parsed_sources,
         runtime_entries=ANCHOR_RUNTIME_ENTRIES if use_anchor_runtime else (),
-        app_assets=(app, source_root, assets) if assets is not None else None)
+        app_assets=(asset_key, source_root, assets) if assets is not None else None)
     runtime.pop("initialProject", None)
     runtime.pop("initialSession", None)
     return app, runtime, generated, closure

@@ -178,10 +178,16 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
     check = [sys.executable, str(bundle_path / "launcher.py"), "--check"]
     subprocess.run(check, cwd=root, check=True, capture_output=True)
     asset_probe = """
+import importlib
+import json
+from pathlib import Path
 import sys
-sys.path.insert(0, sys.argv[1])
-from compiled_selection_fixture import ENTRIES
-assert ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCalibration"] == sys.argv[2]
+bundle = Path(sys.argv[1])
+sys.path.insert(0, str(bundle))
+app_id = sys.argv[3] if len(sys.argv) > 3 else "selection_fixture"
+manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+module = importlib.import_module(manifest["apps"][app_id]["module"])
+assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCalibration"] == sys.argv[2]
 """
     subprocess.run([sys.executable, "-c", asset_probe, str(bundle_path), asset.read_text()], cwd=root, check=True)
     compiled = bundle_path / "compiled_selection_fixture.py"
@@ -404,6 +410,33 @@ assert ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCalibration
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
         assert prefix + "biosignal_link.py" in bundle.namelist()
         assert json.loads(bundle.read(prefix + "manifest.json"))["dependencies"]["scipy"] == "1.17.1"
+    ids = ("Facility.Pulse-v2", "facility.pulse-v2")
+    other = root / "other App source"
+    definition.write_text(original.replace('AppId="selection_fixture"', f'AppId="{ids[0]}"'), encoding="utf-8")
+    shutil.copytree(app, other)
+    (other / definition.relative_to(app)).write_text(
+        original.replace('AppId="selection_fixture"', f'AppId="{ids[1]}"'), encoding="utf-8")
+    portable_zip, _ = build_package([(None, app), (None, other)], output_dir=root / "encoded IDs")
+    unpacked = root / "encoded Apps extracted"
+    with ZipFile(portable_zip) as bundle:
+        names = bundle.namelist()
+        assert len(set(name.casefold() for name in names)) == len(names)
+        prefix = names[0].split("/", 1)[0]
+        manifest = json.loads(bundle.read(f"{prefix}/manifest.json"))
+        assert set(manifest["apps"]) == set(ids)
+        for app_id in ids:
+            item = manifest["apps"][app_id]
+            assert item["module"].isidentifier()
+            declaration = json.loads(bundle.read(f"{prefix}/{item['declaration']}"))
+            assert declaration["definition"]["AppId"] == app_id
+        bundle.extractall(unpacked)
+    for app_id in ids:
+        subprocess.run([sys.executable, "-c", asset_probe, str(unpacked / prefix), asset.read_text(), app_id],
+                       cwd=root, check=True)
+    listed = subprocess.check_output([sys.executable, str(unpacked / prefix / "launcher.py"), "--list"],
+                                     cwd=root, text=True)
+    assert tuple(line.split()[0] for line in listed.splitlines()) == ids
+
     shutil.copytree(public, independent / "apps" / "duplicate")
     error = build("--app", "labkit_ChronoOverlay_app", output=first, env=env, valid=False)
     assert "Multiple App entry points" in error.stderr

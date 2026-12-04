@@ -115,7 +115,10 @@ uv run --locked python package_probe.py --declared DECLARATION SOURCE_ROOT
 Repeat `--app-root` or `--declared` to select multiple App roots. The CLI
 prints the archive path and defaults to a new system temporary directory.
 Use `--output-dir` to retain a selected deliverable. Long App selections use
-a short name derived from the sorted App IDs. Use `--bundle-label` to set an
+a short name derived from the sorted App IDs. The Launcher preserves the
+original `Definition.AppId`, including case, periods, and hyphens. The builder
+encodes identifiers that cannot serve as portable Python or archive names.
+Use `--bundle-label` to set an
 explicit label of up to 40 uppercase ASCII letters, digits, or hyphens,
 starting with a letter or digit. For ad hoc validation,
 set `UV_PROJECT_ENVIRONMENT` to a path in your temporary run directory and

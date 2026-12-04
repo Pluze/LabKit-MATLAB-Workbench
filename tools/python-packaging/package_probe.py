@@ -86,7 +86,7 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
     """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
-    from declared_package import compile_declared
+    from declared_package import compile_declared, package_app_key
     from link_matlab import runtime_requirements
 
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
@@ -111,7 +111,9 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
             parsed_sources=parsed_sources, assets=compiled_entries)
         if app in manifest["apps"]:
             raise ValueError(f"Duplicate App identifier: {app}")
-        name, module = f"{app}.json", f"compiled_{app}"
+        key = package_app_key(app)
+        name = f"{key}.json"
+        module = f"compiled_{app}" if key == app else f"compiledid_{key.removeprefix('app-id-')}"
         plan_bytes = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
         manifest["apps"][app] = {"displayName": declaration["definition"].get("DisplayName") or app,
                                 "version": declaration["definition"]["AppVersion"], "declaration": name,
@@ -148,6 +150,8 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
 def build_package(selections, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
                   release_version=None):
     """Compile the selected declarations and atomically publish one archive."""
+    from declared_package import package_app_key
+
     if bundle_label is not None and not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,39}", bundle_label):
         raise ValueError("Bundle label must contain 1–40 uppercase ASCII letters, digits or hyphens")
     if release_version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release_version):
@@ -191,7 +195,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
 
     app_ids = sorted(manifest["apps"])
     slug = "-".join(app.upper().replace("_", "-") for app in app_ids)
-    if len(slug.encode("utf-8")) > 120:
+    if len(slug) > 120 or any(package_app_key(app) != app for app in app_ids):
         digest = sha256(json.dumps(app_ids).encode()).hexdigest()[:16].upper()
         slug = f"APPS-{len(app_ids)}-{digest}"
     if bundle_label is not None:
