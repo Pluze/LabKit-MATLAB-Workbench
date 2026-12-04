@@ -1,5 +1,6 @@
 """Check MATLAB R2025a cell parenthesis indexing."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -72,3 +73,29 @@ assert unit == "GPa"
 np.testing.assert_array_equal(cell_to_matrix(index2(rows, slice(None), 9)), original / 1000)
 np.testing.assert_array_equal(cell_to_matrix(index2(source, slice(None), 9)), original)
 print("PASS numeric cell block conversion and linked Mark-10 modulus table")
+
+with TemporaryDirectory(prefix="LabKit data shape ") as folder:
+    source = Path(folder)
+    (source / "shapeProbe.m").write_text("""function [selected, keyList, mixed, empty] = shapeProbe(text)
+selected = sscanf(text, "%f Hz");
+m = containers.Map("KeyType", "char", "ValueType", "any");
+m("z") = 1;
+m("B") = 2;
+m("a") = 3;
+keyList = keys(m);
+mixed = [1 zeros(0, 2) zeros(2, 0)];
+empty = [zeros(0, 2) zeros(0, 3)];
+end
+""", encoding="utf-8")
+    code, _ = link(["shapeProbe"], [source])
+    scope = {}
+    exec(code, scope)
+    probe = scope["ENTRIES"]["shapeProbe"]
+    selected, keys, mixed, empty = probe("1.25e2Hz 0x11 Hz 12 wrong", _m_nargout=4)
+    np.testing.assert_array_equal(selected, [[125], [17], [12]])
+    assert keys.shape == (1, 3) and list(keys) == ["B", "a", "z"]
+    np.testing.assert_array_equal(mixed, [[1]])
+    assert empty.shape == (0, 5)
+    assert probe("", _m_nargout=4)[0].shape == (0, 0)
+    assert probe("0x.8p1 Hz", _m_nargout=4)[0] == 1
+print("PASS compiled scan, sorted Map keys and shaped-empty horizontal concatenation")

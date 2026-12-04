@@ -8,7 +8,7 @@ if strlength(unit) == 0
     unit = "—";
 end
 display = ni_dmm_recorder.workbench.displayMeasurement( ...
-    [s.acquisition.value, s.acquisition.plotValue], unit);
+    [s.acquisition.value; s.acquisition.plotValue(:)], unit);
 valueText = "—";
 if isfinite(s.acquisition.value)
     valueText = compose("%.9g", s.acquisition.value / display.divisor);
@@ -75,9 +75,9 @@ count = numel(acquisition.plotTime_s);
 first = max(1, count - 199);
 % Buffer implementations may retain vectors in either orientation. Tables
 % require every variable to agree on row count after recording stops.
-elapsed = acquisition.plotTime_s(first:end).';
-measurement = (acquisition.plotValue(first:end) / display.divisor).';
-timestamp = acquisition.plotTimestampUTC(first:end).';
+elapsed = acquisition.plotTime_s(first:end);
+measurement = acquisition.plotValue(first:end) / display.divisor;
+timestamp = acquisition.plotTimestampUTC(first:end);
 elapsed = elapsed(:);
 measurement = measurement(:);
 timestamp = timestamp(:);

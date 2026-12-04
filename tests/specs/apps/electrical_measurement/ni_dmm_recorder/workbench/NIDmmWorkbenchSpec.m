@@ -24,6 +24,11 @@ classdef NIDmmWorkbenchSpec < matlab.unittest.TestCase
                 2026, 1, 1, 0, 0, [0.1, 0.2, 0.3], TimeZone="UTC");
             view = ni_dmm_recorder.workbench.present(state);
             testCase.verifyClass(view, "labkit.app.view.Snapshot");
+            state.session.acquisition.plotTime_s = state.session.acquisition.plotTime_s(:);
+            state.session.acquisition.plotValue = state.session.acquisition.plotValue(:);
+            state.session.acquisition.plotTimestampUTC = state.session.acquisition.plotTimestampUTC(:);
+            columnView = ni_dmm_recorder.workbench.present(state);
+            testCase.verifyClass(columnView, "labkit.app.view.Snapshot");
         end
 
         function usesOneReadableUnitForAWindow(testCase)

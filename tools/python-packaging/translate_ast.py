@@ -1,6 +1,7 @@
 """Closed-subset MATLAB AST emitter. Targets are selected by the caller."""
 from collections import Counter
 import keyword
+import re
 from pathlib import Path
 import sys
 
@@ -162,7 +163,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "isvarname": "_m_runtime.is_variable_name",
     "containers.Map": "_m_runtime.create_map",
-    "isKey": "_m_runtime.map_has_key", "remove": "_m_runtime.map_remove",
+    "isKey": "_m_runtime.map_has_key", "keys": "_m_runtime.map_keys", "remove": "_m_runtime.map_remove",
     "nargin": "_m_runtime.function_input_count",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
@@ -1038,6 +1039,9 @@ class Emitter:
             if outputs > 1 or len(node.l_args) > 1 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
                 fail(node, "semantic", "nargin links the current call or one function handle")
             return f"_m_runtime.function_input_count({self.expression(node.l_args[0])})" if node.l_args else "_m_nargin"
+        if target == "_m_runtime.map_keys" and (outputs != 1 or len(node.l_args) != 1
+                or isinstance(node.l_args[0], a.Name_Value_Pair)):
+            fail(node, "semantic", "keys requires one Map and one output")
         if target == "_m_runtime.map_remove" and (outputs or len(node.l_args) != 2 or any(
                 isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "remove requires a Map and keys without outputs")
@@ -1050,6 +1054,13 @@ class Emitter:
             if outputs != 1 or node.l_args:
                 fail(node, "semantic", f"{name} links its zero-input constructor")
             return f"_m_runtime.AxisInteraction({AXES_INTERACTIONS[name]!r})"
+        if target is None and name == "sscanf":
+            args = node.l_args
+            if (outputs != 1 or len(args) != 2
+                    or not isinstance(args[1], (a.Char_Array_Literal, a.String_Literal))
+                    or not re.fullmatch(r"%f[ A-Za-z]*", args[1].t_string.value)):
+                fail(node, "semantic", "sscanf links a single %f conversion and optional literal suffix")
+            return f"_m_runtime.scan_float({self.expression(args[0])}, {args[1].t_string.value[2:]!r})"
         if target is None and name == "isMATLABReleaseOlderThan":
             args = node.l_args
             if (outputs != 1 or len(args) != 1 or not isinstance(args[0], a.String_Literal)

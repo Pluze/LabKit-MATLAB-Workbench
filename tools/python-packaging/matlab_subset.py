@@ -3631,6 +3631,16 @@ def create_map(*pairs, **named):
                      "any" if options["ValueType"] is MISSING else options["ValueType"])
 
 
+def map_keys(mapping):
+    if not isinstance(mapping, MatlabMap):
+        raise Unsupported("keys requires a Map")
+    if mapping.key_type == "char":
+        keys = sorted(mapping.entries, key=lambda value: value.encode("utf-16-be", errors="surrogatepass"))
+    else:
+        keys = [np.int32(key) for key in sorted(mapping.entries)]
+    return Cell(keys, shape=(1, len(keys)))
+
+
 def map_remove(mapping, keys):
     if not isinstance(mapping, MatlabMap):
         raise Unsupported("remove requires a Map")
@@ -4640,16 +4650,26 @@ def row(values):
         return np.array(values)
     if any(np.ndim(value) > 1 for value in values):
         arrays = [np.atleast_2d(value) for value in values]
-        arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
-        if not all(item.dtype.kind == "U" for item in arrays) and any(
-                item.dtype.kind not in "biuf" for item in arrays):
-            raise Unsupported("Matrix concatenation requires homogeneous text or real numeric arrays")
         if any(item.ndim != 2 for item in arrays):
             raise Unsupported("Horizontal concatenation currently links matrices")
-        if len({item.shape[0] for item in arrays}) != 1:
+        populated = [item for item in arrays if item.size]
+        typed = populated or [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
+        if not all(item.dtype.kind == "U" for item in typed) and any(
+                item.dtype.kind not in "biuf" for item in typed):
+            raise Unsupported("Matrix concatenation requires homogeneous text or real numeric arrays")
+        if not populated:
+            shaped = [item.shape for item in arrays if item.shape != (0, 0)]
+            if all(height == 0 for height, _ in shaped):
+                shape = (0, sum(width for _, width in shaped))
+            elif all(width == 0 for _, width in shaped):
+                shape = (max(height for height, _ in shaped), 0)
+            else:
+                shape = (0, 0)
+            return np.empty(shape, dtype=np.result_type(*(item.dtype for item in typed)))
+        if len({item.shape[0] for item in populated}) != 1:
             raise NumericalError("Matrices must have the same row count for horizontal concatenation.",
                                  identifier="MATLAB:catenate:dimensionMismatch")
-        return np.concatenate(arrays, axis=1)
+        return np.concatenate(populated, axis=1)
     return np.concatenate([np.atleast_1d(value) for value in values])
 
 
@@ -4883,6 +4903,8 @@ def flatten(value):
 
 
 def linear_column(value):
+    if isinstance(value, DateTimeColumn):
+        return value
     if isinstance(value, (StructVector, dict)):
         return StructVector([value] if isinstance(value, dict) else value, column=True,
                             fields=tuple(value) if isinstance(value, dict) else value.fields)
@@ -5696,6 +5718,38 @@ def save_qt_image(image, destination, format_name):
             temporary.unlink(missing_ok=True)
 
 
+_SCAN_FLOAT = re.compile(
+    r"\s*([+-]?(?:0x(?:[0-9a-f]+(?:\.[0-9a-f]*)?|\.[0-9a-f]+)(?:p[+-]?[0-9]+)?"
+    r"|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?|infinity|inf|nan))",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def scan_float(value, suffix):
+    if type(value) is not str:
+        raise Unsupported("sscanf requires a character vector")
+    literal = re.compile("".join(r"\s*" if item.isspace() else re.escape(item)
+                                 for item in suffix), re.ASCII)
+    values = []
+    position = 0
+    while match := _SCAN_FLOAT.match(value, position):
+        token = match[1]
+        parse = float.fromhex if token.lstrip("+-").lower().startswith("0x") else float
+        try:
+            values.append(parse(token))
+        except OverflowError:
+            values.append(float("-inf") if token.startswith("-") else float("inf"))
+        delimiter = literal.match(value, match.end())
+        if delimiter is None:
+            break
+        position = delimiter.end()
+    if not values:
+        return np.empty((0, 0))
+    if len(values) == 1:
+        return values[0]
+    return np.asarray(values)[:, None]
+
+
 def str2double(value):
     if isinstance(value, np.ndarray) and value.dtype.kind == "U":
         return np.fromiter(map(str2double, value.flat), dtype=float, count=value.size).reshape(value.shape)
@@ -6483,6 +6537,8 @@ def is_table_column(column):
 
 
 def table_column_storage(column):
+    if isinstance(column, (DateTimeValue, MissingDateTimes)):
+        return datetime_column((column,))
     if isinstance(column, (Text, Real, np.bool_)):
         return np.atleast_1d(column)
     if isinstance(column, np.ndarray) and column.ndim == 2 and column.shape[1] == 1:
