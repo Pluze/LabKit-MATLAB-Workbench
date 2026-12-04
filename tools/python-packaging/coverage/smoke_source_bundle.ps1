@@ -29,7 +29,7 @@ try {
     } finally {
         $env:PATH = $previousPath
     }
-    Expand-Archive -LiteralPath "$stage/LabKit-Python-WORKFLOW-SMOKE-experiment.zip" -DestinationPath $stage
+    Expand-Archive -LiteralPath "$stage/LabKit-Python-WORKFLOW-SMOKE.zip" -DestinationPath $stage
     $bundle = Join-Path $stage "LabKit Python WORKFLOW-SMOKE"
     $manifest = Get-Content -LiteralPath "$bundle/manifest.json" -Raw | ConvertFrom-Json
     if ($manifest.sourceCommit -cne $sourceCommit) {

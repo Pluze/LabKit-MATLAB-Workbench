@@ -1,4 +1,4 @@
-# LabKit Python packaging experiment
+# LabKit Python packaging
 
 The Python packager builds selected LabKit Apps from MATLAB source using
 a shared compiler and Qt runtime. See the

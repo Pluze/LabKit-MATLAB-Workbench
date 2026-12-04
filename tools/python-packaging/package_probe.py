@@ -1,4 +1,4 @@
-"""Build a deterministic, selected-App experiment archive from generated artifacts."""
+"""Build a deterministic Python archive from selected LabKit MATLAB Apps."""
 import argparse
 from contextlib import ExitStack
 from hashlib import sha256
@@ -103,7 +103,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
     from link_matlab import runtime_requirements
 
     source = source_commit()
-    manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
+    manifest = {"schema": 1, "sourceCommit": source, "apps": {},
                 "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
     runtime = set(shared)
     compiled_entries = {}
@@ -225,7 +225,7 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     if not with_runtime:
         entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
     output_dir = output_dir or Path(mkdtemp(prefix="labkit-python-bundle-"))
-    destination = output_dir.resolve() / f"LabKit-Python-{slug}-experiment{suffix}.zip"
+    destination = output_dir.resolve() / f"LabKit-Python-{slug}{suffix}.zip"
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     def member(name, mode):

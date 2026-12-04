@@ -387,7 +387,7 @@ jobs:
           uv run --project "$tool" --locked python "$tool/package_probe.py" \
             --app-root apps/electrochem/chrono_overlay --with-runtime --output-dir "$stage"
           bash "$tool/coverage/smoke_runtime_bundle.sh" \
-            "$stage/LabKit-Python-CHRONO-OVERLAY-experiment-$LABKIT_RUNTIME_TARGET.zip"
+            "$stage/LabKit-Python-CHRONO-OVERLAY-$LABKIT_RUNTIME_TARGET.zip"
 
       - name: Verify Windows source package through PowerShell
         if: runner.os == 'Windows'

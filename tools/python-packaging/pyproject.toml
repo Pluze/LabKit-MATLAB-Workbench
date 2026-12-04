@@ -1,5 +1,5 @@
 [project]
-name = "labkit-python-pilot-build"
+name = "labkit-python-build"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
 dependencies = ["miss-hit-core==0.9.30", "numpy==2.4.4", "PySide6-Essentials==6.12.1", "scipy==1.17.1", "python-calamine==0.10.0"]

@@ -1,4 +1,4 @@
-# LabKit Python experiment bundle
+# LabKit Python bundle
 
 Install uv and run `./launch.sh --list` to see the packaged Apps. Run
 `./launch.sh APP_ID` to launch one. The PowerShell candidate is

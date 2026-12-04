@@ -37,8 +37,8 @@ case "$(uname -s)/$(uname -m)" in
     *) echo "No verified Python release runtime for this platform" >&2; exit 2 ;;
 esac
 
-pure="$stage/LabKit-Python-$release_slug-experiment.zip"
-embedded="$stage/LabKit-Python-$release_slug-experiment-$target.zip"
+pure="$stage/LabKit-Python-$release_slug.zip"
+embedded="$stage/LabKit-Python-$release_slug-$target.zip"
 if [ "$target" = macos-arm64 ]; then
     "${build[@]}"
     bash "$tool/coverage/smoke_source_bundle.sh" "$pure"

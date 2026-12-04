@@ -71,7 +71,7 @@ if [ "$#" -eq 0 ]; then
             elif [ "$embedded_objects" = 1 ]; then
                 "$mat_env/bin/python" "$tool/package_probe.py" "${package_options[@]}" --with-runtime
                 bash "$coverage/smoke_runtime_bundle.sh" \
-                    "$stage/build/LabKit-Python-$slug-experiment$suffix-linux-arm64.zip"
+                    "$stage/build/LabKit-Python-$slug$suffix-linux-arm64.zip"
                 continue
             fi
         fi
@@ -81,7 +81,7 @@ if [ "$#" -eq 0 ]; then
             UV_PROJECT_ENVIRONMENT="$build_env" "${builder[@]}" python "$tool/package_probe.py" \
                 "${package_options[@]}"
         fi
-        python3 -m zipfile -e "$stage/build/LabKit-Python-$slug-experiment$suffix.zip" "$stage"
+        python3 -m zipfile -e "$stage/build/LabKit-Python-$slug$suffix.zip" "$stage"
         standalone="$stage/LabKit Python $slug"
         groups=$(bundle_dependency_groups "$standalone/manifest.json")
         if [ "$embedded_objects" = 1 ] && [ "$app_suite" = video-source ]; then
@@ -105,7 +105,7 @@ if [ "$#" -eq 0 ]; then
          verify_standalone_workflow "$app" "${runtime[@]}" python)
         unset UV_NO_SYNC
     done
-    archive="$stage/build/LabKit-Python-$workflow_slug-experiment.zip"
+    archive="$stage/build/LabKit-Python-$workflow_slug.zip"
 else
     archive=$1
 fi
