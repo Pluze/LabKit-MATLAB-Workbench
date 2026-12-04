@@ -7,7 +7,7 @@ import numpy as np
 
 from matlab_subset import (graphics_colormap, graphics_line, graphics_set_color_limits, graphics_surface,
                            graphics_view, staged_axes, staged_figure)
-from matlab_values import NumericalError, Unsupported
+from matlab_values import Cell, NumericalError, Unsupported
 
 FIGURE_CHILDREN = "matlab.ui.container.Container.SerializableChildren"
 AXES_CHILDREN = "matlab.graphics.primitive.world.Group.SerializableChildren"
@@ -76,14 +76,137 @@ def read_surface(axis, source_axes, child):
         graphics_set_color_limits(axis, color["CLim_I"])
 
 
+def legacy_node(node, expected=None):
+    kind, _, raw_properties, children, special = node
+    kind = scalar({"type": kind}, "type", "")
+    if not isinstance(kind, str) or expected is not None and kind != expected:
+        raise Unsupported(f"FIG hierarchy requires {expected}")
+    if raw_properties.size != 1 or raw_properties.dtype.names is None:
+        raise Unsupported("FIG hierarchy requires scalar graphics properties")
+    values = {key: raw_properties[key].item() for key in raw_properties.dtype.names}
+    return kind, values, children.ravel().tolist(), np.asarray(special).ravel()
+
+
+def require_legacy_properties(values, supported):
+    extra = values.keys() - set(supported.split())
+    if extra:
+        raise Unsupported(f"Editable FIG has unlinked properties: {', '.join(sorted(extra))}")
+
+
+def legacy_text(values, key, default=""):
+    value = values.get(key, default)
+    return default if not np.size(value) else scalar(values, key, default)
+
+
+def legacy_color(value):
+    data = np.asarray(value)
+    return data.item() if data.size == 1 else data.ravel()
+
+
+def read_legacy_line(axis, values):
+    require_legacy_properties(values, "XData YData Color LineWidth LineStyle Marker MarkerSize "
+                             "MarkerEdgeColor MarkerFaceColor DisplayName Tag Visible HandleVisibility")
+    marker_edge = legacy_color(values.get("MarkerEdgeColor", "auto"))
+    if isinstance(marker_edge, str) and marker_edge == "auto":
+        marker_edge = None
+    graphics_line(axis, values["XData"], values["YData"],
+                  "Color", legacy_color(values["Color"]),
+                  "LineWidth", scalar(values, "LineWidth", .5),
+                  "LineStyle", legacy_text(values, "LineStyle", "-"),
+                  "Marker", legacy_text(values, "Marker", "none"),
+                  "MarkerSize", scalar(values, "MarkerSize", 6),
+                  "MarkerEdgeColor", marker_edge,
+                  "MarkerFaceColor", legacy_color(values.get("MarkerFaceColor", "none")),
+                  "DisplayName", legacy_text(values, "DisplayName"),
+                  "Tag", legacy_text(values, "Tag"),
+                  "Visible", legacy_text(values, "Visible", "on"),
+                  "HandleVisibility", legacy_text(values, "HandleVisibility", "on"))
+
+
+def read_legacy_axes(figure, node):
+    _, values, children, special = legacy_node(node, "axes")
+    require_legacy_properties(values, "Units Position Title XLabel YLabel ZLabel XScale YScale YDir "
+                             "Box Visible Layer XGrid YGrid GridAlpha TickDir XTickLabelRotation "
+                             "TickLabelInterpreter FontSize FontName LineWidth XLim YLim XTick YTick "
+                             "TickLength XTickLabel YTickLabel Color DataAspectRatio View Colormap CLim")
+    if "Position" in values:
+        axis = staged_axes(figure, "Units", legacy_text(values, "Units"), "Position", values["Position"])
+    else:
+        axis = staged_axes(figure)
+    label_positions = dict(zip(special.tolist(), ("title", "x_label", "y_label", "z_label"), strict=True))
+    axis.held = True
+    for index, child in reversed(list(enumerate(children, 1))):
+        kind, props, nested, _ = legacy_node(child)
+        if nested:
+            raise Unsupported("Editable FIG import requires ordinary leaf graphics")
+        if index in label_positions and kind == "text":
+            require_legacy_properties(props, "String Interpreter FontSize")
+            if legacy_text(props, "Interpreter", "none") != "none":
+                raise Unsupported("Editable FIG import requires plain text labels")
+            label_field = label_positions[index]
+            setattr(axis, label_field, legacy_text(props, "String"))
+            if "FontSize" in props:
+                axis.label_sizes[label_field] = scalar(props, "FontSize", 12)
+        elif kind == "graph2d.lineseries":
+            read_legacy_line(axis, props)
+        elif kind == "surface":
+            require_legacy_properties(props, "XData YData ZData CData CDataMapping FaceColor EdgeColor DisplayName")
+            if (legacy_text(props, "FaceColor") != "flat" or legacy_text(props, "CDataMapping") != "scaled"
+                    or not np.array_equal(legacy_color(props["EdgeColor"]), [0, 0, 0])):
+                raise Unsupported("Editable FIG surface import requires flat shading and black edges")
+            graphics_surface(axis, *(props[key] for key in ("XData", "YData", "ZData", "CData")),
+                             "DisplayName", legacy_text(props, "DisplayName"))
+        else:
+            raise Unsupported(f"Editable FIG import does not link {kind}")
+    axis.held = False
+    for name in ("XScale", "YScale", "YDir", "Box", "Visible", "Layer", "XGrid", "YGrid",
+                 "GridAlpha", "TickDir", "XTickLabelRotation", "TickLabelInterpreter", "FontSize",
+                 "FontName", "LineWidth"):
+        if name in values:
+            axis[name] = scalar(values, name, None)
+    for name in ("XLim", "YLim", "XTick", "YTick", "TickLength"):
+        if name in values:
+            axis[name] = values[name]
+    for name in ("XTickLabel", "YTickLabel"):
+        if name in values:
+            axis[name] = Cell(str(np.asarray(item).item()) for item in np.asarray(values[name]).flat)
+    if "Color" in values:
+        axis["Color"] = legacy_color(values["Color"])
+    if "DataAspectRatio" in values:
+        if not np.array_equal(np.asarray(values["DataAspectRatio"]).ravel(), [1, 1, 1]):
+            raise Unsupported("Editable FIG import requires equal data units or automatic aspect")
+        axis.equal_data_units = True
+    if "View" in values:
+        graphics_view(axis, *np.asarray(values["View"]).ravel())
+    if "Colormap" in values:
+        graphics_colormap(axis, values["Colormap"])
+    if "CLim" in values:
+        graphics_set_color_limits(axis, values["CLim"])
+
+
+def read_legacy_figure(data):
+    _, values, children, _ = legacy_node(data.item(), "figure")
+    require_legacy_properties(values, "Units Position Color Visible")
+    figure = staged_figure("Visible", "off", "Units", legacy_text(values, "Units"),
+                           "Color", legacy_color(values["Color"]))
+    figure["Position"] = values["Position"]
+    if not children:
+        raise Unsupported("Editable FIG import requires an axes")
+    for child in reversed(children):
+        read_legacy_axes(figure, child)
+    return figure
+
+
 def read_hidden_figure(path, visibility):
     if not isinstance(path, str) or Path(path).suffix.lower() != ".fig" or visibility != "invisible":
         raise Unsupported("openfig links a FIG path with invisible mode")
     try:
-        data = load_from_mat(path, variable_names=["hgM_080000"])
+        data = load_from_mat(path, variable_names=["hgM_080000", "hgS_070000"])
     except (OSError, MatReadError, ValueError, TypeError, IndexError, KeyError) as error:
         raise NumericalError("Unable to decode the selected FIG file.") from error
     try:
+        if "hgM_080000" not in data and "hgS_070000" in data:
+            return read_legacy_figure(data["hgS_070000"])
         graph = data["hgM_080000"]["GraphicsObjects"].item()
         graph = properties(graph, "matlab.graphics.internal.figfile.GraphicsObjects")
         source = properties(graph["Format3Data"], "matlab.ui.Figure")
@@ -115,6 +238,7 @@ def read_hidden_figure(path, visibility):
             else:
                 axis["YDir"] = scalar(ruler, "Direction_I", "normal")
                 axis.y_label = label(ruler.get("Label_IS"))
+        axis.held = True
         for child in reversed(children):
             line = properties(child, "matlab.graphics.chart.primitive.Line")
             if "ZData_I" in line and np.size(line["ZData_I"]):
@@ -127,6 +251,7 @@ def read_hidden_figure(path, visibility):
                           "DisplayName", scalar(line, "DisplayName_I", ""),
                           "Visible", scalar(line, "Visible_I", "on"),
                           "HandleVisibility", scalar(line, "HandleVisibility_I", "on"))
+        axis.held = False
     except Unsupported:
         raise
     except (KeyError, ValueError, TypeError) as error:

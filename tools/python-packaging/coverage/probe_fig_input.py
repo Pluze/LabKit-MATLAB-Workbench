@@ -67,8 +67,21 @@ def verify_linked_reader(directory, reference):
             "function saveProbe(figureValue,path)\n"
             "savefig(figureValue,path);\n"
             "end\n", encoding="utf-8")
+        (root / "multiPanelProbe.m").write_text(
+            """function multiPanelProbe(path)
+fig = figure(Visible="off",Units="pixels");
+first = axes(fig,Units="pixels",Position=[10 100 160 70]);
+second = axes(fig,Units="pixels",Position=[10 10 160 70]);
+hold(first,"on");
+plot(first,[0 1],[1 2],DisplayName="first");
+plot(first,[0 1],[8 9],DisplayName="front");
+plot(second,[0 1],[3 4],DisplayName="second");
+savefig(fig,path);
+close(fig);
+end
+""", encoding="utf-8")
         targets = set()
-        generated, _ = link(["figureProbe", "closeProbe", "saveProbe"], [root], target_references=targets)
+        generated, _ = link(["figureProbe", "closeProbe", "saveProbe", "multiPanelProbe"], [root], target_references=targets)
         assert runtime_requirements(targets) == ({"fig_runtime.py", "fig_export.py", "surface_geometry.py"},
                                                 ["mat", "mat-objects"])
         scope = {}
@@ -81,6 +94,15 @@ def verify_linked_reader(directory, reference):
         assert {"x": line.x, "y": line.y, "color": list(line.color), "width": line.width,
                 "style": line.appearance.style, "label": line.display_name, "title": axis.title,
                 "xlim": axis["XLim"].tolist(), "ylim": axis["YLim"].tolist()} == reference
+        editable_line = directory / "editable line.fig"
+        scope["ENTRIES"]["saveProbe"](figure, str(editable_line))
+        restored, (restored_axis,) = load(str(editable_line), _m_nargout=2)
+        restored_line, = restored_axis.vectors
+        assert restored_line.x == line.x and restored_line.y == line.y
+        assert restored_line.color == line.color and restored_line.appearance == line.appearance
+        assert restored_axis.title == axis.title
+        np.testing.assert_array_equal(restored_axis["XLim"], axis["XLim"])
+        assert not scope["ENTRIES"]["closeProbe"](restored)
         assert not scope["ENTRIES"]["closeProbe"](figure)
         assert not is_graphics(axis) and not is_graphics(line)
         surface_figure, (surface_axis,) = load(str(directory / "surface.fig"), _m_nargout=2)
@@ -104,8 +126,25 @@ def verify_linked_reader(directory, reference):
         np.testing.assert_array_equal(saved["properties"]["View"], [25, 40])
         np.testing.assert_array_equal(saved["properties"]["CLim"], [-1, 1])
         np.testing.assert_array_equal(saved["properties"]["Colormap"], surface_axis.colormap)
+        reopened_surface, (reopened_axis,) = load(str(destination), _m_nargout=2)
+        reopened_mesh, = reopened_axis.paint_order
+        for property_name in ("XData", "YData", "ZData", "CData"):
+            np.testing.assert_array_equal(reopened_mesh[property_name], mesh[property_name])
+        assert reopened_axis.view_angles == surface_axis.view_angles
+        assert reopened_axis.surface_color_limits == surface_axis.surface_color_limits
+        assert staged_plot_spec(reopened_axis).paint_order[0].color == staged_plot_spec(surface_axis).paint_order[0].color
+        assert not scope["ENTRIES"]["closeProbe"](reopened_surface)
         assert not scope["ENTRIES"]["closeProbe"](surface_figure)
         assert not is_graphics(mesh)
+        panels_path = directory / "editable panels.fig"
+        scope["ENTRIES"]["multiPanelProbe"](str(panels_path))
+        panels, axes_in_front_order = load(str(panels_path), _m_nargout=2)
+        front, back = axes_in_front_order
+        assert front.pixel_position == (10, 10, 160, 70)
+        assert back.pixel_position == (10, 100, 160, 70)
+        assert tuple(line.display_name for line in front.paint_order) == ("second",)
+        assert tuple(line.display_name for line in back.paint_order) == ("first", "front")
+        assert not scope["ENTRIES"]["closeProbe"](panels)
         corrupt = root / "corrupt.fig"
         corrupt.write_bytes(b"not a MAT file")
         for path, error_type in ((directory / "raster.fig", Unsupported), (corrupt, NumericalError)):
