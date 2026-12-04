@@ -75,13 +75,17 @@ def load_package_request(path):
     return roots, target == "python-runtime"
 
 
-def build_package(selections, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None):
+def build_package(selections, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
+                  release_version=None):
     """Compile the selected declarations and atomically publish one archive."""
     if not selections:
         raise ValueError("Select one or more Apps to build")
 
     if bundle_label is not None and not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,39}", bundle_label):
         raise ValueError("Bundle label must contain 1–40 uppercase ASCII letters, digits or hyphens")
+
+    if release_version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release_version):
+        raise ValueError("Expected a vX.Y.Z release version")
 
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
@@ -91,6 +95,8 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
                 "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
+    if release_version is not None:
+        manifest["releaseVersion"] = release_version
     runtime = set(shared)
     compiled_entries = {}
     dependency_groups = set()
@@ -240,6 +246,7 @@ def main(argv=None):
     parser.add_argument("--with-runtime", action="store_true",
                         help="include host-matched Python and dependencies (macOS or Linux ARM64)")
     parser.add_argument("--bundle-label", help="use a short explicit label for the ZIP and its root directory")
+    parser.add_argument("--release-version", help="record the vX.Y.Z release version in the bundle")
     parser.add_argument("--output-dir", type=Path,
                         help="archive destination directory (defaults to a new system temporary directory)")
     args = parser.parse_args(argv)
@@ -270,7 +277,7 @@ def main(argv=None):
         selections = [*args.declared, *((None, path) for path in args.app_root)]
         destination, members = build_package(selections, output_dir=args.output_dir,
                                              mat_objects=args.mat_objects, with_runtime=args.with_runtime,
-                                             bundle_label=args.bundle_label)
+                                             bundle_label=args.bundle_label, release_version=args.release_version)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(f"{destination}: {destination.stat().st_size} bytes, {members} files")

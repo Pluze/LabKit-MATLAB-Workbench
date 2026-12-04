@@ -86,10 +86,11 @@ class WorkflowContracts(unittest.TestCase):
                     if not row.startswith("mat-objects\t")}
 
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
-                        runtime_write=None, extra=False, omit_app=None, include_gait=False, mat_objects=False):
+                        runtime_write=None, extra=False, omit_app=None, include_gait=False,
+                        mat_objects=False, version="v1.2.3"):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
-                manifest = {"schema": 1, "sourceCommit": source,
+                manifest = {"schema": 1, "sourceCommit": source, "releaseVersion": version,
                             "apps": {app: value for app, value in apps.items() if app != omit_app},
                             "payloadSha256": {"launcher.py": sha256(code).hexdigest(),
                                               "LICENSES/example.txt": sha256(license_text).hexdigest()}}
@@ -123,6 +124,7 @@ class WorkflowContracts(unittest.TestCase):
             for edited, expected_code in (
                 ({}, 0),
                 ({"source": "different"}, 1),
+                ({"version": "v1.2.4"}, 1),
                 ({"target": "linux-x64"}, 1),
                 ({"code": b"different-payload"}, 1),
                 ({"write": b"tampered executable"}, 1),

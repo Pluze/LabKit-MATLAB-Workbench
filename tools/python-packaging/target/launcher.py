@@ -16,7 +16,7 @@ except (OSError, ValueError) as error:
 apps = manifest["apps"]
 parser.add_argument("app", choices=apps, nargs="?")
 parser.add_argument("--list", action="store_true", help="list bundled Apps")
-parser.add_argument("--version", action="store_true", help="print bundle source commit")
+parser.add_argument("--version", action="store_true", help="print release version and source commit")
 parser.add_argument("--check", action="store_true", help="verify extracted package payload fingerprints")
 parser.add_argument("--verify-events", type=Path, help="compare hidden Qt transactions with a reference JSON")
 args = parser.parse_args()
@@ -34,7 +34,7 @@ if args.list:
         print(app_id, app_info["version"])
     raise SystemExit(0)
 if args.version:
-    print(manifest["sourceCommit"])
+    print(*(manifest[key] for key in ("releaseVersion", "sourceCommit") if key in manifest))
     raise SystemExit(0)
 if args.verify_events:
     os.environ["QT_QPA_PLATFORM"] = "offscreen"

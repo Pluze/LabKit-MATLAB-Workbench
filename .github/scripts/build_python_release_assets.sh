@@ -29,7 +29,7 @@ trap 'rm -rf "$stage"' EXIT
 source "$tool/coverage/packaged_workflows.sh"
 export UV_PROJECT_ENVIRONMENT="$stage/build-env"
 build=(uv run --project "$tool" --locked python "$tool/package_probe.py"
-       --verified --bundle-label "$release_slug" --output-dir "$stage")
+       --verified --release-version "$tag" --bundle-label "$release_slug" --output-dir "$stage")
 
 case "$(uname -s)/$(uname -m)" in
     Darwin/arm64) target=macos-arm64; label=macOS-arm64 ;;

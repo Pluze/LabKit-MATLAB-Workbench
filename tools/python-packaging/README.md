@@ -100,7 +100,8 @@ Use `--verified` in place of `--app-root` to build the standard release set
 together with Gait Analysis in one MAT object package. Add
 `--bundle-label RELEASE` to run the complete catalog against that ZIP with
 `coverage/smoke_source_bundle.sh` or `coverage/smoke_runtime_bundle.sh`.
-For a complete set named with the release asset filenames, use
+For a complete set built with `--release-version` and named with the
+release asset filenames, use
 `verify_release.py DIRECTORY TAG SOURCE_COMMIT --mat-objects` to check
 provenance, file hashes, and shared payload consistency.
 
@@ -169,8 +170,12 @@ repository root. The workflow catalog in `coverage/workflow_apps.tsv` owns
 App selection for PR routing, source smoke, and release archives. Each
 release archive includes the standard-profile Apps and runs their workflow
 checks against that archive before publishing. The release builder checks for
-a clean checkout and the same source commit before exposing the archives. The combined test fixture covers Chrono Overlay, CIC, CSC,
-DIC Postprocess and VT Resistance. EMG Review, EIS, RHS Preview,
+a clean checkout and the same source commit before exposing the archives.
+The launchers report the release version and source commit with `--version`.
+Local builds without a release version report the source commit.
+
+The combined test fixture covers Chrono Overlay, CIC, CSC, DIC Postprocess
+and VT Resistance. EMG Review, EIS, RHS Preview,
 Curvature Measurement, DIC Preprocess, ROI Analyzer, Response Review Stats,
 T-Test Wizard, Image Match, Image Enhance, Batch Crop and Nerve Response Analysis run from standalone archives. The source and embedded
 checks share the standalone verifiers. Curvature exercises image import,

@@ -30,6 +30,8 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                 verify_payload(manifest, lambda entry: archive.open(prefix + entry))
             if manifest.get("sourceCommit") != commit or set(manifest["apps"]) != expected_apps:
                 raise ValueError("Invalid release provenance")
+            if manifest.get("releaseVersion") != tag:
+                raise ValueError("Archive version does not match the release tag")
             if ("mat-io" in manifest.get("dependencies", {})) != mat_objects:
                 raise ValueError("Unexpected MAT object dependency profile")
             if manifest.get("embeddedRuntime", {}).get("target") != expected_target:
