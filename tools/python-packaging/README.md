@@ -106,8 +106,10 @@ entrypoint and one immediate package `definition.m`. For
 `invalid-app-entrypoint`, use the command shown in `symbol` as the primary
 function and the Definition entrypoint. For an unresolved function handle, check that
 the named function exists in the declaration's scope. Use its qualified
-package name when it is defined in a package function file. The inventory
-scans the checkout's public `apps/` directory.
+package name when it is defined in a package function file. For
+`source-case-mismatch`, match the capitalization of the package folders or
+function file named in the diagnostic. The inventory scans the checkout's
+public `apps/` directory.
 Add `--with-runtime` to apply the bundled-runtime target checks for the
 current host. The inventory does not assemble or install the runtime. Use
 the workflow tests to verify behavior in a delivered package.

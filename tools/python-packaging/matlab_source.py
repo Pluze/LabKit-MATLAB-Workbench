@@ -41,18 +41,36 @@ def require_portable_spelling(root, relative, symbol):
         directory /= component
 
 
+def has_case_variant(directory, parts):
+    """Find a complete case-equivalent file before diagnosing misspelt lookups."""
+    if not parts:
+        return directory.is_file()
+    if not directory.is_dir():
+        return False
+    component, *remaining = parts
+    folded = component.casefold()
+    return any(has_case_variant(directory / name, remaining)
+               for name in listdir(directory) if name.casefold() == folded)
+
+
+def locate_source_file(root, relative, symbol):
+    candidate = root / relative
+    if not candidate.is_file() and not has_case_variant(root, relative.parts):
+        return None
+    require_portable_spelling(root, relative, symbol)
+    return candidate.resolve()
+
+
 def resolve_source(symbol, roots):
     parts = qualified_parts(symbol)
     relative = Path(*("+" + part for part in parts[:-1]), parts[-1] + ".m")
     matches = set()
     for root in roots:
-        path = root / relative
-        if path.is_file():
-            resolved = path.resolve()
+        resolved = locate_source_file(root, relative, symbol)
+        if resolved is not None:
             if not resolved.is_relative_to(root):
                 raise SourceResolutionError(f"MATLAB symbol {symbol} resolves outside its declared root",
                                             code="source-outside-root", symbol=symbol)
-            require_portable_spelling(root, relative, symbol)
             matches.add(resolved)
     if len(matches) > 1:
         raise SourceResolutionError(f"Ambiguous MATLAB symbol {symbol}: {sorted(map(str, matches))}",
@@ -64,15 +82,10 @@ def resolve_private_source(symbol, caller):
     name, = qualified_parts(symbol)
     parent = caller.parent
     private = parent if parent.name == "private" else parent / "private"
-    candidate = private / (name + ".m")
-    if not candidate.is_file():
-        return None
-    resolved = candidate.resolve()
-    if resolved.parent != private:
+    resolved = locate_source_file(private.parent, Path("private", name + ".m"), name)
+    if resolved is not None and resolved.parent != private:
         raise SourceResolutionError(f"MATLAB private symbol {name} resolves outside its owning folder",
                                     code="source-outside-root", symbol=name)
-    owning_folder = private.parent
-    require_portable_spelling(owning_folder, candidate.relative_to(owning_folder), name)
     return resolved
 
 

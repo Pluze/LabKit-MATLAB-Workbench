@@ -17,6 +17,7 @@ from ast_probe import ParsedSources
 from bundle_runtime import PYTHON, locked_distributions, locked_versions
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
+from matlab_source import SourceResolutionError, resolve_source
 from package_labkit_app import build_package, check_public_sources, compile_payload, compile_selection, main
 from verify_release import verify_compiled_payload
 
@@ -56,6 +57,20 @@ with patch("bundle_runtime.distribution", return_value=SimpleNamespace(version="
 
 with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     root = Path(folder)
+    helper = root / "+MixedCase" / "helper.m"
+    helper.parent.mkdir()
+    helper.write_text("function helper()\nend\n", encoding="utf-8")
+    requested = root / "+mixedcase" / "helper.m"
+    is_file = Path.is_file
+    with patch.object(Path, "is_file", lambda path: path != requested and is_file(path)):
+        try:
+            resolve_source("mixedcase.helper", [root])
+        except SourceResolutionError as error:
+            assert error.code == "source-case-mismatch" and error.symbol == "mixedcase.helper"
+        else:
+            raise AssertionError("Expected a source-case diagnostic for a misspelt package")
+    assert resolve_source("mixedcase.absent", [root]) is None
+
     source = root / "snapshotProbe.m"
     original_bytes = b"function out = snapshotProbe()\r\nout = 1;\r\nend\r\n"
     source.write_bytes(original_bytes)
@@ -584,11 +599,8 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     records = {row["app"]: row for row in map(json.loads, spelling.stdout.splitlines())}
     assert records[public_command]["status"] == "pass"
     record = records[command]
-    assert record["status"] == "fail" and record["phase"] == "declaration"
-    if label_helper.with_name("fixturelabel.m").exists():
-        assert record["code"] == "source-case-mismatch", record
-    else:
-        assert "fixturelabel" in record["diagnostic"], record
+    assert (record["status"], record["phase"], record["code"], record["symbol"]) == (
+        "fail", "declaration", "source-case-mismatch", "fixturelabel"), record
     definition.write_text(original, encoding="utf-8")
     case_variant = label_helper.with_name("FIXTURELABEL.m")
     if not case_variant.exists():
