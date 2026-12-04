@@ -153,6 +153,12 @@ uv run --project tools/python-packaging --python 3.13.18 --locked --no-build --g
   python tools/python-packaging/package_probe.py --app-root apps/gait/gait_analysis --mat-objects
 ```
 
+For a Launcher request, replace the App selection above with
+`--request REQUEST_PATH` and keep `--mat-objects`. Add the reported Python
+and dependency options before `python` in the uv invocation. The packager
+reports these options when a selected workflow needs a builder profile
+that is missing or mismatched.
+
 Use `--verified` in place of `--app-root` to build the standard release set
 together with Gait Analysis in one MAT object package. Add
 `--bundle-label RELEASE` to run the complete catalog against that ZIP with

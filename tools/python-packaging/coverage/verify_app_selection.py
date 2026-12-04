@@ -12,7 +12,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from ast_probe import ParsedSources
-from bundle_runtime import PYTHON, locked_distributions, locked_versions
+from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
 from package_probe import build_package, compile_selection
@@ -111,6 +111,15 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert {"chrono.py", "dta_link.py", "dta_tables.py"}.isdisjoint(runtime)
     _, runtime, _, _ = compile_selection([repository / "apps/electrochem/cic"])
     assert {"chrono.py", "dta_link.py", "dta_tables.py"} <= runtime
+
+    if sys.version_info[:2] != (3, 13):
+        try:
+            build_package([repository / "apps/gait/gait_analysis"], mat_objects=True)
+        except ValueError as error:
+            assert f"Use uv run --locked --python {MAT_OBJECTS_PYTHON} --no-build --group mat-objects" in str(error)
+            assert "--group mat " not in str(error)
+        else:
+            raise AssertionError("The MAT object builder accepted an unsupported Python version")
 
     independent = root / "Independent checkout"
     app = independent / "apps" / "electrochem" / "selection"

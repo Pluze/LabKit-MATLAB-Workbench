@@ -9,6 +9,7 @@ import re
 import stat
 import subprocess
 import sys
+import tomllib
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -163,6 +164,14 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
     return manifest, runtime, compiled_entries, dependency_groups
 
 
+def builder_profile_hint(groups):
+    builder_project = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
+    available = builder_project.get("dependency-groups", {})
+    options = [f"--python {MAT_OBJECTS_PYTHON}", "--no-build"] if "mat-objects" in groups else []
+    options.extend(f"--group {group}" for group in groups if group in available)
+    return "Use uv run --locked " + " ".join(options) if options else ""
+
+
 def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
                   release_version=None):
     """Compile the selected declarations and atomically publish one archive."""
@@ -184,15 +193,22 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     object_reader = "mat-objects" in dependency_groups
     version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
     entrypoint = runtime_entrypoint(version)
+    selected_groups = sorted(dependency_groups)
     if object_reader:
         if sys.version_info[:2] != (3, 13):
-            raise ValueError("--mat-objects requires the builder's Python 3.13 mat-objects group")
+            hint = builder_profile_hint(selected_groups)
+            raise ValueError(f"MAT object packaging requires Python 3.13. {hint}")
         constraints = "mat-io-build-constraints.txt"
         entries[constraints] = (folder / constraints).read_bytes()
         entries[".python-version"] = f"{version}\n".encode()
         entries["launch.sh"] = entries["launch.sh"].replace(b"runtime/bin/python3.14", entrypoint.encode())
-    selected_groups = sorted(dependency_groups)
-    wheels = locked_distributions(manifest["dependencies"])
+    try:
+        wheels = locked_distributions(manifest["dependencies"])
+    except ValueError as error:
+        hint = builder_profile_hint(selected_groups)
+        if not hint:
+            raise
+        raise ValueError(f"{error}. {hint}") from error
     if selected_groups:
         launch = ("uv run --locked" + (f" --python {version} --no-build" if object_reader else "")
                   + "".join(f" --group {group}" for group in selected_groups)).encode()
