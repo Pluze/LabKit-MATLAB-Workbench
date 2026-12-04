@@ -100,6 +100,7 @@ class PlotSpec:
     tick_direction: str = "in"
     axes_layer: str = "bottom"
     axis_stroke_width: float | None = None
+    default_interactivity: bool = True
 
     def bars(self, line):
         for bar in line.bars:
@@ -160,6 +161,8 @@ class PlotView:
                          area.bottom() - area.height() * fraction)
 
     def data_tip(self, rect, metrics, point):
+        if not self.spec.default_interactivity:
+            return ""
         area = self.plot_area(rect, metrics)
         if not area.contains(point):
             return ""
@@ -607,7 +610,8 @@ def staged_plot_spec(axis):
                        label_sizes=axis.label_sizes.copy(),
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
                        tick_length=axis.tick_length, tick_direction=axis.tick_direction,
-                       axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width)
+                       axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width,
+                       default_interactivity=axis.default_interactivity)
 
 
 def render_staged_png(panels, background, dpi, size):

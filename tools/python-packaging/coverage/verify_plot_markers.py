@@ -11,6 +11,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from ast_probe import TranslationError
 from declaration_plan import PALETTE
+from interaction_runtime import Interval
 from link_matlab import link
 from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback, staged_plot_spec
@@ -595,5 +596,50 @@ for name, labels in {"selected": ["Beat: 7"], "noise": ["Beat: 7", "SNR window: 
         application.sendEvent(axis, event)
         tooltip.assert_called_once_with(pixel, "<qt>" + "<br>".join(["X: 0", "Y: 2", *labels]) + "</qt>", axis)
     assert not view.data_tip(axis.rect(), axis.fontMetrics(), C.QPointF(1, 1))
+
+with TemporaryDirectory(prefix="LabKit axes interactions ") as folder:
+    probe_root = Path(folder)
+    (probe_root / "disableProbe.m").write_text(
+        "function disableProbe(ax)\n"
+        "ax.Toolbar.Visible = 'off';\n"
+        "disableDefaultInteractivity(ax);\nend\n",
+        encoding="utf-8",
+    )
+    code, _ = link(["disableProbe"], [probe_root])
+    disabled_scope = {}
+    exec(code, disabled_scope)
+    disable = disabled_scope["ENTRIES"]["disableProbe"]
+
+    def render_and_disable(staging, data):
+        scope["ENTRIES"][entry](staging, data)
+        disable(staging["selected"])
+
+    prepare = renderer_for_callback(render_and_disable, {"Configuration": {}, "AxisIds": names}, PALETTE)
+    prepare(wrapper, model, 2)()
+    axis = axes["selected"]
+    view = axis.plot_view
+    assert not view.spec.default_interactivity and axes["noise"].plot_view.spec.default_interactivity
+    area = view.plot_area(axis.rect(), axis.fontMetrics())
+    pixel = view.point_position(area, 0, 2).toPoint()
+    with mock.patch.object(W.QToolTip, "showText") as tooltip:
+        application.sendEvent(axis, G.QHelpEvent(C.QEvent.Type.ToolTip, pixel, pixel))
+        tooltip.assert_not_called()
+    point = area.center()
+
+    def wheel_event():
+        return G.QWheelEvent(point, point, C.QPoint(), C.QPoint(0, 120), C.Qt.MouseButton.NoButton,
+                             C.Qt.KeyboardModifier.NoModifier, C.Qt.ScrollPhase.NoScrollPhase, False)
+
+    bounds = view.viewport
+    application.sendEvent(axis, wheel_event())
+    assert view.viewport == bounds
+    editor = mock.Mock(spec=Interval)
+    editor.scroll.return_value = True
+    with mock.patch.object(axis, "active_editor", return_value=editor):
+        wheel = wheel_event()
+        application.sendEvent(axis, wheel)
+    editor.scroll.assert_called_once_with(point, -1)
+    assert wheel.isAccepted() and view.viewport == bounds
+    print("PASS compiled axes interactivity disables default wheel and tooltip while retaining declared scrolling")
 wrapper.close()
 print("PASS compiled ECG morphology tooltips retain beat, window and sample coordinates")

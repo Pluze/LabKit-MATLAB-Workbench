@@ -649,6 +649,17 @@ class GraphicsPanel(GraphicsHandle):
         raise Unsupported(f"Unlinked plot panel property {name}")
 
 
+class GraphicsToolbar(GraphicsHandle):
+    def __getitem__(self, name):
+        if name == "Visible":
+            return "off"
+        raise Unsupported(f"Unlinked axes toolbar property {name}")
+
+    def __setitem__(self, name, value):
+        if name != "Visible" or value != "off":
+            raise Unsupported("The linked axes toolbar supports only hidden visibility")
+
+
 class NumericRuler:
     def __setitem__(self, name, value):
         if name != "Exponent" or not isinstance(value, Real) or value != 0:
@@ -709,8 +720,12 @@ class GraphicsAxis(GraphicsHandle):
     tick_direction: str = "in"
     axes_layer: str = "bottom"
     axis_stroke_width: float | None = None
+    toolbar: GraphicsToolbar = field(default_factory=GraphicsToolbar)
+    default_interactivity: bool = True
 
     def __getitem__(self, property_name):
+        if property_name == "Toolbar":
+            return self.toolbar
         if property_name == "NextPlot":
             return "add" if self.held else "replace"
         if property_name in ("XAxis", "YAxis"):
@@ -1177,6 +1192,7 @@ def copy_graphics_object(source, parent):
         if not is_graphics(source) or not isinstance(parent, StagedFigure) or parent.closed or parent.axes:
             raise Unsupported("copyobj requires a valid axes and an empty staged figure")
         context = {"figure", "panel", "geometry", "linked_x_axes", "y_limit_listeners",
+                   "toolbar", "default_interactivity",
                    "legend", "legend_handles", "colorbar", "vectors", "paint_order",
                    "annotations", "guides", "raster_handle"}
         values = {item.name: deepcopy(getattr(source, item.name)) for item in fields(source)
@@ -1860,6 +1876,10 @@ def graphics_ancestor(axis, kind):
 
 def graphics_pixel_position(axis):
     return graphics_axis(axis)["Position"]
+
+
+def disable_default_interactivity(axis):
+    graphics_axis(axis).default_interactivity = False
 
 
 def graphics_root_property(name):

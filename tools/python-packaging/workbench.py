@@ -141,6 +141,8 @@ class Axis(W.QWidget):
         if isinstance(editor, Interval) and editor.scroll(event.position(), -event.angleDelta().y() / 120):
             event.accept()
             return
+        if not self.plot_view.spec.default_interactivity:
+            return super().wheelEvent(event)
         area = self.plot_view.plot_area(self.rect(), self.fontMetrics())
         if area.contains(event.position()) and event.angleDelta().y():
             x = (event.position().x() - area.left()) / area.width()

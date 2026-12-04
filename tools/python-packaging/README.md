@@ -421,6 +421,10 @@ The graphics adapter also supports literal `get(groot, ...)` queries for
 active Qt primary screen's logical DPI and defaults to hidden figures on
 the offscreen and minimal Qt platforms.
 
+`disableDefaultInteractivity` turns off the target's built-in plot zoom
+and data tips for that axes. Declared App interactions remain available.
+The toolbar adapter supports the hidden state requested by renderers.
+
 With `coverage` on the MATLAB R2025a path, run `taggedLinesProbe(ax)`
 on a fresh hidden axes. Write the result as JSON field `out`, and include
 the remaining line's `Tag` and `LineWidth` as `tag` and `width`.
