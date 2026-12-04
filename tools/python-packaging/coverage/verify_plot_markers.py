@@ -173,6 +173,8 @@ a = plot(ax,[0 1],[2 3]);
 b = line(ax,[0 1],[2 3]);
 c = scatter(ax,[0 1],[2 3]);
 d = errorbar(ax,[0 1],[2 3],[1 1]);
+assert(isa(ax,"matlab.graphics.axis.Axes") && isa(ax,"handle") && isa(a,"matlab.graphics.Graphics"));
+assert(~isa(ax,"double") && ~isa(1,"matlab.ui.control.UIAxes"));
 out = [string(class(a)), string(class(b)), string(class(c)), string(class(d)), ...
        string(class(ax.YAxis)), string(class(1))];
 assert(a.Parent == ax && b.Parent == ax);
@@ -214,6 +216,7 @@ application = W.QApplication([])
 with TemporaryDirectory(prefix="LabKit nested axis geometry ") as folder:
     root = Path(folder)
     (root / "pixelProbe.m").write_text("""function [local, recursive] = pixelProbe(ax)
+assert(isa(ax,"matlab.ui.control.UIAxes") && isa(ax,"matlab.graphics.axis.Axes"));
 local = getpixelposition(ax,false);
 recursive = getpixelposition(ax,true);
 end

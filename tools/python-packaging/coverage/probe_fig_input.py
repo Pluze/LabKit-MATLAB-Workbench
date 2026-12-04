@@ -57,6 +57,8 @@ def verify_linked_reader(directory, reference):
         (root / "figureProbe.m").write_text(
             "function [figureValue,axesValue,parent] = figureProbe(path)\n"
             "figureValue = openfig(path,'invisible');\n"
+            "assert(figureValue.Units == \"pixels\" && figureValue.Visible == \"off\");\n"
+            "figureValue.Units = \"pixels\";\n"
             "axesValue = findobj(figureValue,'Type','axes');\n"
             "axesValue = axesValue(true(size(axesValue)));\n"
             "parent = ancestor(axesValue(1),'figure');\n"

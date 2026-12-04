@@ -880,6 +880,8 @@ class GraphicsAxis(GraphicsHandle):
             return Text("auto" if bounds is None else "manual")
         if property_name in ("XLim", "YLim"):
             return graphics_get_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds")
+        if property_name == "Units" and (self.figure is not None or self.geometry is not None):
+            return Text("pixels")
         if property_name in ("Position", "InnerPosition") and self.geometry is not None:
             return self.geometry(self, property_name == "InnerPosition")
         if property_name == "Position" and self.pixel_position is not None:
@@ -1057,18 +1059,24 @@ class AxesLimitListener(GraphicsHandle):
 
 @dataclass(eq=False)
 class StagedFigure(GraphicsHandle):
-    properties = frozenset({"Position"})
+    properties = frozenset({"Position", "Units", "Visible"})
     background: tuple
     axes: list = field(default_factory=list)
     position: tuple = (1, 1, 560, 420)
     closed: bool = False
 
     def __getitem__(self, key):
+        if key == "Units":
+            return Text("pixels")
+        if key == "Visible":
+            return Text("off")
         if key != "Position":
             raise Unsupported(f"Unlinked staged figure property: {key}")
         return np.asarray(self.position)
 
     def __setitem__(self, key, value):
+        if (key == "Units" and value == "pixels") or (key == "Visible" and value == "off"):
+            return
         if key != "Position":
             raise Unsupported(f"Unlinked staged figure property: {key}")
         self.position = pixel_rectangle(value)
@@ -3897,7 +3905,7 @@ def assign_scalar_field(record, key, value):
         record = {}
     if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
         return record
-    if not isinstance(record, (dict, AxesGuide, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, VideoHandle, InputParser)):
+    if not isinstance(record, (dict, AxesGuide, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, StagedFigure, VideoHandle, InputParser)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record
@@ -4134,6 +4142,8 @@ GRAPHICS_CLASSES = {
 
 
 def class_of_value(value):
+    if isinstance(value, GraphicsAxis) and value.geometry is not None:
+        return "matlab.ui.control.UIAxes"
     if isinstance(value, GraphicsLine) and value.kind == "line" and value.primitive_line:
         return "matlab.graphics.primitive.Line"
     if isinstance(value, NumericRuler):
@@ -7240,6 +7250,19 @@ def regex_match(value, pattern, *options):
     if once:
         return tokens[0] if tokens else Cell()
     return Cell(tokens)
+
+
+def isa_value(value, name):
+    if not isinstance(name, str):
+        raise Unsupported("isa requires one scalar class name")
+    if isinstance(value, GraphicsHandle):
+        actual = class_of_value(value)
+        return (name == actual or name in ("handle", "matlab.graphics.Graphics")
+                or actual == "matlab.ui.control.UIAxes" and name == "matlab.graphics.axis.Axes")
+    if name in GRAPHICS_CLASSES.values() or name in ("matlab.ui.control.UIAxes",
+                                                     "matlab.graphics.axis.decorator.NumericRuler"):
+        return False
+    return numeric_class(value, name)
 
 
 def numeric_class(value, name):

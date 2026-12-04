@@ -115,7 +115,7 @@ BUILTINS = {
     "jsonencode": "_m_runtime.json_encode", "jsondecode": "_m_runtime.json_decode",
     "fileread": "_m_runtime.read_text_file",
     "ismatrix": "_m_runtime.is_matrix", "intmin": "_m_runtime.integer_min",
-    "isa": "_m_runtime.numeric_class", "rgb2hsv": "_m_numeric.rgb_to_hsv", "hsv2rgb": "_m_numeric.hsv_to_rgb",
+    "isa": "_m_runtime.isa_value", "rgb2hsv": "_m_numeric.rgb_to_hsv", "hsv2rgb": "_m_numeric.hsv_to_rgb",
     "ndims": "_m_runtime.num_dimensions", "intmax": "_m_runtime.integer_max",
     "ones": "_m_runtime.ones", "conv2": "_m_numeric.convolve_same",
     "fillmissing": "_m_numeric.fill_missing", "interp2": "_m_numeric.interpolate_grid", "ind2rgb": "_m_numeric.indexed_rgb",
