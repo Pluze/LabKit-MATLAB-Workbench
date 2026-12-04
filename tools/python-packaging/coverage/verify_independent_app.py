@@ -1,4 +1,5 @@
 """Build and drive an independently authored force impulse App."""
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -117,11 +118,16 @@ def build_and_check(root, app, label, expected, *, app_id="force_impulse", peak=
     archive, = output.glob("*.zip")
     with ZipFile(archive) as bundle:
         bundle.extractall(output)
+    manifest = check_extracted(output, expected, app_id=app_id, peak=peak, spacing=spacing)
+    assert str(app) not in json.dumps(manifest)
+    return manifest
+
+
+def check_extracted(output, expected, *, app_id="force_impulse", peak=6, spacing=.5):
     extracted, = (path for path in output.iterdir() if path.is_dir())
     manifest = json.loads((extracted / "manifest.json").read_text())
     assert set(manifest["apps"]) == {app_id}
     assert manifest["apps"][app_id]["dependencyGroups"] == ["mat"]
-    assert str(app) not in json.dumps(manifest)
     subprocess.run([sys.executable, "-c", PROBE, str(expected), app_id, str(peak), str(spacing)], cwd=extracted,
                    env={**os.environ, "PYTHONPATH": "", "QT_QPA_PLATFORM": "offscreen"}, check=True)
     return manifest
@@ -140,6 +146,12 @@ else:
             "timeSeconds = sourceTimeSeconds;", "timeSeconds = 2 .* sourceTimeSeconds;"), encoding="utf-8")
         revised = build_and_check(root, app, "revised", 6, spacing=1)
         assert baseline["dependencies"] == revised["dependencies"]
+        before = baseline["apps"]["force_impulse"]["sourceSha256"]
+        after = revised["apps"]["force_impulse"]["sourceSha256"]
+        source_key = source.relative_to(app).as_posix()
+        assert before.keys() == after.keys()
+        assert {name for name in after if after[name] != before[name]} == {source_key}
+        assert after[source_key] == sha256(source.read_bytes()).hexdigest()
         changed = {name for name, digest in revised["payloadSha256"].items()
                    if baseline["payloadSha256"].get(name) != digest}
         assert changed == {"compiled_force_impulse.py"}
@@ -155,4 +167,7 @@ else:
         third = build_and_check(root, renamed, "renamed", 12, app_id="Mechanics.Force-Impulse", peak=12, spacing=1)
         assert third["apps"]["Mechanics.Force-Impulse"]["displayName"] == "Calibrated Impulse"
         assert third["dependencies"] == baseline["dependencies"]
+        assert not app.exists()
+        assert check_extracted(root / "baseline", 3) == baseline
+        assert check_extracted(root / "revised", 6, spacing=1) == revised
     print("PASS external Force Impulse App, public import facade, analytic oracle, asset update and regeneration")
