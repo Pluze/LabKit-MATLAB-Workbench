@@ -1,15 +1,17 @@
 # LabKit Python bundle
 
 Install uv and run `./launch.sh --list` to see the packaged Apps. Run
-`./launch.sh APP_ID` to launch one. The PowerShell candidate is
-`./launch.ps1 APP_ID`. Windows launch is unverified.
+`./launch.sh APP_ID` to launch one. On Windows, use PowerShell 7
+and run `./launch.ps1 APP_ID`.
 
 An archive with a `runtime/` directory includes Python and its dependencies.
-Extract it with executable permissions preserved and run `./launch.sh APP_ID`
-on the platform listed in `manifest.json`. uv is unnecessary at launch.
+Extract it on the platform listed in `manifest.json`. Preserve executable
+permissions on macOS and Linux. Run the same launch command for your
+platform. uv is unnecessary at launch.
 
 Run `./launch.sh --check` to check the extracted payload against its
-manifest fingerprints, including the Python runtime where bundled.
+manifest fingerprints, including the Python runtime where bundled. On
+Windows, run `./launch.ps1 --check`.
 
 For a source-only archive, uv prepares a pinned Python environment in the
 archive's `.venv` directory. First launch may require network access.

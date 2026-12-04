@@ -345,6 +345,7 @@ jobs:
             target: linux-x64
           - platform: Windows x64
             runner: windows-2025
+            target: windows-x64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -396,6 +397,23 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./tools/python-packaging/coverage/smoke_source_bundle.ps1
+
+      - name: Verify relocated Windows x64 embedded runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          $stage = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "LabKit Windows $([guid]::NewGuid())")).FullName
+          try {
+              $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "build-env"
+              uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py `
+                  --verified --with-runtime --bundle-label RELEASE --output-dir $stage
+              if ($LASTEXITCODE -ne 0) { throw "Windows runtime package build failed" }
+              ./tools/python-packaging/coverage/smoke_runtime_bundle.ps1 "$stage/LabKit-Python-RELEASE-windows-x64.zip"
+          } finally {
+              Remove-Item -LiteralPath $stage -Recurse -Force
+          }
 
   ci-gate:
     name: CI Gate

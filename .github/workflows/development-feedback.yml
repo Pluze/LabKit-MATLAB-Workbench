@@ -165,34 +165,3 @@ jobs:
             artifacts/development-feedback/**
             artifacts/test-results/development-feedback/**
             artifacts/logs/development-feedback/**
-
-  windows-runtime-feedback:
-    name: Windows x64 / embedded Python
-    runs-on: windows-2025
-    timeout-minutes: 15
-    if: github.ref_name == 'codex/python-packaging-compiler'
-    steps:
-      - uses: actions/checkout@v6
-      - name: Install the verified uv version
-        shell: bash
-        env:
-          PIPX_HOME: ${{ runner.temp }}/labkit-pipx
-          PIPX_BIN_DIR: ${{ runner.temp }}/labkit-uv-bin
-        run: |
-          pipx install uv==0.13.10
-          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
-      - name: Build and test relocated Windows x64 bundle
-        shell: pwsh
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: |
-          $stage = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "LabKit Windows $([guid]::NewGuid())")).FullName
-          try {
-              $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "build-env"
-              uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py `
-                  --verified --with-runtime --bundle-label RELEASE --output-dir $stage
-              if ($LASTEXITCODE -ne 0) { throw "Windows runtime package build failed" }
-              ./tools/python-packaging/coverage/smoke_runtime_bundle.ps1 "$stage/LabKit-Python-RELEASE-windows-x64.zip"
-          } finally {
-              Remove-Item -LiteralPath $stage -Recurse -Force
-          }

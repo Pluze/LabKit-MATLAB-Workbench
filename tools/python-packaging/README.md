@@ -291,8 +291,9 @@ start on a cache miss.
 
 ### Bundles with an embedded runtime
 
-Add `--with-runtime` to the source build command on macOS ARM64 or Ubuntu
-24.04 ARM64 or Ubuntu 26.04 x86-64. It assembles an archive for the build host's platform with
+Add `--with-runtime` to the source build command on macOS ARM64, Ubuntu
+24.04 ARM64, Ubuntu 26.04 x86-64, or Windows x64. It assembles an archive
+for the build host's platform with
 uv-managed CPython 3.14.4 and locked binary wheels. Building can download
 the interpreter and dependencies. macOS builds also use Command Line
 Tools to normalize the packaged Python library path. On Ubuntu, the
@@ -300,8 +301,8 @@ runtime uses the host GNU C library and the Qt system libraries listed
 below.
 
 Extract with a tool that preserves executable permissions, such as macOS
-Archive Utility, `ditto -x -k`, or Linux `unzip`. Run `launch.sh` to start
-the embedded interpreter. From the repository root run
+Archive Utility, `ditto -x -k`, or Linux `unzip`. Run `launch.sh` on macOS
+and Linux, or `launch.ps1` in PowerShell 7 on Windows. From the repository root run
 `bash tools/python-packaging/coverage/smoke_runtime_bundle.sh ARCHIVE`
 to check an extracted and moved bundle from another working directory
 with an empty HOME and no uv on PATH. Four-App archives run the same
@@ -354,7 +355,8 @@ It invokes `launch.ps1` from outside the extracted package, then runs a
 hidden Chrono Overlay import and verifies CIC and VT Resistance workflows
 against native CSV references. The same archive checks DIC registration,
 crop, mask, image export and reset through the linked numerical runtime.
-Windows embedded runtimes are unavailable.
+The Windows embedded check relocates the archive, launches without uv,
+and opens, closes, and exercises the workflows of all standard release Apps.
 The existing CI Gate requires the job to pass when scheduled.
 
 At source commit `0e159668218a5b6a49ad42cd4a47d23e8dbfcf97`, an Ubuntu

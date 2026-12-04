@@ -295,7 +295,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
         self.assertEqual({item["runner"]: item.get("target") for item in job["strategy"]["matrix"]["include"]},
                          {"macos-15": "macos-arm64", "ubuntu-24.04-arm": "linux-arm64",
-                          "ubuntu-26.04": "linux-x64", "windows-2025": None})
+                          "ubuntu-26.04": "linux-x64", "windows-2025": "windows-x64"})
         steps = job["steps"]
         linux = next(step for step in steps if step.get("name") == "Install Linux Qt system libraries")
         smoke = next(step for step in steps if "coverage/smoke_source_bundle.sh" in step.get("run", ""))
@@ -315,6 +315,10 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(embedded["if"], "runner.os != 'Windows'")
         windows = next(step for step in steps if step.get("shell") == "pwsh")
         self.assertEqual(windows["if"], "runner.os == 'Windows'")
+        windows_embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.ps1" in step.get("run", ""))
+        self.assertIn("--verified --with-runtime", windows_embedded["run"])
+        self.assertEqual(windows_embedded["if"], "runner.os == 'Windows'")
+        self.assertLess(steps.index(windows), steps.index(windows_embedded))
         windows_smoke = "./tools/python-packaging/coverage/smoke_source_bundle.ps1"
         self.assertEqual(windows["run"], windows_smoke)
         smoke_script = (ROOT / windows_smoke).read_text(encoding="utf-8")
