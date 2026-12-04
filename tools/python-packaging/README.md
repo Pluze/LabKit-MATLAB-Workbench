@@ -134,7 +134,7 @@ release archive includes every App in the catalog and runs its workflow
 checks against that archive before publishing. The combined test fixture covers Chrono Overlay, CIC, CSC,
 DIC Postprocess and VT Resistance. EMG Review, EIS, RHS Preview,
 Curvature Measurement, DIC Preprocess, ROI Analyzer, Response Review Stats,
-T-Test Wizard, Image Match, Image Enhance and Nerve Response Analysis run from standalone archives. The source and embedded
+T-Test Wizard, Image Match, Image Enhance, Batch Crop and Nerve Response Analysis run from standalone archives. The source and embedded
 checks share the standalone verifiers. Curvature exercises image import,
 trace gestures, circle fitting, CSV and 300 DPI overlay PNG. DIC Preprocess
 exercises paired anchors, registration, crop, mask and image export. ROI Analyzer covers

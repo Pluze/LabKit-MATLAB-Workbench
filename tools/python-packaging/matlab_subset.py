@@ -1087,9 +1087,12 @@ def graphics_axis(axis):
 
 def graphics_image(axis, *args):
     axis = graphics_axis(axis)
-    domain = None
+    coordinates = None
     if len(args) == 1:
         value = args[0]
+    elif len(args) == 3:
+        x, y, value = args
+        coordinates = x, y
     else:
         names = ("CData", "XData", "YData", "HitTest", "PickableParts")
         settings = named_arguments(args, {}, names)
@@ -1097,12 +1100,14 @@ def graphics_image(axis, *args):
         if (settings["HitTest"] not in (MISSING, "off")
                 or settings["PickableParts"] not in (MISSING, "none")):
             raise Unsupported("Positioned images require passive graphics controls")
-        if np.ndim(value) != 3:
-            raise Unsupported("image currently links truecolor RGB arrays")
-        rows, columns, _ = np.shape(value)
-        domain = (*raster_edges(settings["XData"], columns), *raster_edges(settings["YData"], rows))
+        coordinates = settings["XData"], settings["YData"]
     if np.ndim(value) != 3:
         raise Unsupported("image currently links truecolor RGB arrays")
+    domain = None
+    if coordinates is not None:
+        rows, columns, _ = np.shape(value)
+        x, y = coordinates
+        domain = (*raster_edges(x, columns), *raster_edges(y, rows))
     data = np.array(value, copy=True, order="C")
     raster = image_pixels(data)
     prepare_raster(axis, raster.shape[:2])

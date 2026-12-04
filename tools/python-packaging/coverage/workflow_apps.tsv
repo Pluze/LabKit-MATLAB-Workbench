@@ -14,3 +14,4 @@ standalone	statistics/ttest_wizard	verify_ttest_bundle.py
 standalone	image_measurement/image_match	verify_image_match_bundle.py
 standalone	neurophysiology/nerve_response_analysis	verify_nerve_response_bundle.py
 standalone	image_measurement/image_enhance	verify_image_enhance_bundle.py
+standalone	image_measurement/batch_crop	verify_batch_crop_bundle.py
