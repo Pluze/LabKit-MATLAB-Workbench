@@ -60,9 +60,9 @@ def verify_static_inputs(payload, groups):
         name for name in payload if "/" not in name and name.endswith(".py") and (TOOL / name).is_file()
     })
     for name, source in package_files(runtime, groups).items():
-        if name in (".python-version", "uv.lock"):
-            continue
         if payload.get(name) != sha256(package_file_bytes(name, source, groups)).hexdigest():
+            if name == ".python-version":
+                raise ValueError("Packaged Python pin differs from the release profile")
             raise ValueError(f"Archived {name} differs from the release source")
 
 
@@ -73,11 +73,7 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
     repository = TOOL.parents[1]
     app_roots = {key: repository / "apps" / path for key, path in app_paths.items()}
     target_project = TOOL / "target"
-    lock_hash = sha256((target_project / "uv.lock").read_bytes()).hexdigest()
     expected_python = MAT_OBJECTS_PYTHON if mat_objects else PYTHON
-    python_pin = (f"{expected_python}\n".encode() if mat_objects
-                  else (target_project / ".python-version").read_bytes())
-    python_pin_hash = sha256(python_pin).hexdigest()
     reference = None
     paths = {archives / f"LabKit-Python-{tag}.zip": None}
     paths.update({archives / f"LabKit-Python-{tag}-{label}.zip": target
@@ -114,8 +110,6 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                 raise ValueError("Invalid release provenance")
             if manifest.get("releaseVersion") != tag:
                 raise ValueError("Archive version does not match the release tag")
-            if manifest["payloadSha256"].get("uv.lock") != lock_hash:
-                raise ValueError("Archived uv.lock differs from the release source")
             groups = set()
             for app in manifest["apps"].values():
                 if not isinstance(app, dict) or not isinstance(app.get("dependencyGroups"), list):
@@ -129,15 +123,13 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                 raise ValueError("Release dependencies differ from the source lock")
             if ("mat-io" in dependencies) != mat_objects:
                 raise ValueError("Unexpected MAT object dependency profile")
-            if manifest["payloadSha256"].get(".python-version") != python_pin_hash:
-                raise ValueError("Packaged Python pin differs from the release profile")
+            verify_static_inputs(manifest["payloadSha256"], groups)
             # Wheel license text and distribution metadata can differ across hosts.
             executable = {entry: digest for entry, digest in manifest["payloadSha256"].items()
                           if not entry.startswith("LICENSES/")}
             payload = (executable, manifest["apps"], dependencies)
             if not executable or reference is not None and payload != reference:
                 raise ValueError("Python payload or dependency versions differ between release archives")
-            verify_static_inputs(manifest["payloadSha256"], groups)
             if reference is None:
                 verify_source_fingerprints(manifest["apps"], app_paths, repository)
                 verify_app_assets(manifest["payloadSha256"], app_roots)
