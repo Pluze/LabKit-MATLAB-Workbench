@@ -287,17 +287,41 @@ def convolve_same(value, kernel, shape):
     if (shape != "same" or data.ndim != 2 or weights.ndim != 2
             or not weights.size or data.dtype.kind not in "iuf" or weights.dtype.kind not in "iuf"):
         raise Unsupported("conv2 currently links same-size convolution of real matrices")
+    dtype = np.float32 if np.dtype("float32") in (data.dtype, weights.dtype) else float
     if not data.size:
-        return np.empty(data.shape)
+        return np.empty(data.shape, dtype=dtype)
+    data, weights = data.astype(dtype, copy=False), weights.astype(dtype, copy=False)
     # A rectangular box kernel is the product of two one-dimensional sums.
     # Preserve conv2's even-width alignment and NaN propagation in each pass.
     if min(weights.shape) > 1 and np.all(weights == 1):
         horizontal = convolve_same(data, weights[:1, :], shape)
         return convolve_same(horizontal, weights[:, :1], shape)
+    if not np.isfinite(weights).all():
+        return convolve_overlap(data, weights)
     padding = tuple((extent - 1 - extent // 2, extent // 2) for extent in weights.shape)
-    pixels = np.pad(data.astype(float), padding)
+    pixels = np.pad(data, padding)
     neighborhoods = np.lib.stride_tricks.sliding_window_view(pixels, weights.shape)
-    return np.einsum("ijmn,mn->ij", neighborhoods, weights[::-1, ::-1].astype(float))
+    return np.einsum("ijmn,mn->ij", neighborhoods, weights[::-1, ::-1].copy(order="K"))
+
+
+def convolve_overlap(data, weights):
+    # IEEE products apply only to overlapping samples. A padded zero outside
+    # the actual input must not turn an infinite weight into an extra NaN.
+    result = np.zeros_like(data)
+    center = tuple(extent // 2 for extent in weights.shape)
+    with np.errstate(invalid="ignore"):
+        for index in np.ndindex(weights.shape):
+            shift = tuple(offset - mid for offset, mid in zip(index, center, strict=True))
+            if any(abs(offset) >= length for offset, length in zip(shift, data.shape, strict=True)):
+                continue
+            lower = tuple(max(0, offset) for offset in shift)
+            upper = tuple(min(length, length + offset)
+                          for length, offset in zip(data.shape, shift, strict=True))
+            destination = tuple(slice(start, end) for start, end in zip(lower, upper, strict=True))
+            source = tuple(slice(start - offset, end - offset)
+                           for start, end, offset in zip(lower, upper, shift, strict=True))
+            result[destination] += data[source] * weights[index]
+    return result
 
 
 def indexed_rgb(indices, palette):

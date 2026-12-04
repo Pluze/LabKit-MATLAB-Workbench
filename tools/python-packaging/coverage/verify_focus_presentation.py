@@ -25,7 +25,15 @@ name = labkit.image.displayName(path);
 end
 """
     )
-    code, _ = link([entry, scientific_entry, details_entry, "textProbe"], [root, source])
+    (source / "convolutionProbe.m").write_text(
+        """function [edge, singleOutput, singleEmpty, dataMissing] = convolutionProbe()
+edge = conv2([1 2; 3 4], [NaN 1; 1 1], "same");
+singleOutput = conv2(single([1 2; 3 4]), [1 2], "same");
+singleEmpty = conv2(zeros(0, 2, "single"), [1 2], "same");
+dataMissing = conv2([1 NaN; 3 4], [0 2; 3 0], "same");
+end
+""", encoding="utf-8")
+    code, _ = link([entry, scientific_entry, details_entry, "textProbe", "convolutionProbe"], [root, source])
 scope = {}
 exec(code, scope)
 entries = scope["ENTRIES"]
@@ -43,6 +51,13 @@ except NumericalError as error:
     assert error.identifier == "labkit:image:InvalidPath"
 else:
     raise AssertionError("Multiple paths accepted as one display name")
+
+edge, single_output, single_empty, data_missing = entries["convolutionProbe"]()
+np.testing.assert_array_equal(edge, [[np.nan, 6], [7, 4]])
+np.testing.assert_array_equal(data_missing, [[np.nan, np.nan], [12, 0]])
+np.testing.assert_array_equal(single_output, [[4, 4], [10, 8]])
+assert single_output.dtype == single_empty.dtype == np.float32 and single_empty.shape == (0, 2)
+print("PASS compiled conv2 overlap, nonfinite propagation and single-precision output")
 
 state = {"project": {"inputs": {"sources": StructVector()}, "results": {}},
          "session": {"cache": {"images": Cell(), "result": {"ok": False},
