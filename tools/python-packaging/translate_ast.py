@@ -594,7 +594,7 @@ class Emitter:
         if isinstance(node, a.Matrix_Expression):
             rows = [row for row in node.n_content.l_items if row.l_items]
             if not rows:
-                return "_m_np.array([], dtype=float)"
+                return "_m_np.empty((0, 0), dtype=float)"
             if len(rows) == 1:
                 values = ", ".join(self.concatenation_item(item) for item in rows[0].l_items)
                 return f"_m_runtime.row([{values}])"

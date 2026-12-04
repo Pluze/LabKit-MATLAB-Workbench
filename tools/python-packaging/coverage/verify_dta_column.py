@@ -27,7 +27,8 @@ with TemporaryDirectory(prefix="LabKit DTA column ") as folder:
     )
     sources = set()
     code, _ = link(["getColumnProbe", "mainCurveProbe", "zCurveProbe"], [Path(folder)], source_files=sources)
-    assert any(path.parts[-3:] == ("+labkit", "+dta", "getZCurve.m") for path in sources)
+    assert {"getZCurve.m", "getColumn.m"} <= {path.name for path in sources
+                                            if path.parts[-3:-1] == ("+labkit", "+dta")}
 scope = {}
 exec(code, scope)
 get_column = scope["ENTRIES"]["getColumnProbe"]

@@ -102,7 +102,7 @@ end
     sources = set()
     code, _ = link(["parserProbe", "normalizeProbe", "tensorProbe", "imagePathProbe", "validateImageOption", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
                    [folder, root / "apps/image_measurement/image_match"], source_files=sources)
-    assert {"im2double.m", "ensureRgb.m", "meanFilter2.m", "resizeToFit.m", "readFiles.m", "normalizePaths.m", "displayName.m"} <= {
+    assert {"im2double.m", "ensureRgb.m", "meanFilter2.m", "resizeToFit.m", "readFiles.m", "writeFile.m", "normalizePaths.m", "displayName.m"} <= {
         path.name for path in sources}
     scope = {}
     exec(code, scope)
@@ -205,7 +205,8 @@ end
     blocked.write_text("original")
     try:
         write(gray, str(blocked / "failed.png"))
-    except NumericalError:
+    except NumericalError as error:
+        assert error.identifier == "MATLAB:MKDIR:ExistsAsFile"
         assert blocked.read_text() == "original"
     else:
         raise AssertionError("Image writing through a file path was accepted")

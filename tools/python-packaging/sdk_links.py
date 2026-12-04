@@ -1,11 +1,9 @@
 """Value-level LabKit SDK contracts for generated MATLAB calls."""
 from numbers import Real
-from pathlib import Path
 
 import numpy as np
 
 from dta_tables import detect_type, get_curve_xy
-from matlab_subset import string_array, write_image
 from matlab_values import Cell, NumericalError, StructVector, Text
 
 
@@ -95,12 +93,6 @@ def load_dta_file(*args):
     return load_file(*args)
 
 
-def get_dta_column(curve, name):
-    from dta_link import get_column
-
-    return get_column(curve, name, matlab_shape=True)
-
-
 def detect_dta_pulses(*args):
     from dta_link import detect_pulses
 
@@ -111,17 +103,3 @@ def get_main_dta_curve(tables):
     from dta_link import get_main_curve
 
     return get_main_curve(tables)
-
-
-def image_write_file(image, path):
-    value = string_array(path)
-    if isinstance(value, np.ndarray) and value.size == 1:
-        value = value.item()
-    if not isinstance(value, str) or not value.strip():
-        raise NumericalError("Image output path must be a nonempty text scalar.",
-                             identifier="labkit:image:InvalidOutputPath")
-    try:
-        Path(value).parent.mkdir(parents=True, exist_ok=True)
-    except OSError as error:
-        raise NumericalError("Unable to create the image output folder.") from error
-    write_image(image, value)

@@ -3057,11 +3057,12 @@ def subscript(vector, key):
     if isinstance(key, np.ndarray) and key.dtype.kind in "iuf":
         if (not np.all(np.isfinite(key)) or np.any(key != np.trunc(key))
                 or np.any(key < 1) or np.any(key > len(vector))):
-            raise NumericalError("Vector index outside the available range")
+            raise NumericalError("Vector index outside the available range", identifier="MATLAB:badsubscript")
         return key.astype(np.intp) - 1
-    if isinstance(key, Real) and int(key) == key and 1 <= key <= len(vector):
+    if isinstance(key, Real) and 1 <= key <= len(vector) and int(key) == key:
         return int(key) - 1
-    raise NumericalError("Index must be a positive in-range integer or a matching mask")
+    raise NumericalError("Index must be a positive in-range integer or a matching mask",
+                         identifier="MATLAB:badsubscript")
 
 
 def array_fun(function, *inputs, _outputs=1, **named):
@@ -6198,11 +6199,11 @@ def make_directory(path, *, outputs=0):
             return (True, "Directory already exists.", "MATLAB:MKDIR:DirectoryExists")[:outputs]
         if outputs:
             return (False, str(error), "MATLAB:MKDIR:ExistsAsFile")[:outputs]
-        raise
+        raise NumericalError(str(error), identifier="MATLAB:MKDIR:ExistsAsFile") from error
     except OSError as error:
         if outputs:
             return (False, str(error), "")[:outputs]
-        raise
+        raise NumericalError(str(error)) from error
     return (True, "", "")[:outputs]
 
 
