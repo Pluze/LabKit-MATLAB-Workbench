@@ -1038,6 +1038,13 @@ class Emitter:
                 fail(node, "semantic", "narginchk requires two bounds and no output")
             limits = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.check_nargin(_m_nargin, {limits})"
+        if target is None and name == "isMATLABReleaseOlderThan":
+            args = node.l_args
+            if (outputs != 1 or len(args) != 1 or not isinstance(args[0], a.String_Literal)
+                    or args[0].t_string.value != "R2025a"):
+                fail(node, "semantic", 'The Python graphics target links only isMATLABReleaseOlderThan("R2025a")')
+            # The staged export supports the SVG and figure padding introduced in R2025a.
+            return "False"
         if target is None and name == "get":
             if (outputs != 1 or len(node.l_args) != 2
                     or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):

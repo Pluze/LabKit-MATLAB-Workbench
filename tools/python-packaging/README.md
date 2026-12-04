@@ -1007,6 +1007,11 @@ table data and scalar-delimiter `strjoin` for string vectors and cells of
 character rows. `coverage/verify_snapshot_include.py` exercises valid
 composition, duplicates, invalid fragments and hidden Qt presentation.
 
+The Python target resolves the literal `isMATLABReleaseOlderThan("R2025a")`
+graphics compatibility check to false. Staged exports support SVG and
+`Padding="figure"`, the newer APIs selected by this check. Other release
+queries currently produce a source-located compiler diagnostic.
+
 The compiler links scalar `compose` formatting and one-conversion
 vector formatting for supported printf conversions. The image SDK
 display-name adapter uses the shared `fileparts` semantics.

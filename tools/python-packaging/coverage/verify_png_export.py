@@ -244,7 +244,11 @@ fig = figure(Visible="off", Units="pixels", Color=[0 0 0]);
 fig.Position(3:4) = [320 240];
 ax = axes(fig);
 plot(ax,[0 1],[0 1],"r",LineWidth=5);
-exportgraphics(fig, vectorPath, ContentType="vector", BackgroundColor="white", Padding="figure");
+if isMATLABReleaseOlderThan("R2025a")
+    error("Legacy vector export selected unexpectedly");
+else
+    exportgraphics(fig, vectorPath, ContentType="vector", BackgroundColor="white", Padding="figure");
+end
 exportgraphics(fig, imagePath, "Resolution", 144, "BackgroundColor", "white", "Padding", "figure");
 fig.Position(3:4) = [320 200];
 exportgraphics(fig, defaultPath, "Padding", "figure");
