@@ -1,9 +1,8 @@
 """Verify a packaged Image Enhance workflow against a MATLAB PNG fixture."""
 import csv
+from hashlib import sha256
 import json
-import sys
 from pathlib import Path
-from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 import numpy as np
@@ -14,14 +13,15 @@ from declared_runtime import declared_window
 from matlab_subset import Choice, read_image, write_image
 from workbench import Axis
 
-fixture = Path(sys.argv[1]).resolve()
 app = W.QApplication([])
 notices = []
 
 with TemporaryDirectory(prefix="LabKit enhancement export ") as folder:
     folder = Path(folder)
     source = folder / "paper.png"
-    copyfile(fixture / "paper.png", source)
+    x, y = np.meshgrid(np.arange(1, 73), np.arange(1, 55))
+    pixels = (np.stack((3 * x + y, x + 4 * y, 2 * x + 2 * y), axis=-1) % 255).astype(np.uint8)
+    write_image(pixels, str(source))
     window = declared_window(
         json.loads(Path("image_enhance.json").read_text()), ENTRIES,
         picker=lambda _: [str(source)], dialog=lambda *_: Choice(str(folder)),
@@ -77,7 +77,12 @@ with TemporaryDirectory(prefix="LabKit enhancement export ") as folder:
         click("chooseOutputFolder")
         click("exportImages")
         output = folder / "paper_enhanced.png"
-        np.testing.assert_array_equal(read_image(str(output)), read_image(str(fixture / "native_brightness.png")))
+        # R2025a oracle: applyStep(double(pixels)./255,
+        # makeStep("Brightness/contrast", 18, 24, 0), struct()), then imwrite.
+        exported = read_image(str(output))
+        assert exported.shape == pixels.shape and exported.dtype == np.uint8
+        assert sha256(exported.tobytes()).hexdigest() == (
+            "a9a227844c6f0d4106c81cb6c254e1cbeb9f3eced5dd978ef226e4995f10bd74")
         with (folder / "image_enhance_manifest.csv").open(newline="", encoding="utf-8") as stream:
             row, = csv.DictReader(stream)
         assert row["Status"] == "saved" and row["StepCount"] == "1"

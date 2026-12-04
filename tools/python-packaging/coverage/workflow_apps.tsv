@@ -13,3 +13,4 @@ standalone	neurophysiology/response_review_stats	verify_response_review_bundle.p
 standalone	statistics/ttest_wizard	verify_ttest_bundle.py
 standalone	image_measurement/image_match	verify_image_match_bundle.py
 standalone	neurophysiology/nerve_response_analysis	verify_nerve_response_bundle.py
+standalone	image_measurement/image_enhance	verify_image_enhance_bundle.py
