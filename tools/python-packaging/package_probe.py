@@ -224,6 +224,8 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--request", type=Path, help="read a Python package request saved by the MATLAB Launcher")
+    parser.add_argument("--verified", action="store_true",
+                        help="select the public Apps in the packaged workflow catalog")
     parser.add_argument("--app", action="append", default=[], metavar="COMMAND",
                         help="select a MATLAB Launcher App command")
     parser.add_argument("--private-root", type=Path, action="append", default=[],
@@ -242,11 +244,18 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.request:
-            if args.app or args.app_root or args.declared or args.private_root or args.with_runtime:
+            if args.verified or args.app or args.app_root or args.declared or args.private_root or args.with_runtime:
                 parser.error("--request supplies both the App selection and target")
             args.app_root, args.with_runtime = load_package_request(args.request)
+        if args.verified:
+            if args.app or args.app_root or args.declared:
+                parser.error("--verified supplies the complete App selection")
+            catalog = folder / "coverage" / "workflow_apps.tsv"
+            rows = catalog.read_text(encoding="utf-8").splitlines()
+            args.app_root = [root / "apps" / path for _, path, _ in
+                             (row.split("\t") for row in rows)]
         if not args.declared and not args.app_root and not args.app:
-            parser.error("Select one or more Apps via --request, --app, --app-root or --declared")
+            parser.error("Select Apps via --verified, --request, --app, --app-root or --declared")
         if args.private_root and not args.app:
             parser.error("--private-root requires --app")
         if args.app:

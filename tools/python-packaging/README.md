@@ -17,6 +17,15 @@ without invoking MATLAB or supplying an exported plan:
 uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --app-root apps/electrochem/chrono_overlay
 ```
 
+To build the full set of public Apps in the packaged workflow catalog, use
+the same selection as the release builder:
+
+```sh
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --verified
+```
+
+Add `--with-runtime` for a host-matched embedded runtime on a supported host.
+
 Use repeatable `--app COMMAND` options to select the same entrypoint names
 used by the MATLAB Launcher. For example:
 

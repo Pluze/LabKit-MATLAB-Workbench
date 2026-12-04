@@ -8,7 +8,6 @@ workflow_apps=()
 workflow_roots=()
 workflow_slug=""
 standalone_workflow_apps=()
-release_roots=()
 release_apps=()
 release_slug=RELEASE
 
@@ -31,7 +30,6 @@ verify_standalone_workflow() {
 
 while IFS=$'\t' read -r suite path _; do
     app=${path##*/}
-    release_roots+=(--app-root "$root/apps/$path")
     case "$suite" in
         combined)
             workflow_apps+=("$app")
