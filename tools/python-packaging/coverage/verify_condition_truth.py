@@ -91,6 +91,17 @@ end
     else:
         raise AssertionError("Unguarded Parula unexpectedly linked")
 
+    (root / "overflowProbe.m").write_text(
+        "function value = overflowProbe()\nvalue = 1e309;\nend\n", encoding="utf-8")
+    try:
+        link(["overflowProbe"], [root])
+    except TranslationError as error:
+        assert error.phase == "code generation"
+        assert "overflowProbe.m:2" in error.location
+        assert "exceeds the finite range" in str(error)
+    else:
+        raise AssertionError("An overflowing numeric literal unexpectedly linked")
+
     code, _ = link(["truthProbe", "availabilityProbe", "shadowProbe"], [root])
     scope = {}
     exec(code, scope)

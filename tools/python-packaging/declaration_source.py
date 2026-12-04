@@ -11,7 +11,7 @@ import numpy as np
 
 from miss_hit_core import m_ast as a
 
-from ast_probe import ParsedSources, TranslationError, fail
+from ast_probe import ParsedSources, TranslationError, fail, literal_number, literal_text
 from facade_requirements import SDK_ROOT, require_facade
 from link_matlab import resolve_private_source, resolve_source
 from matlab_subset import InputParser, char, colon, hex2dec, pairwise, reshape, string_array
@@ -324,14 +324,12 @@ class DeclarationEvaluator:
                 "nestedSymbol": nested, "arguments": args}
 
     def expression(self, source, scope, node, *, requested=1):
-        if isinstance(node, (a.String_Literal, a.Char_Array_Literal)):
-            value = node.t_string.value
-            if isinstance(node, a.String_Literal):
-                return Text(value.replace('""', '"'))
-            return value.replace("''", "'")
+        if isinstance(node, a.String_Literal):
+            return Text(literal_text(node))
+        if isinstance(node, a.Char_Array_Literal):
+            return literal_text(node)
         if isinstance(node, a.Number_Literal):
-            token = str(node)
-            return int(token) if token.isdecimal() else float(token)
+            return literal_number(node, "declaration")
         if isinstance(node, a.Identifier):
             name = str(node)
             if name in scope:

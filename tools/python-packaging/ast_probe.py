@@ -1,5 +1,6 @@
 """Parse trusted MATLAB sources using MISS_HIT without running the emitter."""
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 import sys
 
@@ -25,6 +26,27 @@ def source_error(location, phase, reason, *, code=None, symbol=None):
 
 def fail(node, phase, reason, *, code=None, symbol=None):
     raise source_error(node.loc(), phase, reason, code=code, symbol=symbol)
+
+
+def literal_number(node, phase, *, allow_complex=False):
+    token = str(node)
+    imaginary = token.endswith(("i", "j"))
+    if imaginary and not allow_complex:
+        fail(node, phase, f"unsupported numeric literal {token}")
+    try:
+        value = float(token[:-1] if imaginary else token)
+    except ValueError:
+        fail(node, phase, f"unsupported numeric literal {token}")
+    if not isfinite(value):
+        fail(node, phase, f"numeric literal {token} exceeds the finite range")
+    if token.isdecimal():
+        return int(token)
+    return complex(0, value) if imaginary else value
+
+
+def literal_text(node):
+    quote = '"' if isinstance(node, m_ast.String_Literal) else "'"
+    return node.t_string.value.replace(quote * 2, quote)
 
 
 def parse(path, source=None):

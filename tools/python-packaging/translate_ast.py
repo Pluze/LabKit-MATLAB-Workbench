@@ -7,7 +7,7 @@ import sys
 
 from miss_hit_core import m_ast as a
 
-from ast_probe import TranslationError, fail, parse
+from ast_probe import TranslationError, fail, literal_number, literal_text, parse
 
 # Base imports are available in every generated module. Additional target
 # namespaces are imported only when the linker finds a reference.
@@ -667,18 +667,11 @@ class Emitter:
             target = self.expression(node.n_ident)
             return f"_m_runtime.cell_index({target}, {self.subscripts(target, node.l_args)})"
         if isinstance(node, a.Number_Literal):
-            token = str(node)
-            try:
-                if token.endswith(("i", "j")):
-                    return repr(complex(0, float(token[:-1])))
-                return repr(int(token)) if token.isdecimal() else repr(float(token))
-            except ValueError:
-                fail(node, "code generation", f"unsupported numeric literal {token}")
+            return repr(literal_number(node, "code generation", allow_complex=True))
         if isinstance(node, a.String_Literal):
-            value = node.t_string.value.replace('""', '"')
-            return f"_m_runtime.text({value!r})"
+            return f"_m_runtime.text({literal_text(node)!r})"
         if isinstance(node, a.Char_Array_Literal):
-            return repr(node.t_string.value.replace("''", "'"))
+            return repr(literal_text(node))
         if isinstance(node, a.Range_Expression):
             first = self.expression(node.n_first)
             last = self.expression(node.n_last)
