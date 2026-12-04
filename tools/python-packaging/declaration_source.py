@@ -36,6 +36,14 @@ class DeclarationRequirements(dict):
         self.origin = origin
 
 
+class DeclarationOptions(dict):
+    """Keep a constructor's location during normalization without serializing it."""
+
+    def __init__(self, values, location):
+        super().__init__(values)
+        self.location = location
+
+
 class DeclarationCell(list):
     """Distinguish cell literals from ordinary declaration arrays."""
 
@@ -333,7 +341,7 @@ class DeclarationEvaluator:
                 or not all(isinstance(value, str) for value in options.values())):
             fail(node, "declaration", "invalid workspace page content or text options")
         page = {"constructor": "labkit.app.layout.workspacePage",
-                "arguments": [page_id, title, children], "options": options}
+                "arguments": [page_id, title, children], "options": DeclarationOptions(options, node.loc())}
         return {**receiver, "pages": [*pages, page],
                 "initialPage": receiver.get("initialPage", page_id)}
 
@@ -597,7 +605,8 @@ class DeclarationEvaluator:
                           "labkit.app.interaction.anchorPath", "labkit.app.interaction.pairedAnchors",
                           "labkit.app.interaction.pointSlots", "labkit.app.interaction.regionSelection") or (
                     symbol.startswith("labkit.app.layout.") and symbol.rsplit(".", 1)[-1] in LAYOUT_CONSTRUCTORS):
-                return {"constructor": symbol, "arguments": args, "options": options}
+                return {"constructor": symbol, "arguments": args,
+                        "options": DeclarationOptions(options, node.loc())}
             target = self.resolve(symbol, source, node)
             if target is not None and not options:
                 factory = self.nested_factory(target, symbol, args)

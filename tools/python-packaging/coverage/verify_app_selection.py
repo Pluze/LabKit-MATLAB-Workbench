@@ -191,6 +191,36 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
                              capture_output=True, text=True)
     assert set(root.rglob("*")) == files_before
     assert set(json.loads(checked.stdout)) == {"cic", "selection_fixture"}
+    layout = definition.parent / "+workbench" / "buildLayout.m"
+    invalid_declarations = (
+        (definition, "app = labkit.app.Definition( ...",
+         "app = labkit.app.Definition(UnsupportedFixtureOption=true, ...",
+         "invalid-definition-options", "labkit.app.Definition"),
+        (layout, 'files = labkit.app.layout.fileList("files", ...',
+         'files = labkit.app.layout.fileList("files", UnsupportedFixtureOption=true, ...',
+         "invalid-layout-options", "labkit.app.layout.fileList"),
+        (layout, 'Title="Overlay Plots", Layout="stack", ...',
+         'Interactions={labkit.app.interaction.rectangle("fixture", @chrono_overlay.overlayPlot.draw, Axis="absent")}, ...\n'
+         '            Title="Overlay Plots", Layout="stack", ...',
+         "invalid-interaction-options", "labkit.app.interaction.rectangle"),
+    )
+    for path, original_call, invalid_call, expected_code, expected_symbol in invalid_declarations:
+        original_source = path.read_text(encoding="utf-8")
+        line, = (number for number, text in enumerate(original_source.splitlines(), 1) if original_call in text)
+        path.write_text(original_source.replace(original_call, invalid_call), encoding="utf-8")
+        try:
+            result = subprocess.run([*source_check, "--each"], cwd=root, env=environment,
+                                    capture_output=True, text=True)
+            assert result.returncode == 1, result.stderr
+            records = {row["app"]: row for row in map(json.loads, result.stdout.splitlines())}
+            assert records[public_command]["status"] == "pass"
+            diagnostic = records[command]
+            assert (diagnostic["phase"], diagnostic["code"], diagnostic["symbol"],
+                    diagnostic["location"]) == (
+                "declaration", expected_code, expected_symbol, f"{path.resolve()}:{line}"), diagnostic
+        finally:
+            path.write_text(original_source, encoding="utf-8")
+
     entry_source = (app / f"{command}.m").read_bytes()
     selected_entry = app / f"{command}.m"
     selected_entry.write_bytes(entry_source.replace(command.encode(), b"wrongEntry", 1))

@@ -2,7 +2,7 @@
 from copy import deepcopy
 from math import isfinite
 
-from ast_probe import TranslationError
+from build_diagnostics import TranslationError, source_error
 from declaration_source import evaluate_declaration
 
 # R2025a default lines palette, verified against the native reference.
@@ -53,6 +53,13 @@ POSITIONAL = {
 }
 
 
+def reject_options(options, reason, *, code, symbol):
+    location = getattr(options, "location", None)
+    if location is None:
+        raise TranslationError(reason)
+    raise source_error(location, "declaration", reason, code=code, symbol=symbol)
+
+
 def source_plan(source_root, commit, *, source_files=None, parsed_sources=None):
     definition = evaluate_declaration(source_root, source_files=source_files, parsed_sources=parsed_sources)
     workbench = definition.pop("Workbench", None)
@@ -60,7 +67,8 @@ def source_plan(source_root, commit, *, source_files=None, parsed_sources=None):
                  "Requirements", "CreateState", "RefreshState", "PresentWorkbench", "OnStart"}
     unknown = set(definition) - permitted
     if unknown:
-        raise TranslationError(f"Unsupported Definition options: {sorted(unknown)}")
+        reject_options(definition, f"Unsupported Definition options: {sorted(unknown)}",
+                       code="invalid-definition-options", symbol="labkit.app.Definition")
     for role in ("RefreshState", "PresentWorkbench", "OnStart"):
         definition.setdefault(role, [])
     requirements = definition.get("Requirements", {})
@@ -73,15 +81,18 @@ def source_plan(source_root, commit, *, source_files=None, parsed_sources=None):
 def layout_nodes(layout):
     if not isinstance(layout, dict):
         raise TranslationError("Expected a LabKit layout constructor")
-    kind = layout["constructor"].rsplit(".", 1)[-1]
+    symbol = layout["constructor"]
+    kind = symbol.rsplit(".", 1)[-1]
     args, options = layout["arguments"], layout["options"]
     if kind == "workspace" and not args:
         args = [None]
     if kind not in POSITIONAL or len(args) != len(POSITIONAL[kind]):
-        raise TranslationError(f"Unsupported positional arguments for layout {kind}")
+        reject_options(options, f"Unsupported positional arguments for layout {kind}",
+                       code="invalid-layout-options", symbol=symbol)
     unknown = set(options) - DEFAULTS[kind].keys()
     if unknown:
-        raise TranslationError(f"Unsupported layout {kind} options: {sorted(unknown)}")
+        reject_options(options, f"Unsupported layout {kind} options: {sorted(unknown)}",
+                       code="invalid-layout-options", symbol=symbol)
     config = {**deepcopy(DEFAULTS[kind]), **options}
     values = dict(zip(POSITIONAL[kind], args, strict=True))
     node_id = values.get("id", "application" if kind == "workbench" else kind)
@@ -100,13 +111,15 @@ def layout_nodes(layout):
                     for row in (limits, value))
                 or limits[0] >= limits[1] or not all(limits[0] <= item <= limits[1] for item in value)
                 or not (config["Bind"] or config["OnValueChanged"])):
-            raise TranslationError(f"Invalid range field declaration: {node_id}")
+            reject_options(options, f"Invalid range field declaration: {node_id}",
+                           code="invalid-layout-options", symbol=symbol)
         config.update(Limits=limits, Value=value)
     children = list(values.get("children", []))
     axes, signals = [], []
     if kind in ("field", "rangeField", "slider", "fileList", "plotArea"):
         if kind == "plotArea" and config["ViewModes"] and not config["OnValueChanged"]:
-            raise TranslationError("Plot view modes require an OnValueChanged callback")
+            reject_options(options, "Plot view modes require an OnValueChanged callback",
+                           code="invalid-layout-options", symbol=symbol)
         if kind == "fileList":
             handler = config.pop("OnSelectionChanged")
             signal, payload = "listSelectionChanged", "labkit.app.event.ListSelection"
@@ -149,7 +162,8 @@ def layout_nodes(layout):
         if isinstance(axes, str):
             axes = [axes]
         if not axes:
-            raise TranslationError("Python source plan requires nonempty plot AxisIds")
+            reject_options(options, "Python source plan requires nonempty plot AxisIds",
+                           code="invalid-layout-options", symbol=symbol)
         if "Layout" not in options:
             config["Layout"] = "stack" if len(axes) > 1 else "single"
         config["ScrollZoomAxes"] = config["ScrollZoomAxes"] or ["xy"] * len(axes)
@@ -171,11 +185,13 @@ def layout_nodes(layout):
 
 
 def interaction_plan(item, axes):
-    kind = item["constructor"].rsplit(".", 1)[-1]
-    if kind not in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors", "pointSlots", "regionSelection") or len(item["arguments"]) != 2:
-        raise TranslationError("Unsupported plot interaction")
-    target, changed = item["arguments"]
+    symbol = item["constructor"]
+    kind = symbol.rsplit(".", 1)[-1]
     options = item["options"]
+    if kind not in ("rectangle", "scaleReference", "interval", "anchorPath", "pairedAnchors", "pointSlots", "regionSelection") or len(item["arguments"]) != 2:
+        reject_options(options, "Unsupported plot interaction",
+                       code="invalid-interaction-options", symbol=symbol)
+    target, changed = item["arguments"]
     axis_key = "Axes" if kind == "pairedAnchors" else "Axis"
     allowed = {axis_key, "Style", "Instruction"}
     if kind in ("rectangle", "pointSlots", "regionSelection"):
@@ -187,18 +203,21 @@ def interaction_plan(item, axes):
     if (not isinstance(target, str) or not target.isascii() or not target.isidentifier()
             or not isinstance(changed, dict)
             or set(options) - allowed):
-        raise TranslationError(f"Invalid {kind} declaration")
+        reject_options(options, f"Invalid {kind} declaration",
+                       code="invalid-interaction-options", symbol=symbol)
     if kind == "pairedAnchors":
         targets = options.get("Axes")
         if (not isinstance(targets, list) or len(targets) < 2
                 or not all(isinstance(axis, str) and axis in axes for axis in targets)
                 or len(set(targets)) != len(targets)):
-            raise TranslationError(f"Invalid paired interaction axes: {target}")
+            reject_options(options, f"Invalid paired interaction axes: {target}",
+                           code="invalid-interaction-options", symbol=symbol)
         axis_config = {"Axes": targets}
     else:
         axis = options.get("Axis", "main")
         if axis not in axes:
-            raise TranslationError(f"Unknown interaction axis: {axis}")
+            reject_options(options, f"Unknown interaction axis: {axis}",
+                           code="invalid-interaction-options", symbol=symbol)
         axis_config = {"Axis": axis}
     style = options.get("Style", {})
     style_keys = {"color", "lineWidth"}
@@ -215,7 +234,8 @@ def interaction_plan(item, axes):
     elif kind == "pointSlots":
         style_keys.update(("selectedColor", "placeSelectedOnBackground"))
     if not isinstance(style, dict) or set(style) - style_keys:
-        raise TranslationError(f"Unsupported interaction style: {target}")
+        reject_options(options, f"Unsupported interaction style: {target}",
+                       code="invalid-interaction-options", symbol=symbol)
     color = style.get("color", [1, 1, 0])
     width = style.get("lineWidth", 1.5)
     instruction = options.get("Instruction", "")
@@ -228,14 +248,16 @@ def interaction_plan(item, axes):
         threshold = style.get("pointThreshold", 2)
         if (type(threshold) not in (int, float) or not isfinite(threshold) or threshold < 0
                 or style.get("lineStyle", "--") not in ("-", "--", ":", "-.")):
-            raise TranslationError(f"Invalid region selection style: {target}")
+            reject_options(options, f"Invalid region selection style: {target}",
+                           code="invalid-interaction-options", symbol=symbol)
     if kind == "pointSlots":
         selected_color = style.get("selectedColor", [1, .9, .15])
         if (not isinstance(selected_color, list) or len(selected_color) != 3
                 or not all(type(channel) in (int, float) and 0 <= channel <= 1 for channel in selected_color)
                 or not isinstance(style.get("placeSelectedOnBackground", False), bool)
                 or selection and not isinstance(selection, dict)):
-            raise TranslationError(f"Invalid point slots presentation: {target}")
+            reject_options(options, f"Invalid point slots presentation: {target}",
+                           code="invalid-interaction-options", symbol=symbol)
     if kind == "interval":
         face = style.get("faceColor", color)
         alpha = style.get("faceAlpha", 0.12)
@@ -243,20 +265,23 @@ def interaction_plan(item, axes):
                 or not all(type(component) in (int, float) and 0 <= component <= 1 for component in face)
                 or type(alpha) not in (int, float) or not 0 <= alpha <= 1
                 or scroll and not isinstance(scroll, dict)):
-            raise TranslationError(f"Invalid interval presentation: {target}")
+            reject_options(options, f"Invalid interval presentation: {target}",
+                           code="invalid-interaction-options", symbol=symbol)
     if kind in ("anchorPath", "pairedAnchors"):
         capacity = style.get("maxPoints")
         minimum_capacity = 1 if kind == "pairedAnchors" else 2
         if (not isinstance(style.get("closed", False), bool)
                 or style.get("style", "Curve") not in ("Curve", "Straight lines")
                 or capacity is not None and (type(capacity) is not int or capacity < minimum_capacity)):
-            raise TranslationError(f"Invalid anchor path style: {target}")
+            reject_options(options, f"Invalid anchor path style: {target}",
+                           code="invalid-interaction-options", symbol=symbol)
     if (not isinstance(color, list) or len(color) != 3
             or not all(type(channel) in (int, float) and 0 <= channel <= 1 for channel in color)
             or type(width) not in (int, float) or not isfinite(width) or width <= 0
             or not all(isinstance(style.get(key, True), bool) for key in ("movable", "resizable"))
             or not isinstance(instruction, str) or background and not isinstance(background, dict)):
-        raise TranslationError(f"Invalid interaction presentation: {target}")
+        reject_options(options, f"Invalid interaction presentation: {target}",
+                       code="invalid-interaction-options", symbol=symbol)
     return {"Id": target, "Kind": kind, "Capabilities": [kind],
             "Configuration": {**axis_config, "Style": style, "Instruction": instruction},
             "Signals": [{"Signal": signal, "Callback": handle}

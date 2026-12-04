@@ -101,6 +101,8 @@ unresolved function handles also provide a `symbol` and a stable `code`,
 such as `unlinked-call`, `matlab-workspace-required`, or
 `unresolved-function-handle`. Use each `Name=Value` key once per call.
 For `duplicate-named-option`, keep a single value for the reported key.
+For invalid Definition, layout, or interaction options, use the reported
+constructor and source line to locate the rejected declaration.
 For `app-source-root`, compare the reported counts with the required one
 entrypoint and one immediate package `definition.m`. For
 `invalid-app-entrypoint`, use the command shown in `symbol` as the primary
