@@ -121,7 +121,7 @@ App selection for PR routing, source smoke, and the combined release
 archive. The combined workflow covers Chrono Overlay, CIC, CSC,
 DIC Postprocess and VT Resistance. EMG Review, EIS, RHS Preview,
 Curvature Measurement, DIC Preprocess, ROI Analyzer, Response Review Stats,
-T-Test Wizard and Image Match run from standalone archives. The source and embedded
+T-Test Wizard, Image Match and Nerve Response Analysis run from standalone archives. The source and embedded
 checks share the standalone verifiers. Curvature exercises image import,
 trace gestures, circle fitting, CSV and 300 DPI overlay PNG. DIC Preprocess
 exercises paired anchors, registration, crop, mask and image export. ROI Analyzer covers
@@ -133,7 +133,9 @@ mode change, and both CSV exports in the source and relocated macOS ARM64
 embedded archives. Image Match checks six matching modes, undo, previews,
 PNG and JPEG export, manifests, changed references and history reset. RHS Preview
 exercises waveforms, range gestures, channel-role editing, and protocol and
-filter JSON exports.
+filter JSON exports. Nerve Response Analysis exercises two synthetic RHS
+recordings, event detection, paired response metrics, missing-channel
+diagnostics, JSON export and reset.
 
 The CI job runs on macOS ARM64 and Ubuntu 24.04 ARM64 for main pushes,
 PRs touching cataloged Apps or their tests, and full validation. The
