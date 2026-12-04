@@ -44,7 +44,6 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
     target_project = TOOL / "target"
     lock_hash = sha256((target_project / "uv.lock").read_bytes()).hexdigest()
     expected_python = MAT_OBJECTS_PYTHON if mat_objects else PYTHON
-    interpreter = runtime_entrypoint(expected_python)
     python_pin = (f"{expected_python}\n".encode() if mat_objects
                   else (target_project / ".python-version").read_bytes())
     python_pin_hash = sha256(python_pin).hexdigest()
@@ -70,6 +69,7 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                 else:
                     if runtime is None or runtime.get("target") != expected_target:
                         raise ValueError("Unexpected runtime target")
+                    interpreter = runtime_entrypoint(expected_python, expected_target)
                     if runtime.get("python") != expected_python or runtime["entrypoint"] != interpreter:
                         raise ValueError("Embedded interpreter differs from the selected Python profile")
                     info = archive.getinfo(prefix + interpreter)

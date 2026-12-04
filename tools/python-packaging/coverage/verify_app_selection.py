@@ -94,12 +94,10 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
 
     with patch("bundle_runtime.platform.system", return_value="Windows"), patch(
             "bundle_runtime.platform.machine", return_value="AMD64"):
-        try:
-            compile_selection([public], with_runtime=True)
-        except ValueError as error:
-            assert str(error) == "Bundled Python is unavailable for Windows AMD64"
-        else:
-            raise AssertionError("Embedded source check accepted an unsupported host")
+        embedded_manifest, _, _, _ = compile_selection([public], with_runtime=True)
+        assert embedded_manifest["embeddedRuntime"] == {
+            "target": "windows-x64", "python": PYTHON, "entrypoint": "runtime/python.exe",
+        }
 
     with patch("bundle_runtime.platform.system", return_value="Darwin"), patch(
             "bundle_runtime.platform.machine", return_value="arm64"):

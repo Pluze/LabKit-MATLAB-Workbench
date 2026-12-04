@@ -13,6 +13,7 @@ HOST_TARGETS = {
     ("Darwin", "arm64"): ("macos-arm64", "macos-aarch64-none"),
     ("Linux", "aarch64"): ("linux-arm64", "linux-aarch64-gnu"),
     ("Linux", "x86_64"): ("linux-x64", "linux-x86_64-gnu"),
+    ("Windows", "AMD64"): ("windows-x64", "windows-x86_64-none"),
 }
 RELEASE_ARCHIVE_LABELS = {
     "macos-arm64": "macOS-arm64",
@@ -72,7 +73,9 @@ def locked_distributions(versions):
     return wheels
 
 
-def runtime_entrypoint(version):
+def runtime_entrypoint(version, target=None):
+    if target == "windows-x64":
+        return "runtime/python.exe"
     return f"runtime/bin/python{version.rsplit('.', 1)[0]}"
 
 
@@ -95,9 +98,14 @@ def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON
     interpreter = managed / python_request
     runtime = staging / "runtime"
     interpreter.rename(runtime)
-    normalize_interpreter(runtime, interpreter, target, executable)
-    python = runtime / "bin" / executable
-    site_packages = runtime / "lib" / executable / "site-packages"
+    python = staging / runtime_entrypoint(version, target)
+    if target == "windows-x64":
+        site_packages = runtime / "Lib" / "site-packages"
+    else:
+        normalize_interpreter(runtime, interpreter, target, executable)
+        site_packages = runtime / "lib" / executable / "site-packages"
+    if not python.is_file() or not site_packages.is_dir():
+        raise ValueError(f"Bundled Python installation has an unexpected layout for {target}")
     requirements = staging / "requirements.txt"
     group_options = [argument for group in groups for argument in ("--group", group)]
     with requirements.open("wb") as stream:
@@ -113,12 +121,14 @@ def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON
     subprocess.run([uv, "pip", "install", "--python", str(python), "--target", str(site_packages),
                     "--require-hashes", *wheel_policy, "-r", str(requirements)], check=True)
     # Wheel entry scripts are unused and may contain staging-relative shebangs.
-    scripts = site_packages / "bin"
-    if scripts.is_dir():
-        shutil.rmtree(scripts)
+    script_folders = [name for name in ("bin", "Scripts") if (site_packages / name).is_dir()]
+    if script_folders:
+        for name in script_folders:
+            shutil.rmtree(site_packages / name)
+        prefixes = tuple(name + "/" for name in script_folders)
         for record in site_packages.glob("*.dist-info/RECORD"):
             with record.open(newline="", encoding="utf-8") as stream:
-                rows = [row for row in csv.reader(stream) if not row[0].startswith("bin/")]
+                rows = [row for row in csv.reader(stream) if not row[0].startswith(prefixes)]
             with record.open("w", newline="", encoding="utf-8") as stream:
                 csv.writer(stream).writerows(rows)
     return runtime

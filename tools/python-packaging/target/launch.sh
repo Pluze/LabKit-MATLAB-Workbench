@@ -2,6 +2,10 @@
 set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 if [ -d runtime ]; then
+    if [ -f runtime/python.exe ]; then
+        printf '%s\n' 'This archive contains Windows Python. Run launch.ps1 on Windows.' >&2
+        exit 126
+    fi
     if [ ! -x runtime/bin/python3.14 ]; then
         printf '%s\n' 'Bundled Python is missing or not executable. Extract the ZIP with permissions preserved.' >&2
         exit 126

@@ -161,7 +161,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
         target, _ = runtime_target()
         version = MAT_OBJECTS_PYTHON if "mat-objects" in dependency_groups else PYTHON
         manifest["embeddedRuntime"] = {"target": target, "python": version,
-                                       "entrypoint": runtime_entrypoint(version)}
+                                       "entrypoint": runtime_entrypoint(version, target)}
     manifest["dependencies"] = locked_versions(folder / "target", sorted(dependency_groups))
     return manifest, runtime, compiled_entries, dependency_groups
 
@@ -330,7 +330,7 @@ def main(argv=None):
     parser.add_argument("--mat-objects", action="store_true",
                         help="include MATLAB object archive reading for selected Apps that use load")
     parser.add_argument("--with-runtime", action="store_true",
-                        help="include host-matched Python and dependencies (macOS ARM64 or Linux ARM64/x64)")
+                        help="include host-matched Python and dependencies (macOS ARM64, Linux ARM64/x64, or Windows x64)")
     parser.add_argument("--bundle-label", help="use a short explicit label for the ZIP and its root directory")
     parser.add_argument("--release-version", help="record the vX.Y.Z release version in the bundle")
     parser.add_argument("--output-dir", type=Path,
