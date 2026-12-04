@@ -84,6 +84,16 @@ def load_package_request(path):
     return roots, target == "python-runtime"
 
 
+def source_commit():
+    """Read LabKit provenance from its checkout or Git-generated source archive."""
+    if (root / ".git").exists():
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    commit = (folder / "source-commit.txt").read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+        raise ValueError("Build from a LabKit Git checkout or a Git-generated LabKit source archive")
+    return commit
+
+
 def compile_selection(selections, *, mat_objects=False, with_runtime=False):
     """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
@@ -92,7 +102,7 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
     from facade_requirements import check_facade_requirements
     from link_matlab import runtime_requirements
 
-    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    source = source_commit()
     manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
                 "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
     runtime = set(shared)

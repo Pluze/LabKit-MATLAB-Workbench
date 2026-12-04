@@ -17,6 +17,10 @@ without invoking MATLAB or supplying an exported plan:
 uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --app-root apps/electrochem/chrono_overlay
 ```
 
+The same commands work from an extracted LabKit source archive created by
+`git archive`. The archive records the LabKit revision used in build
+manifests and can be built on a machine without Git.
+
 To build the public Apps in the standard release, use the same catalog
 selection as the release builder:
 
