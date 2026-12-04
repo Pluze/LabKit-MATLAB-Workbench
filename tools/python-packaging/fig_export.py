@@ -93,7 +93,7 @@ def write_editable_figure(figure, filename):
             "XGrid": on_off(axis.grid if axis.x_grid is None else axis.x_grid),
             "YGrid": on_off(axis.grid if axis.y_grid is None else axis.y_grid),
             "GridAlpha": axis.grid_alpha, "TickDir": axis.tick_direction,
-            "XTickLabelRotation": axis.x_tick_rotation,
+            "XTickLabelRotation": axis.x_tick_rotation, "YTickLabelRotation": axis.y_tick_rotation,
             "Title": labels[0][1], "XLabel": labels[1][1], "YLabel": labels[2][1], "ZLabel": labels[3][1],
             "TickLabelInterpreter": "none",
         }

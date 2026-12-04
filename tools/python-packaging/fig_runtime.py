@@ -147,7 +147,7 @@ def read_legacy_line(axis, values):
 def read_legacy_axes(figure, node):
     _, values, children, special = legacy_node(node, "axes")
     require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
-                             "Box Visible Layer XGrid YGrid GridAlpha TickDir XTickLabelRotation "
+                             "Box Visible Layer XGrid YGrid GridAlpha TickDir XTickLabelRotation YTickLabelRotation "
                              "TickLabelInterpreter FontSize FontName LineWidth XLim YLim XTick YTick "
                              "TickLength XTickLabel YTickLabel Color DataAspectRatio View Colormap CLim ZLim")
     if "Position" in values:
@@ -192,7 +192,7 @@ def read_legacy_axes(figure, node):
             raise Unsupported(f"Editable FIG import does not link {kind}")
     axis.held = False
     for name in ("XScale", "YScale", "YDir", "Box", "Visible", "Layer", "XGrid", "YGrid",
-                 "GridAlpha", "TickDir", "XTickLabelRotation", "TickLabelInterpreter", "FontSize",
+                 "GridAlpha", "TickDir", "XTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "FontSize",
                  "FontName", "LineWidth"):
         if name in values:
             axis[name] = scalar(values, name, None)
@@ -316,6 +316,7 @@ def read_hidden_figure(path, visibility):
                     raise Unsupported("FIG import does not link reversed X axes")
                 read_label(axis, "x_label", ruler.get("Label_IS"))
             else:
+                axis["YTickLabelRotation"] = scalar(ruler, "TickLabelRotation_I", 0)
                 axis["YDir"] = scalar(ruler, "Direction_I", "normal")
                 read_label(axis, "y_label", ruler.get("Label_IS"))
         axis.held = True

@@ -1,6 +1,6 @@
 """Shared Qt plotting and prepared viewport updates."""
 from dataclasses import dataclass, field, replace
-from math import isfinite, log10, radians, sin
+from math import cos, isfinite, log10, radians, sin
 from weakref import ref
 
 import numpy as np
@@ -68,6 +68,7 @@ class PlotYRuler:
     title: str
     color: tuple | None
     label_size: float | None
+    tick_rotation: float = 0.
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,7 @@ class PlotSpec:
     x_tick_rotation: float = 0.
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
+    y_tick_rotation: float = 0.
     label_sizes: dict = field(default_factory=dict)
 
     tick_font_name: str | None = None
@@ -237,13 +239,13 @@ class PlotView:
     def available_area(self, rect, metrics):
         right_margin = 76 if self.spec.colorbar else 18
         if self.spec.right_y is not None:
-            labels = self.spec.right_y.labels
-            label_width = max((metrics.horizontalAdvance(label) for label in labels), default=0) if metrics else 0
+            ruler = self.spec.right_y
+            label_width = self.y_tick_width(metrics, ruler.labels, ruler.tick_rotation)
             right_margin = max(48, 26 + label_width)
         if self.spec.legend and self.spec.legend_location in ("eastoutside", "northeastoutside"):
             right_margin += self.legend_width(rect, metrics) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
-        left_margin = max(48, 26 + max((metrics.horizontalAdvance(label) for label in self.spec.y_tick_labels), default=0)) if metrics else 48
+        left_margin = max(48, 26 + self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation))
         bottom = 56 if self.spec.x_tick_labels else 37
         return C.QRectF(rect).adjusted(left_margin + self.label_extra("y_label"),
                                       30 + 16 * (title_lines - 1) + title_lines * self.label_extra("title"),
@@ -293,6 +295,24 @@ class PlotView:
                                      C.QPointF(area.left() - direction * extent, y))
         painter.restore()
 
+    @staticmethod
+    def y_tick_width(metrics, labels, rotation):
+        if not metrics or not labels:
+            return 0
+        angle = radians(rotation)
+        width = max(metrics.horizontalAdvance(label) for label in labels)
+        return width * abs(cos(angle)) + metrics.height() * abs(sin(angle))
+
+    @staticmethod
+    def paint_y_tick_label(painter, point, label, rotation, *, right):
+        metrics = painter.fontMetrics()
+        painter.save()
+        painter.translate(point)
+        painter.rotate(-rotation)
+        x = 0 if right else -metrics.horizontalAdvance(label)
+        painter.drawText(C.QPointF(x, (metrics.ascent() - metrics.descent()) / 2), label)
+        painter.restore()
+
     def paint_right_y(self, painter, area):
         ruler = self.spec.right_y
         painter.save()
@@ -305,8 +325,8 @@ class PlotView:
             if bottom <= tick <= top:
                 point = self.point_position(area, self.viewport[1], tick, True)
                 painter.drawLine(point, point + C.QPointF(4, 0))
-                painter.drawText(point + C.QPointF(7, (metrics.ascent() - metrics.descent()) / 2), label)
-        width = max((metrics.horizontalAdvance(label) for label in ruler.labels), default=0)
+                self.paint_y_tick_label(painter, point + C.QPointF(7, 0), label, ruler.tick_rotation, right=True)
+        width = self.y_tick_width(metrics, ruler.labels, ruler.tick_rotation)
         painter.translate(area.right() + width + 13, area.top())
         painter.rotate(90)
         if ruler.label_size is not None:
@@ -356,8 +376,8 @@ class PlotView:
                     fraction = (tick - bottom) / (top - bottom)
                     y = (area.top() + area.height() * fraction if self.spec.reverse_y
                          else area.bottom() - area.height() * fraction)
-                    painter.drawText(C.QPointF(area.left() - 6 - metrics.horizontalAdvance(label),
-                                               y + (metrics.ascent() - metrics.descent()) / 2), label)
+                    self.paint_y_tick_label(painter, C.QPointF(area.left() - 6, y), label,
+                                            self.spec.y_tick_rotation, right=False)
             title_offset = (36 if self.spec.x_tick_labels else 17) + self.tick_rotation_space(metrics)
             painter.restore()
             painter.save()
@@ -721,7 +741,7 @@ def staged_plot_spec(axis):
         if len(labels) != len(ticks) or not all(isfinite(tick) for tick in ticks):
             raise Unsupported("Right Y ticks require finite coordinates and matching labels")
         right_ruler = PlotYRuler(bounds, log_right, right_y.reverse_y, ticks, labels, right_y.y_label,
-                                right_y.y_color, right_y.label_sizes.get("y_label"))
+                                right_y.y_color, right_y.label_sizes.get("y_label"), right_y.y_tick_rotation)
     labels, legend_order = axis.legend, None
     if axis.legend_handles is not None:
         indices = {line: index for index, line in enumerate(axis.vectors)}
@@ -754,7 +774,7 @@ def staged_plot_spec(axis):
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
                        background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
                        grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels, x_tick_rotation=axis.x_tick_rotation,
-                       y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels or tuple(format(tick, "g") for tick in axis.y_ticks),
+                       y_tick_rotation=axis.y_tick_rotation, y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels or tuple(format(tick, "g") for tick in axis.y_ticks),
                        label_sizes=axis.label_sizes.copy(),
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
                        tick_length=axis.tick_length, tick_direction=axis.tick_direction,

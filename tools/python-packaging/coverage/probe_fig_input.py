@@ -87,6 +87,7 @@ first.Tag = "first-panel";
 first.Title.String = "Synthetic title";
 first.Title.FontSize = 23;
 first.XTickLabelRotation = 25;
+first.YTickLabelRotation = 35;
 first.ZLim = [-2 4];
 first.CLim = [2 6];
 plot(first,[0 1],[1 2],DisplayName="first");
@@ -168,7 +169,7 @@ end
         assert back.pixel_position == (10, 100, 160, 70)
         assert front["Tag"] == "" and back["Tag"] == "first-panel"
         assert back["Title"]["String"] == "Synthetic title" and back["Title"]["FontSize"] == 23
-        assert back["XTickLabelRotation"] == 25
+        assert back["XTickLabelRotation"] == 25 and back["YTickLabelRotation"] == 35
         assert back["ZScale"] == "linear" and back["XDir"] == back["ZDir"] == "normal"
         np.testing.assert_array_equal(back["ZLim"], [-2, 4])
         np.testing.assert_array_equal(back["CLim"], [2, 6])

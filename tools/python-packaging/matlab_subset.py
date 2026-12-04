@@ -641,6 +641,7 @@ class SecondaryY:
     y_label: str = ""
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
+    y_tick_rotation: float = 0.
     y_color: tuple | None = None
     label_sizes: dict = field(default_factory=dict)
 
@@ -649,7 +650,7 @@ class SecondaryY:
 class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
-        "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
+        "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
         "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth",
     })
     title: str = ""
@@ -698,6 +699,7 @@ class GraphicsAxis(GraphicsHandle):
     x_tick_rotation: float = 0.
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
+    y_tick_rotation: float = 0.
     geometry: object = None
     pixel_position: tuple | None = None
     panel: GraphicsPanel | None = None
@@ -774,6 +776,8 @@ class GraphicsAxis(GraphicsHandle):
             labels = {"XTickLabel": self.x_tick_labels, "YTickLabel": self.y_state().y_tick_labels,
                       "ZTickLabel": self.z_tick_labels}[property_name]
             return Cell(labels, shape=(len(labels), 1))
+        if property_name == "YTickLabelRotation":
+            return self.y_state().y_tick_rotation
         if property_name == "ZTickLabelRotation":
             return self.z_tick_rotation
         if property_name == "CLim":
@@ -841,6 +845,8 @@ class GraphicsAxis(GraphicsHandle):
                     tuple(ticks.ravel(order="F").tolist()))
         elif property_name == "XTickLabelRotation" and isinstance(value, Real) and np.isfinite(value):
             self.x_tick_rotation = float(value) % 360
+        elif property_name == "YTickLabelRotation" and isinstance(value, Real) and np.isfinite(value):
+            self.y_state().y_tick_rotation = float(value)
         elif property_name in ("XTickLabel", "YTickLabel"):
             setattr(self if property_name == "XTickLabel" else self.y_state(),
                     "x_tick_labels" if property_name == "XTickLabel" else "y_tick_labels",

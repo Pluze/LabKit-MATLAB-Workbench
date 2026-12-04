@@ -786,10 +786,10 @@ with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
     (root / "dualProbe.m").write_text(
         'function dualProbe(ax,~)\n'
         'yyaxis(ax,"left");\nplot(ax,[0 1],[0 10],Color=[1 0 0]);\n'
-        'ylim(ax,[0 10]); ylabel(ax,"Voltage");\n'
+        'ylim(ax,[0 10]); ylabel(ax,"Voltage"); ax.YTickLabelRotation = -35;\n'
         'yyaxis(ax,"right");\nplot(ax,[0 1],[1000 100],Color=[0 0 1]);\n'
         'ax.YScale = "log"; ax.YAxis(2).Color = [0 0 1];\n'
-        'ylim(ax,[100 1000]); ylabel(ax,"Counts");\n'
+        'ylim(ax,[100 1000]); ylabel(ax,"Counts"); ax.YTickLabelRotation = 70;\n'
         'xlim(ax,[0 1]); yyaxis(ax,"left");\nend\n',
         encoding="utf-8",
     )
@@ -801,6 +801,9 @@ with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
     assert [line.y_side for line in stage.vectors] == ["left", "right"]
     assert len(stage["Children"]) == 1 and len(stage["YAxis"]) == 2
     np.testing.assert_array_equal(stage["YLim"], [0, 10])
+    assert stage["YTickLabelRotation"] == -35 and staged_plot_spec(stage).right_y.tick_rotation == 70
+    stage["YTickLabelRotation"] = 0
+    stage.right_y.y_tick_rotation = 0
     view = PlotView.prepare(None, staged_plot_spec(stage), 1)
     assert view.viewport == (0, 1, 0, 10)
     assert view.spec.right_y.limits == (2, 3) and view.spec.right_y.title == "Counts"
@@ -824,6 +827,26 @@ with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
     assert PlotView.prepare(view, view.spec, 1).right_viewport == view.right_viewport
     assert PlotView.prepare(view, view.spec, 2).right_viewport == (2, 3)
 print("PASS compiled dual Y line plot retains separate limits, labels, rulers and scales")
+
+axis = GraphicsAxis()
+axis["YTick"] = [.5]
+axis["YTickLabel"] = Text("Rotated label")
+axis["YTickLabelRotation"] = 90
+axis.y_color = (1., 0., 0.)
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+canvas = G.QImage(300, 240, G.QImage.Format.Format_RGB32)
+canvas.fill(G.QColor("white"))
+painter = G.QPainter(canvas)
+try:
+    view.paint(painter, canvas.rect())
+finally:
+    painter.end()
+ink = [(x, y) for x in range(45) for y in range(240)
+       if (color := canvas.pixelColor(x, y)).red() > 220 and color.green() < 40 and color.blue() < 40]
+xs, ys = zip(*ink, strict=True)
+assert max(ys) - min(ys) > 2 * (max(xs) - min(xs))
+print("PASS rotated Y tick label Qt pixels")
+
 
 with TemporaryDirectory(prefix="LabKit area fill ") as directory:
     root = Path(directory)
