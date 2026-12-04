@@ -15,6 +15,7 @@ Choose a guide below to build an App, test a change, or prepare a release. If yo
 | --- | --- |
 | Understand repository and package ownership | [Architecture](app-authoring/architecture.md) |
 | Create or refactor an App | [App development](app-authoring/app-development.md) and [complete App tutorial](app-authoring/complete-app.md) |
+| Check App source for optional Python deployment | [Python deployment](app-authoring/python-deployment.md) |
 | Use or extend the App SDK | [App Framework](framework/README.md) |
 | Work with reusable image, thermal, DTA, RHS, biosignal, Mark-10, or NI-DMM code | [Public API reference](../reference/README.md) and its linked module guides |
 | Exchange simple scientific tables or gradually improve an App CSV export | [Scientific CSV exchange](data-design/scientific-csv.md) |

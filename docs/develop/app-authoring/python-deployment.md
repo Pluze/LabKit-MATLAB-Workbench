@@ -1,0 +1,43 @@
+# Author Apps for Python deployment
+
+```labkit-page
+id: develop-app-python-deployment
+type: task
+audience: app-developer
+summary: Author and check LabKit MATLAB App source for optional Python deployment.
+```
+
+[Development index](../README.md) | [App development](app-development.md) | [Architecture](architecture.md) | [Release process](../release.md)
+
+Use the same MATLAB App source for the MATLAB and Python targets. The Python compiler evaluates the product declaration, translates reachable App-owned code, and links shared implementations of LabKit SDK and scientific capabilities.
+
+## Source contract
+
+| Area | Source convention |
+| --- | --- |
+| App identity | Give the owning folder one `labkit_*_app.m` entrypoint and one package `definition.m`. Keep the declared entrypoint, primary function, and filename consistent. Use the public Definition and layout constructors. |
+| Dependencies | Use fixed calls and handle references so the compiler can resolve them. Keep private helpers in the owning caller's `private` folder and declare the public LabKit facades and their compatibility ranges in Definition. |
+| Product behavior | Declare bindings, events, callbacks and renderer factories through the SDK. Keep scientific decisions and export semantics in the App. Use public context and interaction operations for platform behavior. |
+| Numeric and cell data | Make row, column, matrix, and empty shapes explicit where they affect results. Use MATLAB indexing and reshape semantics in App code. Preserve cell contents, and account for column-major order when expanding a matrix of cells or indexing an array linearly. |
+| Text and records | Keep string and character-vector roles explicit. Use named fields for App state and use tables when the workflow depends on named columns. Exercise the actual types, shapes, and missing values that will pass through callbacks, views, and exports. |
+| Platform and archives | Keep bundled resources inside the owning App. Compile against the intended target and dependency profile. Select `--mat-objects` when the workflow needs supported MATLAB object archives. Check native graphics, device libraries, and file formats with the delivered package. |
+
+These conventions apply across Apps. The executable boundary is the compiler for the selected sources and target. A language construct or SDK component can compile while a particular data type, shape, archive property, or platform workflow still needs runtime validation.
+
+## Check the intended build
+
+Run `buildtool codecheck` from the LabKit checkout in MATLAB for the repository's MATLAB source rules. Run the Python preflight from a shell at the checkout root with uv installed. The checks share the App source contract. MATLAB Codecheck runs within Base MATLAB, and Python preflight uses the same compiler and linker as packaging.
+
+```sh
+export UV_PROJECT_ENVIRONMENT="$(mktemp -d "${TMPDIR:-/tmp}/labkit-build.XXXXXX")/venv"
+export PYTHONDONTWRITEBYTECODE=1
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py --check-source --each --app labkit_CIC_app
+```
+
+For an independent checkout, replace `--app labkit_CIC_app` with `--app-root /path/to/owning-app-folder`. Repeat either option to check several Apps. Add `--with-runtime` for a host-matched embedded target and `--mat-objects` for the MATLAB-object profile. For a shared archive, also run the selected check with `--each` omitted so the builder validates the combined selection. Keep private source, reports, and packages in the authorized workspace.
+
+The independent check prints one JSON result per App. Inspect `diagnostic` for a failed result and use `phase`, `location`, `code`, and `symbol` when provided. Resolve parse and declaration failures at the reported source. Fix invalid or incompatible facade requirements at the requirements declaration. An unlinked call requires a supported expression or a shared target implementation with tests. Regenerate the package from MATLAB sources after correcting the issue.
+
+## Verify behavior in the delivery environment
+
+Build the same selection without `--check-source --each`, extract the ZIP into a separate folder, and launch it with `launch.sh` or `launch.ps1` on the intended target. For a scientific workflow, compare representative inputs, parameter changes, errors, and exports with the MATLAB run. Check field names, units, shapes, and values. Use independent reference results when validating a scientific computation. For release archives, use the native platform rehearsal described in the release process.

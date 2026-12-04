@@ -41,13 +41,7 @@ MATLAB's namespace names do not by themselves identify a Toolbox dependency. Bas
 
 MATLAB App source remains the authority for product state, scientific behavior, and workflows. The optional Python builder reads the App entry point and Definition, resolves callbacks and renderers, and translates reachable App code. Target implementations serve the public SDK and supported scientific operations. The built App runs separately from the MATLAB checkout.
 
-Use fixed function and callback references, declare the required public facades in Definition, and keep App assets inside their owning source tree. The normal MATLAB Codecheck applies to the repository sources. For a Python build, also run the target preflight with the intended App and dependency profile:
-
-```sh
-uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py --check-source --app labkit_CIC_app
-```
-
-Source preflight checks the declaration, reachable calls, target links, assets, and required dependency groups. A failure identifies the first unsupported construct or unresolved call for that selection. Resolve the cause at the source or shared target boundary. Test the resulting package with the App's scientific inputs and user workflow to establish runtime compatibility.
+Follow the [Python deployment source contract](python-deployment.md) to check declarations, reachable calls, facade requirements, assets, and the chosen dependency profile before building. Validate the delivered package with the App workflow and scientific reference inputs.
 
 ## Version Ownership
 
