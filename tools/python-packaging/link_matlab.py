@@ -285,9 +285,17 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 if previous != entry:
                     fail(location, "link", f"App asset paths collide on case-insensitive filesystems: "
                                           f"{previous[0]} and {spelling}")
-            if not candidate.is_file() or candidate.resolve() != candidate:
+            if not candidate.is_file():
                 fail(location, "link", f"missing or linked App asset {'/'.join(parts)}")
             if name not in assets:
+                directory = source_root
+                for part in relative.parts:
+                    if not any(entry.name == part for entry in directory.iterdir()):
+                        fail(location, "link",
+                             f"App asset path must match filesystem spelling: {relative.as_posix()}")
+                    directory /= part
+                if candidate.resolve() != candidate:
+                    fail(location, "link", f"missing or linked App asset {'/'.join(parts)}")
                 assets[name] = candidate.read_bytes()
             return name
 

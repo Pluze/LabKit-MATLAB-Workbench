@@ -202,7 +202,8 @@ fingerprints of the package manifest.
 App callbacks and helpers can read a bundled asset using a source-relative
 path with literal components, for example
 `fullfile(fileparts(mfilename("fullpath")), "assets", "calibration.txt")`.
-Keep the file in the `assets` folder next to the calling MATLAB source.
+Keep the file in the `assets` folder next to the calling MATLAB source and
+match the spelling and capitalization of each path component.
 The linker checks that the file exists inside the owning App and records it
 in the bundle's payload fingerprints. Paths that collide under case folding
 or contain Windows-reserved components fail during source checking. The

@@ -366,12 +366,17 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     reserved = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
     assert reserved.returncode == 2 and "nonportable App asset path:" in reserved.stderr
     assert "assets/NUL.txt" in reserved.stderr and "definition.m:" in reserved.stderr
+    alias = asset.with_name("Calibration.txt")
+    if alias.exists():
+        definition.write_text(asset_source.replace('"calibration.txt"', '"Calibration.txt"'), encoding="utf-8")
+        mismatch = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+        assert mismatch.returncode == 2 and "assets/Calibration.txt" in mismatch.stderr
+        assert "App asset path must match filesystem spelling" in mismatch.stderr
     calibration_line = next(line for line in asset_source.splitlines() if "state.session.fixtureCalibration" in line)
     definition.write_text(asset_source.replace(
         calibration_line, calibration_line + "\n" +
         calibration_line.replace("fixtureCalibration", "fixtureAlias").replace("calibration.txt", "Calibration.txt")),
         encoding="utf-8")
-    alias = asset.with_name("Calibration.txt")
     distinct_alias = not alias.exists()
     if distinct_alias:
         alias.write_text("synthetic calibration alias", encoding="utf-8")
