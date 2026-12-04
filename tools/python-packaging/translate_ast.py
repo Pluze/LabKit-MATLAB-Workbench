@@ -44,6 +44,7 @@ BUILTINS = {
     "det": "_m_runtime.determinant", "norm": "_m_runtime.euclidean_norm",
     "optimset": "_m_runtime.simplex_options",
     "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
+    "copyobj": "_m_runtime.copy_graphics_object",
     "close": "_m_runtime.close_figure", "exportgraphics": "_m_runtime.export_figure_png",
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
@@ -1051,6 +1052,9 @@ class Emitter:
                 or not isinstance(node.l_args[1], (a.String_Literal, a.Char_Array_Literal))
                 or node.l_args[1].t_string.value != "invisible"):
             fail(node, "semantic", "openfig requires a FIG path, literal invisible mode and one output")
+        if target == "_m_runtime.copy_graphics_object" and (len(node.l_args) != 2 or any(
+                isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", "copyobj requires source graphics and one destination parent")
         if target == "_m_runtime.datetime_now" and (
                 outputs != 1 or not node.l_args or not isinstance(node.l_args[0], (a.String_Literal, a.Char_Array_Literal))
                 or node.l_args[0].t_string.value != "now"):

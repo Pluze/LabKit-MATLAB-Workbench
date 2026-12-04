@@ -597,6 +597,11 @@ Hidden figures with a single axes also support `copygraphics` with
 `ContentType="image"` and an explicit positive integer `Resolution`.
 The clipboard uses the same raster renderer as PNG export.
 
+`copyobj` can copy an axes into an empty staged figure or copy supported
+plot children into an existing axes. The copies retain paint order and
+independent data. The adapter leaves callbacks and App data with the
+original handles.
+
 ### FIG input experiment
 
 R2025a saves the tested figures as MCOS objects in `hgM_080000`. The locked

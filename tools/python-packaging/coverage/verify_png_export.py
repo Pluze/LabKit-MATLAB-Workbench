@@ -8,7 +8,8 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from link_matlab import link
-from matlab_subset import Unsupported, is_float, struct
+from matlab_subset import (Unsupported, close_figure, get_graphics_appdata, graphics_plot, is_float,
+                           set_graphics_appdata, staged_axes, staged_figure, struct)
 
 coverage = Path(__file__).resolve().parent
 root = coverage.parents[2] / "apps" / "dic" / "dic_postprocess"
@@ -97,3 +98,41 @@ with TemporaryDirectory(prefix="LabKit clipboard image ") as directory:
         clipboard.setImage.assert_called_once()
     assert not app.topLevelWidgets()
 print("PASS compiled clipboard image matches staged PNG pixels and rejects vector output")
+
+with TemporaryDirectory(prefix="LabKit graphics copy ") as directory:
+    root = Path(directory)
+    (root / "objectCopyProbe.m").write_text(
+        'function [copied,children] = objectCopyProbe(ax,figureTarget,axesTarget)\n'
+        'copied = copyobj(ax,figureTarget);\n'
+        'children = copyobj(ax.Children,axesTarget);\n'
+        'end\n', encoding="utf-8")
+    code, _ = link(["objectCopyProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    source = staged_figure("Visible", "off")
+    axis = staged_axes(source)
+    axis.held = True
+    axis.title = "Synthetic plot"
+    axis["XLim"] = [0, 6]
+    back = graphics_plot(axis, [1, 2], [3, 4], "Tag", "back")
+    front = graphics_plot(axis, [2, 3], [4, 5], "Tag", "front")
+    set_graphics_appdata(axis, "synthetic", True)
+    set_graphics_appdata(front, "synthetic", True)
+    target = staged_figure("Visible", "off")
+    other_axes = staged_axes(staged_figure("Visible", "off"))
+    existing = graphics_plot(other_axes, [1, 2], [0, 1], "Tag", "existing")
+    copied, children = scope["ENTRIES"]["objectCopyProbe"](axis, target, other_axes, _m_nargout=2)
+    assert target.axis is copied and copied.figure is target
+    assert copied.title == axis.title and copied["XLim"].tolist() == [0, 6]
+    assert [child.tag for child in copied["Children"]] == ["front", "back"]
+    assert [child.tag for child in children] == ["front", "back"]
+    assert other_axes.paint_order == [existing, children[1], children[0]]
+    assert all(child.owner is copied for child in copied.vectors)
+    assert all(child.owner is other_axes for child in children)
+    assert get_graphics_appdata(copied, "synthetic").size == 0
+    assert get_graphics_appdata(children[0], "synthetic").size == 0
+    copied.vectors[0].x[0] = 99
+    assert back.x == [1, 2] and children[1].x == [1, 2]
+    close_figure(source)
+    assert copied["Children"][0].tag == "front" and children[1].x == [1, 2]
+print("PASS independent copied axes and children preserve paint order and drop application data")

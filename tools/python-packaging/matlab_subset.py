@@ -5,7 +5,7 @@ from contextlib import ExitStack
 import csv
 import json
 import os
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import chain, dropwhile
@@ -1122,6 +1122,49 @@ def staged_axes(figure):
         raise Unsupported("Export figures require one axes with a live hidden parent")
     figure.axis = GraphicsAxis(figure=figure)
     return figure.axis
+
+
+def copy_plot_child(child, owner):
+    values = {item.name: deepcopy(getattr(child, item.name)) for item in fields(child)
+              if item.name not in ("owner", "data_tip_template")}
+    if hasattr(child, "owner"):
+        values["owner"] = owner
+    return type(child)(**values)
+
+
+def copy_graphics_object(source, parent):
+    if isinstance(source, GraphicsAxis):
+        if not is_graphics(source) or not isinstance(parent, StagedFigure) or parent.closed or parent.axis is not None:
+            raise Unsupported("copyobj requires a valid axes and an empty staged figure")
+        context = {"figure", "panel", "geometry", "linked_x_axes", "y_limit_listeners",
+                   "legend", "legend_handles", "colorbar", "vectors", "paint_order",
+                   "annotations", "guides", "raster_handle"}
+        values = {item.name: deepcopy(getattr(source, item.name)) for item in fields(source)
+                  if item.name not in context}
+        copied = GraphicsAxis(figure=parent, **values)
+        children = {id(child): copy_plot_child(child, copied) for child in source.paint_order}
+        for field_name in ("paint_order", "vectors", "annotations", "guides"):
+            setattr(copied, field_name, [children[id(child)] for child in getattr(source, field_name)])
+        if source.raster_handle is not None:
+            copied.raster_handle = copy_plot_child(source.raster_handle, copied)
+        parent.axis = copied
+        return copied
+
+    if not isinstance(parent, GraphicsAxis) or not is_graphics(parent):
+        raise Unsupported("copyobj requires a valid destination axes for plot children")
+    vector = isinstance(source, GraphicsHandles)
+    items = source if vector else (source,)
+    if len({id(item) for item in items}) != len(items) or not all(
+            isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, AxesAnnotation)) and is_graphics(item)
+            for item in items):
+        raise Unsupported("copyobj links distinct line, patch, bar and annotation handles")
+    copied = [copy_plot_child(item, parent) for item in items]
+    # MATLAB child handles are front-to-back while the renderer paints back-to-front.
+    paint_order = list(reversed(copied))
+    parent.paint_order.extend(paint_order)
+    parent.vectors.extend(child for child in paint_order if isinstance(child, GraphicsLine))
+    parent.annotations.extend(child for child in paint_order if isinstance(child, AxesAnnotation))
+    return GraphicsHandles(copied, column=source.column) if vector else copied[0]
 
 
 def open_figure(path, visibility):
