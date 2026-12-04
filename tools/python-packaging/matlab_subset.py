@@ -6133,18 +6133,40 @@ def count_text(value, pattern):
 
 
 def contains_text(value, pattern, *options, IgnoreCase=MISSING):
-    if not isinstance(value, str) or not isinstance(pattern, str):
-        raise Unsupported("contains currently requires scalar text inputs")
     if options:
         if len(options) != 2 or options[0] != "IgnoreCase" or IgnoreCase is not MISSING:
             raise Unsupported("contains currently links the logical IgnoreCase option")
         IgnoreCase = options[1]
-    if IgnoreCase is not MISSING:
-        if not isinstance(IgnoreCase, (bool, np.bool_)):
-            raise Unsupported("contains currently links the logical IgnoreCase option")
-        if IgnoreCase:
-            value, pattern = value.casefold(), pattern.casefold()
-    return pattern in value
+    if IgnoreCase is not MISSING and not isinstance(IgnoreCase, (bool, np.bool_)):
+        raise Unsupported("contains currently links the logical IgnoreCase option")
+
+    def text_array(operand):
+        if operand is None or isinstance(operand, str):
+            return np.asarray(operand)
+        if isinstance(operand, Cell):
+            items = cell_spread(operand)
+            if all(type(item) is str for item in items):
+                return np.asarray(items, dtype=str).reshape(operand.shape, order="F")
+        if isinstance(operand, np.ndarray) and (operand.dtype.kind == "U" or operand.dtype.kind == "O"
+                and all(item is None or isinstance(item, str) for item in operand.flat)):
+            return operand
+        raise NumericalError("Input must be a string array, character row, or cell array of character rows.",
+                             identifier="MATLAB:string:MustBeCharCellArrayOrString")
+
+    values = text_array(value)
+    candidates = text_array(pattern)
+    ignore_case = IgnoreCase is not MISSING and IgnoreCase
+    needles = tuple(item.casefold() if ignore_case else item for item in candidates.flat if item is not None)
+
+    def matches(item):
+        if item is None:
+            return False
+        text_value = item.casefold() if ignore_case else item
+        return any(needle in text_value for needle in needles)
+
+    if values.ndim == 0:
+        return matches(values.item())
+    return np.fromiter((matches(item) for item in values.flat), dtype=bool, count=values.size).reshape(values.shape)
 
 
 def ends_with(value, suffix):
@@ -6945,6 +6967,15 @@ def vertcat(*values):
         if any(tuple(value) != names for value in values):
             raise Unsupported("Table concatenation requires the same columns in order")
         return Table((name, np.concatenate([value[name] for value in values])) for name in names)
+    if values and all(value is None or isinstance(value, Text) or isinstance(value, np.ndarray)
+                      and (value.dtype.kind == "U" or value.dtype.kind == "O"
+                           and all(item is None or isinstance(item, str) for item in value.flat)) for value in values):
+        arrays = [np.atleast_2d(value) for value in values]
+        arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
+        if any(item.ndim != 2 or item.shape[1] != arrays[0].shape[1] for item in arrays):
+            raise NumericalError("Matrices must have the same column count for vertical concatenation.",
+                                 identifier="MATLAB:catenate:dimensionMismatch")
+        return np.concatenate(arrays, axis=0)
     return np.concatenate([vector(value) for value in values]) if values else np.array([])
 
 
