@@ -24,6 +24,7 @@ OPTIONAL_BUILTINS = {
     "turbo": ("turbo", "turbo_colors.py", None),
     "sheetnames": ("workbook_sheet_names", "workbook_runtime.py", "workbooks"),
     "readcell": ("read_cells", "workbook_runtime.py", "workbooks"),
+    "openfig": ("open_figure", "fig_runtime.py", "mat-objects"),
 }
 
 BUILTINS = {
@@ -1044,6 +1045,11 @@ class Emitter:
                 fail(node, "semantic", f"{name} currently requires one output and literal -file mode")
         if target == "_m_runtime.load_mat" and (outputs != 1 or len(node.l_args) < 2):
             fail(node, "semantic", "load currently requires a returned struct and named variables")
+        if target == "_m_runtime.open_figure" and (
+                outputs != 1 or len(node.l_args) != 2
+                or not isinstance(node.l_args[1], (a.String_Literal, a.Char_Array_Literal))
+                or node.l_args[1].t_string.value != "invisible"):
+            fail(node, "semantic", "openfig requires a FIG path, literal invisible mode and one output")
         if target == "_m_runtime.minimize_simplex" and len(node.l_args) not in (2, 3):
             fail(node, "semantic", "fminsearch requires an objective, initial values and optional settings")
         if name in ONE_INPUT and len(node.l_args) != 1:

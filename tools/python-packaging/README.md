@@ -594,14 +594,13 @@ The clipboard uses the same raster renderer as PNG export.
 
 ### FIG input experiment
 
-Native `openfig` remains a Figure Studio build diagnostic. R2025a saves
-the tested figures as MCOS objects in `hgM_080000`. The existing locked
-`mat-io` backend can recover selected data and style fields without
-instantiating graphics. The experiment covers one numeric axes with a
-line or indexed image. It leaves native callbacks, layouts, and object
-lifecycle outside the data comparison. A target adapter would require the
-MAT objects profile and must validate the supported graphics model before
-handing any output to the App.
+R2025a saves the tested figures as MCOS objects in `hgM_080000`. The locked
+`mat-io` backend recovers selected data and style fields without
+instantiating native graphics. The Python adapter links
+`openfig(path,'invisible')` for a numeric axes with line graphics into
+the shared staged figure model. The raw raster probe is experimental.
+The adapter rejects raster graphics. Figure Studio still requires additional
+language and graphics support before it can be packaged.
 
 Generate the synthetic references in Base MATLAB with hidden figures:
 
@@ -628,7 +627,7 @@ disp(folder);
 ```
 
 From `tools/python-packaging`, run
-`uv run --locked --python 3.13.18 --no-build --group mat-objects python coverage/probe_fig_input.py FOLDER`.
+`PYTHONPATH=. uv run --locked --python 3.13.18 --no-build --group mat-objects python coverage/probe_fig_input.py FOLDER`.
 
 The shared renderer links one truecolor RGB image per axis with default
 pixel-centered coordinates, reversed Y, and equal data units through

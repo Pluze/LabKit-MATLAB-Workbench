@@ -2,8 +2,11 @@
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 
 from matio import load_from_mat
+from link_matlab import link, runtime_requirements
+from matlab_subset import NumericalError, Unsupported, is_graphics
 
 
 def single_primitive(path, expected_class):
@@ -44,9 +47,50 @@ def raster_snapshot(path):
     }
 
 
+def verify_linked_reader(directory, reference):
+    with TemporaryDirectory(prefix="LabKit FIG link ") as folder:
+        root = Path(folder)
+        (root / "figureProbe.m").write_text(
+            "function [figureValue,axesValue] = figureProbe(path)\n"
+            "figureValue = openfig(path,'invisible');\n"
+            "axesValue = findobj(figureValue,'Type','axes');\n"
+            "end\n", encoding="utf-8")
+        (root / "closeProbe.m").write_text(
+            "function value = closeProbe(figureValue)\n"
+            "delete(figureValue);\n"
+            "value = isvalid(figureValue);\n"
+            "end\n", encoding="utf-8")
+        targets = set()
+        generated, _ = link(["figureProbe", "closeProbe"], [root], target_references=targets)
+        assert runtime_requirements(targets) == ({"fig_runtime.py"}, ["mat-objects"])
+        scope = {}
+        exec(generated, scope)
+        load = scope["ENTRIES"]["figureProbe"]
+        figure, axes = load(str(directory / "line.fig"), _m_nargout=2)
+        axis, = axes
+        line, = axis.vectors
+        assert is_graphics(figure, "figure") and is_graphics(axis, "axes")
+        assert {"x": line.x, "y": line.y, "color": list(line.color), "width": line.width,
+                "style": line.appearance.style, "label": line.display_name, "title": axis.title,
+                "xlim": axis["XLim"].tolist(), "ylim": axis["YLim"].tolist()} == reference
+        assert not scope["ENTRIES"]["closeProbe"](figure)
+        assert not is_graphics(axis) and not is_graphics(line)
+        corrupt = root / "corrupt.fig"
+        corrupt.write_bytes(b"not a MAT file")
+        for path, error_type in ((directory / "raster.fig", Unsupported), (corrupt, NumericalError)):
+            try:
+                load(str(path), _m_nargout=2)
+            except error_type:
+                pass
+            else:
+                raise AssertionError(f"Unexpectedly linked {path.name}")
+    print("PASS linked FIG line graphics, optional dependency closure, disposal and unsupported input")
+
+
 if __name__ == "__main__":
     directory = Path(sys.argv[1])
     reference = json.loads((directory / "figure-reference.json").read_text(encoding="utf-8"))
     assert line_snapshot(directory / "line.fig") == reference["line"]
     assert raster_snapshot(directory / "raster.fig") == reference["raster"]
     print("PASS data-only FIG line, axes limits, title, styling, raster pixels and Y direction")
+    verify_linked_reader(directory, reference["line"])

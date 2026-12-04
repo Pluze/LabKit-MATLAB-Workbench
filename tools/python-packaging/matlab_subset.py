@@ -1124,12 +1124,20 @@ def staged_axes(figure):
     return figure.axis
 
 
+def open_figure(path, visibility):
+    from fig_runtime import read_hidden_figure
+
+    return read_hidden_figure(path, visibility)
+
+
 def close_figure(figure):
     if isinstance(figure, VideoHandle):
         figure.close()
         return
     if not isinstance(figure, StagedFigure):
         raise Unsupported("close requires a linked hidden figure")
+    if figure.axis is not None:
+        graphics_clear(figure.axis)
     figure.closed = True
     figure.axis = None
     return True
@@ -1664,6 +1672,8 @@ def graphics_objects(rows, columns=None):
 
 
 def graphics_type(handle):
+    if isinstance(handle, StagedFigure):
+        return "figure"
     if isinstance(handle, GraphicsLine):
         return "line" if handle.cap_size is None else "errorbar"
     if isinstance(handle, GraphicsPatch):
@@ -1692,7 +1702,11 @@ def is_graphics(handles, kind=None):
         return handles.owner.raster_handle is handles
     if isinstance(handles, AxesAnnotation):
         return handles.owner is not None and handles in handles.owner.annotations
-    return isinstance(handles, (GraphicsAxis, GraphicsPanel))
+    if isinstance(handles, StagedFigure):
+        return not handles.closed
+    if isinstance(handles, GraphicsAxis):
+        return not isinstance(handles.figure, StagedFigure) or not handles.figure.closed
+    return isinstance(handles, GraphicsPanel)
 
 
 def valid_graphics_handle(handles):
@@ -1777,6 +1791,11 @@ def graphics_find_all(root, *options):
 
 def graphics_find(root, *options, include_hidden=False):
     operation = "findall" if include_hidden else "findobj"
+    if isinstance(root, StagedFigure):
+        if len(options) != 2 or any(not isinstance(value, str) for value in options) or (
+                options[0].lower(), options[1].lower()) != ("type", "axes"):
+            raise Unsupported(f"{operation} on a staged figure requires a Type=axes query")
+        return GraphicsHandles([root.axis] if not root.closed and root.axis is not None else [])
     direct = (len(options) >= 2 and isinstance(options[0], str) and options[0] == "-depth"
               and isinstance(options[1], Real) and options[1] == 0)
     if direct:
@@ -1839,6 +1858,9 @@ def delete(value):
 
 
 def graphics_delete(handles):
+    if isinstance(handles, StagedFigure):
+        close_figure(handles)
+        return
     if isinstance(handles, AxesLimitListener):
         if handles in handles.owner.y_limit_listeners:
             handles.owner.y_limit_listeners.remove(handles)
@@ -2186,7 +2208,9 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
-    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine, GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction, Choice, VideoHandle)):
+    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
+                          GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
+                          Choice, VideoHandle, StagedFigure)):
         return value
     if isinstance(value, Timetable):
         return clone(value)
