@@ -616,6 +616,7 @@ class GraphicsAxis(GraphicsHandle):
     raster_domain: tuple | None = None
     colormap: np.ndarray | None = None
     view_angles: tuple[float, float] | None = None
+    surface_color_limits: tuple | None = None
     colorbar: GraphicsColorbar | None = None
     axes_visible: bool = True
     reverse_y: bool = False
@@ -1428,10 +1429,10 @@ def prepare_raster(axis, shape):
 
 def graphics_color_limits(values):
     limits = np.asarray(values)
-    if (limits.shape != (2,) or limits.dtype.kind not in "iuf"
-            or not np.isfinite(limits).all() or limits[0] >= limits[1]):
+    if (limits.shape not in ((2,), (1, 2), (2, 1)) or limits.dtype.kind not in "iuf"
+            or not np.isfinite(limits).all() or limits.flat[0] >= limits.flat[1]):
         raise NumericalError("Color limits must be finite and increasing.")
-    return tuple(map(float, limits))
+    return tuple(map(float, limits.flat))
 
 
 def raster_edges(values, count):
@@ -1487,9 +1488,13 @@ def graphics_scaled_image(axis, *args):
 
 def graphics_set_color_limits(axis, limits):
     axis = graphics_axis(axis)
-    if axis.indexed_raster is None:
-        raise Unsupported("clim requires a staged scalar raster")
-    axis.indexed_raster = (axis.indexed_raster[0], graphics_color_limits(limits))
+    limits = graphics_color_limits(limits)
+    if axis.indexed_raster is not None:
+        axis.indexed_raster = (axis.indexed_raster[0], limits)
+    elif any(isinstance(item, GraphicsSurface) for item in axis.paint_order):
+        axis.surface_color_limits = limits
+    else:
+        raise Unsupported("clim requires a staged scalar raster or surface")
 
 
 def graphics_colormap(axis, colors=MISSING):

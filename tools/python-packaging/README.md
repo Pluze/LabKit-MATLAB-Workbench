@@ -706,15 +706,16 @@ plot children into an existing axes. The copies retain paint order and
 independent data. The adapter leaves callbacks and App data with the
 original handles.
 
-### FIG input experiment
+### FIG input
 
 R2025a saves the tested figures as MCOS objects in `hgM_080000`. The locked
 `mat-io` backend recovers selected data and style fields without
 instantiating native graphics. The Python adapter links
-`openfig(path,'invisible')` for a numeric axes with line graphics into
-the shared staged figure model. The raw raster probe is experimental.
-The adapter rejects raster graphics. Figure Studio still requires additional
-language and graphics support before it can be packaged.
+`openfig(path,'invisible')` into the shared staged figure model. It handles
+one numeric axes with line graphics or a single flat orthographic mesh
+with its stored RGB palette and color limits. Mixed graphics, custom
+surface styling and raster graphics require additional target support.
+Figure Studio still has additional source and graphics requirements.
 
 Generate the synthetic references in Base MATLAB with hidden figures:
 
@@ -735,6 +736,15 @@ a = axes(f);
 h = image(a, uint8([0 12;20 50]));
 savefig(f, fullfile(folder, "raster.fig"));
 r.raster = struct("pixels",h.CData,"type",class(h.CData),"ydir",a.YDir);
+close(f);
+f = figure("Visible", "off");
+a = axes(f);
+surface(a, [0 2 4], [0 3], [0 1 0; 2 3 2], [0 1 2; 1 2 3]);
+colormap(a, [1 0 0; 0 0 1; 0 1 0]);
+clim(a, [-1 1]);
+view(a, 25, 40);
+zlabel(a, "Height");
+savefig(f, fullfile(folder, "surface.fig"));
 close(f);
 writelines(jsonencode(r), fullfile(folder, "figure-reference.json"));
 disp(folder);

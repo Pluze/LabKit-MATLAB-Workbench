@@ -55,7 +55,7 @@ def runtime_requirements(target_references, *, mat_objects=False):
             groups.update(link.groups)
     modules.update(module + ".py" for alias, module in LINKED_IMPORTS.items()
                    if any(target.startswith(alias + ".") for target in target_references))
-    if "_m_runtime.graphics_surface" in target_references:
+    if {"_m_runtime.graphics_surface", BUILTINS["openfig"]} & target_references:
         modules.add("surface_geometry.py")
     if "video_runtime.py" in modules:
         groups.add("video")

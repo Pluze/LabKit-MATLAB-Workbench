@@ -25,7 +25,7 @@ def surface_coordinates(x, y, z, colors):
     return np.stack((x, y, z), axis=-1).astype(float), colors.copy()
 
 
-def project_surface(vertices, colors, azimuth, elevation, palette):
+def project_surface(vertices, colors, azimuth, elevation, palette, limits=None):
     azimuth, elevation = np.deg2rad((azimuth, elevation))
     horizontal = np.array([np.cos(azimuth), np.sin(azimuth), 0.])
     camera = np.array([np.sin(azimuth) * np.cos(elevation),
@@ -43,9 +43,9 @@ def project_surface(vertices, colors, azimuth, elevation, palette):
         finite = colors[np.isfinite(colors)]
         if not finite.size:
             return ()
-        low, high = finite.min(), finite.max()
+        low, high = (finite.min(), finite.max()) if limits is None else limits
         scaled = np.zeros(np.count_nonzero(valid)) if low == high else (flat_colors[valid] - low) / (high - low)
-        indices = np.minimum((scaled * len(palette)).astype(int), len(palette) - 1)
+        indices = np.minimum((np.clip(scaled, 0, 1) * len(palette)).astype(int), len(palette) - 1)
         rgb = palette[indices]
     else:
         rgb = flat_colors[valid]

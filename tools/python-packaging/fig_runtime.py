@@ -5,7 +5,8 @@ from matio import load_from_mat
 from matio.utils.matclass import MatReadError, MatlabOpaque
 import numpy as np
 
-from matlab_subset import graphics_line, staged_axes, staged_figure
+from matlab_subset import (graphics_colormap, graphics_line, graphics_set_color_limits, graphics_surface,
+                           graphics_view, staged_axes, staged_figure)
 from matlab_values import NumericalError, Unsupported
 
 FIGURE_CHILDREN = "matlab.ui.container.Container.SerializableChildren"
@@ -35,6 +36,46 @@ def label(value):
     return text
 
 
+SURFACE_CLASS = "matlab.graphics.primitive.Surface"
+NUMERIC_RULER = "matlab.graphics.axis.decorator.NumericRuler"
+
+
+def read_surface(axis, source_axes, child):
+    surface = properties(child, SURFACE_CLASS)
+    if (scalar(surface, "FaceColor_I", "flat") != "flat"
+            or scalar(surface, "FaceAlpha_I", 1.) != 1.
+            or scalar(surface, "EdgeAlpha_I", 1.) != 1.
+            or scalar(surface, "FaceLighting_I", "none") != "none"
+            or scalar(surface, "EdgeLighting_I", "none") != "none"
+            or scalar(surface, "CDataMapping_I", "scaled") != "scaled"
+            or scalar(surface, "Visible_I", "on") != "on"
+            or "EdgeColor_I" in surface or "LineStyle_I" in surface or "LineWidth_I" in surface):
+        raise Unsupported("FIG surface import requires the default flat, opaque mesh style")
+    if (scalar(source_axes, "Projection_I", "orthographic") != "orthographic"
+            or any(scalar(source_axes, name, "auto") == "manual" for name in
+                   ("CameraPositionMode", "CameraTargetMode", "CameraUpVectorMode", "CameraViewAngleMode"))):
+        raise Unsupported("FIG surface import requires the orthographic axes view")
+    for dimension in ("X", "Y", "Z"):
+        ruler = properties(source_axes[f"{dimension}Ruler_I"], NUMERIC_RULER)
+        if (scalar(ruler, "Scale_I", "linear") != "linear"
+                or scalar(ruler, "Direction_I", "normal") != "normal"
+                or scalar(ruler, "LimitsMode", "auto") != "auto"):
+            raise Unsupported("FIG surface import requires forward linear rulers with automatic limits")
+        setattr(axis, dimension.lower() + "_label", label(ruler.get("Label_IS")))
+    view = np.asarray(source_axes.get("View_I", (0., 90.))).ravel()
+    if view.size != 2:
+        raise Unsupported("FIG surface requires azimuth and elevation")
+    graphics_view(axis, *view)
+    graphics_surface(axis, *(surface[name] for name in ("XData_I", "YData_I", "ZData_I", "CData_I")),
+                     "DisplayName", scalar(surface, "DisplayName_I", ""))
+    if np.ndim(surface["CData_I"]) == 2:
+        if "Colormap_I" not in source_axes:
+            raise Unsupported("FIG scalar surface requires an explicitly stored axes colormap")
+        graphics_colormap(axis, source_axes["Colormap_I"])
+        color = properties(source_axes["ColorSpace_I"], "matlab.graphics.axis.colorspace.MapColorSpace")
+        graphics_set_color_limits(axis, color["CLim_I"])
+
+
 def read_hidden_figure(path, visibility):
     if not isinstance(path, str) or Path(path).suffix.lower() != ".fig" or visibility != "invisible":
         raise Unsupported("openfig links a FIG path with invisible mode")
@@ -58,6 +99,11 @@ def read_hidden_figure(path, visibility):
         z_ruler = source_axes.get("ZRuler_I")
         if isinstance(z_ruler, MatlabOpaque) and z_ruler.classname == "matlab.graphics.axis.decorator.NumericRuler":
             axis.z_label = label(properties(z_ruler, z_ruler.classname).get("Label_IS"))
+        if any(isinstance(child, MatlabOpaque) and child.classname == SURFACE_CLASS for child in children):
+            if len(children) != 1:
+                raise Unsupported("FIG surface import requires one mesh without mixed plot objects")
+            read_surface(axis, source_axes, children[0])
+            return figure
         for dimension in ("X", "Y"):
             ruler = properties(source_axes[f"{dimension}Ruler_I"], "matlab.graphics.axis.decorator.NumericRuler")
             axis[f"{dimension}Scale"] = scalar(ruler, "Scale_I", "linear")

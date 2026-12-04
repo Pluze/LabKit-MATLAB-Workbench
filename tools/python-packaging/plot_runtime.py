@@ -672,7 +672,8 @@ def staged_plot_spec(axis):
                 or axis.colorbar is not None or axis.annotations or axis.guides or axis.legend):
             raise Unsupported("The orthographic surface preview requires a single linear mesh with automatic limits")
         surface = surfaces[0]
-        faces = project_surface(surface.vertices, surface.colors, *(axis.view_angles or (0, 90)), axis.colormap)
+        faces = project_surface(surface.vertices, surface.colors, *(axis.view_angles or (0, 90)),
+                                axis.colormap, axis.surface_color_limits)
         patches = tuple(GraphicsPatch(None, tuple(points[:, 0]), tuple(points[:, 1]), tuple(color),
                                       1., False, (0., 0., 0.)) for points, color in faces)
         x_bounds = padded_plot_bounds([x for patch in patches for x in patch.x]) if patches else (0, 1)

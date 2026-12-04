@@ -4,9 +4,11 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+import numpy as np
 from matio import load_from_mat
 from link_matlab import link, runtime_requirements
 from matlab_subset import NumericalError, Unsupported, is_graphics
+from plot_runtime import staged_plot_spec
 
 
 def single_primitive(path, expected_class):
@@ -62,7 +64,7 @@ def verify_linked_reader(directory, reference):
             "end\n", encoding="utf-8")
         targets = set()
         generated, _ = link(["figureProbe", "closeProbe"], [root], target_references=targets)
-        assert runtime_requirements(targets) == ({"fig_runtime.py"}, ["mat-objects"])
+        assert runtime_requirements(targets) == ({"fig_runtime.py", "surface_geometry.py"}, ["mat-objects"])
         scope = {}
         exec(generated, scope)
         load = scope["ENTRIES"]["figureProbe"]
@@ -75,6 +77,19 @@ def verify_linked_reader(directory, reference):
                 "xlim": axis["XLim"].tolist(), "ylim": axis["YLim"].tolist()} == reference
         assert not scope["ENTRIES"]["closeProbe"](figure)
         assert not is_graphics(axis) and not is_graphics(line)
+        surface_figure, (surface_axis,) = load(str(directory / "surface.fig"), _m_nargout=2)
+        mesh, = surface_axis.paint_order
+        assert is_graphics(mesh, "surface")
+        assert surface_axis.view_angles == (25., 40.)
+        assert surface_axis.surface_color_limits == (-1., 1.)
+        assert surface_axis.z_label == "Height"
+        np.testing.assert_array_equal(mesh["XData"].ravel(), [0, 2, 4])
+        np.testing.assert_array_equal(mesh["YData"].ravel(), [0, 3])
+        np.testing.assert_array_equal(mesh["ZData"], [[0, 1, 0], [2, 3, 2]])
+        np.testing.assert_array_equal(mesh["CData"], [[0, 1, 2], [1, 2, 3]])
+        assert {patch.color for patch in staged_plot_spec(surface_axis).paint_order} == {(0, 0, 1), (0, 1, 0)}
+        assert not scope["ENTRIES"]["closeProbe"](surface_figure)
+        assert not is_graphics(mesh)
         corrupt = root / "corrupt.fig"
         corrupt.write_bytes(b"not a MAT file")
         for path, error_type in ((directory / "raster.fig", Unsupported), (corrupt, NumericalError)):
@@ -84,7 +99,7 @@ def verify_linked_reader(directory, reference):
                 pass
             else:
                 raise AssertionError(f"Unexpectedly linked {path.name}")
-    print("PASS linked FIG line graphics, optional dependency closure, disposal and unsupported input")
+    print("PASS linked FIG lines and surfaces, explicit color limits, disposal and unsupported input")
 
 
 if __name__ == "__main__":
