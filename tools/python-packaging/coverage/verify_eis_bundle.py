@@ -27,7 +27,7 @@ def write_scan(path, frequencies):
 
 
 application = W.QApplication([])
-with TemporaryDirectory(prefix="LabKit EIS ", dir="/tmp") as directory:
+with TemporaryDirectory(prefix="LabKit EIS ") as directory:
     root = Path(directory)
     scans = {"match-1": (1, 10, 100), "match-2": (100, 10, 1), "bad-1": (1, 10, 100), "bad-2": (1, 10, 99)}
     paths = [root / (name + ".DTA") for name in scans]
