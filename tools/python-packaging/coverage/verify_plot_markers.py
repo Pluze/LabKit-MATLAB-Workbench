@@ -413,6 +413,41 @@ for width, height in ((600, 250), (360, 500), (680, 300)):
 print("PASS compiled plot styles, logarithmic limits, capped error bars, outside legend, scoped graphics cleanup, Nyquist resize, marker paint, EMG spectrum and EMG spectrogram")
 
 
+with TemporaryDirectory(prefix="LabKit axis resize callback ") as folder:
+    root = Path(folder)
+    (root / "resizeProbe.m").write_text("""function resizeProbe(axesById, enabled)
+a = axesById.main;
+plot(a,[0 1],[1 2]);
+if enabled
+    a.SizeChangedFcn = @(src, ~) resizeTitle(src);
+else
+    a.SizeChangedFcn = [];
+end
+end
+
+function resizeTitle(a)
+p = getpixelposition(a,true);
+assert(a.XLimMode == "manual");
+a.Title.String = string(p(3));
+end
+""", encoding="utf-8")
+    code, _ = link(["resizeProbe"], [root])
+resize_scope = {}
+exec(code, resize_scope)
+prepare = renderer_for_callback(resize_scope["ENTRIES"]["resizeProbe"],
+                                {"Configuration": {}, "AxisIds": ["main"]})
+prepare(wrapper, True, 7)()
+view = spectrum.plot_view
+view.viewport = (.2, .8, 1.1, 1.9)
+old_size = spectrum.size()
+spectrum.resize(510, 360)
+C.QCoreApplication.sendEvent(spectrum, G.QResizeEvent(spectrum.size(), old_size))
+assert view.spec.title == "510" and view.viewport == (.2, .8, 1.1, 1.9)
+prepare(wrapper, False, 8)()
+assert spectrum.plot_view.size_changed is None
+print("PASS axis resize callback receives its live source, retains zoom and clears on replacement")
+
+
 entry = "nerve_response_analysis.analysisRun.drawPreview"
 code, _ = link([entry], [repository / "apps/neurophysiology/nerve_response_analysis"])
 exec(code, scope)

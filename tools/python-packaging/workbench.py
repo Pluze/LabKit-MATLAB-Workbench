@@ -91,10 +91,12 @@ class Axis(W.QWidget):
         super().resizeEvent(event)
         view = self.plot_view
         if view is not None and view.size_changed is not None:
+            owner = self.window()
+            if isinstance(owner, Workbench) and owner._closed:
+                return
             try:
                 view.size_changed(view)
             except (ValueError, OSError, MatlabUnsupported) as exc:
-                owner = self.window()
                 if not isinstance(owner, Workbench):
                     raise
                 owner.status.setText(str(exc))

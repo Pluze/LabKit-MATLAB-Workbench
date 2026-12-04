@@ -934,7 +934,10 @@ def resize_plot(axis):
             raise Unsupported("Size callbacks on logarithmic axes are not linked")
         left, right, bottom, top = view.viewport
         axis.x_bounds, axis.y_bounds = (left, right), (bottom, top)
-        axis.panel.resize_callback.function(axis.panel, {})
+        if axis.panel is not None and axis.panel.resize_callback is not None:
+            axis.panel.resize_callback.function(axis.panel, {})
+        if axis.resize_callback is not None:
+            axis.resize_callback.function(axis, {})
         spec = staged_plot_spec(axis)
         view.spec, view.viewport = spec, fit(spec)
         view.right_viewport = spec.right_y.limits if spec.right_y is not None else None
@@ -1022,7 +1025,7 @@ def renderer_for_callback(callback, node, palette=None):
                 if stage.y_limit_listeners or links[(name, "y")]:
                     axes[name].plot_view.y_limits_changed = (
                         lambda bounds, axis=stage, peers=links[(name, "y")]: notify_y_limits(axis, bounds, peers))
-                if stage.panel is not None and stage.panel.resize_callback is not None:
+                if stage.resize_callback is not None or (stage.panel is not None and stage.panel.resize_callback is not None):
                     axes[name].plot_view.size_changed = resize_plot(stage)
         return commit
     return prepare

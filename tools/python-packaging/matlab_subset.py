@@ -696,7 +696,7 @@ class SecondaryY:
 @dataclass(eq=False)
 class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
-        "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
+        "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XLimMode", "YLimMode", "SizeChangedFcn", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "Colorbar", "XTick", "YTick",
         "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
@@ -784,6 +784,7 @@ class GraphicsAxis(GraphicsHandle):
     z_tick_labels: tuple = ()
     z_tick_rotation: float = 0.
     tick_label_interpreter: str = "tex"
+    resize_callback: AnonymousFunction | None = None
     color_order: np.ndarray | None = None
     color_order_index: int = 1
     x_axis_location: str = "bottom"
@@ -872,6 +873,11 @@ class GraphicsAxis(GraphicsHandle):
                 return left
             right = self.rulers.setdefault((dimension, "right"), NumericRuler(self, dimension, "right"))
             return GraphicsHandles((left, right))
+        if property_name == "SizeChangedFcn":
+            return self.resize_callback if self.resize_callback is not None else np.empty((0, 0))
+        if property_name in ("XLimMode", "YLimMode"):
+            bounds = self.x_bounds if property_name == "XLimMode" else self.y_state().y_bounds
+            return Text("auto" if bounds is None else "manual")
         if property_name in ("XLim", "YLim"):
             return graphics_get_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds")
         if property_name in ("Position", "InnerPosition") and self.geometry is not None:
@@ -925,9 +931,18 @@ class GraphicsAxis(GraphicsHandle):
             self.held = value == "add"
         elif property_name in ("XLim", "YLim"):
             graphics_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds", value)
-        elif property_name in ("XLimMode", "YLimMode") and value == "auto":
-            setattr(self if property_name == "XLimMode" else self.y_state(),
-                    "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
+        elif property_name in ("XLimMode", "YLimMode") and value in ("auto", "manual"):
+            is_x = property_name == "XLimMode"
+            state = self if is_x else self.y_state()
+            bound = "x_bounds" if is_x else "y_bounds"
+            setattr(state, bound, None if value == "auto" else tuple(graphics_get_limits(self, bound)))
+        elif property_name == "SizeChangedFcn":
+            if isinstance(value, np.ndarray) and not value.size:
+                self.resize_callback = None
+            elif isinstance(value, AnonymousFunction) and value.arity == 2:
+                self.resize_callback = value
+            else:
+                raise Unsupported("Axes SizeChangedFcn requires a linked two-input callback or an empty array")
         elif property_name in ("XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "Box", "Visible") and value in ("on", "off"):
             field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "ZGrid": "z_grid", "XMinorGrid": "x_minor_grid",
                           "YMinorGrid": "y_minor_grid", "ZMinorGrid": "z_minor_grid",
@@ -1638,7 +1653,7 @@ def copy_graphics_object(source, parent):
         context = {"figure", "panel", "geometry", "linked_x_axes", "linked_y_axes", "y_limit_listeners",
                    "toolbar", "default_interactivity",
                    "legend", "legend_handles", "legend_handle", "colorbar", "vectors", "paint_order",
-                   "annotations", "guides", "raster_handle", "labels", "rulers"}
+                   "annotations", "guides", "raster_handle", "labels", "rulers", "resize_callback"}
         values = {item.name: deepcopy(getattr(source, item.name)) for item in fields(source)
                   if item.name not in context}
         copied = GraphicsAxis(figure=parent, **values)
