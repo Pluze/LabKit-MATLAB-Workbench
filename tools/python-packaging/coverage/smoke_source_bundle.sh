@@ -24,13 +24,15 @@ if [ "$#" -eq 0 ]; then
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv sync --project "$exported_tool" --locked
     PATH="$stage/no-tools" "$stage/build-env/bin/python" "$exported_tool/package_labkit_app.py" \
         "${exported_roots[@]}" --bundle-label "$workflow_slug" --output-dir "$stage/build"
+    PATH="$stage/no-tools" QT_QPA_PLATFORM=offscreen "$stage/build-env/bin/python" \
+        "$exported_tool/coverage/verify_independent_app.py"
     if [ -z "$(git -C "$root" status --porcelain --untracked-files=normal)" ]; then
         echo "Comparing the archive build with the same Apps built from the checkout"
         "$stage/build-env/bin/python" "$tool/package_labkit_app.py" \
             "${workflow_roots[@]}" --bundle-label "$workflow_slug" --output-dir "$stage/checkout"
         cmp "$stage/build/LabKit-Python-$workflow_slug.zip" "$stage/checkout/LabKit-Python-$workflow_slug.zip"
     fi
-    for check in app_selection independent_app condition_truth datetime_arithmetic exception_log regex drawnow mat_save renderer_factory snapshot_include rectangle point_slots startup background_runtime value_equality plot_markers graphics_guides graphics_patches dta_column biosignal_link ecg_peaks ecg_preparation ecgnext eis_groups table_json table_selection table_edit rhs_index image_records image_renderer png_export dic_registration video_marker_values thermal_region binary_file cell_index focus_presentation ttest_categories readcell ttest_statistics ttest_plot loading_analysis mark10_protocol mark10_recording mark10_replay; do
+    for check in app_selection condition_truth datetime_arithmetic exception_log regex drawnow mat_save renderer_factory snapshot_include rectangle point_slots startup background_runtime value_equality plot_markers graphics_guides graphics_patches dta_column biosignal_link ecg_peaks ecg_preparation ecgnext eis_groups table_json table_selection table_edit rhs_index image_records image_renderer png_export dic_registration video_marker_values thermal_region binary_file cell_index focus_presentation ttest_categories readcell ttest_statistics ttest_plot loading_analysis mark10_protocol mark10_recording mark10_replay; do
         QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
             uv run --project "$tool" --locked python "$coverage/verify_$check.py"
     done

@@ -12,6 +12,7 @@ try {
     $env:UV_PROJECT_ENVIRONMENT = $foreignEnvironment
     $env:PYTHONPATH = $null
     $env:PYTHONDONTWRITEBYTECODE = "1"
+    $env:QT_QPA_PLATFORM = "offscreen"
     Write-Host "Building four Apps from a LabKit source archive"
     $sourceCommit = git -C $root rev-parse HEAD
     $sourceArchive = Join-Path $stage "LabKit source.tar"
@@ -29,6 +30,7 @@ try {
             --app-root "$sourceTree/apps/electrochem/chrono_overlay" --app-root "$sourceTree/apps/electrochem/cic" `
             --app-root "$sourceTree/apps/electrochem/vt_resistance" --app-root "$sourceTree/apps/dic/dic_preprocess" `
             --bundle-label WORKFLOW-SMOKE --output-dir $stage
+        & $buildPython "$sourceTool/coverage/verify_independent_app.py"
     } finally {
         $env:PATH = $previousPath
     }
@@ -77,7 +79,6 @@ try {
 
     Remove-Item Env:UV_PROJECT_ENVIRONMENT
     Remove-Item Env:PYTHONPATH
-    $env:QT_QPA_PLATFORM = "offscreen"
     Push-Location -LiteralPath $bundle
     try {
         uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
