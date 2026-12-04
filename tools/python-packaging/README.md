@@ -100,6 +100,12 @@ vector. Scalar assignments accept staged graphics handles. Size and
 logical masks retain the orientation. Empty placeholders are valid
 handle objects and are excluded by `isgraphics`.
 
+Use `isprop` to query properties exposed by a target graphics handle.
+The query is case-insensitive and returns a logical mask of the same
+shape for a handle vector. Use the exact property spelling for property
+access. Axes labels expose editable text, and staged lines expose their
+coordinates and linked style properties.
+
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,
 logical, and string vectors with one-based first-occurrence indices.

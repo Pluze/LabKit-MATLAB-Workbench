@@ -516,6 +516,8 @@ def replace_file(source, destination, mode):
 
 
 class GraphicsHandle:
+    properties = frozenset()
+
     def __deepcopy__(self, memo):
         return self
 
@@ -526,6 +528,7 @@ class GraphicsHandle:
 
 @dataclass
 class GraphicsColorbar(GraphicsHandle):
+    properties = frozenset({"Label"})
     label: dict = field(default_factory=lambda: {"String": ""})
 
     def __getitem__(self, key):
@@ -548,6 +551,7 @@ class GraphicsPanel(GraphicsHandle):
 
 
 class GraphicsToolbar(GraphicsHandle):
+    properties = frozenset({"Visible"})
     def __getitem__(self, name):
         if name == "Visible":
             return "off"
@@ -558,10 +562,42 @@ class GraphicsToolbar(GraphicsHandle):
             raise Unsupported("The linked axes toolbar supports only hidden visibility")
 
 
+@dataclass(eq=False)
+class GraphicsLabel(GraphicsHandle):
+    owner: "GraphicsAxis"
+    role: str
+    side: str
+    properties = frozenset({"String", "Interpreter"})
+
+    def __getitem__(self, key):
+        if key == "Interpreter":
+            return Text("none")
+        if key == "String":
+            state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
+            return Text(getattr(state, self.role))
+        raise Unsupported(f"Unlinked axes label property: {key}")
+
+    def __setitem__(self, key, value):
+        if key == "Interpreter" and value == "none":
+            return
+        if key == "String" and isinstance(value, str):
+            state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
+            setattr(state, self.role, value)
+            return
+        raise Unsupported(f"Unlinked axes label property assignment: {key}")
+
+
 @dataclass
 class NumericRuler:
     axis: "GraphicsAxis | None" = None
     side: str = "left"
+
+    def __getitem__(self, name):
+        if name == "Exponent":
+            return 0
+        if name == "Color" and self.axis is not None and self.axis.y_state(self.side).y_color is not None:
+            return np.asarray(self.axis.y_state(self.side).y_color)
+        raise Unsupported(f"Unlinked numeric ruler property: {name}")
 
     def __setitem__(self, name, value):
         if name == "Color" and self.axis is not None:
@@ -585,11 +621,17 @@ class SecondaryY:
 
 @dataclass
 class GraphicsAxis(GraphicsHandle):
+    properties = frozenset({
+        "Toolbar", "NextPlot", "XAxis", "YAxis", "XLim", "YLim", "XScale", "YScale",
+        "YDir", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha",
+    })
     title: str = ""
     x_label: str = ""
     y_label: str = ""
     z_label: str = ""
     label_sizes: dict = field(default_factory=dict)
+    labels: dict = field(default_factory=dict, repr=False, compare=False)
     grid: bool = False
     held: bool = False
     line_width: float = 1.25
@@ -652,6 +694,14 @@ class GraphicsAxis(GraphicsHandle):
         return self.right_y if side == "right" else self
 
     def __getitem__(self, property_name):
+        if property_name in ("Box", "Visible", "XGrid", "YGrid"):
+            flags = {"Box": self.boxed, "Visible": self.axes_visible,
+                     "XGrid": self.grid if self.x_grid is None else self.x_grid,
+                     "YGrid": self.grid if self.y_grid is None else self.y_grid}
+            return Text("on" if flags[property_name] else "off")
+        if property_name in ("Layer", "TickDir", "GridAlpha"):
+            return {"Layer": Text(self.axes_layer), "TickDir": Text(self.tick_direction),
+                    "GridAlpha": self.grid_alpha}[property_name]
         if property_name == "Toolbar":
             return self.toolbar
         if property_name == "NextPlot":
@@ -672,8 +722,9 @@ class GraphicsAxis(GraphicsHandle):
         if property_name == "YDir":
             return Text("reverse" if self.y_state().reverse_y else "normal")
         if property_name in ("XLabel", "YLabel", "ZLabel", "Title"):
-            attribute = {"XLabel": self.x_label, "YLabel": self.y_state().y_label, "ZLabel": self.z_label, "Title": self.title}
-            return {"String": Text(attribute[property_name])}
+            role = {"XLabel": "x_label", "YLabel": "y_label", "ZLabel": "z_label", "Title": "title"}[property_name]
+            side = self.active_y_side if role == "y_label" else "left"
+            return self.labels.setdefault((role, side), GraphicsLabel(self, role, side))
         if property_name == "Legend":
             return self.legend_handle if self.legend_handle is not None else np.array([])
         if property_name in ("XTick", "YTick"):
@@ -753,6 +804,7 @@ class AxesLimitListener(GraphicsHandle):
 
 @dataclass(eq=False)
 class StagedFigure(GraphicsHandle):
+    properties = frozenset({"Position"})
     background: tuple
     axes: list = field(default_factory=list)
     position: tuple = (1, 1, 560, 420)
@@ -771,6 +823,7 @@ class StagedFigure(GraphicsHandle):
 
 @dataclass(eq=False)
 class GraphicsImage(GraphicsHandle):
+    properties = frozenset({"XData", "YData", "CData", "CDataMapping", "Tag"})
     data: np.ndarray
     owner: GraphicsAxis
     tag: str = ""
@@ -784,6 +837,8 @@ class GraphicsImage(GraphicsHandle):
             super().__setitem__(key, value)
 
     def __getitem__(self, name):
+        if name == "Tag":
+            return Text(self.tag)
         if name == "CData":
             return self.data.copy()
         if name == "CDataMapping":
@@ -894,6 +949,10 @@ def data_tip_row(label, value):
 
 @dataclass(eq=False)
 class GraphicsLine(GraphicsHandle):
+    properties = frozenset({
+        "DataTipTemplate", "XData", "YData", "DisplayName", "Tag", "Visible",
+        "HandleVisibility", "LineWidth", "LineStyle", "Marker", "MarkerSize",
+    })
     x: list
     y: list
     color: tuple | None
@@ -916,9 +975,29 @@ class GraphicsLine(GraphicsHandle):
                 rows = DataTipRows((DataTipRow("X", tuple(self.x)), DataTipRow("Y", tuple(self.y))))
                 self.data_tip_template = {"DataTipRows": rows}
             return self.data_tip_template
-        if name not in ("XData", "YData"):
+        values = {
+            "XData": self.x, "YData": self.y, "DisplayName": Text(self.display_name), "Tag": Text(self.tag),
+            "Visible": Text("on" if self.visible else "off"),
+            "HandleVisibility": Text("on" if self.handle_visible else "off"),
+            "LineWidth": self.width, "LineStyle": Text(self.appearance.style),
+            "Marker": Text(self.appearance.marker or "none"), "MarkerSize": self.appearance.marker_size,
+        }
+        if name not in values:
             raise Unsupported(f"Unlinked line property {name}")
-        return np.asarray(self.x if name == "XData" else self.y)
+        value = values[name]
+        return np.array(value, copy=True) if name in ("XData", "YData") else value
+
+    def __setitem__(self, name, value):
+        if name in ("XData", "YData", "LineWidth", "Marker", "MarkerSize"):
+            graphics_set_lines(self, name, value)
+        elif name in ("DisplayName", "Tag") and isinstance(value, str):
+            setattr(self, "display_name" if name == "DisplayName" else "tag", value)
+        elif name in ("Visible", "HandleVisibility") and value in ("on", "off"):
+            setattr(self, "visible" if name == "Visible" else "handle_visible", value == "on")
+        elif name == "LineStyle" and value in ("-", "--", "-.", ":", "none"):
+            self.appearance = replace(self.appearance, style=value)
+        else:
+            super().__setitem__(name, value)
 
 
 @dataclass(frozen=True, eq=False)
@@ -934,6 +1013,7 @@ class GraphicsPatch(GraphicsHandle):
 
 @dataclass(frozen=True, eq=False)
 class GraphicsSurface(GraphicsHandle):
+    properties = frozenset({"XData", "YData", "ZData", "CData", "DisplayName"})
     owner: GraphicsAxis
     vertices: np.ndarray
     colors: np.ndarray
@@ -1031,6 +1111,7 @@ def graphics_area(axis, x, y, *options):
 
 @dataclass(eq=False)
 class GraphicsBar(GraphicsHandle):
+    properties = frozenset({"BaseLine"})
     owner: GraphicsAxis
     x: tuple
     y: tuple
@@ -1070,11 +1151,23 @@ def passive_graphics_property(handle, key):
 
 
 def graphics_has_property(handle, key):
-    if isinstance(handle, GraphicsLegend):
-        return key in handle.properties
-    if passive_graphics_property(handle, key) or isinstance(handle, GraphicsBar) and key == "BaseLine":
-        return True
-    raise Unsupported(f"Unlinked graphics property query {key}")
+    if not isinstance(key, str):
+        raise NumericalError("isprop requires a scalar property name")
+    if isinstance(handle, GraphicsHandles):
+        return np.asarray([graphics_has_property(item, key) for item in handle], dtype=bool).reshape(handle.shape)
+    key = key.casefold()
+    if isinstance(handle, NumericRuler):
+        return key == "exponent" or (key == "color" and handle.axis is not None
+                                     and handle.axis.y_state(handle.side).y_color is not None)
+    if isinstance(handle, GraphicsAxis):
+        if key == "position":
+            return handle.geometry is not None or handle.pixel_position is not None
+        if key == "innerposition":
+            return handle.geometry is not None
+    if isinstance(handle, GraphicsHandle):
+        return (any(key == name.casefold() for name in handle.properties)
+                or passive_graphics_property(handle, {"hittest": "HitTest", "pickableparts": "PickableParts"}.get(key)))
+    return False
 
 
 def graphics_bar(axis, values, *options):
@@ -1254,7 +1347,7 @@ def copy_graphics_object(source, parent):
         context = {"figure", "panel", "geometry", "linked_x_axes", "linked_y_axes", "y_limit_listeners",
                    "toolbar", "default_interactivity",
                    "legend", "legend_handles", "legend_handle", "colorbar", "vectors", "paint_order",
-                   "annotations", "guides", "raster_handle"}
+                   "annotations", "guides", "raster_handle", "labels"}
         values = {item.name: deepcopy(getattr(source, item.name)) for item in fields(source)
                   if item.name not in context}
         copied = GraphicsAxis(figure=parent, **values)
@@ -1917,7 +2010,7 @@ def graphics_type(handle):
         return "uipanel"
     if isinstance(handle, GraphicsImage):
         return "image"
-    if isinstance(handle, AxesAnnotation):
+    if isinstance(handle, (AxesAnnotation, GraphicsLabel)):
         return "text"
     return "axes" if isinstance(handle, GraphicsAxis) else ""
 
@@ -1929,6 +2022,8 @@ def is_graphics(handles, kind=None):
         return False
     if isinstance(handles, GraphicsLegend):
         return handles.owner.legend_handle is handles and is_graphics(handles.owner)
+    if isinstance(handles, GraphicsLabel):
+        return is_graphics(handles.owner)
     if isinstance(handles, AxesLimitListener):
         return handles in handles.owner.y_limit_listeners
     if isinstance(handles, GraphicsLine):
@@ -2569,7 +2664,8 @@ def graphics_show_message(axis, message, *pairs):
 
 def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
-                          GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsPlaceholder, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
+                          GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsLabel, NumericRuler,
+                          GraphicsPlaceholder, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
                           Choice, VideoHandle, StagedFigure, MatlabMap, InputParser)):
         return value
     if isinstance(value, Timetable):
@@ -3466,7 +3562,7 @@ def assign_scalar_field(record, key, value):
         record = {}
     if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
         return record
-    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, VideoHandle, InputParser)):
+    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, VideoHandle, InputParser)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record
