@@ -18,7 +18,7 @@ from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, loc
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
 from package_probe import build_package, check_public_sources, compile_selection
-from verify_release import verify_source_fingerprints
+from verify_release import verify_app_assets, verify_source_fingerprints
 
 tool = Path(__file__).resolve().parents[1]
 repository = tool.parents[1]
@@ -226,6 +226,14 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert not any(name.endswith("/workbook_runtime.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
         assert decoded["payloadSha256"][asset_member] == sha256(asset.read_bytes()).hexdigest()
+        verify_app_assets(decoded["payloadSha256"], {"selection_fixture": app})
+        replaced = {asset_member: sha256(b"substituted asset").hexdigest()}
+        try:
+            verify_app_assets(replaced, {"selection_fixture": app})
+        except ValueError as error:
+            assert str(error) == f"Invalid payload fingerprint: {asset_member}", error
+        else:
+            raise AssertionError("Release accepted an asset fingerprint from different source bytes")
         assert not any(name.endswith("/unused.txt") for name in bundle.namelist())
     extracted = root / "relocated package"
     with ZipFile(first_zip) as bundle:
@@ -291,6 +299,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         assert {name for name, digest in updated["payloadSha256"].items()
                 if digest != decoded["payloadSha256"][name]} == {asset_member}
         bundle.extractall(revised)
+    verify_app_assets(updated["payloadSha256"], {"selection_fixture": app})
     subprocess.run([sys.executable, "-c", asset_probe, str(revised / prefix), asset.read_text()], cwd=root, check=True)
     asset.unlink()
     missing_asset = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)

@@ -38,6 +38,24 @@ def verify_source_fingerprints(apps, app_paths, repository):
             raise ValueError(f"{app}: {error}") from error
 
 
+def verify_app_assets(payload, app_roots):
+    """Match packaged assets to regular files inside their owning App roots."""
+    assets = {name: digest for name, digest in payload.items() if name.startswith("assets/")}
+    roots = {key: path.resolve() for key, path in app_roots.items()}
+
+    def open_asset(name):
+        key, _, relative = name.removeprefix("assets/").partition("/")
+        owner = roots.get(key)
+        if owner is None or not relative:
+            raise ValueError(f"Invalid release App asset path: {name}")
+        path = owner / relative
+        if path.resolve() != path or not path.is_file():
+            raise ValueError(f"Missing or linked release App asset: {name}")
+        return path.open("rb")
+
+    verify_payload({"payloadSha256": assets}, open_asset)
+
+
 def verify_static_inputs(payload, groups):
     """Verify the packaged target and runtime files against the release checkout."""
     runtime = shared | {name for name in payload
@@ -53,6 +71,8 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
     app_paths = {path.rsplit("/", 1)[-1]: path
                  for path in release_app_paths(mat_objects=mat_objects)}
     expected_apps = set(app_paths)
+    repository = TOOL.parents[1]
+    app_roots = {key: repository / "apps" / path for key, path in app_paths.items()}
     target_project = TOOL / "target"
     lock_hash = sha256((target_project / "uv.lock").read_bytes()).hexdigest()
     expected_python = MAT_OBJECTS_PYTHON if mat_objects else PYTHON
@@ -120,7 +140,8 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                 raise ValueError("Python payload or dependency versions differ between release archives")
             verify_static_inputs(manifest["payloadSha256"], groups)
             if reference is None:
-                verify_source_fingerprints(manifest["apps"], app_paths, TOOL.parents[1])
+                verify_source_fingerprints(manifest["apps"], app_paths, repository)
+                verify_app_assets(manifest["payloadSha256"], app_roots)
             reference = payload
         except (OSError, ValueError, KeyError, BadZipFile) as error:
             raise ValueError(f"{path.name}: {error}") from error
