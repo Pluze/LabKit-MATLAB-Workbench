@@ -5,76 +5,40 @@ from pathlib import Path
 import stat
 from zipfile import BadZipFile, ZipFile
 
-from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, locked_versions, runtime_entrypoint
-from package_probe import package_file_bytes, package_files, runtime_import_closure, runtime_root
+from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, runtime_entrypoint
+from package_probe import compile_payload
 from target.bundle_manifest import decode_manifest, payload_entries, verify_payload
 from workflow_catalog import release_app_paths
 
 TOOL = Path(__file__).resolve().parent
 
 
-def verify_source_fingerprints(apps, app_paths, repository):
-    """Match each declared App and SDK source fingerprint to the release checkout."""
-    def verify_files(fingerprints, source_root):
-        if not isinstance(fingerprints, dict) or not fingerprints:
-            raise ValueError("Missing source fingerprints")
-
-        def open_source(name):
-            path = (source_root / name).resolve()
-            if not path.is_relative_to(source_root) or path.suffix != ".m":
-                raise ValueError(f"Invalid release source path: {name}")
-            return path.open("rb")
-
-        verify_payload({"payloadSha256": fingerprints}, open_source)
-
-    for app, details in apps.items():
-        try:
-            verify_files(details.get("sourceSha256"), repository / "apps" / app_paths[app])
-            if "sdkSourceSha256" in details:
-                verify_files(details["sdkSourceSha256"], repository)
-        except ValueError as error:
-            raise ValueError(f"{app}: {error}") from error
-
-
-def verify_app_assets(payload, app_roots):
-    """Match packaged assets to regular files inside their owning App roots."""
-    assets = {name: digest for name, digest in payload.items() if name.startswith("assets/")}
-    roots = {key: path.resolve() for key, path in app_roots.items()}
-
-    def open_asset(name):
-        key, _, relative = name.removeprefix("assets/").partition("/")
-        owner = roots.get(key)
-        if owner is None or not relative:
-            raise ValueError(f"Invalid release App asset path: {name}")
-        path = owner / relative
-        if path.resolve() != path or not path.is_file():
-            raise ValueError(f"Missing or linked release App asset: {name}")
-        return path.open("rb")
-
-    verify_payload({"payloadSha256": assets}, open_asset)
-
-
-def verify_static_inputs(payload, groups):
-    """Verify the packaged target and runtime files against the release checkout."""
-    runtime = runtime_import_closure({runtime_root} | {
-        name for name in payload if "/" not in name and name.endswith(".py") and (TOOL / name).is_file()
-    })
-    for name, source in package_files(runtime, groups).items():
-        if payload.get(name) != sha256(package_file_bytes(name, source, groups)).hexdigest():
-            if name == ".python-version":
-                raise ValueError("Packaged Python pin differs from the release profile")
+def verify_compiled_payload(manifest, expected_manifest, entries):
+    """Compare the archive with a fresh compile, including optional runtime modules."""
+    if manifest["apps"] != expected_manifest["apps"]:
+        raise ValueError("Archived App definitions or source fingerprints differ from the release checkout")
+    if manifest.get("dependencies") != expected_manifest["dependencies"]:
+        raise ValueError("Release dependencies differ from the source lock")
+    payload = manifest["payloadSha256"]
+    for name, data in entries.items():
+        if payload.get(name) != sha256(data).hexdigest():
             raise ValueError(f"Archived {name} differs from the release source")
+    # Wheel licenses and metadata are supplied by the locked wheels on each host.
+    wheel_licenses = tuple(f"LICENSES/{name}/" for name in expected_manifest["dependencies"])
+    extra = sorted(name for name in payload.keys() - entries.keys() if not name.startswith(wheel_licenses))
+    if extra:
+        raise ValueError(f"Unexpected release payload: {', '.join(extra)}")
 
 
 def verify_release(archives, tag, commit, *, mat_objects=False):
-    app_paths = {path.rsplit("/", 1)[-1]: path
-                 for path in release_app_paths(mat_objects=mat_objects)}
-    expected_apps = set(app_paths)
-    repository = TOOL.parents[1]
-    app_roots = {key: repository / "apps" / path for key, path in app_paths.items()}
-    target_project = TOOL / "target"
+    roots = [TOOL.parents[1] / "apps" / path
+             for path in release_app_paths(mat_objects=mat_objects)]
+    expected_manifest, entries, _ = compile_payload(roots, mat_objects=mat_objects)
+    if expected_manifest["sourceCommit"] != commit:
+        raise ValueError("Release verifier checkout does not match the requested commit")
     expected_python = MAT_OBJECTS_PYTHON if mat_objects else PYTHON
-    reference = None
+    if ("mat-io" in expected_manifest["dependencies"]) != mat_objects:
+        raise ValueError("Unexpected MAT object dependency profile")
     paths = {archives / f"LabKit-Python-{tag}.zip": None}
     paths.update({archives / f"LabKit-Python-{tag}-{label}.zip": target
                   for target, label in RELEASE_ARCHIVE_LABELS.items()})
@@ -106,34 +70,11 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                     if expected_target != "windows-x64" and not mode & stat.S_IXUSR:
                         raise ValueError("Embedded interpreter is not executable")
                 verify_payload(manifest, lambda entry: archive.open(prefix + entry))
-            if manifest.get("sourceCommit") != commit or set(manifest["apps"]) != expected_apps:
+            if manifest.get("sourceCommit") != commit:
                 raise ValueError("Invalid release provenance")
             if manifest.get("releaseVersion") != tag:
                 raise ValueError("Archive version does not match the release tag")
-            groups = set()
-            for app in manifest["apps"].values():
-                if not isinstance(app, dict) or not isinstance(app.get("dependencyGroups"), list):
-                    raise ValueError("Invalid release App dependency groups")
-                for group in app["dependencyGroups"]:
-                    if not isinstance(group, str):
-                        raise ValueError("Invalid release App dependency group")
-                    groups.add(group)
-            dependencies = manifest.get("dependencies")
-            if dependencies != locked_versions(target_project, groups):
-                raise ValueError("Release dependencies differ from the source lock")
-            if ("mat-io" in dependencies) != mat_objects:
-                raise ValueError("Unexpected MAT object dependency profile")
-            verify_static_inputs(manifest["payloadSha256"], groups)
-            # Wheel license text and distribution metadata can differ across hosts.
-            executable = {entry: digest for entry, digest in manifest["payloadSha256"].items()
-                          if not entry.startswith("LICENSES/")}
-            payload = (executable, manifest["apps"], dependencies)
-            if not executable or reference is not None and payload != reference:
-                raise ValueError("Python payload or dependency versions differ between release archives")
-            if reference is None:
-                verify_source_fingerprints(manifest["apps"], app_paths, repository)
-                verify_app_assets(manifest["payloadSha256"], app_roots)
-            reference = payload
+            verify_compiled_payload(manifest, expected_manifest, entries)
         except (OSError, ValueError, KeyError, BadZipFile) as error:
             raise ValueError(f"{path.name}: {error}") from error
     return tuple(paths)

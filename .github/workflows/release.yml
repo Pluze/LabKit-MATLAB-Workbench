@@ -147,13 +147,24 @@ jobs:
           path: artifacts/python-release
           merge-multiple: true
 
-      - name: Verify Python archive source commits before tagging
+      - name: Install the locked Python release verifier
+        if: inputs.include_python
+        env:
+          PIPX_HOME: ${{ runner.temp }}/labkit-pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/labkit-uv-bin
+        run: |
+          pipx install uv==0.13.10
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+
+      - name: Verify Python archives against the release source before tagging
         if: inputs.include_python
         env:
           RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          python3 -B tools/python-packaging/verify_release.py artifacts/python-release "$RELEASE_TAG" "$RELEASE_SHA" \
+          export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/labkit-release-verifier"
+          uv run --project tools/python-packaging --locked python -B \
+            tools/python-packaging/verify_release.py artifacts/python-release "$RELEASE_TAG" "$RELEASE_SHA" \
             --print-paths > "$RUNNER_TEMP/labkit-python-release-assets.txt"
 
       - name: Create annotated tag and stage launcher from its blob

@@ -256,7 +256,8 @@ together with Gait Analysis in one MAT object package. Add
 For a complete set built with `--release-version` and named with the
 release asset filenames, use
 `verify_release.py DIRECTORY TAG SOURCE_COMMIT --mat-objects` to check
-provenance, file hashes, and shared payload consistency.
+provenance and payload hashes against a fresh compile of the release sources.
+Run the verifier in the locked builder environment.
 
 For ROI Analyzer, use `--app-root apps/image_measurement/roi_analyzer` in
 the same command. Its object-enabled package saves and restores the ROI
@@ -424,11 +425,12 @@ outputs in a single directory:
 
 ```sh
 bash .github/scripts/build_python_release_assets.sh v0.0.0 OUTPUT_DIRECTORY
-python3 tools/python-packaging/verify_release.py OUTPUT_DIRECTORY v0.0.0 "$(git rev-parse HEAD)"
+uv run --project tools/python-packaging --locked python -B \
+  tools/python-packaging/verify_release.py OUTPUT_DIRECTORY v0.0.0 "$(git rev-parse HEAD)"
 ```
 
 The build script creates local candidate archives and runs the package
-smoke checks. The comparison command requires all three candidate files.
+smoke checks. The comparison command requires the source ZIP and all four platform ZIPs.
 
 ### Chrono Overlay standalone verification
 

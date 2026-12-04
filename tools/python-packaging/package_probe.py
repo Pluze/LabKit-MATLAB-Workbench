@@ -223,6 +223,16 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
     return manifest, runtime, compiled_entries, dependency_groups
 
 
+def compile_payload(source_roots, *, mat_objects=False, with_runtime=False):
+    """Build the platform-independent payload shared by packager and release verification."""
+    manifest, runtime, compiled_entries, groups = compile_selection(
+        source_roots, mat_objects=mat_objects, with_runtime=with_runtime)
+    entries = {name: package_file_bytes(name, path, groups)
+               for name, path in package_files(runtime, groups).items()}
+    entries.update(compiled_entries)
+    return manifest, entries, groups
+
+
 def builder_profile_hint(groups):
     builder_project = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
     available = builder_project.get("dependency-groups", {})
@@ -239,13 +249,10 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     if release_version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release_version):
         raise ValueError("Expected a vX.Y.Z release version")
 
-    manifest, runtime, compiled_entries, dependency_groups = compile_selection(
+    manifest, entries, dependency_groups = compile_payload(
         source_roots, mat_objects=mat_objects, with_runtime=with_runtime)
     if release_version is not None:
         manifest["releaseVersion"] = release_version
-    entries = {name: package_file_bytes(name, path, dependency_groups)
-               for name, path in package_files(runtime, dependency_groups).items()}
-    entries.update(compiled_entries)
 
     object_reader = "mat-objects" in dependency_groups
     version = MAT_OBJECTS_PYTHON if object_reader else PYTHON

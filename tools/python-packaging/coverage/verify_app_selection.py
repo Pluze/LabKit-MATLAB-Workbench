@@ -17,8 +17,8 @@ from ast_probe import ParsedSources
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
-from package_probe import build_package, check_public_sources, compile_selection, main
-from verify_release import verify_app_assets, verify_source_fingerprints, verify_static_inputs
+from package_probe import build_package, check_public_sources, compile_payload, compile_selection, main
+from verify_release import verify_compiled_payload
 
 tool = Path(__file__).resolve().parents[1]
 repository = tool.parents[1]
@@ -234,26 +234,27 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         manifest = bundle.read(manifest_name)
         decoded = json.loads(manifest)
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
+        expected, entries, _ = compile_payload([repository / "apps" / "electrochem" / "cic", app])
+        verify_compiled_payload(decoded, expected, entries)
         payload = decoded["payloadSha256"]
-        verify_static_inputs(payload, ())
-        try:
-            verify_static_inputs({name: digest for name, digest in payload.items() if name != "chrono.py"}, ())
-        except ValueError as error:
-            assert "Archived chrono.py differs" in str(error)
-        else:
-            raise AssertionError("Release verification accepted a missing eager runtime dependency")
+        for omitted in ("chrono.py", "dta_link.py", decoded["apps"]["cic"]["declaration"]):
+            assert omitted in payload
+            missing = {name: digest for name, digest in payload.items() if name != omitted}
+            try:
+                verify_compiled_payload(dict(decoded, payloadSha256=missing), expected, entries)
+            except ValueError as error:
+                assert f"Archived {omitted} differs" in str(error)
+            else:
+                raise AssertionError(f"Release verification accepted missing {omitted}")
         assert json.loads(checked.stdout) == {app_id: item["functions"] for app_id, item in decoded["apps"].items()}
         assert decoded["apps"]["cic"]["displayName"] == "CIC"
-        cic_sources = {"cic": decoded["apps"]["cic"]}
-        cic_path = {"cic": "electrochem/cic"}
-        verify_source_fingerprints(cic_sources, cic_path, repository)
-        app_sources = cic_sources["cic"]["sourceSha256"]
-        modified = dict(app_sources, **{next(iter(app_sources)): "0" * 64})
+        cic = decoded["apps"]["cic"]
+        sources = dict(cic["sourceSha256"], **{next(iter(cic["sourceSha256"])): "0" * 64})
+        changed_apps = dict(decoded["apps"], cic=dict(cic, sourceSha256=sources))
         try:
-            verify_source_fingerprints(
-                {"cic": dict(cic_sources["cic"], sourceSha256=modified)}, cic_path, repository)
+            verify_compiled_payload(dict(decoded, apps=changed_apps), expected, entries)
         except ValueError as error:
-            assert str(error).startswith("cic: ") and "fingerprint" in str(error).lower(), error
+            assert "source fingerprints" in str(error)
         else:
             raise AssertionError("Release accepted an App fingerprint from different source bytes")
         assert decoded["apps"]["selection_fixture"]["displayName"] == "Chrono Overlay"
@@ -267,12 +268,11 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert not any(name.endswith("/workbook_runtime.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
         assert decoded["payloadSha256"][asset_member] == sha256(asset.read_bytes()).hexdigest()
-        verify_app_assets(decoded["payloadSha256"], {"selection_fixture": app})
-        replaced = {asset_member: sha256(b"substituted asset").hexdigest()}
+        replaced = dict(payload, **{asset_member: sha256(b"substituted asset").hexdigest()})
         try:
-            verify_app_assets(replaced, {"selection_fixture": app})
+            verify_compiled_payload(dict(decoded, payloadSha256=replaced), expected, entries)
         except ValueError as error:
-            assert str(error) == f"Invalid payload fingerprint: {asset_member}", error
+            assert str(error) == f"Archived {asset_member} differs from the release source", error
         else:
             raise AssertionError("Release accepted an asset fingerprint from different source bytes")
         assert not any(name.endswith("/unused.txt") for name in bundle.namelist())
@@ -360,7 +360,8 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         assert {name for name, digest in updated["payloadSha256"].items()
                 if digest != decoded["payloadSha256"][name]} == {asset_member}
         bundle.extractall(revised)
-    verify_app_assets(updated["payloadSha256"], {"selection_fixture": app})
+    expected, entries, _ = compile_payload([repository / "apps" / "electrochem" / "cic", app])
+    verify_compiled_payload(updated, expected, entries)
     subprocess.run([sys.executable, "-c", asset_probe, str(revised / prefix), asset.read_text()], cwd=root, check=True)
     asset.unlink()
     missing_asset = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
