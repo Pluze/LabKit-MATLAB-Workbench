@@ -93,7 +93,7 @@ def prepare_snapshot(workbench, operations, renderers):
 
             planned.append((0, widget, replace))
         elif kind == "value":
-            if isinstance(widget, W.QComboBox):
+            if isinstance(widget, W.QComboBox) and isinstance(value, str):
                 allowed = choices.get(target, [widget.itemText(i) for i in range(widget.count())])
                 empty_selection = node["Kind"] == "field" and not allowed and value == ""
                 if not empty_selection and value not in allowed:
@@ -104,7 +104,11 @@ def prepare_snapshot(workbench, operations, renderers):
                     apply = widget.setCurrentText
             elif isinstance(widget, W.QCheckBox) and type(value) is bool:
                 apply = widget.setChecked
-            elif isinstance(widget, (W.QLineEdit, W.QLabel)) and isinstance(value, str):
+            elif isinstance(widget, (W.QLineEdit, W.QLabel)):
+                if value is None or isinstance(value, np.ndarray) and value.dtype.kind == "U" and not value.size:
+                    value = ""
+                if not isinstance(value, str):
+                    raise Unsupported(f"Expected text for Snapshot value: {target}")
                 apply = widget.setText
             elif isinstance(widget, W.QSlider) and target in workbench.sliders and type(value) in (float, int) and isfinite(value):
                 apply = workbench.sliders[target][1]

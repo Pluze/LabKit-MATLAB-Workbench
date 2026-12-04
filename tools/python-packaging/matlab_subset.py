@@ -450,7 +450,8 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
     elif kind == "enabled":
         valid = isinstance(value, bool)
     elif kind == "value":
-        valid = isinstance(value, (str, bool, Real))
+        valid = (isinstance(value, (str, bool, Real)) or value is None
+                 or isinstance(value, np.ndarray) and value.dtype.kind == "U" and not value.size)
         if not valid:
             pair = np.asarray(value)
             valid = pair.shape in ((2,), (1, 2)) and pair.dtype.kind in "iuf" and np.isfinite(pair).all()
@@ -3032,22 +3033,28 @@ def newline():
 def join_strings(value, delimiter=" ", dimension=None):
     if not isinstance(delimiter, str):
         raise Unsupported("join requires a scalar text delimiter")
-    if isinstance(value, Text):
+    if isinstance(value, Text) or value is None:
         values = np.asarray(value).reshape(1, 1)
-    elif isinstance(value, np.ndarray) and value.ndim in (1, 2) and value.dtype.kind == "U":
+    elif isinstance(value, np.ndarray) and value.ndim in (1, 2) and (
+            value.dtype.kind == "U" or value.dtype.kind == "O"
+            and all(item is None or isinstance(item, str) for item in value.flat)):
         values = np.atleast_2d(value)
     else:
         raise Unsupported("join currently links string scalars and matrices")
     if dimension is None:
         axis = 0 if values.shape[1] == 1 and values.shape[0] != 1 else 1
+    elif isinstance(dimension, Real) and np.isfinite(dimension) and dimension >= 1 and int(dimension) == dimension:
+        axis = int(dimension) - 1
     else:
-        axis = reduction_axis(values, dimension)
+        raise Unsupported("join requires a positive integer dimension")
+    if axis >= values.ndim:
+        return clone(value)
     lines = np.moveaxis(values, axis, -1)
-    if lines.shape[0] and not lines.shape[1]:
-        raise Unsupported("join over an empty dimension would produce missing strings")
-    joined = np.asarray([delimiter.join(line) for line in lines], dtype=str)
-    if joined.size == 1:
-        return Text(joined[0])
+    items = [delimiter.join(line) if len(line) and all(item is not None for item in line) else None
+             for line in lines]
+    if len(items) == 1:
+        return Text(items[0]) if items[0] is not None else None
+    joined = np.asarray(items, dtype=object if any(item is None for item in items) else str)
     return np.expand_dims(joined, axis)
 
 

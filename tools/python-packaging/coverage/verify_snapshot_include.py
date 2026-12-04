@@ -27,6 +27,9 @@ elseif mode == 5
     view = makeBase().limits("range", [0 3]);
 elseif mode == 6
     view = makeBase().limits("range", [3 0]);
+elseif mode == 7
+    view = makeBase().value("empty", join(compose("%.8g", []), " ")) ...
+        .value("missing", join(strings(0, 1), "|"));
 else
     view = base.include(labkit.app.view.Snapshot());
 end
@@ -72,13 +75,16 @@ assert type(join_text_vector(Text("a"))) is Text
 
 app = W.QApplication([])
 widget = W.QWidget()
+widget.interactions = {}
 widget.setWindowTitle("Fixture")
 button, status = W.QPushButton(widget), W.QLabel(widget)
 results = W.QTableWidget(widget)
 results.setObjectName("results")
 button.setObjectName("generate")
 status.setObjectName("status")
-widget.controls = {"generate": button, "status": status}
+empty = W.QLineEdit("stale", widget)
+missing = W.QLineEdit("stale", widget)
+widget.controls = {"generate": button, "status": status, "empty": empty, "missing": missing}
 widget.nodes = {
     "generate": {"Id": "generate", "Kind": "button", "Capabilities": ["enabled", "text"],
                  "Configuration": {"Label": "Generate"}},
@@ -86,6 +92,8 @@ widget.nodes = {
                "Configuration": {"Text": ""}},
     "results": {"Id": "results", "Kind": "dataTable", "Capabilities": ["tableData"],
                 "Configuration": {}},
+    "empty": {"Id": "empty", "Kind": "field", "Capabilities": ["value"], "Configuration": {"Kind": "text", "Bind": "", "Value": "stale"}},
+    "missing": {"Id": "missing", "Kind": "field", "Capabilities": ["value"], "Configuration": {"Kind": "text", "Bind": "", "Value": "stale"}},
 }
 prepare = presenter({"lifecycle.PresentWorkbench": lambda state: combined if state else Snapshot()},
                     None, {}, "Fixture")
@@ -96,5 +104,10 @@ assert widget.windowTitle() == "Fixture — Synthetic run" and status.text() == 
 assert results.item(1, 0).text() == "second" and results.item(1, 1).text() == "2"
 prepare(widget, False, None)()
 assert widget.windowTitle() == "Fixture" and status.text() == ""
+prepare = presenter({"lifecycle.PresentWorkbench": lambda state: probe(7)}, None, {}, "Fixture")
+apply = prepare(widget, None, None)
+assert empty.text() == missing.text() == "stale"
+apply()
+assert empty.text() == missing.text() == ""
 widget.close()
 print("PASS generated Snapshot inclusion, conflicts and staged subtitle")
