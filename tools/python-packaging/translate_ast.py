@@ -67,7 +67,7 @@ BUILTINS = {
     "isappdata": "_m_runtime.has_graphics_appdata", "getappdata": "_m_runtime.get_graphics_appdata",
     "rmappdata": "_m_runtime.remove_graphics_appdata", "addlistener": "_m_runtime.add_graphics_listener",
     "setappdata": "_m_runtime.set_graphics_appdata",
-    "gray": "_m_runtime.gray",
+    "gray": "_m_runtime.gray", "cool": "_m_runtime.cool",
     "jet": "_m_runtime.jet",
     "isprop": "_m_runtime.graphics_has_property",
     "gobjects": "_m_runtime.graphics_objects", "isgraphics": "_m_runtime.is_graphics", "isvalid": "_m_runtime.valid_handle",
@@ -157,7 +157,7 @@ BUILTINS = {
     "isKey": "_m_runtime.map_has_key",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "cool", "turbo", "log1p", "sign", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",

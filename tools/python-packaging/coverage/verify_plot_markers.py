@@ -862,7 +862,7 @@ print("PASS compiled floating-point spacing at scalar, array and precision bound
 with TemporaryDirectory(prefix="LabKit graphics properties ") as folder:
     source = Path(folder, "propertyProbe.m")
     source.write_text(
-        """function [capabilities, flags, label, selected, many, empty] = propertyProbe(ax)
+        """function [capabilities, flags, label, selected, many, empty, palette] = propertyProbe(ax)
 h = plot(ax,[1 2],[3 4],DisplayName="Trace");
 group = gobjects(2,1);
 group(1) = ax; group(2) = h;
@@ -880,13 +880,14 @@ hold(ax,"off");
 selected = get(h,"xdata");
 many = get([h second],"XData");
 empty = get(gobjects(0,1),"XData");
+palette = cool(4);
 end
 """, encoding="utf-8")
     code, _ = link(["propertyProbe"], [source.parent])
     scope = {}
     exec(code, scope)
     axis = GraphicsAxis()
-    capabilities, flags, label, selected, many, empty = scope["ENTRIES"]["propertyProbe"](axis, _m_nargout=6)
+    capabilities, flags, label, selected, many, empty, palette = scope["ENTRIES"]["propertyProbe"](axis, _m_nargout=7)
     np.testing.assert_array_equal(capabilities, [True, True, True, False, True, False, True])
     np.testing.assert_array_equal(flags, [[False], [True]])
     line = axis.vectors[0]
@@ -897,4 +898,6 @@ end
     np.testing.assert_array_equal(many[0], [2, 4])
     np.testing.assert_array_equal(many[1], [5, 6])
     assert empty.shape == (0, 0) and empty.dtype == float
+    np.testing.assert_allclose(palette, [[0, 1, 1], [1/3, 2/3, 1], [2/3, 1/3, 1], [1, 0, 1]],
+                               atol=np.finfo(float).eps, rtol=0)
 print("PASS compiled property queries, handle collection reads and staged label/line edits")

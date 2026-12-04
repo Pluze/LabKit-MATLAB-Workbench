@@ -56,6 +56,12 @@ def gray(count):
     return np.repeat(np.linspace(0, 1, count)[:, None], 3, axis=1)
 
 
+def cool(count):
+    count = colormap_size(count)
+    ramp = np.linspace(0, 1, count)
+    return np.column_stack((ramp, 1 - ramp, np.ones(count)))
+
+
 def hot(count):
     count = colormap_size(count)
     # Red and green ramp over the first two segments; blue fills the remainder.

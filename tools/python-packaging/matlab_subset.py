@@ -20,7 +20,7 @@ from time import perf_counter
 
 import numpy as np
 
-from graphics_colors import graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
+from graphics_colors import cool, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
 from matlab_datetime import DateTimeValue, MissingDateTimes, datetime_string, is_datetime, is_not_a_time
 from matlab_values import (
     Cell, CellRows, MISSING, NumericalError, StructVector, Text, Unsupported,
