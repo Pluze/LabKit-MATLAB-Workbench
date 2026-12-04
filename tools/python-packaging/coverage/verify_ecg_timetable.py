@@ -24,7 +24,10 @@ source = root / "+ecg_print/+resultFiles/exportAnalysisRegionFile.m"
 targets = set()
 code, _ = link([symbol], [root], declared_sources={symbol: (source, source.stem)},
                context_roles={symbol: 1}, target_references=targets)
-assert runtime_requirements(targets) == ({"callback_runtime.py", "mat_archive.py", "mat_objects.py"}, ["mat", "mat-objects"])
+assert runtime_requirements(targets) == (
+    {"callback_runtime.py", "file_paths_runtime.py", "mat_archive.py", "mat_objects.py"},
+    ["mat", "mat-objects"],
+)
 scope = {}
 exec(code, scope)
 
