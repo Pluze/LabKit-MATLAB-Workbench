@@ -20,7 +20,14 @@ with TemporaryDirectory(prefix="LabKit DTA column ") as folder:
         "end\n",
         encoding="utf-8",
     )
-    code, _ = link(["getColumnProbe", "mainCurveProbe"], [Path(folder)])
+    Path(folder, "zCurveProbe.m").write_text(
+        "function [curve, ok, message] = zCurveProbe(tables)\n"
+        "[curve, ok, message] = labkit.dta.getZCurve(tables);\n"
+        "end\n", encoding="utf-8",
+    )
+    sources = set()
+    code, _ = link(["getColumnProbe", "mainCurveProbe", "zCurveProbe"], [Path(folder)], source_files=sources)
+    assert any(path.parts[-3:] == ("+labkit", "+dta", "getZCurve.m") for path in sources)
 scope = {}
 exec(code, scope)
 get_column = scope["ENTRIES"]["getColumnProbe"]
@@ -50,3 +57,14 @@ for tables, expected in ((StructVector([fallback, preferred]), preferred), (fall
     np.testing.assert_array_equal(curve["data"], expected["data"])
 assert main_curve(np.empty(0), _m_nargout=3) == ({}, False, "Main transient table not found.")
 print("PASS linked DTA getMainCurve named priority, scalar fallback and empty selection")
+
+
+z_curve = scope["ENTRIES"]["zCurveProbe"]
+fallback = {"name": "EIS", "headers": Cell(["Freq", "Zreal", "Zimag"])}
+named = {"name": " zcurve ", "headers": Cell(["T"])}
+for records, selected in (([fallback], fallback), ([fallback, named], named)):
+    curve, ok, message = z_curve(StructVector(records), _m_nargout=3)
+    assert ok and curve == selected and message == f"Using table: {selected['name']}"
+curve, ok, message = z_curve(StructVector(), _m_nargout=3)
+assert curve == {} and not ok and message == "ZCURVE table not found."
+print("PASS compiler links public DTA source, ZCURVE precedence and header fallback")

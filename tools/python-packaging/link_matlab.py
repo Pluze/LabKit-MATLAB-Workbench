@@ -82,29 +82,21 @@ ANCHOR_RUNTIME_ENTRIES = {
     "runtime.anchorCurve": "labkit.app.interaction.interpolateAnchorPath",
     "runtime.insertAnchor": "labkit.app.internal.interaction.addOrInsertAnchor",
 }
-SDK_SOURCE_SYMBOLS = frozenset({
-    "labkit.biosignal.defaultEcgPeakOptions",
-    "labkit.biosignal.detectEcgPeaks",
-    "labkit.image.isSupportedPath",
-    "labkit.image.supportedExtensions",
-    "labkit.rhs.findFiles",
-    "labkit.thermal.inspectFile",
-    "labkit.thermal.isSupportedPath",
-    "labkit.thermal.supportedExtensions",
-    "labkit.thermal.readFile",
-    "labkit.thermal.readFiles",
-    "labkit.thermal.rawToTemperatureC",
-    "labkit.thermal.renderImage",
+# Public data and scientific facades may link their generic MATLAB source.
+# App SDK calls cross the target runtime boundary unless explicitly shared.
+SOURCE_FACADES = frozenset({"biosignal", "dta", "image", "rhs", "thermal"})
+SHARED_SDK_SYMBOLS = frozenset({
     "labkit.app.interaction.interpolateAnchorPath",
     "labkit.app.interaction.scaleBarGeometry",
     "labkit.app.interaction.scaleCalibration",
-    "labkit.image.previewBudget",
-    "labkit.image.adjustBrightnessContrast",
-    "labkit.image.adjustHueSaturation",
-    "labkit.image.grayWorldWhiteBalance",
-    "labkit.image.localContrast",
-    "labkit.image.sharpen",
 })
+
+
+def is_shared_source_symbol(name):
+    parts = name.split(".")
+    return (name in SHARED_SDK_SYMBOLS
+            or (len(parts) == 3 and parts[0] == "labkit" and parts[1] in SOURCE_FACADES
+                and parts[2] != "version"))
 
 
 def qualified_parts(symbol):
@@ -262,11 +254,11 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 return schedule(owner, source, name, slot)
             if name in facade_links:
                 return facade_links[name]
-            if name in SDK_SOURCE_SYMBOLS:
+            if is_shared_source_symbol(name):
                 dependency = resolve_source(name, (SDK_ROOT,))
-                if dependency is None:
-                    raise TranslationError(f"Missing linked SDK source: {name}")
-                return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
+                if dependency is not None:
+                    return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
+                return None
             if "." not in name:
                 dependency = resolve_private_source(name, source)
                 if dependency is None:
