@@ -106,7 +106,11 @@ elif [ "$#" -gt 0 ] && [ -d "$stage/LabKit Python CHRONO-OVERLAY" ]; then
     suite=chrono
     bundle="$stage/LabKit Python CHRONO-OVERLAY"
 fi
-(cd "$stage" && sh "$bundle/launch.sh" --check)
+printf '%s\n' 'open("ambient-imported", "w").close()' >"$stage/sitecustomize.py"
+(cd "$stage" && UV_PROJECT_ENVIRONMENT="$stage/foreign-env" PYTHONPATH="$stage" sh "$bundle/launch.sh" --check)
+test -f "$bundle/.venv/pyvenv.cfg"
+test ! -e "$stage/foreign-env"
+test ! -e "$bundle/ambient-imported"
 listed=$(cd "$stage" && sh "$bundle/launch.sh" --list)
 if [ "$suite" = release ]; then
     expected_apps=()

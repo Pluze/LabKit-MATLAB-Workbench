@@ -237,8 +237,11 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(embedded["if"], "runner.os != 'Windows'")
         windows = next(step for step in steps if step.get("shell") == "pwsh")
         self.assertEqual(windows["if"], "runner.os == 'Windows'")
+        windows_smoke = "./tools/python-packaging/coverage/smoke_source_bundle.ps1"
+        self.assertEqual(windows["run"], windows_smoke)
+        smoke_script = (ROOT / windows_smoke).read_text(encoding="utf-8")
         for check in ("launch.ps1", "--check", "--list", "unknown_app", "probe_chrono_import.py"):
-            self.assertIn(check, windows["run"])
+            self.assertIn(check, smoke_script)
 
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):
         selector = ROOT / ".github/scripts/pr_scope.py"

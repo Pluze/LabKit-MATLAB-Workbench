@@ -10,10 +10,13 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     exit 127
 }
 Push-Location -LiteralPath $PSScriptRoot
+$previousEnvironment = $env:UV_PROJECT_ENVIRONMENT
 try {
-    & uv run --locked python launcher.py @args
+    $env:UV_PROJECT_ENVIRONMENT = Join-Path $PSScriptRoot ".venv"
+    & uv run --locked python -E -s -B launcher.py @args
     $code = $LASTEXITCODE
 } finally {
+    $env:UV_PROJECT_ENVIRONMENT = $previousEnvironment
     Pop-Location
 }
 exit $code

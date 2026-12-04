@@ -11,6 +11,7 @@ on the platform listed in `manifest.json`. uv is unnecessary at launch.
 Run `./launch.sh --check` to check the extracted payload against its
 manifest fingerprints, including the Python runtime where bundled.
 
-For a source-only archive, on first launch uv prepares the pinned Python environment and may require
-network access. The runtime uses the archive contents and the locked Python
-dependencies. Wheel metadata and license texts are under `LICENSES/`.
+For a source-only archive, uv prepares a pinned Python environment in the
+archive's `.venv` directory. First launch may require network access.
+The launcher uses the archive's locked dependencies and ignores inherited
+Python import paths. Wheel metadata and license texts are under `LICENSES/`.

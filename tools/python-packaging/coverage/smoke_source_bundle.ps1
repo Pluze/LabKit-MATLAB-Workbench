@@ -1,0 +1,55 @@
+$ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $true
+$stage = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "LabKit source $([guid]::NewGuid())")).FullName
+$tool = Split-Path -Parent $PSScriptRoot
+$root = (Resolve-Path (Join-Path $tool "../..")).Path
+$previousEnvironment = $env:UV_PROJECT_ENVIRONMENT
+$previousPythonPath = $env:PYTHONPATH
+$previousQtPlatform = $env:QT_QPA_PLATFORM
+try {
+    $foreignEnvironment = Join-Path $stage "build-env"
+    $env:UV_PROJECT_ENVIRONMENT = $foreignEnvironment
+    $env:PYTHONPATH = $null
+    uv run --project $tool --locked python "$tool/package_probe.py" `
+        --app-root "$root/apps/electrochem/chrono_overlay" --output-dir $stage
+    Expand-Archive -LiteralPath "$stage/LabKit-Python-CHRONO-OVERLAY-experiment.zip" -DestinationPath $stage
+    $bundle = Join-Path $stage "LabKit Python CHRONO-OVERLAY"
+    $env:PYTHONPATH = $stage
+    Set-Content -LiteralPath "$stage/sitecustomize.py" -Value 'open("ambient-imported", "w").close()'
+    Push-Location -LiteralPath $stage
+    try {
+        & "$bundle/launch.ps1" --check
+        if ($LASTEXITCODE -ne 0) { throw "Packaged launcher integrity check failed" }
+        $listed = & "$bundle/launch.ps1" --list
+        if ($LASTEXITCODE -ne 0 -or $listed -notmatch '^chrono_overlay [0-9]') {
+            throw "Packaged launcher did not list Chrono Overlay: $listed"
+        }
+        & "$bundle/launch.ps1" unknown_app
+        if ($LASTEXITCODE -ne 2 -or $PWD.Path -ne $stage) {
+            throw "Packaged launcher did not forward the argument error or restore the working directory"
+        }
+        if ($env:UV_PROJECT_ENVIRONMENT -ne $foreignEnvironment -or
+            -not (Test-Path -LiteralPath "$bundle/.venv/pyvenv.cfg") -or
+            (Test-Path -LiteralPath "$bundle/ambient-imported")) {
+            throw "Packaged launcher did not isolate its environment or restore the caller's environment"
+        }
+    } finally {
+        Pop-Location
+    }
+
+    Remove-Item Env:UV_PROJECT_ENVIRONMENT
+    Remove-Item Env:PYTHONPATH
+    $env:QT_QPA_PLATFORM = "offscreen"
+    Push-Location -LiteralPath $bundle
+    try {
+        uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
+            "$PSScriptRoot/probe_chrono_import.py" "$PSScriptRoot/synthetic-pulse.DTA"
+    } finally {
+        Pop-Location
+    }
+} finally {
+    $env:UV_PROJECT_ENVIRONMENT = $previousEnvironment
+    $env:PYTHONPATH = $previousPythonPath
+    $env:QT_QPA_PLATFORM = $previousQtPlatform
+    Remove-Item -LiteralPath $stage -Recurse -Force
+}

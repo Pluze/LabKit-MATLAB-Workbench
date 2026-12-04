@@ -384,46 +384,7 @@ jobs:
       - name: Verify Windows source package through PowerShell
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $stage = Join-Path $env:RUNNER_TEMP "LabKit source $([guid]::NewGuid())"
-          New-Item -ItemType Directory -Path $stage | Out-Null
-          $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "build-env"
-          $tool = Join-Path $PWD "tools/python-packaging"
-          $coverage = Join-Path $tool "coverage"
-          try {
-            uv run --project $tool --locked python "$tool/package_probe.py" `
-              --app-root apps/electrochem/chrono_overlay --output-dir $stage
-            Expand-Archive -LiteralPath "$stage/LabKit-Python-CHRONO-OVERLAY-experiment.zip" -DestinationPath $stage
-            $bundle = Join-Path $stage "LabKit Python CHRONO-OVERLAY"
-            Remove-Item Env:UV_PROJECT_ENVIRONMENT
-            Push-Location -LiteralPath $stage
-            try {
-              & "$bundle/launch.ps1" --check
-              if ($LASTEXITCODE -ne 0) { throw "Packaged launcher integrity check failed" }
-              $listed = & "$bundle/launch.ps1" --list
-              if ($LASTEXITCODE -ne 0 -or $listed -notmatch '^chrono_overlay [0-9]') {
-                throw "Packaged launcher did not list Chrono Overlay: $listed"
-              }
-              & "$bundle/launch.ps1" unknown_app
-              if ($LASTEXITCODE -ne 2 -or $PWD.Path -ne $stage) {
-                throw "Packaged launcher did not forward the argument error or restore the working directory"
-              }
-            } finally {
-              Pop-Location
-            }
-
-            $env:QT_QPA_PLATFORM = "offscreen"
-            Push-Location -LiteralPath $bundle
-            try {
-              uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
-                "$coverage/probe_chrono_import.py" "$coverage/synthetic-pulse.DTA"
-            } finally {
-              Pop-Location
-            }
-          } finally {
-            Remove-Item -LiteralPath $stage -Recurse -Force
-          }
+        run: ./tools/python-packaging/coverage/smoke_source_bundle.ps1
 
   ci-gate:
     name: CI Gate
