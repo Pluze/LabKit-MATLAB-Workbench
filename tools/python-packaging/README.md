@@ -1137,6 +1137,16 @@ the existing differential tolerance and reports focus-index and coverage
 differences. On R2025a and macOS ARM64 the fixture disagreed at 16 of
 713 pixels, with MATLAB confidence below 2.5e-16 at those pixels.
 
+Call `focusNearTieReference(output, convolutionReference)` with a second
+MAT path to record exact double inputs and outputs for each numerical step.
+Pass that file as `--kernels convolutionReference` alongside `--near-tie`.
+The diagnostic gives each Python operation its native inputs to distinguish
+local roundoff from accumulated error. On the same R2025a and macOS ARM64
+fixture, linear interpolation and squaring were exact given native inputs.
+The Gaussian convolution differed by at most 1.11e-16 and the box mean by
+4.16e-17. These results leave the existing index and coverage acceptance
+criteria in place.
+
 The target supports a scaled image with explicit color limits and a
 numeric colormap, plus a side colorbar with a label. The axes adapter
 shares its hold state with `NextPlot` for `add` and `replace`;

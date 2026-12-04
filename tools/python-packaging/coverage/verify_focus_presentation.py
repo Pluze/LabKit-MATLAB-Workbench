@@ -91,11 +91,46 @@ assert details[5:] == ["  1. first.png: 100.00%", "  2. second.png: 0.00%",
                        "Registration:", "Aligned", "Checked"]
 print("PASS generated Focus Stack result details preserve ordered cell assignments")
 
+def report_kernel_roundoff(reference_path):
+    """Compare each operation using the same native input to isolate roundoff."""
+    from scipy.io import loadmat
+
+    from matlab_numeric import convolve_same, interpolate_grid
+
+    native = loadmat(reference_path)
+    kernel = native["kernel"]
+
+    def compare(name, actual):
+        delta = np.abs(actual - native[name])
+        print(f"{name}: {np.count_nonzero(delta)} of {delta.size} values differ, "
+              f"largest absolute difference {delta.max():.3g}")
+
+    def planes(operation, values):
+        return np.stack([operation(plane) for plane in np.moveaxis(values, 2, 0)], axis=2)
+
+    def resize(plane, shape):
+        rows, columns = plane.shape
+        x, y = np.meshgrid(np.linspace(1, columns, shape[1]), np.linspace(1, rows, shape[0]))
+        return interpolate_grid(plane, x, y, "linear")
+
+    compare("horizontal", planes(lambda plane: convolve_same(plane, kernel, "same"), native["images"]))
+    compare("vertical", planes(lambda plane: convolve_same(plane, kernel.T, "same"), native["horizontal"]))
+    compare("reduced", planes(lambda plane: resize(plane, native["reduced"].shape[:2]), native["vertical"]))
+    compare("expanded", planes(lambda plane: resize(plane, native["expanded"].shape[:2]), native["reduced"]))
+    compare("energy", np.float_power(native["images"] - native["expanded"], 2))
+    box = np.ones((5, 5))
+    denominator = convolve_same(np.ones(native["energy"].shape[:2]), box, "same")
+    compare("scores", planes(lambda plane: convolve_same(plane, box, "same") / denominator, native["energy"]))
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 reference = parser.add_mutually_exclusive_group()
 reference.add_argument("reference", nargs="?", type=Path, help="complementary-image MATLAB reference")
 reference.add_argument("--near-tie", type=Path, help="diagnose source-index sensitivity using a MATLAB reference")
+parser.add_argument("--kernels", type=Path, help="diagnose roundoff using the optional native MAT reference")
 args = parser.parse_args()
+if args.kernels is not None:
+    report_kernel_roundoff(args.kernels)
 if reference_path := args.reference or args.near_tie:
     fixture = json.loads(reference_path.read_text(encoding="utf-8"))
     stack = np.stack((fixture["a"], fixture["b"]), axis=-1)
