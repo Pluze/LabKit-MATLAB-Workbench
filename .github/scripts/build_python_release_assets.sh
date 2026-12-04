@@ -59,8 +59,8 @@ PYTHON
 read -r target label <<< "$platform"
 
 builder=(uv run --project "$tool" --locked)
-source_groups=()
-profile_args=()
+build=("$tool/package_labkit_app.py" --verified
+       --release-version "$tag" --bundle-label "$release_slug" --output-dir "$stage")
 suffix=""
 if [ "$profile" = mat-objects ]; then
     mat_python=$("$launcher" -B - "$tool" <<'PYTHON'
@@ -72,7 +72,7 @@ from bundle_runtime import MAT_OBJECTS_PYTHON
 print(MAT_OBJECTS_PYTHON)
 PYTHON
 )
-    profile_args=(--mat-objects)
+    build+=(--mat-objects)
     suffix="-mat-objects"
     if [ "$target" = linux-arm64 ]; then
         uv venv --python "$mat_python" "$UV_PROJECT_ENVIRONMENT"
@@ -82,16 +82,15 @@ PYTHON
             --build-constraint "$tool/mat-io-build-constraints.txt" -r "$stage/build-requirements.txt"
     else
         builder+=(--python "$mat_python" --no-build --group mat-objects)
-        if [ "$target" = macos-arm64 ]; then source_groups=(--group video); fi
     fi
 fi
 
-build=("$tool/package_labkit_app.py" --verified "${profile_args[@]}"
-       --release-version "$tag" --bundle-label "$release_slug" --output-dir "$stage")
 pure="$stage/LabKit-Python-$release_slug$suffix.zip"
 embedded="$stage/LabKit-Python-$release_slug$suffix-$target.zip"
 if [ "$target" = macos-arm64 ]; then
-    "${builder[@]}" "${source_groups[@]}" python "${build[@]}"
+    source_builder=("${builder[@]}")
+    if [ "$profile" = mat-objects ]; then source_builder+=(--group video); fi
+    "${source_builder[@]}" python "${build[@]}"
     bash "$tool/coverage/smoke_source_bundle.sh" "$pure"
 fi
 if [ "${builder[0]}" = uv ]; then builder+=(python); fi
