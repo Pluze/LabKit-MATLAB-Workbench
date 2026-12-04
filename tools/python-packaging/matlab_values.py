@@ -78,10 +78,17 @@ def cell_literal_rows(rows):
 class StructVector(list):
     """A vector of scalar records with parenthesis indexing."""
 
-    def __init__(self, values=(), *, fields=None, column=None):
+    def __init__(self, values=(), *, fields=None, column=None, empty_square=None):
         super().__init__(values)
         self.column = getattr(values, "column", False) if column is None else column
         self._fields = tuple(fields) if fields is not None else ()
+        self.empty_square = getattr(values, "empty_square", False) if empty_square is None else empty_square
+
+    @property
+    def shape(self):
+        if not self and self.empty_square:
+            return (0, 0)
+        return (len(self), 1) if self.column else (1, len(self))
 
     def __getitem__(self, key):
         if isinstance(key, str):

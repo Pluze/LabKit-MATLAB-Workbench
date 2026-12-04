@@ -2934,7 +2934,8 @@ def argument(value):
     if isinstance(value, Cell):
         return type(value)((argument(item) for item in value), shape=value.shape)
     if isinstance(value, StructVector):
-        return StructVector((argument(item) for item in value), fields=value.fields, column=value.column)
+        return StructVector((argument(item) for item in value), fields=value.fields, column=value.column,
+                            empty_square=value.empty_square)
     if isinstance(value, (tuple, list, np.ndarray)):
         array = np.asarray(value)
         missing_text = array.dtype.kind == "O" and all(
@@ -3914,7 +3915,8 @@ def assign_index(value, key, replacement):
                 shape = ((len(remaining), 1) if value.shape[0] > 1
                          else (1, len(remaining)))
                 return Cell(remaining, shape=shape)
-            return StructVector(remaining, fields=value.fields, column=value.column)
+            return StructVector(remaining, fields=value.fields, column=value.column,
+                                empty_square=isinstance(key, slice) and key == slice(None) or value.empty_square)
         if isinstance(value, Cell) and isinstance(replacement, Cell):
             positions = np.arange(len(value))
             offsets = np.atleast_1d(positions[subscript(positions, flatten(key) if np.ndim(key) else key)])
@@ -4791,7 +4793,7 @@ def matlab_shape(value):
     if isinstance(value, GraphicsHandles):
         return value.shape
     if isinstance(value, StructVector):
-        return (len(value), 1) if value.column else (1, len(value))
+        return value.shape
     if isinstance(value, Cell):
         return value.shape
     if type(value) is str:
@@ -5128,11 +5130,31 @@ def assign_index2(value, row, column, replacement):
             else:
                 updated[r + updated.shape[0] * c] = item
         return updated
+    if isinstance(value, (dict, StructVector)) and not isinstance(value, Table):
+        records = value if isinstance(value, StructVector) else StructVector([value])
+        height, width = records.shape
+        if not all(isinstance(key, Real) and np.isfinite(key) and key >= 1 and int(key) == key
+                   for key in (row, column)):
+            raise Unsupported("Structure vector assignment requires positive scalar row and column indices")
+        if column == 1 and width <= 1:
+            index_value, is_column = int(row), row > 1 or records.column or height == 0 and width == 1
+        elif row == 1 and height <= 1:
+            index_value, is_column = int(column), False
+        else:
+            raise Unsupported("Assignment that grows a structure vector into a matrix is not linked")
+        if not isinstance(replacement, dict):
+            raise Unsupported("Structure vector assignment requires a scalar record")
+        if records.fields != tuple(replacement):
+            raise NumericalError("Cannot assign a record with different fields")
+        updated = StructVector(records, fields=records.fields, column=is_column, empty_square=False)
+        while len(updated) < index_value - 1:
+            updated.append({name: np.empty((0, 0)) for name in records.fields})
+        if index_value > len(updated):
+            updated.append(clone(replacement))
+        else:
+            updated[index_value - 1] = clone(replacement)
+        return updated
     if isinstance(row, Real) and isinstance(column, Real) and column == 1:
-        if isinstance(value, StructVector) and (value.column or len(value) <= 1):
-            updated = assign_index(value, row, replacement)
-            updated.column = True
-            return updated
         if isinstance(value, np.ndarray) and value.ndim == 2:
             if value.shape[1] == 1 and is_append(row, len(value)):
                 return assign_index(value, row, replacement)
@@ -6407,7 +6429,7 @@ def repeat_cell(values, rows, columns=None, *extra):
         records = values if isinstance(values, StructVector) else (values,)
         fields = values.fields if isinstance(values, StructVector) else values
         return StructVector((clone(record) for _ in range(int(rows * columns)) for record in records),
-                            fields=fields, column=width == 1)
+                            fields=fields, column=width == 1, empty_square=height == width == 0)
     if isinstance(values, str):
         if columns != 1 or int(rows) != rows or rows < 0:
             raise Unsupported("Text repetition requires a nonnegative column length")
