@@ -1,5 +1,7 @@
 """Build by Launcher command from public and synthetic independent App roots."""
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -15,7 +17,7 @@ from ast_probe import ParsedSources
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
-from package_probe import build_package, compile_selection
+from package_probe import build_package, check_public_sources, compile_selection
 from verify_release import verify_source_fingerprints
 
 tool = Path(__file__).resolve().parents[1]
@@ -182,6 +184,14 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     malformed_entry = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
     assert malformed_entry.returncode == 2 and f"{command}.m:1: declaration:" in malformed_entry.stderr
     assert f"primary function must match {command}" in malformed_entry.stderr
+    selected_entry.write_text("function [", encoding="utf-8")
+    inventory = StringIO()
+    with patch("package_probe.app_candidates", return_value={command: {app}}), redirect_stdout(inventory):
+        assert check_public_sources() == 1
+    record = json.loads(inventory.getvalue())
+    assert record["app"] == command and record["status"] == "fail"
+    assert record["phase"] == "parse" and record["location"].endswith(f"{command}.m:1")
+    assert record["diagnostic"].startswith(record["location"] + ": parse:")
     selected_entry.write_bytes(entry_source)
     first = root / "first"
     build("--app", public_command, "--app", command, "--private-root", str(independent), output=first)

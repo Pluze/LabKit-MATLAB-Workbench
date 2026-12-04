@@ -300,6 +300,8 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
 
 def check_public_sources(*, mat_objects=False):
     """Check each public App independently and report all source diagnostics."""
+    from ast_probe import TranslationError
+
     candidates = app_candidates(root, (), public_only=True)
     if not candidates:
         raise ValueError("No public App entry points found")
@@ -313,6 +315,9 @@ def check_public_sources(*, mat_objects=False):
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             failed = True
             result = {"app": command, "status": "fail", "diagnostic": str(error).replace(str(root) + os.sep, "")}
+            if isinstance(error, TranslationError) and error.phase is not None:
+                result["phase"] = error.phase
+                result["location"] = error.location.removeprefix(str(root) + os.sep)
         print(json.dumps(result, sort_keys=True), flush=True)
     return int(failed)
 

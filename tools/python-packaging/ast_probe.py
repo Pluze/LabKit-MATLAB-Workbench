@@ -9,9 +9,15 @@ from miss_hit_core import config, errors, m_ast, m_lexer, m_parser
 class TranslationError(ValueError):
     """Source rejected by the Python build."""
 
+    def __init__(self, message, *, phase=None, location=None):
+        super().__init__(message)
+        self.phase = phase
+        self.location = location
+
 
 def source_error(location, phase, reason):
-    return TranslationError(f"{location.short_string()}: {phase}: {reason}")
+    prefix = location.short_string()
+    return TranslationError(f"{prefix}: {phase}: {reason}", phase=phase, location=prefix)
 
 
 def fail(node, phase, reason):
