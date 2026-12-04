@@ -897,7 +897,7 @@ def staged_plot_spec(axis):
 
 
 def plot_geometry(widget_ref):
-    def geometry(axis, inner):
+    def geometry(axis, inner, frame=None):
         widget = widget_ref()
         if widget is None:
             raise Unsupported("Plot geometry is unavailable after closing its axis")
@@ -907,6 +907,13 @@ def plot_geometry(widget_ref):
             layout = PlotSpec(axis.title, legend=axis.legend, legend_location=axis.legend_location,
                               colorbar=bool(axis.colorbar))
             rect = PlotView(layout, None, ()).available_area(rect, widget.fontMetrics())
+        if frame is not None:
+            parent = widget.window() if frame == "window" else widget.parentWidget()
+            if parent is not None:
+                origin = widget.mapTo(parent, C.QPoint(0, 0))
+                return np.asarray([origin.x() + rect.left() + 1,
+                                   parent.height() - origin.y() - rect.bottom() + 1,
+                                   rect.width(), rect.height()])
         return np.asarray([rect.x(), rect.y(), rect.width(), rect.height()])
     return geometry
 

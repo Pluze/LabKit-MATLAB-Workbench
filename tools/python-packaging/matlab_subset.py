@@ -2340,8 +2340,8 @@ def graphics_pixel_position(handle, recursive=False):
     if isinstance(handle, StagedFigure) and is_graphics(handle):
         return handle["Position"]
     axis = graphics_axis(handle)
-    if recursive and axis.panel is not None:
-        raise Unsupported("Recursive pixel positions require axes directly inside a figure")
+    if axis.geometry is not None:
+        return axis.geometry(axis, False, "window" if recursive else "parent")
     return axis["Position"]
 
 

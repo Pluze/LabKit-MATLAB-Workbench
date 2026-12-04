@@ -4,6 +4,7 @@ from pathlib import Path
 from sys import float_info
 from tempfile import TemporaryDirectory
 from unittest import mock
+from weakref import ref
 
 import numpy as np
 
@@ -15,7 +16,7 @@ from interaction_runtime import Interval
 from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
 from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
-from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback, staged_plot_spec
+from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
 from workbench import Axis
 
 with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
@@ -210,6 +211,36 @@ assert first == 1 and kept == member_axis.vectors and kept.shape == (1, 1)
 print("PASS graphics membership preserves orientation and matches the first identical handle")
 
 application = W.QApplication([])
+with TemporaryDirectory(prefix="LabKit nested axis geometry ") as folder:
+    root = Path(folder)
+    (root / "pixelProbe.m").write_text("""function [local, recursive] = pixelProbe(ax)
+local = getpixelposition(ax,false);
+recursive = getpixelposition(ax,true);
+end
+""", encoding="utf-8")
+    code, _ = link(["pixelProbe"], [root])
+geometry_scope = {}
+exec(code, geometry_scope)
+window = W.QWidget()
+window.resize(500, 400)
+panel = W.QWidget(window)
+panel.setGeometry(30, 40, 420, 310)
+axis_widget = Axis("")
+axis_widget.setParent(panel)
+axis_widget.setMinimumSize(0, 0)
+axis_widget.setGeometry(16, 187, 200, 100)
+staged_axis = GraphicsAxis(geometry=plot_geometry(ref(axis_widget)))
+local, recursive = geometry_scope["ENTRIES"]["pixelProbe"](staged_axis, _m_nargout=2)
+np.testing.assert_array_equal(local, [17, 24, 200, 100])
+np.testing.assert_array_equal(recursive, [47, 74, 200, 100])
+panel.move(42, 57)
+next_local, next_recursive = geometry_scope["ENTRIES"]["pixelProbe"](staged_axis, _m_nargout=2)
+np.testing.assert_array_equal(next_local, local)
+np.testing.assert_array_equal(next_recursive, [59, 57, 200, 100])
+window.close()
+print("PASS nested graphics pixel positions use live parent and window coordinates")
+
+
 with TemporaryDirectory(prefix="LabKit graphics root ") as folder:
     root = Path(folder)
     probe = root / "rootProbe.m"
