@@ -587,6 +587,21 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
         nested_manifest = json.loads(bundle.read(manifest_name))
         assert nested_manifest["apps"]["selection_fixture"]["dependencyGroups"] == ["mat"]
+    facade_definition = original.replace(
+        "project = initialInput;", "project = labkit.image.fileDialogFilter();")
+    definition.write_text(facade_definition, encoding="utf-8")
+    missing_facade = subprocess.run([*source_check, "--each"], cwd=root, env=environment,
+                                    capture_output=True, text=True)
+    assert missing_facade.returncode == 1, missing_facade
+    facade_failure, = (record for record in map(json.loads, missing_facade.stdout.splitlines())
+                       if record["status"] == "fail")
+    assert facade_failure["code"] == "undeclared-facade"
+    assert facade_failure["symbol"] == "labkit.image.fileDialogFilter"
+    assert facade_failure["location"].rsplit(":", 1)[0].endswith("definition.m")
+    definition.write_text(facade_definition.replace(
+        'labkit.contract.requirements(', 'labkit.contract.requirements("image", ">=1", '),
+        encoding="utf-8")
+    subprocess.run(source_check, cwd=root, env=environment, check=True, capture_output=True, text=True)
     definition.write_text(original.replace(
         "project = initialInput;", 'project = load(initialInput, "project");'), encoding="utf-8")
     layout = definition.parent / "+workbench" / "buildLayout.m"
@@ -617,9 +632,11 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     assert "fileDialogFilter.m:" in rejected_filter.stderr
     assert "MATLAB:InputParser:ArgumentFailedValidation" in rejected_filter.stderr
     layout.write_text(filter_layout, encoding="utf-8")
-    definition.write_text(definition.read_text().replace(
-        'project = load(initialInput, "project");',
-        'project = labkit.biosignal.readRecording(initialInput);'), encoding="utf-8")
+    signal_definition = original.replace(
+        "project = initialInput;", "project = labkit.biosignal.readRecording(initialInput);")
+    definition.write_text(signal_definition.replace(
+        'labkit.contract.requirements(', 'labkit.contract.requirements("biosignal", ">=3 <4", '),
+        encoding="utf-8")
     signal_output = root / "with biosignal"
     build("--app-root", str(app), output=signal_output)
     signal_zip, = signal_output.glob("*.zip")

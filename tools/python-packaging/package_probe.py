@@ -176,11 +176,12 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
         document = source_plan(source_root, source, source_files=source_files,
                                parsed_sources=parsed_sources)
         definition = document["definition"]
-        check_facade_requirements(definition.get("Requirements"), definition["AppId"], parsed_sources, source_files)
+        required_facades = check_facade_requirements(
+            definition.get("Requirements"), definition["AppId"], parsed_sources, source_files)
         target_references = set()
         app, declaration, code, closure = compile_declared(
             document, source_root, source_files=source_files, target_references=target_references,
-            parsed_sources=parsed_sources, assets=compiled_entries)
+            parsed_sources=parsed_sources, assets=compiled_entries, required_facades=required_facades)
         if app in manifest["apps"]:
             raise ValueError(f"Duplicate App identifier: {app}")
         name, module = app_entrypoints(app)

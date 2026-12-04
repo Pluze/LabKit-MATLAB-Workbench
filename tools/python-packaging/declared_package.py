@@ -19,7 +19,7 @@ def has_callback(value):
 
 
 def compile_declared(document, source_root, *, source_files=None, target_references=None, parsed_sources=None,
-                     assets=None):
+                     assets=None, required_facades=None):
     if document.get("schema") != 1:
         raise TranslationError("Unknown App declaration schema")
     runtime = deepcopy(document)
@@ -106,6 +106,7 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
         references, source_root, [source_root], source_files=source_files,
         target_references=target_references, parsed_sources=parsed_sources,
         runtime_entries=ANCHOR_RUNTIME_ENTRIES if use_anchor_runtime else (),
+        required_facades=required_facades,
         app_assets=(asset_key, source_root, assets) if assets is not None else None)
     runtime.pop("initialProject", None)
     runtime.pop("initialSession", None)

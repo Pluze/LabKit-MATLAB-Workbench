@@ -75,3 +75,4 @@ def check_facade_requirements(requirements, app, parsed_sources, source_files):
         except TranslationError as error:
             raise TranslationError(f"{app}: {error}") from error
     source_files.update(evaluator.files)
+    return frozenset(seen)

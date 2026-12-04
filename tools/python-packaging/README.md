@@ -228,6 +228,11 @@ launcher, embedded runtime, and dependency manifest use the same target
 `uv.lock`. The linker records the runtime capabilities used by each App. The builder
 uses those capabilities to select optional modules and lock groups, and
 checks installed distributions before copying their license material.
+The linker checks that reachable App callbacks and renderers declare the public
+LabKit facades they call. The App SDK and contract helpers are implicit, and
+shared SDK code owns its own dependencies. Preflight reports missing App
+requirements as `undeclared-facade` and names the callable and owning function.
+
 Declaration evaluation and callback linking share parsed MATLAB files within
 a build. Manifest hashes use the exact bytes that were parsed. Developer
 tooling and MATLAB source stay on the build machine.
