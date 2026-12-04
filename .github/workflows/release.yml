@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       include_python:
-        description: Include verified Python assets for the five verified Apps in the draft.
+        description: Include verified Python assets in the draft.
         required: true
         default: false
         type: boolean
