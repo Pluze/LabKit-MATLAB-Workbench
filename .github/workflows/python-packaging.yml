@@ -100,6 +100,14 @@ jobs:
                   --verified --with-runtime --bundle-label RELEASE --output-dir $stage
               if ($LASTEXITCODE -ne 0) { throw "Windows runtime package build failed" }
               ./tools/python-packaging/coverage/smoke_runtime_bundle.ps1 "$stage/LabKit-Python-RELEASE-windows-x64.zip"
+              Write-Host "Building the Windows x64 device bundle"
+              $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "device-build-env"
+              uv run --project tools/python-packaging --locked --python 3.13.18 --no-build `
+                  --group mat-objects --group serial --group nidmm python tools/python-packaging/package_labkit_app.py `
+                  --app labkit_Mark10Monitor_app --app labkit_NIDMMRecorder_app `
+                  --mat-objects --with-runtime --bundle-label DEVICES --output-dir $stage
+              if ($LASTEXITCODE -ne 0) { throw "Windows device package build failed" }
+              ./tools/python-packaging/coverage/smoke_runtime_bundle.ps1 "$stage/LabKit-Python-DEVICES-mat-objects-windows-x64.zip" -Devices
           } finally {
               Remove-Item -LiteralPath $stage -Recurse -Force
           }

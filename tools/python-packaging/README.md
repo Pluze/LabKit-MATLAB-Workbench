@@ -139,8 +139,9 @@ validation.
 NI-DMM Recorder also supports explicit packaging with a locked NI wrapper
 group. Connecting requires an x64 Windows host with the NI-DMM driver and
 NI System Configuration installed separately. The bundle provides driver
-diagnostics on other hosts. The Windows driver and physical instrument
-workflow remains to be verified.
+diagnostics on other hosts. Windows CI builds the embedded device package and
+checks startup without a driver. Validation with an installed Windows driver
+and a physical instrument remains open.
 
 ```sh
 uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \

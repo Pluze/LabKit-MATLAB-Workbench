@@ -324,6 +324,11 @@ class WorkflowContracts(unittest.TestCase):
         windows_embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.ps1" in step.get("run", ""))
         self.assertIn("--verified --with-runtime", windows_embedded["run"])
         self.assertEqual(windows_embedded["if"], "runner.os == 'Windows'")
+        for check in ("--app labkit_Mark10Monitor_app --app labkit_NIDMMRecorder_app",
+                      "--mat-objects --with-runtime --bundle-label DEVICES", '-Devices'):
+            self.assertIn(check, windows_embedded["run"])
+        runtime_smoke = (ROOT / "tools/python-packaging/coverage/smoke_runtime_bundle.ps1").read_text()
+        self.assertIn("--expect-windows-no-driver", runtime_smoke)
         self.assertLess(steps.index(windows), steps.index(windows_embedded))
         windows_smoke = "./tools/python-packaging/coverage/smoke_source_bundle.ps1"
         self.assertEqual(windows["run"], windows_smoke)

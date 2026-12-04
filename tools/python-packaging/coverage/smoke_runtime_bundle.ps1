@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Archive)
+param([Parameter(Mandatory)][string]$Archive, [switch]$Devices)
 
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
@@ -35,6 +35,9 @@ try {
         $listed = & "$bundle/launch.ps1" --list
         $actual = @($listed | ForEach-Object { ($_ -split " ", 2)[0] })
         $expected = @($manifest.apps.PSObject.Properties.Name)
+        if ($Devices -and ($expected -join ",") -cne "mark10_monitor,ni_dmm_recorder") {
+            throw "Expected the Mark-10 and NI-DMM recorder in the device bundle"
+        }
         if ($LASTEXITCODE -ne 0 -or ($actual -join ",") -cne ($expected -join ",") -or
             $PWD.Path -ne $stage -or $env:UV_PROJECT_ENVIRONMENT -ne "$stage/foreign environment") {
             throw "Packaged launcher list or caller isolation failed"
@@ -70,6 +73,10 @@ for app_id, info in manifest["apps"].items():
     print(f"PASS hidden Launcher startup and close: {app_id}")
 '@
         $run = 'import os, runpy, sys; sys.argv.pop(0); sys.path.append(os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name="__main__")'
+        if ($Devices) {
+            & $python -E -s -B -c $run "$PSScriptRoot/verify_nidmm_bundle.py" $bundle --expect-windows-no-driver
+            return
+        }
         & $python -E -s -B -c $run "$PSScriptRoot/probe_chrono_import.py" "$PSScriptRoot/synthetic-pulse.DTA"
         & $python -E -s -B -c $run "$PSScriptRoot/verify_csc_import.py" "$PSScriptRoot/references/cvct normal.DTA" "$PSScriptRoot/references"
         & $python -E -s -B -c $run "$PSScriptRoot/verify_pulse_bundle.py" "$PSScriptRoot/synthetic-pulse.DTA" "$PSScriptRoot/references"
