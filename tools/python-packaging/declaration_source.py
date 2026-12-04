@@ -14,7 +14,7 @@ from miss_hit_core import m_ast as a
 from ast_probe import ParsedSources, TranslationError, fail
 from link_matlab import resolve_private_source, resolve_source
 from matlab_subset import InputParser, char, colon, hex2dec, pairwise, reshape, string_array
-from matlab_values import NestedFunction, NumericalError, Unsupported
+from matlab_values import NestedFunction, NumericalError, Text, Unsupported
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
 DECLARATION_FACADES = {"labkit.image.fileDialogFilter", "labkit.thermal.fileDialogFilter"}
@@ -23,10 +23,6 @@ LAYOUT_CONSTRUCTORS = {
     "workbench", "workspace", "workspacePage", "tab", "section", "group",
     "fileList", "field", "rangeField", "slider", "plotArea", "button", "statusPanel", "dataTable",
 }
-
-
-class DeclarationString(str):
-    """MATLAB string scalar, distinct from a character literal in expressions."""
 
 
 class DeclarationStruct(dict):
@@ -171,7 +167,7 @@ class DeclarationEvaluator:
                         key = self.expression(source, scope, target.l_args[0])
                         index = self.row_index(target, key, row, name)
                         updated = DeclarationStringRow(row)
-                        updated[index] = DeclarationString(value)
+                        updated[index] = Text(value)
                         scope[name] = updated
                         continue
                 if isinstance(target, a.Selection):
@@ -327,7 +323,7 @@ class DeclarationEvaluator:
         if isinstance(node, (a.String_Literal, a.Char_Array_Literal)):
             value = node.t_string.value
             if isinstance(node, a.String_Literal):
-                return DeclarationString(value.replace('""', '"'))
+                return Text(value.replace('""', '"'))
             return value.replace("''", "'")
         if isinstance(node, a.Number_Literal):
             token = str(node)
@@ -369,7 +365,7 @@ class DeclarationEvaluator:
             left = self.expression(source, scope, node.n_lhs)
             right = self.expression(source, scope, node.n_rhs)
             scalar_text = (isinstance(left, str) and isinstance(right, str)
-                           and (isinstance(left, DeclarationString) or isinstance(right, DeclarationString)
+                           and (isinstance(left, Text) or isinstance(right, Text)
                                 or len(left) == len(right) == 1))
             scalar_real = type(left) in (int, float, bool) and type(right) in (int, float, bool)
             if not (scalar_text or scalar_real):
@@ -405,14 +401,14 @@ class DeclarationEvaluator:
             if isinstance(left, DeclarationStringRow) and isinstance(right, DeclarationStringRow):
                 if len(left) != len(right):
                     fail(node, "declaration", "incompatible string row lengths")
-                return DeclarationStringRow(DeclarationString(a + b) for a, b in zip(left, right, strict=True))
+                return DeclarationStringRow(Text(a + b) for a, b in zip(left, right, strict=True))
             if isinstance(left, DeclarationStringRow) and isinstance(right, str):
-                return DeclarationStringRow(DeclarationString(item + right) for item in left)
+                return DeclarationStringRow(Text(item + right) for item in left)
             if isinstance(right, DeclarationStringRow) and isinstance(left, str):
-                return DeclarationStringRow(DeclarationString(left + item) for item in right)
+                return DeclarationStringRow(Text(left + item) for item in right)
             if isinstance(left, str) and isinstance(right, str) and (
-                    isinstance(left, DeclarationString) or isinstance(right, DeclarationString)):
-                return DeclarationString(left + right)
+                    isinstance(left, Text) or isinstance(right, Text)):
+                return pairwise("add", left, right)
             fail(node, "declaration", "expected scalar or row string concatenation")
         if isinstance(node, (a.Cell_Expression, a.Matrix_Expression)):
             rows = []
@@ -462,7 +458,7 @@ class DeclarationEvaluator:
                 values = rows
             if isinstance(node, a.Cell_Expression):
                 return DeclarationCell(values, is_row=len(rows) <= 1)
-            if len(rows) == 1 and all(isinstance(value, DeclarationString) for value in values):
+            if len(rows) == 1 and all(isinstance(value, Text) for value in values):
                 return values[0] if len(values) == 1 else DeclarationStringRow(values)
             return values
         if isinstance(node, a.Lambda_Function):
@@ -531,7 +527,7 @@ class DeclarationEvaluator:
                 result = evaluator.function(target, symbol.rsplit(".", 1)[-1], pairs)
                 self.sdk_files.update(evaluator.files)
                 return result
-            if (symbol == "repmat" and not options and len(args) == 3 and isinstance(args[0], DeclarationString)
+            if (symbol == "repmat" and not options and len(args) == 3 and isinstance(args[0], Text)
                     and args[1] == 1 and type(args[2]) in (int, float) and 0 <= args[2] == int(args[2])):
                 return DeclarationStringRow([args[0]] * int(args[2]))
             if symbol == "inputParser" and not args and not options:
@@ -544,7 +540,7 @@ class DeclarationEvaluator:
                         fail(node, "declaration", "logical requires a real or logical scalar")
                     return bool(value)
                 return {"islogical": type(value) is bool, "isnumeric": type(value) in (int, float),
-                        "isscalar": scalar or isinstance(value, DeclarationString)}[symbol]
+                        "isscalar": scalar or isinstance(value, Text)}[symbol]
             if symbol == "labkit.contract.requirements":
                 if options or len(args) % 2 or not all(isinstance(arg, str) for arg in args):
                     fail(node, "declaration", "requirements need text name/version pairs")
@@ -580,7 +576,7 @@ class DeclarationEvaluator:
                 fail(node, "declaration", f"{symbol} requires scalar or row dimensions")
             if symbol == "reshape" and not options and len(args) == 3 and args[1] == 1:
                 value, _, columns = args
-                if isinstance(value, DeclarationString):
+                if isinstance(value, Text):
                     value = DeclarationStringRow([value])
                 if not isinstance(value, DeclarationCell) and isinstance(value, list):
                     is_string = isinstance(value, DeclarationStringRow)
@@ -592,7 +588,7 @@ class DeclarationEvaluator:
                     except (ValueError, Unsupported) as error:
                         fail(node, "declaration", str(error))
                     row = result[0].tolist()
-                    return DeclarationStringRow(map(DeclarationString, row)) if is_string else row
+                    return DeclarationStringRow(map(Text, row)) if is_string else row
                 fail(node, "declaration", "reshape requires a real, logical or string array")
             if symbol == "struct" and not options and len(args) % 2 == 0:
                 fields, values = args[::2], args[1::2]
@@ -611,15 +607,15 @@ class DeclarationEvaluator:
                 if symbol == "string" and isinstance(value, DeclarationCell):
                     if not value.is_row or not all(isinstance(item, str) for item in value):
                         fail(node, "declaration", "string requires a cell row of scalar text")
-                    return DeclarationStringRow(DeclarationString(item) for item in value)
+                    return DeclarationStringRow(Text(item) for item in value)
                 if symbol == "string" and isinstance(value, list) and all(type(item) in (int, float, bool) for item in value):
-                    return DeclarationStringRow(DeclarationString(string_array(item)) for item in value)
+                    return DeclarationStringRow(Text(string_array(item)) for item in value)
                 operation = {"hex2dec": hex2dec, "char": char, "string": string_array}[symbol]
                 try:
                     converted = operation(value)
                 except (ValueError, Unsupported) as error:
                     fail(node, "declaration", str(error))
-                return DeclarationString(converted) if symbol == "string" else converted
+                return Text(converted) if symbol == "string" else converted
             fail(node, "declaration", f"unsupported declaration call {symbol}")
         fail(node, "declaration", f"unsupported expression {type(node).__name__}")
 
