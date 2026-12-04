@@ -8,7 +8,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tomllib
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -134,12 +133,6 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     ecg = repository / "apps/wearable/ecg_print"
     ecg_manifest, _, ecg_entries, ecg_groups = compile_selection([ecg], mat_objects=True)
     assert "mat-objects" in ecg_groups
-    builder_constraints = {
-        line for line in (tool / "mat-io-build-constraints.txt").read_text().splitlines()
-        if line and not line.startswith("#")
-    }
-    profile = tomllib.loads((tool / "target/pyproject.toml").read_text())
-    assert set(profile["tool"]["uv"]["build-constraint-dependencies"]) == builder_constraints
     ecg_plan = json.loads(ecg_entries[ecg_manifest["apps"]["ecg_print"]["declaration"]])
     ecg_nodes = {node["Id"] for node in ecg_plan["nodes"]}
     assert "exportRegionFile" in ecg_nodes and "exportRegionWorkspace" not in ecg_nodes

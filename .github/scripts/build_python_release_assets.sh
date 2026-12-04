@@ -78,8 +78,8 @@ PYTHON
         uv venv --python "$mat_python" "$UV_PROJECT_ENVIRONMENT"
         uv export --locked --project "$tool" --no-emit-project --group mat-objects >"$stage/build-requirements.txt"
         builder=("$UV_PROJECT_ENVIRONMENT/bin/python")
-        uv pip install --python "${builder[0]}" --require-hashes \
-            --build-constraint "$tool/mat-io-build-constraints.txt" -r "$stage/build-requirements.txt"
+        uv pip install --directory "$tool/target" --python "${builder[0]}" --require-hashes \
+            -r "$stage/build-requirements.txt"
     else
         builder+=(--python "$mat_python" --no-build --group mat-objects)
     fi

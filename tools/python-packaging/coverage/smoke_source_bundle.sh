@@ -51,8 +51,8 @@ if [ "$#" -eq 0 ]; then
             echo "Preparing the locked Linux MAT object builder"
             uv venv --python "$mat_python" "$mat_env"
             uv export --project "$tool" --locked --no-emit-project "${public_groups[@]}" >"$stage/mat-requirements.txt"
-            uv pip install --python "$mat_env/bin/python" --require-hashes \
-                --build-constraint "$tool/mat-io-build-constraints.txt" -r "$stage/mat-requirements.txt"
+            uv pip install --directory "$tool/target" --python "$mat_env/bin/python" --require-hashes \
+                -r "$stage/mat-requirements.txt"
         else
             UV_PROJECT_ENVIRONMENT="$mat_env" uv sync --project "$tool" \
                 --locked --python "$mat_python" --no-build "${public_groups[@]}"

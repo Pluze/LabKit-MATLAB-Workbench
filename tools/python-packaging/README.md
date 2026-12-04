@@ -378,14 +378,15 @@ tool="$PWD/tools/python-packaging"
 build_dir=$(mktemp -d)
 uv venv --python 3.13.18 "$build_dir/env"
 uv export --project "$tool" --locked --no-emit-project --group mat-objects > "$build_dir/requirements.txt"
-uv pip install --python "$build_dir/env/bin/python" --require-hashes \
-  --build-constraint "$tool/mat-io-build-constraints.txt" -r "$build_dir/requirements.txt"
+uv pip install --directory "$tool/target" --python "$build_dir/env/bin/python" \
+  --require-hashes -r "$build_dir/requirements.txt"
 "$build_dir/env/bin/python" "$tool/package_labkit_app.py" --app labkit_GaitAnalysis_app \
   --mat-objects --with-runtime --output-dir "$build_dir"
 ```
 
 The embedded build checks the locked source hash and allows only `mat-io`
-to build from source. The deployed embedded bundle runs with the normal Ubuntu Qt system
+to build from source. The builder, embedded packager, and source launcher
+read build constraints from the target project's `pyproject.toml`. The deployed embedded bundle runs with the normal Ubuntu Qt system
 libraries. For an Ubuntu ARM64 source bundle, the first launch requires
 the Qt system libraries and a C toolchain. The launcher permits a source
 build for the locked `mat-io` dependency and uses wheels for the remaining

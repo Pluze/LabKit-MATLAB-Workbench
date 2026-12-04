@@ -115,12 +115,11 @@ def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON
     wheel_policy = ["--only-binary", ":all:"]
     if target == "linux-arm64" and "mat-objects" in groups:
         # The pinned release has no Linux ARM64 wheel. Build only that dependency.
-        wheel_policy = ["--no-binary", "mat-io", "--build-constraint",
-                        str(Path(__file__).with_name("mat-io-build-constraints.txt"))]
+        wheel_policy = ["--no-binary", "mat-io"]
         wheel_policy += [option for name in locked_names if name != "mat-io"
                          for option in ("--only-binary", name)]
     subprocess.run([uv, "pip", "install", "--python", str(python), "--target", str(site_packages),
-                    "--require-hashes", *wheel_policy, "-r", str(requirements)], check=True)
+                    "--require-hashes", *wheel_policy, "-r", str(requirements)], cwd=project, check=True)
     # Wheel entry scripts are unused and may contain staging-relative shebangs.
     script_folders = [name for name in ("bin", "Scripts") if (site_packages / name).is_dir()]
     if script_folders:

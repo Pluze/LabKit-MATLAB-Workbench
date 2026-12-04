@@ -24,8 +24,7 @@ root = folder.parents[1]
 runtime_root = "declared_runtime.py"
 target_files = ("README.md", "bundle_manifest.py", "launch.ps1", "launch.sh", "launcher.py")
 uv_project_files = (".python-version", "pyproject.toml", "uv.lock")
-mat_build_constraints = "mat-io-build-constraints.txt"
-source_only_members = frozenset((*uv_project_files, mat_build_constraints))
+source_only_members = frozenset(uv_project_files)
 
 
 def app_candidates(repository, private_roots, *, public_only=False):
@@ -143,8 +142,6 @@ def package_files(runtime, dependency_groups, *, with_runtime=False):
         files["LICENSES/pyserial/BSD-3-Clause.txt"] = folder / "licenses" / "pyserial-BSD-3-Clause.txt"
     if not with_runtime:
         files.update({name: folder / "target" / name for name in uv_project_files})
-        if "mat-objects" in dependency_groups:
-            files[mat_build_constraints] = folder / mat_build_constraints
     return files
 
 
