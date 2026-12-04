@@ -784,6 +784,33 @@ class GraphicsImage(GraphicsHandle):
             return
         if key == "Tag" and isinstance(value, str):
             self.tag = value
+        elif key in ("XData", "YData"):
+            x, y = (value, self["YData"]) if key == "XData" else (self["XData"], value)
+            rows, columns = self.data.shape[:2]
+            domain = (*raster_edges(x, columns), *raster_edges(y, rows))
+            previous = self.owner.raster_domain
+            self.coordinates = (np.array(x, copy=True), np.array(y, copy=True))
+            self.owner.raster_domain = domain
+            if previous is not None and self.owner.x_bounds == previous[:2]:
+                self.owner.x_bounds = domain[:2]
+            if previous is not None and self.owner.y_bounds == previous[2:]:
+                self.owner.y_bounds = domain[2:]
+        elif key in ("CData", "CDataMapping"):
+            data = np.array(value, copy=True, order="C") if key == "CData" else self.data
+            mapping = self.mapping if key == "CData" else value
+            if data.shape[:2] != self.data.shape[:2]:
+                raise Unsupported("Updating an image requires unchanged raster dimensions")
+            raster = image_raster(data, mapping)
+            limits = None
+            if data.ndim == 2 and mapping == "scaled":
+                previous = self.owner.indexed_raster
+                limits = (self.owner.surface_color_limits or (previous[1] if previous is not None else None)
+                          or automatic_image_limits(data))
+            self.owner.raster = raster
+            self.owner.indexed_raster = (data, limits) if raster is None else None
+            self.data, self.mapping = data, str(mapping)
+        elif key in ("AlphaData", "AlphaDataMapping", "Interpolation") and value == self[key]:
+            return
         else:
             super().__setitem__(key, value)
 
@@ -1498,22 +1525,16 @@ def graphics_image(axis, *args):
     if np.ndim(value) == 2 and mapping == "scaled":
         return graphics_scaled_image(axis, *(coordinates or ()), value)
     data = np.array(value, copy=True, order="C")
-    if data.ndim == 2:
-        if (not data.size or data.dtype.kind not in "buf" or not np.isfinite(data).all()):
-            raise Unsupported("Direct image CData requires a finite floating, unsigned integer or logical matrix")
-        raster = None
-    else:
-        if data.ndim != 3:
-            raise Unsupported("image requires indexed matrix or truecolor RGB CData")
-        raster = image_pixels(data)
+    raster = image_raster(data, mapping)
     domain = None
     if coordinates is not None:
         rows, columns = data.shape[:2]
         x, y = coordinates
         domain = (*raster_edges(x, columns), *raster_edges(y, rows))
     prepare_raster(axis, data.shape[:2])
-    if domain is not None:
-        axis.raster_domain = domain
+    rows, columns = data.shape[:2]
+    axis.raster_domain = domain or (0.5, columns + 0.5, 0.5, rows + 0.5)
+    if domain is not None and not axis.held:
         axis.x_bounds, axis.y_bounds = domain[:2], domain[2:]
     axis.raster = raster
     axis.raster_handle = GraphicsImage(data, axis, coordinates=coordinates, mapping=mapping)
@@ -1522,9 +1543,22 @@ def graphics_image(axis, *args):
     return axis.raster_handle
 
 
+def image_raster(data, mapping):
+    if mapping not in ("direct", "scaled"):
+        raise Unsupported("image requires direct or scaled CData mapping")
+    if data.ndim == 3:
+        return image_pixels(data)
+    accepted = "buf" if mapping == "direct" else "iuf"
+    if (data.ndim != 2 or not data.size or data.dtype.kind not in accepted or not np.isfinite(data).all()):
+        raise Unsupported("Image CData requires a finite matrix in the selected mapping mode")
+    return None
+
+
 def prepare_raster(axis, shape):
     if axis.held:
-        raise Unsupported("Held image layers are not linked")
+        if axis.raster_handle is not None or axis.paint_order:
+            raise Unsupported("A held image must be the bottom layer of an empty axes")
+        return
     graphics_clear(axis)
     height, width = shape
     axis.reverse_y = True

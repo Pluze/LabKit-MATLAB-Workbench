@@ -98,6 +98,26 @@ function result = retainHandle(handle)
 result = handle;
 end
 """, encoding="utf-8")
+        (root / "heldImageProbe.m").write_text(
+            """function heldImageProbe(path)
+fig = figure(Visible="off");
+ax = axes(fig);
+ax.XLim = [0 8];
+ax.YLim = [2 10];
+ax.CLim = [0 1];
+colormap(ax, [1 0 0; 0 0 1; 0 1 0]);
+hold(ax, "on");
+h = image(ax, CData=zeros(2));
+h.XData = [2 4];
+h.YData = [5 7];
+h.CData = [0.5 1.5; 2 3];
+h.CDataMapping = "scaled";
+h.AlphaData = 1;
+hold(ax, "off");
+savefig(fig, path);
+close(fig);
+end
+""", encoding="utf-8")
         (root / "imageCopyProbe.m").write_text(
             """function [copied, dst] = imageCopyProbe(ax)
 figureValue = figure(Visible="off");
@@ -157,7 +177,7 @@ close(fig);
 end
 """, encoding="utf-8")
         targets = set()
-        generated, _ = link(["figureProbe", "closeProbe", "saveProbe", "multiPanelProbe", "overlayProbe", "paletteProbe", "imageCopyProbe"], [root], target_references=targets)
+        generated, _ = link(["figureProbe", "closeProbe", "saveProbe", "multiPanelProbe", "overlayProbe", "paletteProbe", "imageCopyProbe", "heldImageProbe"], [root], target_references=targets)
         assert runtime_requirements(targets) == ({"fig_runtime.py", "fig_export.py", "surface_geometry.py"},
                                                 ["mat", "mat-objects"])
         scope = {}
@@ -314,6 +334,17 @@ end
             assert trace.display_name == "Measurement trace" and tuple(trace.x) == (2, 4) and tuple(trace.y) == (5, 7)
             assert not scope["ENTRIES"]["closeProbe"](editable)
             assert not scope["ENTRIES"]["closeProbe"](image_figure)
+        held = directory / "editable held image.fig"
+        scope["ENTRIES"]["heldImageProbe"](str(held))
+        held_figure, (held_axis,), _ = load(str(held), _m_nargout=3)
+        np.testing.assert_array_equal(held_axis.raster_handle["CData"], [[.5, 1.5], [2., 3.]])
+        assert held_axis.raster_handle["CDataMapping"] == "scaled"
+        assert held_axis.raster_domain == (1, 5, 4, 8)
+        assert held_axis.x_bounds == (0, 8) and held_axis.y_bounds == (2, 10)
+        np.testing.assert_array_equal(held_axis["CLim"], [0, 1])
+        np.testing.assert_array_equal(mapped_raster(held_axis), [[[0, 0, 255], [0, 255, 0]],
+                                                                 [[0, 255, 0], [0, 255, 0]]])
+        assert not scope["ENTRIES"]["closeProbe"](held_figure)
         corrupt = root / "corrupt.fig"
         corrupt.write_bytes(b"not a MAT file")
         for path, error_type in ((directory / "raster.fig", Unsupported), (corrupt, NumericalError)):

@@ -862,7 +862,9 @@ one numeric axes with line graphics, a single flat orthographic mesh,
 or a single opaque image. Indexed images retain their raw CData,
 coordinate endpoints, mapping and stored RGB palette. Scaled images
 also retain recorded color limits and the native [0, 1] default when MATLAB
-omits that value. Mixed graphics, custom surface
+omits that value. An editable FIG export can reconstruct one bottom raster on
+held axes and retain its coordinates, mapping and existing axes limits.
+Mixed graphics, custom surface
 styling and indexed images without a stored palette require additional
 target support.
 Figure Studio still has additional source and graphics requirements.
