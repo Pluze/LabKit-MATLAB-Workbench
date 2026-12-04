@@ -608,6 +608,14 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     layout.write_text(layout.read_text().replace(
         'Filters=["*.DTA;*.dta", "Gamry DTA (*.DTA)", "*.*", "All files"]',
         'Filters=labkit.image.fileDialogFilter(IncludeAll=true)'), encoding="utf-8")
+    rejected_filter = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+    assert rejected_filter.returncode == 2 and not rejected_filter.stdout
+    assert "buildLayout.m:" in rejected_filter.stderr
+    assert "declaration: undeclared LabKit facade 'image'" in rejected_filter.stderr
+    original = original.replace(
+        'labkit.contract.requirements(', 'labkit.contract.requirements("image", ">=2 <3", ')
+    definition.write_text(original.replace(
+        "project = initialInput;", 'project = load(initialInput, "project");'), encoding="utf-8")
     filter_output = root / "with SDK filters"
     build("--app-root", str(app), output=filter_output)
     filter_zip, = filter_output.glob("*.zip")
@@ -615,7 +623,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
         app_manifest = json.loads(bundle.read(prefix + "manifest.json"))["apps"]["selection_fixture"]
         facade = "+labkit/+image/fileDialogFilter.m"
-        facade_files = (facade, "+labkit/+app/version.m", "+labkit/+dta/version.m")
+        facade_files = (facade, "+labkit/+app/version.m", "+labkit/+dta/version.m", "+labkit/+image/version.m")
         assert app_manifest["sdkSourceSha256"] == {
             name: sha256((repository / name).read_bytes()).hexdigest() for name in facade_files}
         declaration = json.loads(bundle.read(prefix + "selection_fixture.json"))

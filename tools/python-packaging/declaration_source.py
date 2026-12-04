@@ -12,11 +12,11 @@ import numpy as np
 from miss_hit_core import m_ast as a
 
 from ast_probe import ParsedSources, TranslationError, fail
+from facade_requirements import SDK_ROOT, require_facade
 from link_matlab import resolve_private_source, resolve_source
 from matlab_subset import InputParser, char, colon, exists, hex2dec, pairwise, reshape, string_array
 from matlab_values import NestedFunction, NumericalError, Text, Unsupported
 
-SDK_ROOT = Path(__file__).resolve().parents[2]
 DECLARATION_FACADES = {"labkit.image.fileDialogFilter", "labkit.thermal.fileDialogFilter"}
 
 LAYOUT_CONSTRUCTORS = {
@@ -80,6 +80,8 @@ def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None)
         json.dumps(app["options"])
     except TypeError as error:
         raise TranslationError(f"{source}: declaration contains an unevaluated value: {error}") from error
+    for symbol, node in evaluator.facade_calls.items():
+        require_facade(node, symbol, app["options"].get("Requirements", {}), "declaration")
     if source_files is not None:
         source_files.update(evaluator.files)
         source_files.update(evaluator.sdk_files)
@@ -89,6 +91,7 @@ def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None)
 class DeclarationEvaluator:
     def __init__(self, root, parsed_sources=None):
         self.sdk_files = set()
+        self.facade_calls = {}
         self.root = root
         self.parsed_sources = parsed_sources if parsed_sources is not None else ParsedSources()
         self.files = set()
@@ -517,6 +520,7 @@ class DeclarationEvaluator:
                     return DeclarationCell([item]) if isinstance(helper, DeclarationCell) else item
                 fail(node, "declaration", f"unsupported local call {symbol}")
             if symbol in DECLARATION_FACADES:
+                self.facade_calls.setdefault(symbol, node)
                 evaluator = self if self.root == SDK_ROOT else DeclarationEvaluator(SDK_ROOT, self.parsed_sources)
                 target = resolve_source(symbol, (SDK_ROOT,))
                 if target is None:

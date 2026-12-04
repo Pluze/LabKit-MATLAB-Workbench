@@ -1,10 +1,24 @@
 """Validate App facade requirements against the checkout's MATLAB metadata."""
+from pathlib import Path
 import re
 
-from ast_probe import TranslationError
-from declaration_source import DeclarationEvaluator, SDK_ROOT
+from ast_probe import TranslationError, fail
+
+SDK_ROOT = Path(__file__).resolve().parents[2]
 
 VERSION = r"[0-9]+(?:\.[0-9]+){0,2}"
+
+
+def require_facade(node, symbol, required, phase):
+    """Check an App-owned call to a versioned public LabKit facade."""
+    if not symbol.startswith("labkit."):
+        return
+    parts = symbol.split(".")
+    if len(parts) < 3 or parts[1] in ("app", "contract") or parts[1] in required:
+        return
+    if (SDK_ROOT / "+labkit" / f"+{parts[1]}" / "version.m").is_file():
+        fail(node, phase, f"undeclared LabKit facade {parts[1]!r} for call {symbol}",
+             code="undeclared-facade", symbol=symbol)
 
 
 def version_tuple(text):
@@ -33,6 +47,8 @@ def bounds(text):
 
 
 def check_facade_requirements(requirements, app, parsed_sources, source_files):
+    from declaration_source import DeclarationEvaluator
+
     if not isinstance(requirements, dict) or requirements.get("type") != "labkit.requirements":
         raise TranslationError(f"{app}: invalid LabKit Requirements")
     entries = requirements.get("facades")

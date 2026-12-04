@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 
 from ast_probe import ParsedSources, TranslationError, fail
+from facade_requirements import SDK_ROOT, require_facade
 from translate_ast import BASE_IMPORTS, BUILTINS, LINKED_IMPORTS, OPTIONAL_BUILTINS, Emitter, named_constraints
 
 
@@ -67,7 +68,6 @@ def runtime_requirements(target_references, *, mat_objects=False):
     return modules, sorted(groups)
 
 
-SDK_ROOT = Path(__file__).resolve().parents[2]
 ANCHOR_RUNTIME_ENTRIES = {
     "runtime.anchorCurve": "labkit.app.interaction.interpolateAnchorPath",
     "runtime.insertAnchor": "labkit.app.internal.interaction.addOrInsertAnchor",
@@ -163,7 +163,6 @@ def linked_runtime_references(tree, source_functions):
 def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None,
          target_references=None, parsed_sources=None, runtime_entries=(), app_assets=None, required_facades=None):
     roots = tuple(Path(root).resolve() for root in roots)
-    allowed_facades = None if required_facades is None else {"app", "contract"} | required_facades
     facade_links = {name: (link.target, link.outputs) for name, link in LINKS.items()} | (facade_links or {})
     declared_sources = declared_sources or {}
     context_roles = context_roles or {}
@@ -248,12 +247,8 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         def resolve(name, slot):
             if name in functions:
                 return schedule(owner, source, name, slot)
-            if allowed_facades is not None and name.startswith("labkit.") and not source.is_relative_to(SDK_ROOT / "+labkit"):
-                parts = name.split(".")
-                if (len(parts) >= 3 and parts[1] not in allowed_facades
-                        and (SDK_ROOT / "+labkit" / ("+" + parts[1]) / "version.m").is_file()):
-                    fail(node, "link", f"undeclared LabKit facade {parts[1]!r} for call {name}",
-                         code="undeclared-facade", symbol=name)
+            if required_facades is not None and not source.is_relative_to(SDK_ROOT / "+labkit"):
+                require_facade(node, name, required_facades, "link")
             if name in facade_links:
                 return facade_links[name]
             if is_shared_source_symbol(name):
