@@ -39,11 +39,7 @@ Choose **LabKit MATLAB Workbench** in the upper left to open the GitHub reposito
 | Workbench tools | **Clean Artifacts** | Removes ignored generated content under `artifacts/` while preserving task worktrees. See [cleanup boundaries](../../../../develop/tools/README.md#launcher-and-command-line-use) before retaining reports there. |
 | Applications heading | **Package Checked** | Creates one MATLAB source ZIP or prepares a Python build request for all checked apps, depending on the selected packaging target. |
 
-In a source checkout with the Python packaging tool, check the apps and choose **MATLAB**, **Python**, or **Python with Runtime** beside **Package Checked**. **MATLAB** creates the source archive immediately. Either Python choice saves a JSON build request under `artifacts/deployment` and prints its path in the session log. Run the following from the LabKit checkout in a terminal with uv on PATH, replacing the quoted example with the saved request path.
-
-```sh
-uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --request "path/to/file.python-package.json"
-```
+In a source checkout with the Python packaging tool, check the apps and choose **MATLAB**, **Python**, or **Python with Runtime** beside **Package Checked**. **MATLAB** creates the source archive immediately. Either Python choice saves a JSON build request in the system temporary directory and displays its build command in the session log. Copy the command into a terminal open at the LabKit checkout with uv on PATH. Add `--check-source` to verify the selected Apps and target before building.
 
 **Python** creates a ZIP with locked dependencies. On first launch, uv prepares the environment and may need network access. **Python with Runtime** includes the interpreter and dependencies for the host running the builder. Verified platforms are macOS ARM64, Ubuntu ARM64, Ubuntu x86-64, and Windows x64. App and target compatibility are checked at build time.
 

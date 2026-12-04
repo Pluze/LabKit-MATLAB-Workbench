@@ -397,20 +397,23 @@ classdef LauncherDispatchSpec < matlab.unittest.TestCase
                 view.packageTarget.Value = target;
                 view.packageTarget.ValueChangedFcn(view.packageTarget, []);
                 testCase.verifyEqual(string(view.packageButton.Enable), "on");
+                previousText = launcherText(fig);
                 view.packageButton.ButtonPushedFcn(view.packageButton, []);
-            end
-            files = dir(fullfile(root, "artifacts", "deployment", "*.python-package.json"));
-            testCase.verifyNumElements(files, 2);
-            targets = strings(1, numel(files));
-            for index = 1:numel(files)
-                request = jsondecode(fileread(fullfile(files(index).folder, files(index).name)));
+                text = setdiff(launcherText(fig), previousText);
+                file = text(endsWith(text, ".python-package.json"));
+                testCase.assertNumElements(file, 1);
+                testCase.addTeardown(@delete, file);
+                testCase.verifyTrue(startsWith(file, string(tempdir)));
+                request = jsondecode(fileread(file));
                 testCase.verifyEqual(request.schema, 1);
+                testCase.verifyEqual(string(request.target), target);
                 testCase.verifyEqual(sort(string({request.apps.command})), sort(commands));
                 testCase.verifyTrue(all(isfolder(string({request.apps.root}))));
-                targets(index) = string(request.target);
+                quote = string(char(39));
+                testCase.verifyTrue(any(contains(text, "--request " + quote + file + quote)));
+                testCase.verifyTrue(any(contains(launcherText(fig), "--check-source")));
             end
-            testCase.verifyEqual(sort(targets), ["python", "python-runtime"]);
-            testCase.verifyTrue(any(contains(launcherText(fig), "--request REQUEST_PATH")));
+            testCase.verifyFalse(isfolder(fullfile(root, "artifacts", "deployment")));
             delete(cleanup)
         end
 

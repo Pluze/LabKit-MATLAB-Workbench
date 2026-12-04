@@ -1,4 +1,4 @@
-function requestFile = writePythonPackageRequest(root, apps, target)
+function [requestFile, buildCommand] = writePythonPackageRequest(apps, target)
 %WRITEPYTHONPACKAGEREQUEST Save the checked sources for a separately run builder.
 if ~any(target == ["python", "python-runtime"]) || isempty(apps)
     error("labkit:launcher:InvalidPythonPackageRequest", ...
@@ -16,10 +16,15 @@ for index = 1:numel(apps)
 end
 request = struct("schema", 1, "target", target);
 request.apps = entries;
-output = fullfile(root, "artifacts", "deployment");
-if ~isfolder(output)
-    mkdir(output);
-end
-requestFile = string(tempname(output)) + ".python-package.json";
+requestFile = string(tempname) + ".python-package.json";
 writelines(jsonencode(request, PrettyPrint=true), requestFile, Encoding="UTF-8");
+quote = string(char(39));
+if ispc
+    escaped = replace(requestFile, quote, quote + quote);
+else
+    doubleQuote = string(char(34));
+    escaped = replace(requestFile, quote, quote + doubleQuote + quote + doubleQuote + quote);
+end
+buildCommand = "uv run --project tools/python-packaging --locked python " + ...
+    "tools/python-packaging/package_probe.py --request " + quote + escaped + quote;
 end
