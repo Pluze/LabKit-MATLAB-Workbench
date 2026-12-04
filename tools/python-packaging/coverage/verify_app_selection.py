@@ -341,6 +341,14 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
     check = [sys.executable, str(bundle_path / "launcher.py"), "--check"]
     subprocess.run(check, cwd=root, check=True, capture_output=True)
     manifest_file = bundle_path / "manifest.json"
+    version = [sys.executable, str(bundle_path / "launcher.py"), "--version"]
+    for modified in (False, True):
+        provenance = json.loads(manifest)
+        provenance["sourceModified"] = modified
+        manifest_file.write_text(json.dumps(provenance), encoding="utf-8")
+        displayed = subprocess.check_output(version, cwd=root, text=True).strip()
+        expected_version = provenance["sourceCommit"] + (" (modified checkout)" if modified else "")
+        assert displayed == expected_version
     altered = json.loads(manifest)
     module = altered["apps"]["cic"]["module"]
     del altered["payloadSha256"][f"{module}.py"]

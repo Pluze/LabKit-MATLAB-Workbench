@@ -262,8 +262,15 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     if release_version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release_version):
         raise ValueError("Expected a vX.Y.Z release version")
 
+    modified = (root / ".git").exists() and bool(subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=normal"], cwd=root))
+    if modified and release_version is not None:
+        raise ValueError("A release archive requires a clean LabKit checkout")
+
     manifest, entries, dependency_groups = compile_payload(
         source_roots, mat_objects=mat_objects, with_runtime=with_runtime)
+    if modified:
+        manifest["sourceModified"] = True
     if release_version is not None:
         manifest["releaseVersion"] = release_version
 

@@ -32,16 +32,18 @@ try {
     } finally {
         $env:PATH = $previousPath
     }
-    Write-Host "Comparing the archive build with the same Apps built from the checkout"
-    $checkoutOutput = Join-Path $stage "checkout"
-    & $buildPython "$tool/package_labkit_app.py" `
-        --app-root "$root/apps/electrochem/chrono_overlay" --app-root "$root/apps/electrochem/cic" `
-        --app-root "$root/apps/electrochem/vt_resistance" --app-root "$root/apps/dic/dic_preprocess" `
-        --bundle-label WORKFLOW-SMOKE --output-dir $checkoutOutput
-    $archiveHash = (Get-FileHash -LiteralPath "$stage/LabKit-Python-WORKFLOW-SMOKE.zip").Hash
-    $checkoutHash = (Get-FileHash -LiteralPath "$checkoutOutput/LabKit-Python-WORKFLOW-SMOKE.zip").Hash
-    if ($archiveHash -cne $checkoutHash) {
-        throw "Source archive and checkout builds differ"
+    if (-not (git -C $root status --porcelain --untracked-files=normal)) {
+        Write-Host "Comparing the archive build with the same Apps built from the checkout"
+        $checkoutOutput = Join-Path $stage "checkout"
+        & $buildPython "$tool/package_labkit_app.py" `
+            --app-root "$root/apps/electrochem/chrono_overlay" --app-root "$root/apps/electrochem/cic" `
+            --app-root "$root/apps/electrochem/vt_resistance" --app-root "$root/apps/dic/dic_preprocess" `
+            --bundle-label WORKFLOW-SMOKE --output-dir $checkoutOutput
+        $archiveHash = (Get-FileHash -LiteralPath "$stage/LabKit-Python-WORKFLOW-SMOKE.zip").Hash
+        $checkoutHash = (Get-FileHash -LiteralPath "$checkoutOutput/LabKit-Python-WORKFLOW-SMOKE.zip").Hash
+        if ($archiveHash -cne $checkoutHash) {
+            throw "Source archive and checkout builds differ"
+        }
     }
     Expand-Archive -LiteralPath "$stage/LabKit-Python-WORKFLOW-SMOKE.zip" -DestinationPath $stage
     $bundle = Join-Path $stage "LabKit Python WORKFLOW-SMOKE"

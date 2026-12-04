@@ -72,6 +72,8 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                     if expected_target != "windows-x64" and not mode & stat.S_IXUSR:
                         raise ValueError("Embedded interpreter is not executable")
                 verify_payload(manifest, lambda entry: archive.open(prefix + entry))
+            if manifest.get("sourceModified"):
+                raise ValueError("Archive was built from a modified LabKit checkout")
             if manifest.get("sourceCommit") != commit:
                 raise ValueError("Invalid release provenance")
             if manifest.get("releaseVersion") != tag:

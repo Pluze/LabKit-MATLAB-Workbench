@@ -48,7 +48,10 @@ def main():
             print(app_id, app_info["version"])
         return 0
     if args.version:
-        print(*(manifest[key] for key in ("releaseVersion", "sourceCommit") if key in manifest))
+        version = [manifest[key] for key in ("releaseVersion", "sourceCommit") if key in manifest]
+        if manifest.get("sourceModified"):
+            version.append("(modified checkout)")
+        print(*version)
         return 0
 
     from PySide6 import QtWidgets as W

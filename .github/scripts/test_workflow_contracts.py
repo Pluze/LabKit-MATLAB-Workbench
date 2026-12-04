@@ -154,6 +154,7 @@ class WorkflowContracts(unittest.TestCase):
                     verifier.verify_release(output, tag, "0" * 40)
                 for changes, diagnostic in (
                     ({"updates": {"sourceCommit": "different"}}, "Invalid release provenance"),
+                    ({"updates": {"sourceModified": True}}, "modified LabKit checkout"),
                     ({"updates": {"releaseVersion": "v1.2.4"}}, "does not match the release tag"),
                     ({"updates": {"dependencies": {}}}, "Release dependencies differ"),
                     ({"updates": {"apps": {"fixture": {**app, "sourceSha256": {}}}}}, "source fingerprints differ"),
