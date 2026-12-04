@@ -131,6 +131,22 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     definition.write_text(original.replace(
         "project = initialInput;", 'project = struct("message", "_m_runtime.load_mat(");'),
         encoding="utf-8")
+    large_selection = []
+    large_ids = [f"selection_independent_long_named_fixture_{index:02d}" for index in range(8)]
+    for app_id in large_ids:
+        copy = root / app_id
+        shutil.copytree(app, copy)
+        (copy / definition.relative_to(app)).write_text(
+            original.replace("selection_fixture", app_id), encoding="utf-8")
+        large_selection.append((None, copy))
+    large_zip, _ = build_package(large_selection, output_dir=root / "large selection")
+    assert large_zip.name.startswith("LabKit-Python-APPS-8-")
+    with ZipFile(large_zip) as bundle:
+        manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
+        assert set(json.loads(bundle.read(manifest_name))["apps"]) == set(large_ids)
+    reversed_zip, _ = build_package(reversed(large_selection), output_dir=root / "reversed selection")
+    assert reversed_zip.name == large_zip.name
+    assert reversed_zip.read_bytes() == large_zip.read_bytes()
     literal_output = root / "runtime name in text"
     literal_zip, _ = build_package([(None, app)], output_dir=literal_output)
     with ZipFile(literal_zip) as bundle:

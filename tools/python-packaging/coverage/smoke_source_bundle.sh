@@ -52,7 +52,7 @@ fi
 python3 -m zipfile -e "$archive" "$stage"
 suite=all
 bundle="$stage/LabKit Python $workflow_slug"
-if [ -d "$stage/LabKit Python $release_slug" ] && [ "$release_slug" != "$workflow_slug" ]; then
+if [ -d "$stage/LabKit Python $release_slug" ]; then
     suite=release
     bundle="$stage/LabKit Python $release_slug"
 elif [ "$#" -gt 0 ] && [ -d "$stage/LabKit Python CHRONO-OVERLAY" ]; then

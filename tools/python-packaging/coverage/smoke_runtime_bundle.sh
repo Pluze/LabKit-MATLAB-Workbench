@@ -15,7 +15,7 @@ mkdir "$stage/moved" "$stage/empty home"
 suite=all
 expected_apps=("${workflow_apps[@]}")
 extracted="$stage/extracted/LabKit Python $workflow_slug"
-if [ -d "$stage/extracted/LabKit Python $release_slug" ] && [ "$release_slug" != "$workflow_slug" ]; then
+if [ -d "$stage/extracted/LabKit Python $release_slug" ]; then
     suite=release
     expected_apps=("${release_apps[@]}")
     extracted="$stage/extracted/LabKit Python $release_slug"

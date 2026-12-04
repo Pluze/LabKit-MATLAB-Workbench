@@ -10,7 +10,7 @@ workflow_slug=""
 standalone_workflow_apps=()
 release_roots=()
 release_apps=()
-release_slug=""
+release_slug=RELEASE
 
 workflow_app_path() {
     awk -v app="$1" '$1 == "standalone" && $2 ~ ("/" app "$") { print $2; found=1 } END { exit !found }' "$workflow_catalog"
@@ -43,10 +43,8 @@ while IFS=$'\t' read -r suite path _; do
     esac
 done < "$workflow_catalog"
 
-# Package ordering follows the builder's sorted App IDs.
 while IFS= read -r app; do
     release_apps+=("$app")
-    release_slug="${release_slug:+$release_slug-}$(standalone_slug "$app")"
 done <<< "$(printf '%s\n' "${workflow_apps[@]}" "${standalone_workflow_apps[@]}" | LC_ALL=C sort)"
 
 bundle_dependency_groups() {
