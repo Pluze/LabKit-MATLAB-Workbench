@@ -44,6 +44,8 @@ BUILTINS = {
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
     "hot": "_m_runtime.hot",
     "datetime": "_m_runtime.datetime_now",
+    "NaT": "_m_runtime.not_a_time",
+    "isnat": "_m_runtime.is_not_a_time",
     "log1p": "_m_np.log1p",
     "tempname": "_m_runtime.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
@@ -147,7 +149,7 @@ BUILTINS = {
     "isKey": "_m_runtime.map_has_key",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"isdatetime", "isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "readlines", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "readlines", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -1150,7 +1152,7 @@ class Emitter:
                                  and not (target == "_m_runtime.staged_figure" and str(arg.n_name) in
                                           ("Visible", "Color", "Units", "MenuBar", "ToolBar", "HandleVisibility"))
                                  and not (target == "_m_runtime.create_map" and str(arg.n_name) in ("KeyType", "ValueType"))
-                                 and not (target == "_m_runtime.datetime_now" and str(arg.n_name) in ("TimeZone", "Format"))
+                                 and not (target in ("_m_runtime.datetime_now", "_m_runtime.not_a_time") and str(arg.n_name) in ("TimeZone", "Format"))
                                  and not (target == "_m_runtime.make_valid_name"
                                           and str(arg.n_name) == "ReplacementStyle")):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")

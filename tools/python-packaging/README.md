@@ -61,8 +61,10 @@ Use the workflow tests to verify behavior in a delivered package.
 
 Scalar `datetime("now", ...)` supports an unzoned clock, `TimeZone="local"`,
 and `TimeZone="UTC"`. The default display and `Format="yyyyMMdd_HHmmss"`
-flow through both `string` and `jsonencode`. Date arrays and named time
-zones still require additional target support.
+flow through both `string` and `jsonencode`. `NaT` constructs shaped missing
+datetime values with the same timezone and format options. Shape, missingness,
+string conversion and scalar JSON are linked. Populated datetime arrays and
+datetime arithmetic require additional target support.
 
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,

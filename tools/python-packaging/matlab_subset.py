@@ -2710,8 +2710,36 @@ def datetime_now(mode, *pairs, **options):
     return DateTimeValue(value, "dd-MMM-uuuu HH:mm:ss" if display is MISSING else display)
 
 
+@dataclass(frozen=True)
+class MissingDateTimes:
+    shape: tuple[int, ...]
+    zone: str
+    format: str
+
+
+def not_a_time(*arguments, **options):
+    first_option = next((i for i, value in enumerate(arguments) if isinstance(value, str)), len(arguments))
+    settings = named_arguments(arguments[first_option:], options, ("TimeZone", "Format"))
+    shape = array_dimensions(arguments[:first_option] or (1, 1))
+    zone, display = settings["TimeZone"], settings["Format"]
+    if zone not in (MISSING, "", "UTC", "local"):
+        raise Unsupported("NaT links UTC, local and unzoned values")
+    if display not in (MISSING, "dd-MMM-uuuu HH:mm:ss", "yyyyMMdd_HHmmss"):
+        raise Unsupported("NaT links the default format and yyyyMMdd_HHmmss")
+    return MissingDateTimes(shape, "" if zone is MISSING else zone,
+                            "dd-MMM-uuuu HH:mm:ss" if display is MISSING else display)
+
+
+def is_not_a_time(value):
+    if isinstance(value, MissingDateTimes):
+        return True if value.shape == (1, 1) else np.ones(value.shape, dtype=bool)
+    if is_datetime(value):
+        return False
+    raise Unsupported("isnat requires a linked datetime value")
+
+
 def is_datetime(value):
-    return isinstance(value, (date, DateTimeValue))
+    return isinstance(value, (date, DateTimeValue, MissingDateTimes))
 
 
 def calendar_date_text(value):
@@ -2729,6 +2757,8 @@ def workbook_date_text(value):
 
 
 def string_array(value):
+    if isinstance(value, MissingDateTimes):
+        return None if value.shape == (1, 1) else np.full(value.shape, None, dtype=object)
     if isinstance(value, DateTimeValue):
         stamp = value.value
         if value.format == "yyyyMMdd_HHmmss":
@@ -2786,7 +2816,7 @@ def is_missing(value):
     if value is None:
         return True
     if is_datetime(value):
-        return False
+        return is_not_a_time(value)
     if type(value) is str:
         return char_units(value) == ord(" ")
     if not isinstance(value, (Text, Real, np.bool_, np.ndarray)):
@@ -3001,6 +3031,10 @@ def json_encode(value, *pairs, **named):
             return bool(item)
         if isinstance(item, str):
             return str(item)
+        if isinstance(item, MissingDateTimes):
+            if item.shape == (1, 1):
+                return None
+            raise Unsupported("jsonencode currently links scalar NaT")
         if isinstance(item, DateTimeValue):
             return str(string_array(item))
         if isinstance(item, Integral):
@@ -3018,6 +3052,8 @@ def json_encode(value, *pairs, **named):
 
 
 def numel(value):
+    if isinstance(value, MissingDateTimes):
+        return prod(value.shape)
     if isinstance(value, GraphicsChildren):
         return len(value.handles())
     if isinstance(value, CellRows):

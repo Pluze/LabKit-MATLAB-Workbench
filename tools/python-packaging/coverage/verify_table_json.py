@@ -8,7 +8,7 @@ from unittest.mock import patch
 import numpy as np
 
 from link_matlab import link
-from matlab_subset import NumericalError, StructVector, Table, Text, json_decode, matlab_shape
+from matlab_subset import NumericalError, StructVector, Table, Text, is_datetime, is_missing, json_decode, matlab_shape, numel
 from sdk_links import source_record
 
 repository = Path(__file__).resolve().parents[3]
@@ -105,6 +105,26 @@ with TemporaryDirectory(prefix="LabKit datetime JSON ") as folder:
     assert local.value == instant.astimezone() and local.value.tzinfo is not None
     assert plain.value == instant.astimezone().replace(tzinfo=None)
 print("PASS compiled datetime now, zone semantics and native JSON display strings")
+
+with TemporaryDirectory(prefix="LabKit NaT ") as folder:
+    source = Path(folder) / "natProbe.m"
+    source.write_text(
+        'function [empty,scalar,mask,encoded,text] = natProbe()\n'
+        'empty = NaT(0,1,"TimeZone","UTC");\n'
+        'scalar = NaT(1,TimeZone="UTC");\n'
+        'mask = isnat(NaT(2,1));\n'
+        'encoded = jsonencode(scalar);\n'
+        'text = string(scalar);\nend\n',
+        encoding="utf-8",
+    )
+    code, _ = link(["natProbe"], [source.parent])
+    exec(code, scope)
+    empty, scalar, mask, encoded, text = scope["ENTRIES"]["natProbe"](_m_nargout=5)
+    assert is_datetime(empty) and matlab_shape(empty) == (0, 1) and numel(empty) == 0
+    assert scalar.zone == "UTC" and is_missing(scalar)
+    assert mask.shape == (2, 1) and mask.all()
+    assert encoded == "null" and text is None
+print("PASS compiled NaT constructor, missing masks, string and scalar JSON")
 
 with TemporaryDirectory(prefix="LabKit structure field order ") as folder:
     source = Path(folder) / "orderFieldsProbe.m"
