@@ -827,7 +827,7 @@ class Emitter:
             "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
             "imagesc": ("graphics_scaled_image", 2, 1, ()),
             "clim": ("graphics_set_color_limits", 2, 0, ()),
-            "colormap": ("graphics_colormap", 2, 0, ()),
+            "colormap": ("graphics_colormap", 1, 1, ()),
             "colorbar": ("graphics_colorbar", 1, 1, ()),
             "image": ("graphics_image", 1, 1, ("CData", "XData", "YData", "HitTest", "PickableParts")),
             "box": ("graphics_box", 2, 0, ()),
@@ -862,6 +862,8 @@ class Emitter:
                 fail(node, "semantic", f"Unsupported {name} signature")
             if name == "imagesc" and len(node.l_args) not in (2, 3, 4):
                 fail(node, "semantic", "imagesc requires raster data, optional color limits, or coordinate endpoints")
+            if name == "colormap" and len(node.l_args) not in (1, 2):
+                fail(node, "semantic", "colormap requires axes and an optional RGB map")
             if name == "clim" and len(node.l_args) != 2:
                 fail(node, "semantic", "clim requires axes and a color-limit pair")
             args = []

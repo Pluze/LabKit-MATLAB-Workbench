@@ -1405,12 +1405,18 @@ def graphics_set_color_limits(axis, limits):
     axis.indexed_raster = (axis.indexed_raster[0], graphics_color_limits(limits))
 
 
-def graphics_colormap(axis, colors):
+def graphics_colormap(axis, colors=MISSING):
+    axis = graphics_axis(axis)
+    if colors is MISSING:
+        if axis.colormap is None:
+            raise Unsupported("colormap requires an initialized target axes palette")
+        return axis.colormap.copy()
     data = np.asarray(colors)
     if (data.ndim != 2 or not len(data) or data.shape[1] != 3 or data.dtype.kind not in "iuf"
             or not np.all((data >= 0) & (data <= 1))):
         raise NumericalError("Expected a nonempty colormap of RGB values in [0, 1].")
-    graphics_axis(axis).colormap = data.copy()
+    axis.colormap = data.copy()
+    return axis.colormap.copy()
 
 
 def graphics_colorbar(axis, mode=None):

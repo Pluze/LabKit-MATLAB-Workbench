@@ -7,7 +7,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from link_matlab import link
-from matlab_subset import NumericalError, StructVector, Text, matlab_shape, read_image
+from matlab_subset import GraphicsAxis, NumericalError, StructVector, Text, matlab_shape, read_image
 
 root = Path(__file__).resolve().parents[3]
 entry = "image_match.sourceFiles.readImages"
@@ -246,3 +246,29 @@ end
     assert scale == 1.5 and fit.dtype == bool
     np.testing.assert_array_equal(fit, [[True, True, False], [True, False, False], [False, False, False]])
 print("PASS compiled Image Match image I/O, resize, filtering, previews and CSV manifest schema")
+
+
+with TemporaryDirectory(prefix="LabKit colormap ") as directory:
+    folder = Path(directory)
+    (folder / "paletteProbe.m").write_text(
+        """function [selected, original, copied] = paletteProbe(source, target)
+selected = colormap(source, [0 0 0; 0.25 0.5 0.75; 1 1 1]);
+original = colormap(source);
+colormap(target, colormap(source));
+selected(2,1) = 1;
+copied = colormap(target);
+end
+""", encoding="utf-8")
+    code, _ = link(["paletteProbe"], [folder])
+    scope = {}
+    exec(code, scope)
+    source, target = GraphicsAxis(), GraphicsAxis()
+    selected, original, copied = scope["ENTRIES"]["paletteProbe"](source, target, _m_nargout=3)
+    expected = [[0, 0, 0], [0.25, 0.5, 0.75], [1, 1, 1]]
+    assert selected[1, 0] == 1
+    np.testing.assert_array_equal(original, expected)
+    np.testing.assert_array_equal(copied, expected)
+    original[1, 0] = 0
+    np.testing.assert_array_equal(source.colormap, expected)
+    np.testing.assert_array_equal(target.colormap, expected)
+print("PASS compiled explicit colormap setting, retrieval and value isolation")

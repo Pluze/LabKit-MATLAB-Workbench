@@ -70,6 +70,11 @@ datetime values with the same timezone and format options. Shape, missingness,
 string conversion and scalar JSON are linked. Populated datetime arrays and
 datetime arithmetic require additional target support.
 
+The graphics runtime supports `colormap(ax, rgb)` with an explicit RGB
+matrix and `colormap(ax)` on axes with an initialized target palette.
+Returned RGB matrices are independent values and can be applied to
+another axes.
+
 `isvarname` follows the portable 63-character MATLAB baseline used by
 the target's `namelengthmax`. `intersect` links sorted or stable numeric,
 logical, and string vectors with one-based first-occurrence indices.
