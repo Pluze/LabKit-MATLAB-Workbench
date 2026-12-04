@@ -298,20 +298,23 @@ class PlotView:
         x_edge = area.top() if x_top else area.bottom()
         y_edge = area.right() if y_right else area.left()
         extent = self.spec.tick_length * max(area.width(), area.height())
-        if extent:
-            direction = 1 if self.spec.tick_direction == "out" else -1
+        if extent and self.spec.tick_direction != "none":
+            inward = 0 if self.spec.tick_direction == "out" else -extent
+            outward = 0 if self.spec.tick_direction == "in" else extent
+            x_side = -1 if x_top else 1
+            y_side = 1 if y_right else -1
             for tick in self.spec.x_ticks:
                 if left <= tick <= right:
                     x = area.left() + (tick - left) / (right - left) * area.width()
-                    painter.drawLine(C.QPointF(x, x_edge),
-                                     C.QPointF(x, x_edge + (-direction if x_top else direction) * extent))
+                    painter.drawLine(C.QPointF(x, x_edge + x_side * inward),
+                                     C.QPointF(x, x_edge + x_side * outward))
             for tick in self.spec.y_ticks:
                 if bottom <= tick <= top:
                     fraction = (tick - bottom) / (top - bottom)
                     y = (area.top() + fraction * area.height() if self.spec.reverse_y
                          else area.bottom() - fraction * area.height())
-                    painter.drawLine(C.QPointF(y_edge, y),
-                                     C.QPointF(y_edge + (direction if y_right else -direction) * extent, y))
+                    painter.drawLine(C.QPointF(y_edge + y_side * inward, y),
+                                     C.QPointF(y_edge + y_side * outward, y))
         painter.restore()
 
     @staticmethod
@@ -813,7 +816,8 @@ def staged_plot_spec(axis):
                        y_tick_rotation=axis.y_tick_rotation, y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels or tuple(format(tick, "g") for tick in axis.y_ticks),
                        label_sizes=axis.label_sizes.copy(),
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
-                       tick_length=axis.tick_length, tick_direction=axis.tick_direction,
+                       tick_length=axis.tick_lengths[0] if axis.tick_lengths is not None else 0,
+                       tick_direction=axis.tick_direction,
                        axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width,
                        default_interactivity=axis.default_interactivity, right_y=right_ruler, y_color=axis.y_color)
 

@@ -871,6 +871,23 @@ assert any((color := canvas.pixelColor(x, y)).red() > 220 and color.green() < 40
            for y in range(round(area.center().y()) - 10, round(area.center().y()) + 10))
 print("PASS top and right axis labels painted outside their plot edges")
 
+axis["TickLength"] = [.035, .07]
+axis["TickDir"] = "both"
+spec = staged_plot_spec(axis)
+view = PlotView(spec, None, (0, 1, 0, 1))
+canvas.fill(G.QColor("white"))
+painter = G.QPainter(canvas)
+try:
+    area = view.plot_area(canvas.rect(), painter.fontMetrics())
+    view.paint_axis_marks(painter, area)
+finally:
+    painter.end()
+x, y = round(area.center().x()), round(area.top())
+assert all(canvas.pixelColor(x, y + offset).lightness() < 100 for offset in (-4, 4))
+assert spec.tick_length == .035
+print("PASS bidirectional ticks use the 2-D length fraction")
+
+
 
 
 with TemporaryDirectory(prefix="LabKit area fill ") as directory:

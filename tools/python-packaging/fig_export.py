@@ -104,9 +104,9 @@ def write_editable_figure(figure, filename):
             properties.update(Units="pixels", Position=axis.pixel_position)
         for name, value in (
             ("XLim", axis.x_bounds), ("YLim", axis.y_bounds), ("ZLim", axis.z_bounds),
-            ("Color", None if axis.background is None else np.asarray(axis.background, dtype=float)),
+            ("Color", "none" if axis.background_transparent else axis.background),
             ("FontSize", axis.tick_font_size), ("FontName", axis.tick_font_name), ("LineWidth", axis.axis_stroke_width),
-            ("TickLength", [axis.tick_length, axis.tick_length] if axis.tick_length else None),
+            ("TickLength", axis.tick_lengths),
             ("XTick", axis.x_ticks or None), ("YTick", axis.y_ticks or None),
             ("XTickLabel", np.asarray(axis.x_tick_labels, dtype=object) if axis.x_tick_labels else None),
             ("YTickLabel", np.asarray(axis.y_tick_labels, dtype=object) if axis.y_tick_labels else None),

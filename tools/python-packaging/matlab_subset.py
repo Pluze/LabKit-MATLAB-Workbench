@@ -651,7 +651,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color",
     })
     title: str = ""
     x_label: str = ""
@@ -691,6 +691,7 @@ class GraphicsAxis(GraphicsHandle):
     reverse_y: bool = False
     boxed: bool = True
     background: tuple | None = None
+    background_transparent: bool = False
     x_grid: bool | None = None
     y_grid: bool | None = None
     grid_alpha: float = .28
@@ -707,7 +708,7 @@ class GraphicsAxis(GraphicsHandle):
     y_limit_listeners: list = field(default_factory=list)
     tick_font_name: str | None = None
     tick_font_size: float | None = None
-    tick_length: float = 0
+    tick_lengths: tuple | None = None
     tick_direction: str = "in"
     axes_layer: str = "bottom"
     axis_stroke_width: float | None = None
@@ -742,6 +743,12 @@ class GraphicsAxis(GraphicsHandle):
         if property_name in ("Layer", "TickDir", "GridAlpha"):
             return {"Layer": Text(self.axes_layer), "TickDir": Text(self.tick_direction),
                     "GridAlpha": self.grid_alpha}[property_name]
+        if property_name == "TickLength":
+            return np.asarray(self.tick_lengths if self.tick_lengths is not None else (.01, .025))
+        if property_name == "Color":
+            if self.background_transparent:
+                return Text("none")
+            return np.asarray(self.background if self.background is not None else (1., 1., 1.))
         if property_name == "XAxisLocation":
             return Text(self.x_axis_location)
         if property_name == "YAxisLocation":
@@ -841,13 +848,15 @@ class GraphicsAxis(GraphicsHandle):
             if (lengths.shape not in ((2,), (1, 2)) or lengths.dtype.kind not in "iuf"
                     or not np.isfinite(lengths).all() or np.any(lengths < 0)):
                 raise NumericalError("TickLength requires two finite nonnegative values")
-            self.tick_length = float(lengths.flat[0])
-        elif property_name == "TickDir" and value in ("in", "out"):
-            self.tick_direction = value
+            self.tick_lengths = tuple(map(float, lengths.flat))
+        elif property_name == "TickDir" and value in ("in", "out", "both", "none"):
+            self.tick_direction = str(value)
         elif property_name == "Layer" and value in ("top", "bottom"):
             self.axes_layer = value
         elif property_name == "Color":
-            self.background = (1, 1, 1) if isinstance(value, str) and value == "white" else graphics_rgb(value)
+            transparent = isinstance(value, str) and value == "none"
+            self.background = None if transparent else (1, 1, 1) if isinstance(value, str) and value == "white" else graphics_rgb(value)
+            self.background_transparent = transparent
         elif property_name == "GridAlpha" and isinstance(value, Real) and 0 <= value <= 1:
             self.grid_alpha = float(value)
         elif property_name in ("XTick", "YTick"):

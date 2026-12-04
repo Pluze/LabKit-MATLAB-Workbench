@@ -96,6 +96,9 @@ first.XTickLabel = {'x_0','x_1'};
 first.TickLabelInterpreter = "none";
 first.XAxisLocation = "top";
 first.YAxisLocation = "right";
+first.TickLength = [.035 .07];
+first.TickDir = "both";
+first.Color = "none";
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
 plot(second,[0 1],[3 4],DisplayName="second");
@@ -181,6 +184,9 @@ end
         np.testing.assert_array_equal(back["CLim"], [2, 6])
         assert back["TickLabelInterpreter"] == "none"
         assert back["XAxisLocation"] == "top" and back["YAxisLocation"] == "right"
+        np.testing.assert_array_equal(back["TickLength"], [.035, .07])
+        assert back["TickDir"] == "both" and staged_plot_spec(back).tick_length == .035
+        assert back["Color"] == "none" and staged_plot_spec(back).background is None
         assert staged_plot_spec(back).x_tick_labels == ("x_0", "x_1")
         back["TickLabelInterpreter"] = "tex"
         try:

@@ -271,6 +271,10 @@ def read_hidden_figure(path, visibility):
         x_ruler = properties(source_axes["XRuler_I"], NUMERIC_RULER)
         axis["XTickLabelRotation"] = scalar(x_ruler, "TickLabelRotation_I", 0)
         axis["TickLabelInterpreter"] = scalar(source_axes, "TickLabelInterpreter_I", "tex")
+        if "Color_I" in source_axes:
+            axis["Color"] = legacy_color(source_axes["Color_I"])
+        axis["TickLength"] = source_axes.get("TickLength_I", (.01, .025))
+        axis["TickDir"] = scalar(source_axes, "TickDir_I", "in")
         axis["XAxisLocation"] = scalar(source_axes, "XAxisLocation_I", "bottom")
         axis["YAxisLocation"] = scalar(source_axes, "YAxisLocation_I", "left")
         color_space = source_axes.get("ColorSpace_I")
