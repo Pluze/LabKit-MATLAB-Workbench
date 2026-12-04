@@ -3656,7 +3656,7 @@ def map_has_key(mapping, keys):
 def index(value, key):
     if isinstance(value, DateTimeColumn):
         indices = np.arange(len(value.values))
-        return value.take(indices[subscript(indices, key)])
+        return value[indices[subscript(indices, key)]]
     if isinstance(value, MatlabMap):
         return value.lookup(key)
     if isinstance(value, AnonymousFunction):
@@ -5940,6 +5940,8 @@ def cell_index(value, key, column=None):
         name = fields[scalar_list_offset(fields, column)]
         data = value[name]
         if isinstance(key, slice) and key == slice(None):
+            if isinstance(data, DateTimeColumn):
+                return data
             return data.reshape(-1, 1) if isinstance(data, np.ndarray) else Cell(data, shape=(len(data), 1))
         result = data[scalar_list_offset(data, key)]
         return Text(result) if isinstance(result, np.str_) else result
@@ -6464,11 +6466,15 @@ def table(*values, VariableNames=None, Size=None, VariableTypes=None):
     columns = tuple(table_column_storage(column) for column in values)
     if len(names) != len(columns) or len(set(names)) != len(names):
         raise Unsupported("Table column names must be distinct and match data")
-    if any(not isinstance(column, (np.ndarray, Cell)) or np.ndim(column) != 1 for column in columns):
+    if not all(is_table_column(column) for column in columns):
         raise Unsupported("Table columns must be supported vectors")
     if len({len(column) for column in columns}) > 1:
         raise Unsupported("All table columns must have the same row count")
     return Table(zip(names, columns, strict=True))
+
+
+def is_table_column(column):
+    return isinstance(column, DateTimeColumn) or isinstance(column, (np.ndarray, Cell)) and np.ndim(column) == 1
 
 
 def table_column_storage(column):
@@ -6492,7 +6498,7 @@ class Table(dict):
 
     def __setitem__(self, key, column):
         column = table_column_storage(column)
-        if not isinstance(column, (np.ndarray, Cell)) or np.ndim(column) != 1:
+        if not is_table_column(column):
             raise Unsupported("Table column must be a supported vector")
         if self and len(column) != len(next(iter(self.values()))):
             raise Unsupported("Table column length must match existing rows")
@@ -6759,6 +6765,10 @@ def make_directory(path, *, outputs=0):
 
 
 def csv_value(value):
+    if isinstance(value, DateTimeValue):
+        return datetime_string(value)
+    if isinstance(value, MissingDateTimes) and value.shape == (1, 1):
+        return "NaT"
     if isinstance(value, str):
         return value
     if isinstance(value, (bool, np.bool_)):

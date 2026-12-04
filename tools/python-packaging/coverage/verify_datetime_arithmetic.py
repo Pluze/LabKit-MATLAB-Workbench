@@ -64,3 +64,23 @@ end
     assert result["elapsed"] == .25
 
 print("PASS compiled UTC column append, missing mask and scalar indexing")
+
+with TemporaryDirectory(prefix="LabKit UTC table ") as directory:
+    root = Path(directory)
+    (root / "tableProbe.m").write_text("""function tableProbe(path, stamp)
+t = [stamp; NaT("TimeZone", "UTC"); stamp + seconds(1.25)];
+values = table(t, [1;2;3], VariableNames=["TimestampUTC","Sample"]);
+writetable(values(:, :), path);
+end
+""", encoding="utf-8")
+    code, _ = link(["tableProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    output = root / "timestamps.csv"
+    stamp = DateTimeValue(datetime(2025, 1, 1, microsecond=125000, tzinfo=UTC), "dd-MMM-uuuu HH:mm:ss")
+    scope["ENTRIES"]["tableProbe"](str(output), stamp, _m_nargout=0)
+    assert output.read_text().splitlines() == [
+        "TimestampUTC,Sample", "01-Jan-2025 00:00:00,1", "NaT,2", "01-Jan-2025 00:00:01,3",
+    ]
+
+print("PASS compiled timestamp table indexing and CSV display")

@@ -24,6 +24,12 @@ class DateTimeValue:
     value: datetime
     format: str
 
+    def __getitem__(self, field):
+        names = {"Year": "year", "Month": "month", "Day": "day", "Hour": "hour", "Minute": "minute"}
+        if field in names:
+            return getattr(self.value, names[field])
+        raise Unsupported(f"Unlinked datetime field {field!r}")
+
     def __sub__(self, other):
         if not isinstance(other, DateTimeValue):
             return NotImplemented
@@ -64,7 +70,13 @@ class DateTimeColumn:
     def shape(self):
         return len(self.values), 1
 
-    def take(self, indices):
+    def __len__(self):
+        return len(self.values)
+
+    def __iter__(self):
+        return (self[index] for index in range(len(self)))
+
+    def __getitem__(self, indices):
         if isinstance(indices, (int, np.integer)):
             stamp = self.values[indices]
             return (MissingDateTimes((1, 1), self.zone, self.format) if stamp is None
