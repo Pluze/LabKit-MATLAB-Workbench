@@ -1170,6 +1170,30 @@ def graphics_has_property(handle, key):
     return False
 
 
+def graphics_get_property(handle, name):
+    if not isinstance(name, str):
+        raise Unsupported("get requires a scalar graphics property name")
+    if isinstance(handle, GraphicsChildren):
+        handle = handle.handles()
+    if isinstance(handle, GraphicsHandles):
+        if not handle:
+            return np.empty((0, 0))
+        if len(handle) > 1:
+            return Cell((graphics_get_property(item, name) for item in handle),
+                        shape=(len(handle), 1))
+        handle = handle[0]
+    if isinstance(handle, NumericRuler):
+        properties = ("Exponent", "Color")
+    elif isinstance(handle, GraphicsHandle):
+        properties = handle.properties
+    else:
+        raise Unsupported("get requires a staged graphics handle")
+    for key in properties:
+        if key.casefold() == name.casefold() and graphics_has_property(handle, key):
+            return handle[key]
+    raise Unsupported(f"Unlinked graphics property: {name}")
+
+
 def graphics_bar(axis, values, *options):
     axis = graphics_axis(axis)
     values = np.asarray(values)

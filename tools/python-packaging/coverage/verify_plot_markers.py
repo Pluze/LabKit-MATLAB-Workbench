@@ -862,7 +862,7 @@ print("PASS compiled floating-point spacing at scalar, array and precision bound
 with TemporaryDirectory(prefix="LabKit graphics properties ") as folder:
     source = Path(folder, "propertyProbe.m")
     source.write_text(
-        """function [capabilities, flags, label] = propertyProbe(ax)
+        """function [capabilities, flags, label, selected, many, empty] = propertyProbe(ax)
 h = plot(ax,[1 2],[3 4],DisplayName="Trace");
 group = gobjects(2,1);
 group(1) = ax; group(2) = h;
@@ -874,16 +874,27 @@ capabilities = [isprop(ax,"Legend"), isprop(ax,"Box"), isprop(h,"XData"), ...
 label.String = "Elapsed time";
 h.XData = [2 4];
 h.LineWidth = 2;
+hold(ax,"on");
+second = plot(ax,[5 6],[7 8]);
+hold(ax,"off");
+selected = get(h,"xdata");
+many = get([h second],"XData");
+empty = get(gobjects(0,1),"XData");
 end
 """, encoding="utf-8")
     code, _ = link(["propertyProbe"], [source.parent])
     scope = {}
     exec(code, scope)
     axis = GraphicsAxis()
-    capabilities, flags, label = scope["ENTRIES"]["propertyProbe"](axis, _m_nargout=3)
+    capabilities, flags, label, selected, many, empty = scope["ENTRIES"]["propertyProbe"](axis, _m_nargout=6)
     np.testing.assert_array_equal(capabilities, [True, True, True, False, True, False, True])
     np.testing.assert_array_equal(flags, [[False], [True]])
-    line, = axis.vectors
+    line = axis.vectors[0]
     assert axis["XLabel"] is label and axis.x_label == "Elapsed time"
     assert tuple(line.x) == (2, 4) and line.width == 2 and line["DisplayName"] == "Trace"
-print("PASS compiled property queries, shape-preserving masks and staged label/line edits")
+    np.testing.assert_array_equal(selected, [2, 4])
+    assert many.shape == (2, 1)
+    np.testing.assert_array_equal(many[0], [2, 4])
+    np.testing.assert_array_equal(many[1], [5, 6])
+    assert empty.shape == (0, 0) and empty.dtype == float
+print("PASS compiled property queries, handle collection reads and staged label/line edits")

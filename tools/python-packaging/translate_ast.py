@@ -969,15 +969,19 @@ class Emitter:
                 fail(node, "semantic", "narginchk requires two bounds and no output")
             limits = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.check_nargin(_m_nargin, {limits})"
-        if target is None and name == "get" and len(node.l_args) == 2:
+        if target is None and name == "get":
+            if (outputs != 1 or len(node.l_args) != 2
+                    or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+                fail(node, "semantic", "get requires a graphics handle, property name and one output")
             root, prop = node.l_args
             if isinstance(root, a.Identifier) and str(root) == "groot" and "groot" not in self.locals:
-                if (outputs != 1 or not isinstance(prop, (a.String_Literal, a.Char_Array_Literal))
+                if (not isinstance(prop, (a.String_Literal, a.Char_Array_Literal))
                         or prop.t_string.value.casefold() not in ("screenpixelsperinch", "defaultfigurevisible")
                         or "groot" in self.nested
                         or self.resolve is not None and self.resolve("groot", None) is not None):
                     fail(node, "semantic", "get(groot, ...) links only literal display DPI and figure visibility properties")
                 return f"_m_runtime.graphics_root_property({prop.t_string.value.casefold()!r})"
+            return f"_m_runtime.graphics_get_property({self.expression(root)}, {self.expression(prop)})"
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
         if target in ("_m_runtime.incomplete_beta", "_m_runtime.inverse_incomplete_beta") and (
