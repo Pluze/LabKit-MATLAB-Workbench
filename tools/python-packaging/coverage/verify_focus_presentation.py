@@ -1,7 +1,7 @@
 """Exercise common text rules and the original Focus Stack empty presentation."""
+import argparse
 import json
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
@@ -69,14 +69,26 @@ for shape in ((1, 1), (1, 5), (5, 1), (2, 2)):
     np.testing.assert_array_equal(result["focusCoverage"], [1, 0])
 print("PASS identical singleton and small images preserve intensity, shape and first focus slice")
 
-# Optional native differential fixture uses syntheticFocusPair from FocusStackScientificSpec.
-if len(sys.argv) == 2:
-    fixture = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+parser = argparse.ArgumentParser(description=__doc__)
+reference = parser.add_mutually_exclusive_group()
+reference.add_argument("reference", nargs="?", type=Path, help="complementary-image MATLAB reference")
+reference.add_argument("--near-tie", type=Path, help="diagnose source-index sensitivity using a MATLAB reference")
+args = parser.parse_args()
+if reference_path := args.reference or args.near_tie:
+    fixture = json.loads(reference_path.read_text(encoding="utf-8"))
     stack = np.stack((fixture["a"], fixture["b"]), axis=-1)
     result = compute(stack, {"focusWindow": 5, "smoothRadius": 0, "minConfidence": 0})
     expected = fixture["output"]
-    for field in ("focusIndex", "focusCoverage"):
-        np.testing.assert_array_equal(result[field], expected[field])
     for field in ("fused", "confidence"):
         np.testing.assert_allclose(result[field], expected[field], rtol=0, atol=1e-12)
-    print("PASS complementary RGB focus indices, coverage, fusion and confidence match MATLAB")
+    if args.near_tie:
+        changed = result["focusIndex"] != np.asarray(expected["focusIndex"])
+        confidence = np.asarray(expected["confidence"])[changed]
+        coverage_delta = np.abs(result["focusCoverage"] - np.asarray(expected["focusCoverage"]))
+        print(f"Near-tie diagnostic: {np.count_nonzero(changed)} of {changed.size} focus indices differ, "
+              f"maximum MATLAB confidence at those pixels {confidence.max(initial=0):.3g}, "
+              f"maximum absolute coverage difference {coverage_delta.max():.3g}")
+    else:
+        for field in ("focusIndex", "focusCoverage"):
+            np.testing.assert_array_equal(result[field], expected[field])
+        print("PASS complementary RGB focus indices, coverage, fusion and confidence match MATLAB")

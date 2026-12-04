@@ -703,7 +703,14 @@ vector formatting for supported printf conversions. The image SDK
 display-name adapter uses the shared `fileparts` semantics.
 `coverage/verify_focus_presentation.py` also runs the original Focus
 Stack empty-state presenter. Full Focus Stack packaging currently
-reaches the unlinked `parula` palette in its renderer.
+reaches the unlinked `parula` palette in its renderer. To reproduce the
+selection sensitivity, add the repository root, Focus Stack App root and
+`coverage` to the MATLAB path and call `focusNearTieReference(output)`.
+Pass the resulting JSON to `verify_focus_presentation.py --near-tie` in
+the Python validation environment. This checks fusion and confidence at
+the existing differential tolerance and reports focus-index and coverage
+differences. On R2025a and macOS ARM64 the fixture disagreed at 16 of
+713 pixels, with MATLAB confidence below 2.5e-16 at those pixels.
 
 The target supports a scaled image with explicit color limits and a
 numeric colormap, plus a side colorbar with a label. The shared
