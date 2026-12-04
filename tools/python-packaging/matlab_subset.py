@@ -24,7 +24,8 @@ import numpy as np
 
 from callback_runtime import CallbackContext, Choice
 from graphics_colors import cool, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
-from matlab_datetime import DateTimeValue, MissingDateTimes, SecondsDuration, datetime_string, is_datetime, is_not_a_time
+from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
+                             datetime_column, datetime_string, is_datetime, is_not_a_time)
 from matlab_values import (
     AnonymousFunction, Cell, CellRows, MISSING, NestedFunction, NumericalError, RendererFactory,
     StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, invoke_anonymous,
@@ -3418,7 +3419,7 @@ def json_encode(value, *pairs, **named):
 
 
 def numel(value):
-    if isinstance(value, MissingDateTimes):
+    if isinstance(value, (DateTimeColumn, MissingDateTimes)):
         return prod(value.shape)
     if isinstance(value, GraphicsChildren):
         return len(value.handles())
@@ -3653,6 +3654,9 @@ def map_has_key(mapping, keys):
 
 
 def index(value, key):
+    if isinstance(value, DateTimeColumn):
+        indices = np.arange(len(value.values))
+        return value.take(indices[subscript(indices, key)])
     if isinstance(value, MatlabMap):
         return value.lookup(key)
     if isinstance(value, AnonymousFunction):
@@ -4659,6 +4663,8 @@ def concatenate_column_operand(value):
 
 
 def column(values):
+    if any(isinstance(value, (DateTimeColumn, DateTimeValue, MissingDateTimes)) for value in values):
+        return datetime_column(values)
     if values and all(isinstance(value, (GraphicsHandle, GraphicsHandles, GraphicsChildren)) for value in values):
         return vertcat(*values)
     if values and all(isinstance(value, (StructVector, dict)) and not isinstance(value, Table)
@@ -4699,6 +4705,8 @@ def matrix(rows):
 
 
 def matlab_shape(value):
+    if isinstance(value, (DateTimeColumn, MissingDateTimes)):
+        return value.shape
     if isinstance(value, GraphicsHandles):
         return value.shape
     if isinstance(value, StructVector):

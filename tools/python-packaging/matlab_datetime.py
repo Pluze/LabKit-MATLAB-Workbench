@@ -54,7 +54,48 @@ class MissingDateTimes:
     format: str
 
 
+@dataclass(frozen=True)
+class DateTimeColumn:
+    values: tuple[datetime | None, ...]
+    zone: str
+    format: str
+
+    @property
+    def shape(self):
+        return len(self.values), 1
+
+    def take(self, indices):
+        if isinstance(indices, (int, np.integer)):
+            stamp = self.values[indices]
+            return (MissingDateTimes((1, 1), self.zone, self.format) if stamp is None
+                    else DateTimeValue(stamp, self.format))
+        if indices.ndim > 2 or indices.ndim == 2 and 1 not in indices.shape:
+            raise Unsupported("Datetime indexing currently links scalar and vector indices")
+        return DateTimeColumn(tuple(self.values[index] for index in indices.flat), self.zone, self.format)
+
+
+def datetime_column(values):
+    parts = []
+    for value in values:
+        if isinstance(value, DateTimeColumn):
+            parts.append(value)
+        elif isinstance(value, DateTimeValue):
+            zone = value.value.tzinfo
+            parts.append(DateTimeColumn((value.value,), getattr(zone, "key", str(zone)) if zone else "",
+                                        value.format))
+        elif isinstance(value, MissingDateTimes) and len(value.shape) == 2 and value.shape[1] == 1:
+            parts.append(DateTimeColumn((None,) * value.shape[0], value.zone, value.format))
+        else:
+            raise Unsupported("Datetime concatenation requires datetime scalars or columns")
+    first = parts[0]
+    if any(part.zone != first.zone for part in parts):
+        raise Unsupported("Datetime concatenation requires the same time zone")
+    return DateTimeColumn(tuple(stamp for part in parts for stamp in part.values), first.zone, first.format)
+
+
 def is_not_a_time(value):
+    if isinstance(value, DateTimeColumn):
+        return np.asarray([stamp is None for stamp in value.values], dtype=bool).reshape(value.shape)
     if isinstance(value, MissingDateTimes):
         return True if value.shape == (1, 1) else np.ones(value.shape, dtype=bool)
     if is_datetime(value):
@@ -63,7 +104,7 @@ def is_not_a_time(value):
 
 
 def is_datetime(value):
-    return isinstance(value, (date, DateTimeValue, MissingDateTimes))
+    return isinstance(value, (date, DateTimeValue, DateTimeColumn, MissingDateTimes))
 
 
 def calendar_date_text(value):
@@ -81,6 +122,10 @@ def workbook_date_text(value):
 
 
 def datetime_string(value):
+    if isinstance(value, DateTimeColumn):
+        strings = [None if stamp is None else datetime_string(DateTimeValue(stamp, value.format))
+                   for stamp in value.values]
+        return np.asarray(strings, dtype=object if None in strings else str).reshape(value.shape)
     if isinstance(value, MissingDateTimes):
         return None if value.shape == (1, 1) else np.full(value.shape, None, dtype=object)
     if isinstance(value, DateTimeValue):

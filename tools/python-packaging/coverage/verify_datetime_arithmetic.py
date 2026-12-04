@@ -42,3 +42,25 @@ with TemporaryDirectory(prefix="LabKit timestamp ") as directory:
     else:
         raise AssertionError("Mixed time zones must fail explicitly")
 print("PASS generated UTC elapsed duration, midpoint and uncertainty across offsets")
+
+with TemporaryDirectory(prefix="LabKit UTC column ") as directory:
+    root = Path(directory)
+    (root / "columnProbe.m").write_text("""function result = columnProbe(stamp)
+t = NaT(0, 1, "TimeZone", "UTC");
+t = [t; stamp];
+t = [t; NaT("TimeZone", "UTC"); stamp + seconds(.25)];
+valid = t(~isnat(t));
+result = struct("shape", size(t), "missing", isnat(t), ...
+    "selectedShape", size(valid), "elapsed", seconds(valid(2) - valid(1)));
+end
+""", encoding="utf-8")
+    code, _ = link(["columnProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    result = scope["ENTRIES"]["columnProbe"](DateTimeValue(datetime(2025, 1, 1, tzinfo=UTC), ""))
+    np.testing.assert_array_equal(result["shape"], [3, 1])
+    np.testing.assert_array_equal(result["missing"], [[False], [True], [False]])
+    np.testing.assert_array_equal(result["selectedShape"], [2, 1])
+    assert result["elapsed"] == .25
+
+print("PASS compiled UTC column append, missing mask and scalar indexing")
