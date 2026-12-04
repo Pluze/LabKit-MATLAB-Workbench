@@ -108,6 +108,23 @@ def package_files(runtime, dependency_groups):
     return files
 
 
+def package_file_bytes(name, source, groups):
+    """Read a static input and apply the selected Python launch profile."""
+    data = source.read_bytes()
+    object_reader = "mat-objects" in groups
+    if name == ".python-version" and object_reader:
+        return f"{MAT_OBJECTS_PYTHON}\n".encode()
+    if name not in ("launch.sh", "launch.ps1"):
+        return data
+    if name == "launch.sh" and object_reader:
+        data = data.replace(runtime_entrypoint(PYTHON).encode(), runtime_entrypoint(MAT_OBJECTS_PYTHON).encode())
+    command = "uv run --locked"
+    if object_reader:
+        command += f" --python {MAT_OBJECTS_PYTHON} --no-build"
+    command += "".join(f" --group {group}" for group in sorted(groups))
+    return data.replace(b"uv run --locked", command.encode())
+
+
 def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
     """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
@@ -200,19 +217,16 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
         source_roots, mat_objects=mat_objects, with_runtime=with_runtime)
     if release_version is not None:
         manifest["releaseVersion"] = release_version
-    entries = {name: path.read_bytes() for name, path in package_files(runtime, dependency_groups).items()}
+    entries = {name: package_file_bytes(name, path, dependency_groups)
+               for name, path in package_files(runtime, dependency_groups).items()}
     entries.update(compiled_entries)
 
     object_reader = "mat-objects" in dependency_groups
     version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
-    entrypoint = runtime_entrypoint(version)
     selected_groups = sorted(dependency_groups)
-    if object_reader:
-        if sys.version_info[:2] != (3, 13):
-            hint = builder_profile_hint(selected_groups)
-            raise ValueError(f"MAT object packaging requires Python 3.13. {hint}")
-        entries[".python-version"] = f"{version}\n".encode()
-        entries["launch.sh"] = entries["launch.sh"].replace(b"runtime/bin/python3.14", entrypoint.encode())
+    if object_reader and sys.version_info[:2] != (3, 13):
+        hint = builder_profile_hint(selected_groups)
+        raise ValueError(f"MAT object packaging requires Python 3.13. {hint}")
     try:
         wheels = locked_distributions(manifest["dependencies"])
     except ValueError as error:
@@ -220,11 +234,6 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
         if not hint:
             raise
         raise ValueError(f"{error}. {hint}") from error
-    if selected_groups:
-        launch = ("uv run --locked" + (f" --python {version} --no-build" if object_reader else "")
-                  + "".join(f" --group {group}" for group in selected_groups)).encode()
-        for script in ("launch.sh", "launch.ps1"):
-            entries[script] = entries[script].replace(b"uv run --locked", launch)
     for name, wheel in wheels.items():
         for file in wheel.files:
             parts = file.parts

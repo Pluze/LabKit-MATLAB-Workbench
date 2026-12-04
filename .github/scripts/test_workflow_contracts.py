@@ -116,7 +116,7 @@ class WorkflowContracts(unittest.TestCase):
             def archive(suffix, *, source="expected", target=None, code=None, write=None,
                         runtime_write=None, extra=False, omit_app=None, include_gait=False,
                         mat_objects=False, version="v1.2.3", include_video=False, numpy=None, lock_override=None, executable=True,
-                        runtime_version=None, interpreter=None, python_pin=None, altered_sdk=False):
+                        runtime_version=None, interpreter=None, python_pin=None, altered_sdk=False, launch_override=None):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
                 expected_python = "3.13.18" if mat_objects else "3.14.4"
@@ -134,6 +134,14 @@ class WorkflowContracts(unittest.TestCase):
                          for member, path in static_profiles[str(mat_objects)].items()}
                 files.update({"LICENSES/example.txt": license_text, "uv.lock": actual_lock,
                               ".python-version": pin_data})
+                if mat_objects:
+                    for script in ("launch.sh", "launch.ps1"):
+                        files[script] = files[script].replace(
+                            b"uv run --locked", b"uv run --locked --python 3.13.18 --no-build --group mat-objects",
+                        )
+                    files["launch.sh"] = files["launch.sh"].replace(b"runtime/bin/python3.14", b"runtime/bin/python3.13")
+                if launch_override is not None:
+                    files["launch.sh"] = launch_override
                 if code is not None:
                     files["launcher.py"] = code
                 manifest = {"schema": 1, "sourceCommit": source, "releaseVersion": version,
@@ -220,6 +228,7 @@ class WorkflowContracts(unittest.TestCase):
                 ({"lock_override": b"foreign lockfile"}, "Archived uv.lock differs from the release source"),
                 ({"altered_sdk": True}, "cic: Invalid payload fingerprint: +labkit/+app/version.m"),
                 ({"code": b"foreign launcher"}, "Archived launcher.py differs from the release source"),
+                ({"launch_override": b"foreign launch script"}, "Archived launch.sh differs from the release source"),
             ):
                 for suffix, runtime in (("", None), ("-macOS-arm64", "macos-arm64"),
                                         ("-Linux-arm64", "linux-arm64"), ("-Linux-x64", "linux-x64"),

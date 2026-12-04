@@ -7,7 +7,7 @@ import sys
 from zipfile import BadZipFile, ZipFile
 
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, locked_versions, runtime_entrypoint
-from package_probe import package_files, shared
+from package_probe import package_file_bytes, package_files, shared
 from workflow_catalog import release_app_paths
 
 TOOL = Path(__file__).resolve().parent
@@ -43,10 +43,9 @@ def verify_static_inputs(payload, groups):
     runtime = shared | {name for name in payload
                         if "/" not in name and name.endswith(".py") and (TOOL / name).is_file()}
     for name, source in package_files(runtime, groups).items():
-        # The builder specializes the launch scripts and Python pin by profile.
-        if name in ("launch.sh", "launch.ps1", ".python-version", "uv.lock"):
+        if name in (".python-version", "uv.lock"):
             continue
-        if payload.get(name) != sha256(source.read_bytes()).hexdigest():
+        if payload.get(name) != sha256(package_file_bytes(name, source, groups)).hexdigest():
             raise ValueError(f"Archived {name} differs from the release source")
 
 
