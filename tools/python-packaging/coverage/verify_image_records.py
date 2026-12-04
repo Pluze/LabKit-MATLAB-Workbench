@@ -32,7 +32,8 @@ end
 """, encoding="utf-8")
     (folder / "writeProbe.m").write_text(
         """function writeProbe(image,path)
-buffer = zeros([size(image,1),size(image,2),size(image,3)], 'like', image);
+buffer = zeros(size(image), class(image));
+assert(isequal(buffer, zeros([size(image,1),size(image,2),size(image,3)], 'like', image)));
 for channel = 1:size(image,3)
     buffer(:,:,channel) = image(:,:,channel);
 end

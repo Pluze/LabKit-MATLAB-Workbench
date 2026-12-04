@@ -4369,26 +4369,22 @@ def cast_like(value, prototype):
     return cast_numeric(value, class_of_numeric(prototype))
 
 
-def zeros(rows, columns=None, *options):
-    if columns is None and isinstance(rows, Real):
-        columns = rows
-    if len(options) == 1 and isinstance(options[0], str) and options[0] in NUMERIC_DTYPES:
-        return np.zeros(ones(rows, columns).shape, dtype=NUMERIC_DTYPES[options[0]])
-    if options and not isinstance(rows, np.ndarray) and all(isinstance(n, Real) for n in options):
-        return np.zeros(array_dimensions((rows, columns, *options)))
-
-    if isinstance(rows, np.ndarray):
-        if options or columns is not None:
-            if columns != "like" or len(options) != 1:
-                raise Unsupported("zeros currently links only the like option")
-            dtype = np.asarray(options[0]).dtype
-        else:
-            dtype = float
-        return ones(rows).astype(dtype) * 0
-    if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
-           for n in (rows, columns)):
-        raise Unsupported("zeros requires two nonnegative integer dimensions")
-    return np.zeros(int(columns) if rows == 1 and columns else (int(rows), int(columns)))
+def zeros(*arguments):
+    dimensions = arguments
+    dtype = None
+    if len(arguments) >= 3 and isinstance(arguments[-2], str) and arguments[-2] == "like":
+        dimensions, dtype = arguments[:-2], np.asarray(arguments[-1]).dtype
+    elif len(arguments) >= 2 and isinstance(arguments[-1], str):
+        dimensions = arguments[:-1]
+        dtype = NUMERIC_DTYPES.get(arguments[-1])
+        if dtype is None:
+            raise Unsupported("zeros requires a linked numeric class or a like prototype")
+    shape = array_dimensions(dimensions)
+    if dtype is None and len(shape) == 2 and shape[0] == 1 and shape[1] and all(
+            isinstance(value, Real) for value in dimensions) and len(dimensions) <= 2:
+        # Unadorned numeric rows use the runtime's compact row representation.
+        shape = (shape[1],)
+    return np.zeros(shape, dtype=dtype)
 
 
 def array_dimensions(dimensions):
