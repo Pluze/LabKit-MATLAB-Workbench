@@ -743,16 +743,22 @@ class PlotView:
             painter.setFont(font)
             painter.setPen(G.QColor.fromRgbF(*note.color))
             metrics = painter.fontMetrics()
-            width = metrics.horizontalAdvance(note.message)
-            x = -{"left": 0, "center": width / 2, "right": width}[note.horizontal]
-            baseline = {"top": metrics.ascent(), "bottom": -metrics.descent(),
-                                    "middle": (metrics.ascent() - metrics.descent()) / 2,
-                                    "baseline": 0}[note.vertical]
+            lines = note.message.split("\n")
+            widths = [metrics.horizontalAdvance(line) for line in lines]
+            width = max(widths)
+            extra_height = (len(lines) - 1) * metrics.lineSpacing()
+            alignment = {"left": 0, "center": .5, "right": 1}[note.horizontal]
+            baseline = {"top": metrics.ascent(), "bottom": -metrics.descent() - extra_height,
+                        "middle": (metrics.ascent() - metrics.descent() - extra_height) / 2,
+                        "baseline": 0}[note.vertical]
             if note.background is not None:
-                box = C.QRectF(x, baseline - metrics.ascent(), width, metrics.height())
+                box = C.QRectF(-alignment * width, baseline - metrics.ascent(), width,
+                               metrics.height() + extra_height)
                 painter.fillRect(box.adjusted(-note.margin, -note.margin, note.margin, note.margin),
                                  G.QColor.fromRgbF(*note.background))
-            painter.drawText(C.QPointF(x, baseline), note.message)
+            for index, (line, line_width) in enumerate(zip(lines, widths, strict=True)):
+                painter.drawText(C.QPointF(-alignment * line_width,
+                                           baseline + index * metrics.lineSpacing()), line)
             painter.restore()
         if self.spec.axes_visible and self.spec.axes_layer == "top":
             self.paint_axis_marks(painter, area)

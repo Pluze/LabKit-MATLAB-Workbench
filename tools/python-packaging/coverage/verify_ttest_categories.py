@@ -34,4 +34,16 @@ for labels in ("A|a", "A|", "A||B"):
         assert error.identifier == "ttest_wizard:groupData:InvalidNames"
     else:
         raise AssertionError(f"Renamed categories with invalid labels {labels!r}")
+with TemporaryDirectory(prefix="LabKit whitespace split ") as folder:
+    source = Path(folder)
+    (source / "splitProbe.m").write_text(
+        "function tokens = splitProbe(value)\ntokens = split(string(value));\nend\n", encoding="utf-8",
+    )
+    code, _ = link(["splitProbe"], [source])
+    scope = {}
+    exec(code, scope)
+    split = scope["ENTRIES"]["splitProbe"]
+    assert split("  aa\tbb\n").tolist() == [[""], ["aa"], ["bb"], [""]]
+    assert split("").tolist() == [[""]]
+    assert split(" ").tolist() == [[""], [""]]
 print("PASS compiled category rename, linked references and invalid names")

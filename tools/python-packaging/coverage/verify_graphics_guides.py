@@ -100,3 +100,25 @@ assert len(rectangle_spec.lines) == 1
 graphics_delete(rectangle)
 assert not is_graphics(rectangle) and not axis.paint_order
 print("PASS compiled rounded rectangle geometry, style and handle lifecycle")
+
+root = Path(__file__).resolve().parents[3] / "apps" / "force_gauges" / "mark10_monitor"
+entry = "mark10_monitor.analysis.drawDiagnostics"
+code, _ = link([entry], [root])
+scope = {}
+exec(code, scope)
+axes = {"contactTime": GraphicsAxis(), "contact": GraphicsAxis()}
+scope["ENTRIES"][entry](axes, {
+    "estimate": np.empty((0, 0)),
+    "contactReview": {"time_s": np.asarray([0, .4, .8]), "force_N": np.asarray([0, 1, 3])},
+    "contactTime_s": .4,
+    "lengthFailure": "",
+})
+guide, = staged_plot_spec(axes["contactTime"]).guides
+assert (guide.orientation, guide.value, guide.label) == ("horizontal", .4, "Your approximate contact")
+note, = staged_plot_spec(axes["contact"]).annotations
+assert note.message.splitlines() == [
+    "Enter one approximate contact time, then",
+    "estimate. The recording must contain an unloaded",
+    "approach and clear initial loading.",
+]
+print("PASS linked Mark-10 diagnostic guide and multiline contact instructions")

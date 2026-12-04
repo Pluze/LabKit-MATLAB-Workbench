@@ -2489,14 +2489,20 @@ def graphics_font_size(size):
     return float(size)
 
 
-def graphics_text(axis, name, text, *options):
-    if (name == "title" and isinstance(text, np.ndarray) and text.dtype.kind == "U"
-            and (text.ndim == 1 or text.ndim == 2 and 1 in text.shape)):
-        text = "\n".join(text.flat)
-    if name == "title" and isinstance(text, Cell) and 1 in text.shape:
-        parts = cell_spread(text)
+def graphics_text_lines(value):
+    if (isinstance(value, np.ndarray) and value.dtype.kind == "U"
+            and (value.ndim == 1 or value.ndim == 2 and 1 in value.shape)):
+        return "\n".join(value.flat)
+    if isinstance(value, Cell) and 1 in value.shape:
+        parts = cell_spread(value)
         if all(isinstance(part, str) for part in parts):
-            text = "\n".join(parts)
+            return "\n".join(parts)
+    return value
+
+
+def graphics_text(axis, name, text, *options):
+    if name == "title":
+        text = graphics_text_lines(text)
     if not isinstance(text, str):
         raise NumericalError("Axes labels must be scalar text")
     properties = ("Interpreter", "FontSize", "FontName", "FontWeight")
@@ -2661,6 +2667,7 @@ def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
 
 def graphics_annotation(axis, x, y, message, *pairs):
     axis = graphics_axis(axis)
+    message = graphics_text_lines(message)
     supported = {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter",
                  "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "FontName", "Rotation", "Tag"}
     names = pairs[::2]
@@ -3120,13 +3127,16 @@ def decode_native_text(value, encoding):
     return data.ravel(order="F").tobytes().decode("utf-8", errors="replace")
 
 
-def split_text(value, delimiter):
-    if not isinstance(delimiter, str) or not delimiter:
+def split_text(value, delimiter=MISSING):
+    if delimiter is not MISSING and (not isinstance(delimiter, str) or not delimiter):
         raise Unsupported("split requires a nonempty scalar text delimiter")
+    def parts(line):
+        return re.split(r"\s+", line) if delimiter is MISSING else line.split(delimiter)
+
     if isinstance(value, Text):
-        return np.asarray(value.split(delimiter), dtype=str).reshape(-1, 1)
+        return np.asarray(parts(value), dtype=str).reshape(-1, 1)
     if isinstance(value, np.ndarray) and value.dtype.kind == "U" and value.ndim == 2 and value.shape[1] == 1:
-        rows = [line.split(delimiter) for line in value[:, 0]]
+        rows = [parts(line) for line in value[:, 0]]
         if len({len(row) for row in rows}) > 1:
             raise NumericalError("String elements must have the same number of split parts",
                                  identifier="MATLAB:string:MustHaveSameNumberOf")
