@@ -81,18 +81,8 @@ def load_package_request(path):
     return roots, target == "python-runtime"
 
 
-def build_package(selections, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
-                  release_version=None):
-    """Compile the selected declarations and atomically publish one archive."""
-    if not selections:
-        raise ValueError("Select one or more Apps to build")
-
-    if bundle_label is not None and not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,39}", bundle_label):
-        raise ValueError("Bundle label must contain 1–40 uppercase ASCII letters, digits or hyphens")
-
-    if release_version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release_version):
-        raise ValueError("Expected a vX.Y.Z release version")
-
+def compile_selection(selections, *, mat_objects=False):
+    """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
     from declared_package import compile_declared
@@ -101,8 +91,6 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     manifest = {"schema": 1, "sourceCommit": source, "experiment": True, "apps": {},
                 "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
-    if release_version is not None:
-        manifest["releaseVersion"] = release_version
     runtime = set(shared)
     compiled_entries = {}
     dependency_groups = set()
@@ -142,6 +130,22 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         manifest["apps"][app]["dependencyGroups"] = groups
         compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
         compiled_entries[f"{module}.py"] = code.encode()
+    if not compiled_entries:
+        raise ValueError("Select one or more Apps to build")
+    return manifest, runtime, compiled_entries, dependency_groups
+
+
+def build_package(selections, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
+                  release_version=None):
+    """Compile the selected declarations and atomically publish one archive."""
+    if bundle_label is not None and not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,39}", bundle_label):
+        raise ValueError("Bundle label must contain 1–40 uppercase ASCII letters, digits or hyphens")
+    if release_version is not None and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release_version):
+        raise ValueError("Expected a vX.Y.Z release version")
+
+    manifest, runtime, compiled_entries, dependency_groups = compile_selection(selections, mat_objects=mat_objects)
+    if release_version is not None:
+        manifest["releaseVersion"] = release_version
     entries = {name: (folder / name).read_bytes() for name in runtime}
     entries.update(compiled_entries)
     entries.update({name: (folder / "target" / name).read_bytes() for name in target_files})
@@ -243,6 +247,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--request", type=Path, help="read a Python package request saved by the MATLAB Launcher")
     parser.add_argument("--list-apps", action="store_true", help="list discoverable MATLAB App commands")
+    parser.add_argument("--check-source", action="store_true",
+                        help="check declaration, translation and linking without writing an archive")
     parser.add_argument("--verified", action="store_true",
                         help="select verified Apps for the requested dependency profile")
     parser.add_argument("--app", action="append", default=[], metavar="COMMAND",
@@ -263,10 +269,13 @@ def main(argv=None):
                         help="archive destination directory (defaults to a new system temporary directory)")
     args = parser.parse_args(argv)
     try:
-        if args.list_apps and (args.request or args.verified or args.app or args.app_root or args.declared
+        if args.list_apps and (args.check_source or args.request or args.verified or args.app or args.app_root or args.declared
                                or args.with_runtime or args.mat_objects or args.bundle_label
                                or args.release_version or args.output_dir):
             parser.error("--list-apps only supports source discovery options")
+        if args.check_source and (args.request or args.declared or args.with_runtime or args.bundle_label
+                                  or args.release_version or args.output_dir):
+            parser.error("--check-source requires source selection and accepts no archive options")
         if args.app or args.list_apps:
             configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
                                 if path]
@@ -293,6 +302,11 @@ def main(argv=None):
             args.app_root = list(dict.fromkeys(path.resolve() for path in [*args.app_root, *discovered]))
 
         selections = [*args.declared, *((None, path) for path in args.app_root)]
+        if args.check_source:
+            manifest, _, _, _ = compile_selection(selections, mat_objects=args.mat_objects)
+            print(json.dumps({app: details["functions"] for app, details in manifest["apps"].items()},
+                             sort_keys=True))
+            return
         destination, members = build_package(selections, output_dir=args.output_dir,
                                              mat_objects=args.mat_objects, with_runtime=args.with_runtime,
                                              bundle_label=args.bundle_label, release_version=args.release_version)

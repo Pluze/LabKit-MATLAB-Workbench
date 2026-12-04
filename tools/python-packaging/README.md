@@ -37,6 +37,14 @@ Use `--list-apps` with the same root options to see discoverable App
 commands. Duplicate commands appear once with an `ambiguous` marker.
 Listing neither executes App source nor reports compiler compatibility.
 
+Add `--check-source` to a source selection to run the same declaration
+extraction, translation, and linking checks as the builder without writing
+an archive. Success prints a JSON object mapping each App ID to its linked
+function count. An unsupported construct or unresolved call produces a
+diagnostic and a nonzero exit status. Select `--mat-objects` when checking
+the MAT object profile. This check covers source acceptance and linking.
+Use the packaged workflow tests for runtime and deployment verification.
+
 Command selection searches the public `apps/` tree and configured private App
 roots under `private_apps/apps/`, `LABKIT_PRIVATE_APP_ROOTS`, or repeatable
 `--private-root` options. Specify the App checkout or its `apps/` folder for

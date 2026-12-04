@@ -75,6 +75,13 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     definition.write_text(definition.read_text().replace("labkit_ChronoOverlay_app", command)
                           .replace('AppId="chrono_overlay"', 'AppId="selection_fixture"'), encoding="utf-8")
     public_command = "labkit_CIC_app"
+    source_check = [sys.executable, str(tool / "package_probe.py"), "--check-source",
+                    "--app", public_command, "--app", command, "--private-root", str(independent)]
+    files_before = set(root.rglob("*"))
+    checked = subprocess.run(source_check, cwd=root, env=environment, check=True,
+                             capture_output=True, text=True)
+    assert set(root.rglob("*")) == files_before
+    assert set(json.loads(checked.stdout)) == {"cic", "selection_fixture"}
     first = root / "first"
     build("--app", public_command, "--app", command, "--private-root", str(independent), output=first)
     first_zip, = first.glob("*.zip")
@@ -83,6 +90,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         manifest = bundle.read(manifest_name)
         decoded = json.loads(manifest)
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
+        assert json.loads(checked.stdout) == {app_id: item["functions"] for app_id, item in decoded["apps"].items()}
         assert decoded["apps"]["cic"]["displayName"] == "CIC"
         assert decoded["apps"]["selection_fixture"]["displayName"] == "Chrono Overlay"
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
@@ -169,6 +177,12 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
     error = build("--app", command, *private_options, output=first, env=env, valid=False)
     assert "Multiple App entry points" in error.stderr
     original = definition.read_text()
+    definition.write_text(original.replace("project = initialInput;", "project = missingHelper(initialInput);"),
+                          encoding="utf-8")
+    failed = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+    assert failed.returncode == 2 and "unlinked call missingHelper" in failed.stderr, failed
+    assert "definition.m,l=" in failed.stderr
+    assert not failed.stdout
     definition.write_text(original.replace(
         "project = initialInput;", 'project = struct("message", "_m_runtime.load_mat(");'),
         encoding="utf-8")
