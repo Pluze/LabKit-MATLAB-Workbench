@@ -19,7 +19,10 @@ end
 end
 """
     )
-    code, _ = link(["joinProbe"], [root])
+    (root / "stringsProbe.m").write_text(
+        "function out = stringsProbe(value)\nout = strings(size(value));\nend\n",
+        encoding="utf-8")
+    code, _ = link(["joinProbe", "stringsProbe"], [root])
     scope = {}
     exec(code, scope)
     join = scope["ENTRIES"]["joinProbe"]
@@ -30,6 +33,11 @@ for value, expected in ((np.array(["a", "b"]), "a\nb"),
                         (Text("a"), "a")):
     result = join(value)
     assert type(result) is Text and result == expected
+
+create = scope["ENTRIES"]["stringsProbe"]
+assert type(create(42)) is Text
+assert create(np.ones((0, 2))).shape == (0, 2)
+np.testing.assert_array_equal(create(np.ones((2, 3))), [["", "", ""], ["", "", ""]])
 
 matrix = np.array([["a", "b"], ["c", "d"]])
 np.testing.assert_array_equal(join(matrix), [["a\nb"], ["c\nd"]])

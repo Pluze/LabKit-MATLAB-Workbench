@@ -3148,13 +3148,12 @@ def logical_array(value):
 
 
 def strings(rows=1, columns=None):
-    columns = rows if columns is None else columns
-    if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
-           for n in (rows, columns)):
-        raise Unsupported("strings requires nonnegative integer matrix dimensions")
-    if rows == columns == 1:
+    shape = array_dimensions((rows,) if columns is None else (rows, columns))
+    if len(shape) != 2:
+        raise Unsupported("strings currently links two dimensions")
+    if shape == (1, 1):
         return Text("")
-    return np.full((int(rows), int(columns)), "", dtype=str)
+    return np.full(shape, "", dtype=str)
 
 
 def empty_strings(*dimensions):
