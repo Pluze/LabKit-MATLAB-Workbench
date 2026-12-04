@@ -82,9 +82,19 @@ class WorkflowContracts(unittest.TestCase):
             output.mkdir(parents=True)
 
             catalog = ROOT / "tools/python-packaging/coverage/workflow_apps.tsv"
-            apps = {row.split("\t")[1].rsplit("/", 1)[1]: {"dependencyGroups": []}
-                    for row in catalog.read_text(encoding="utf-8").splitlines()
-                    if row.split("\t", 1)[0] in {"combined", "standalone"}}
+            def app_fixture(app_path, groups=()):
+                app_root = ROOT / "apps" / app_path
+                definition, = app_root.glob("+*/definition.m")
+                sdk = ROOT / "+labkit/+app/version.m"
+                return {"dependencyGroups": list(groups),
+                        "sourceSha256": {definition.relative_to(app_root).as_posix():
+                                         sha256(definition.read_bytes()).hexdigest()},
+                        "sdkSourceSha256": {sdk.relative_to(ROOT).as_posix():
+                                            sha256(sdk.read_bytes()).hexdigest()}}
+
+            apps = {path.rsplit("/", 1)[1]: app_fixture(path)
+                    for suite, path, _ in (row.split("\t") for row in catalog.read_text(encoding="utf-8").splitlines())
+                    if suite in {"combined", "standalone"}}
 
             tool = catalog.parent.parent
             lock_data = (tool / "target/uv.lock").read_bytes()
@@ -98,7 +108,7 @@ class WorkflowContracts(unittest.TestCase):
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
                         runtime_write=None, extra=False, omit_app=None, include_gait=False,
                         mat_objects=False, version="v1.2.3", include_video=False, numpy=None, lock_override=None, executable=True,
-                        runtime_version=None, interpreter=None, python_pin=None):
+                        runtime_version=None, interpreter=None, python_pin=None, altered_sdk=False):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
                 expected_python = "3.13.18" if mat_objects else "3.14.4"
@@ -118,7 +128,11 @@ class WorkflowContracts(unittest.TestCase):
                                               "uv.lock": sha256(actual_lock).hexdigest(),
                                               ".python-version": sha256(pin_data).hexdigest()}}
                 if include_gait:
-                    manifest["apps"]["gait_analysis"] = {"dependencyGroups": groups}
+                    manifest["apps"]["gait_analysis"] = app_fixture("gait/gait_analysis", groups)
+                if altered_sdk:
+                    manifest["apps"]["cic"] = {
+                        **apps["cic"], "sdkSourceSha256": {"+labkit/+app/version.m": "0" * 64},
+                    }
                 if include_video:
                     manifest["apps"]["video_marker"] = {}
                 runtime = suffix.encode()
@@ -144,7 +158,8 @@ class WorkflowContracts(unittest.TestCase):
             archive("")
             archive("-macOS-arm64", target="macos-arm64")
             subprocess_options = {"cwd": folder, "capture_output": True,
-                                  "env": {**os.environ, "RELEASE_TAG": "v1.2.3", "RELEASE_SHA": "expected"}}
+                                  "env": {**os.environ, "RELEASE_TAG": "v1.2.3", "RELEASE_SHA": "expected",
+                                          "RUNNER_TEMP": folder}}
             command = verify["run"].strip().replace(
                 "tools/python-packaging/verify_release.py",
                 f'"{ROOT / "tools/python-packaging/verify_release.py"}"',
@@ -171,10 +186,18 @@ class WorkflowContracts(unittest.TestCase):
                     archive("-Linux-arm64", **({"target": "linux-arm64"} | edited))
                     result = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
                     self.assertEqual(result.returncode == 0, expected_code == 0, result.stderr)
+                    published = (Path(folder) / "labkit-python-release-assets.txt").read_text().splitlines()
+                    if expected_code == 0:
+                        self.assertEqual(set(published), {
+                            f"artifacts/python-release/{path.name}" for path in output.glob("*.zip")
+                        })
+                    else:
+                        self.assertEqual(published, [])
 
             for edited, diagnostic in (
                 ({"numpy": "2.4.3"}, "Release dependencies differ from the source lock"),
                 ({"lock_override": b"foreign lockfile"}, "Archived uv.lock differs from the release source"),
+                ({"altered_sdk": True}, "cic: Invalid payload fingerprint: +labkit/+app/version.m"),
             ):
                 for suffix, runtime in (("", None), ("-macOS-arm64", "macos-arm64"),
                                         ("-Linux-arm64", "linux-arm64")):

@@ -31,11 +31,21 @@ export UV_PROJECT_ENVIRONMENT="$stage/build-env"
 build=(uv run --project "$tool" --locked python "$tool/package_probe.py"
        --verified --release-version "$tag" --bundle-label "$release_slug" --output-dir "$stage")
 
-case "$(uname -s)/$(uname -m)" in
-    Darwin/arm64) target=macos-arm64; label=macOS-arm64 ;;
-    Linux/aarch64) target=linux-arm64; label=Linux-arm64 ;;
-    *) echo "No verified Python release runtime for this platform" >&2; exit 2 ;;
-esac
+platform=$(python3 -B - "$tool" <<'PYTHON'
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from bundle_runtime import RELEASE_ARCHIVE_LABELS, runtime_target
+
+try:
+    target, _ = runtime_target()
+    label = RELEASE_ARCHIVE_LABELS[target]
+except (ValueError, KeyError):
+    sys.exit("No verified Python release runtime for this platform")
+print(target, label)
+PYTHON
+)
+read -r target label <<< "$platform"
 
 pure="$stage/LabKit-Python-$release_slug.zip"
 embedded="$stage/LabKit-Python-$release_slug-$target.zip"

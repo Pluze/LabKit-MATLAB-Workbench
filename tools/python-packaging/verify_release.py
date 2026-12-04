@@ -6,7 +6,7 @@ import stat
 import sys
 from zipfile import BadZipFile, ZipFile
 
-from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_versions, runtime_entrypoint
+from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, locked_versions, runtime_entrypoint
 from workflow_catalog import release_app_paths
 
 TOOL = Path(__file__).resolve().parent
@@ -49,8 +49,10 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                   else (target_project / ".python-version").read_bytes())
     python_pin_hash = sha256(python_pin).hexdigest()
     reference = None
-    for suffix, expected_target in (("", None), ("-macOS-arm64", "macos-arm64"), ("-Linux-arm64", "linux-arm64")):
-        path = archives / f"LabKit-Python-{tag}{suffix}.zip"
+    paths = {archives / f"LabKit-Python-{tag}.zip": None}
+    paths.update({archives / f"LabKit-Python-{tag}-{label}.zip": target
+                  for target, label in RELEASE_ARCHIVE_LABELS.items()})
+    for path, expected_target in paths.items():
         try:
             with ZipFile(path) as archive:
                 name, = [name for name in archive.namelist()
@@ -107,6 +109,7 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
             reference = payload
         except (OSError, ValueError, KeyError, BadZipFile) as error:
             raise ValueError(f"{path.name}: {error}") from error
+    return tuple(paths)
 
 
 if __name__ == "__main__":
@@ -116,8 +119,11 @@ if __name__ == "__main__":
     parser.add_argument("commit")
     parser.add_argument("--mat-objects", action="store_true",
                         help="verify the catalog including Apps requiring the MAT object profile")
+    parser.add_argument("--print-paths", action="store_true", help="list verified archive paths")
     args = parser.parse_args()
     try:
-        verify_release(args.archives, args.tag, args.commit, mat_objects=args.mat_objects)
+        verified = verify_release(args.archives, args.tag, args.commit, mat_objects=args.mat_objects)
     except ValueError as error:
         parser.error(str(error))
+    if args.print_paths:
+        print(*verified, sep="\n")

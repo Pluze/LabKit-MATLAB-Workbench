@@ -13,6 +13,10 @@ HOST_TARGETS = {
     ("Darwin", "arm64"): ("macos-arm64", "macos-aarch64-none"),
     ("Linux", "aarch64"): ("linux-arm64", "linux-aarch64-gnu"),
 }
+RELEASE_ARCHIVE_LABELS = {
+    "macos-arm64": "macOS-arm64",
+    "linux-arm64": "Linux-arm64",
+}
 
 
 def locked_versions(project, groups):

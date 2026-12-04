@@ -147,7 +147,9 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
           RELEASE_SHA: ${{ github.sha }}
-        run: python3 tools/python-packaging/verify_release.py artifacts/python-release "$RELEASE_TAG" "$RELEASE_SHA"
+        run: |
+          python3 -B tools/python-packaging/verify_release.py artifacts/python-release "$RELEASE_TAG" "$RELEASE_SHA" \
+            --print-paths > "$RUNNER_TEMP/labkit-python-release-assets.txt"
 
       - name: Create annotated tag and stage launcher from its blob
         env:
@@ -183,9 +185,9 @@ jobs:
         run: |
           assets=("artifacts/release/${RELEASE_TAG}/labkit_launcher.m")
           if [[ "$INCLUDE_PYTHON" == true ]]; then
-            assets+=("artifacts/python-release/LabKit-Python-${RELEASE_TAG}.zip"
-                     "artifacts/python-release/LabKit-Python-${RELEASE_TAG}-macOS-arm64.zip"
-                     "artifacts/python-release/LabKit-Python-${RELEASE_TAG}-Linux-arm64.zip")
+            mapfile -t python_assets < "$RUNNER_TEMP/labkit-python-release-assets.txt"
+            test "${#python_assets[@]}" -gt 0
+            assets+=("${python_assets[@]}")
           fi
           gh release create "$RELEASE_TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
