@@ -146,6 +146,24 @@ assert graphics_find(axis, "Type", "line", "Tag", "missing") == []
 assert dashed.x == [0, .8] and dashed.y == [.3, .3] and dashed.color == (0, 1, 0)
 assert all(line.width == 2 and line.appearance.marker_size == 4 for line in (dashed, black))
 
+with TemporaryDirectory(prefix="LabKit property query ") as folder:
+    root = Path(folder)
+    (root / "propertyProbe.m").write_text("""function [allMatches, visible, rootOnly, kind, width] = propertyProbe(ax)
+allMatches = findall(ax, '-property', 'LineWidth');
+visible = findobj(ax, '-property', 'linewidth');
+rootOnly = findall(ax, '-depth', 0, '-property', 'LineWidth');
+kind = allMatches(2).Type;
+width = allMatches(2).LineWidth;
+end
+""", encoding="utf-8")
+    code, _ = link(["propertyProbe"], [root])
+property_scope = {}
+exec(code, property_scope)
+all_matches, visible_matches, root_only, kind, width = property_scope["ENTRIES"]["propertyProbe"](axis, _m_nargout=5)
+assert all_matches == [axis, black, dashed, marker] and all_matches.shape == (4, 1)
+assert visible_matches == [axis, black, dashed] and root_only == [axis]
+assert kind == "line" and width == 2
+
 application = W.QApplication([])
 with TemporaryDirectory(prefix="LabKit graphics root ") as folder:
     root = Path(folder)

@@ -645,12 +645,12 @@ class SecondaryY:
     label_sizes: dict = field(default_factory=dict)
 
 
-@dataclass
+@dataclass(eq=False)
 class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "XLim", "YLim", "XScale", "YScale",
         "YDir", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth",
     })
     title: str = ""
     x_label: str = ""
@@ -721,6 +721,10 @@ class GraphicsAxis(GraphicsHandle):
         return self.right_y if side == "right" else self
 
     def __getitem__(self, property_name):
+        if property_name == "Type":
+            return Text("axes")
+        if property_name == "LineWidth":
+            return self.axis_stroke_width if self.axis_stroke_width is not None else .5
         if property_name in ("Box", "Visible", "XGrid", "YGrid"):
             flags = {"Box": self.boxed, "Visible": self.axes_visible,
                      "XGrid": self.grid if self.x_grid is None else self.x_grid,
@@ -1017,7 +1021,7 @@ def data_tip_row(label, value):
 class GraphicsLine(GraphicsHandle):
     properties = frozenset({
         "DataTipTemplate", "XData", "YData", "DisplayName", "Tag", "Visible",
-        "HandleVisibility", "LineWidth", "LineStyle", "Marker", "MarkerSize",
+        "HandleVisibility", "LineWidth", "LineStyle", "Marker", "MarkerSize", "Type",
     })
     x: list
     y: list
@@ -1043,6 +1047,7 @@ class GraphicsLine(GraphicsHandle):
             return self.data_tip_template
         values = {
             "XData": self.x, "YData": self.y, "DisplayName": Text(self.display_name), "Tag": Text(self.tag),
+            "Type": Text(graphics_type(self)),
             "Visible": Text("on" if self.visible else "off"),
             "HandleVisibility": Text("on" if self.handle_visible else "off"),
             "LineWidth": self.width, "LineStyle": Text(self.appearance.style),
@@ -2199,7 +2204,7 @@ def graphics_find(root, *options, include_hidden=False):
             predicates.append([])
             index += 1
             continue
-        if (index + 1 >= len(options) or not isinstance(key, str) or key.lower() not in ("tag", "type", "handlevisibility")
+        if (index + 1 >= len(options) or not isinstance(key, str) or key.lower() not in ("tag", "type", "handlevisibility", "-property")
                 or not isinstance(options[index + 1], str)):
             raise Unsupported(f"{operation} requires supported graphics property clauses")
         expected = options[index + 1]
@@ -2211,24 +2216,31 @@ def graphics_find(root, *options, include_hidden=False):
         index += 2
     if not predicates[-1]:
         raise Unsupported(f"{operation} requires at least one complete query")
+    property_query = any(key == "-property" for group in predicates for key, _ in group)
     if isinstance(root, GraphicsAxis):
-        candidates = [] if direct else graphics_children(root).items
+        children = () if direct else graphics_children(root).items
+        candidates = (root, *children) if property_query else children
     elif isinstance(root, GraphicsHandles):
         candidates = root
     else:
         raise Unsupported(f"{operation} requires an axes or a vector of graphics handles")
 
     def matches(item, key, expected):
+        if key == "-property":
+            return graphics_has_property(item, expected)
         if key == "type":
             return expected.lower() == graphics_type(item)
         if key == "handlevisibility":
             return ("on" if getattr(item, "handle_visible", True) else "off") == expected
         return getattr(item, "tag", None) == expected
 
-    return GraphicsHandles(item for item in candidates
-                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea, GraphicsBoxChart, AxesAnnotation, AxesGuide, GraphicsSurface))
-                           and (include_hidden or getattr(item, "handle_visible", True))
-                           and any(all(matches(item, *clause) for clause in group) for group in predicates))
+    matches_query = (item for item in candidates
+                     if isinstance(item, (GraphicsAxis, GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea,
+                                          GraphicsBoxChart, AxesAnnotation, AxesGuide, GraphicsSurface))
+                     and (property_query or not isinstance(item, GraphicsAxis))
+                     and (include_hidden or getattr(item, "handle_visible", True))
+                     and any(all(matches(item, *clause) for clause in group) for group in predicates))
+    return GraphicsHandles(matches_query, column=property_query)
 
 
 def delete(value):
