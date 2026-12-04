@@ -10,6 +10,15 @@ synthetic external App.
 
 ## Build a generic package
 
+Before running the build or validation commands in this manual, initialize
+a temporary build environment once per shell session. This keeps uv's
+environment and Python bytecode out of the source tree.
+
+```sh
+export UV_PROJECT_ENVIRONMENT="$(mktemp -d "${TMPDIR:-/tmp}/labkit-python-build.XXXXXX")/venv"
+export PYTHONDONTWRITEBYTECODE=1
+```
+
 From the repository root, build Chrono Overlay directly from MATLAB source
 without invoking MATLAB or supplying an exported plan:
 
@@ -173,9 +182,7 @@ original `Definition.AppId`, including case, periods, and hyphens. The builder
 encodes identifiers that cannot serve as portable Python or archive names.
 Use `--bundle-label` to set an
 explicit label of up to 40 uppercase ASCII letters, digits, or hyphens,
-starting with a letter or digit. For ad hoc validation,
-set `UV_PROJECT_ENVIRONMENT` to a path in your temporary run directory and
-set `PYTHONDONTWRITEBYTECODE=1` to keep local caches out of the checkout. The embedded
+starting with a letter or digit. The embedded
 launcher, embedded runtime, and dependency manifest use the same target
 `uv.lock`. The linker records the runtime capabilities used by each App. The builder
 uses those capabilities to select optional modules and lock groups, and
