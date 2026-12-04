@@ -5803,34 +5803,9 @@ WORKBOOK_EXTENSIONS = (".xlsx", ".xls")
 
 
 def workbook_sheet_names(path):
-    from python_calamine import CalamineError, CalamineWorkbook
+    from workbook_runtime import workbook_sheet_names as sheet_names
 
-    if not isinstance(path, str) or Path(path).suffix.lower() not in WORKBOOK_EXTENSIONS:
-        raise Unsupported("sheetnames links XLS and XLSX workbooks")
-    try:
-        with CalamineWorkbook.from_path(path) as workbook:
-            return np.asarray(workbook.sheet_names, dtype=str).reshape(-1, 1)
-    except (OSError, CalamineError) as error:
-        raise NumericalError("Unable to read workbook sheet names.") from error
-
-
-def read_workbook_cells(path, sheet):
-    from python_calamine import CalamineError, CalamineWorkbook
-
-    if sheet is not MISSING and not isinstance(sheet, str):
-        raise Unsupported("Workbook Sheet must be a scalar worksheet name")
-    try:
-        with CalamineWorkbook.from_path(path) as workbook:
-            worksheet = (workbook.get_sheet_by_index(0) if sheet is MISSING
-                         else workbook.get_sheet_by_name(sheet))
-            rows = worksheet.to_python()
-    except (OSError, CalamineError) as error:
-        raise NumericalError("Unable to read the requested workbook worksheet.") from error
-    if not rows:
-        return Cell()
-    if any(not isinstance(value, (str, bool, int, float, date)) for row in rows for value in row):
-        raise Unsupported("Workbook cells currently link text, logical, numeric and calendar dates")
-    return cell_literal_rows([[None if value == "" else value for value in row] for row in rows])
+    return sheet_names(path)
 
 
 def read_cells(path, *pairs, **options):
@@ -5841,6 +5816,8 @@ def read_cells(path, *pairs, **options):
     if extension in WORKBOOK_EXTENSIONS:
         if settings["FileType"] not in (MISSING, "spreadsheet") or settings["Delimiter"] is not MISSING:
             raise Unsupported("Workbook readcell does not accept text input options")
+        from workbook_runtime import read_workbook_cells
+
         return read_workbook_cells(path, settings["Sheet"])
     if (extension not in (".csv", ".tsv") or settings["Sheet"] is not MISSING
             or settings["FileType"] not in (MISSING, "text")):

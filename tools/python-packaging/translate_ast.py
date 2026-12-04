@@ -22,8 +22,8 @@ OPTIONAL_BUILTINS = {
     "VideoReader": ("video_reader", "video_runtime.py", "video"),
     "VideoWriter": ("video_writer", "video_runtime.py", "video"),
     "turbo": ("turbo", "turbo_colors.py", None),
-    "sheetnames": ("workbook_sheet_names", None, "workbooks"),
-    "readcell": ("read_cells", None, "workbooks"),
+    "sheetnames": ("workbook_sheet_names", "workbook_runtime.py", "workbooks"),
+    "readcell": ("read_cells", "workbook_runtime.py", "workbooks"),
 }
 
 BUILTINS = {

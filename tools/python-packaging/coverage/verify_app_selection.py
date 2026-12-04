@@ -116,6 +116,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
             sha256(label_helper.read_bytes()).hexdigest())
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
         assert not any(name.endswith("/biosignal_link.py") for name in bundle.namelist())
+        assert not any(name.endswith("/workbook_runtime.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
         assert decoded["payloadSha256"][asset_member] == sha256(asset.read_bytes()).hexdigest()
         assert not any(name.endswith("/unused.txt") for name in bundle.namelist())

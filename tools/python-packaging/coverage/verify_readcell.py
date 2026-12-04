@@ -80,8 +80,7 @@ if len(sys.argv) >= 3:
     entry = "ttest_wizard.sourceTable.readSourceTable"
     targets = set()
     code, _ = link([entry], [app], target_references=targets)
-    _, groups = runtime_requirements(targets)
-    assert groups == ["workbooks"]
+    assert runtime_requirements(targets) == ({"workbook_runtime.py"}, ["workbooks"])
     scope = {}
     exec(code, scope)
     for path, header, number, checked in (
