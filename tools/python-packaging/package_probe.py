@@ -17,6 +17,8 @@ folder = Path(__file__).resolve().parent
 root = folder.parents[1]
 shared = {"workbench.py", "snapshot_runtime.py", "plot_runtime.py", "dta_tables.py",
           "matlab_subset.py", "sdk_links.py", "declared_runtime.py", "file_panels.py", "dialog_runtime.py", "interaction_runtime.py"}
+target_files = (".python-version", "README.md", "bundle_manifest.py", "launch.ps1",
+                "launch.sh", "launcher.py", "pyproject.toml", "uv.lock")
 
 
 def app_sources(repository, commands, private_roots):
@@ -126,8 +128,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         compiled_entries[f"{module}.py"] = code.encode()
     entries = {name: (folder / name).read_bytes() for name in runtime}
     entries.update(compiled_entries)
-    entries.update({file.name: file.read_bytes() for file in (folder / "target").iterdir()
-                    if file.is_file()})
+    entries.update({name: (folder / "target" / name).read_bytes() for name in target_files})
 
     object_reader = "mat-objects" in dependency_groups
     version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
