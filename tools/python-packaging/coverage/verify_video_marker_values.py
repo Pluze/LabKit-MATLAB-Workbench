@@ -83,7 +83,12 @@ valid = matlab.lang.makeValidName({'Left hip';'4-toe';'a#b';'#';'a _b'}, ...
 unique = matlab.lang.makeUniqueStrings({'hip';'hip';'hip_1';'kip';'hip'});
 end
 """, encoding="utf-8")
-    code, _ = link(["sortDimensionProbe", "nameProbe"], [source])
+    (source / "languageProbe.m").write_text("""function [valid,values,ia,ib] = languageProbe(name,left,right,order)
+valid = isvarname(name);
+[values,ia,ib] = intersect(left,right,order);
+end
+""", encoding="utf-8")
+    code, _ = link(["sortDimensionProbe", "nameProbe", "languageProbe"], [source])
     scope = {}
     exec(code, scope)
     rows, columns, indices, singleton = scope["ENTRIES"]["sortDimensionProbe"]()
@@ -97,7 +102,25 @@ end
     assert valid == ["LeftHip", "x4toe", "ab", "x", "a_b"]
     assert unique == ["hip", "hip_2", "hip_1", "kip", "hip_3"]
     assert valid.shape == unique.shape == (5, 1)
+    language = scope["ENTRIES"]["languageProbe"]
+    for name, expected in (("alpha", True), ("a_9", True), ("arguments", True), ("End", True),
+                           ("end", False), ("é", False), ("x\u0301", False), ("9name", False),
+                           ("a" * 63, True), ("a" * 64, False), ("", False), (1, False)):
+        valid, values, left, right = language(name, [[3, 2, 3, 1]], [[1, 3, 3]], "stable")
+        assert valid == expected
+        np.testing.assert_array_equal(values, [[3, 1]])
+        np.testing.assert_array_equal(left, [[1], [4]])
+        np.testing.assert_array_equal(right, [[2], [1]])
+    _, values, left, right = language("name", [["z"], ["a"], ["z"], ["x"]], [["z", "a"]], "sorted")
+    np.testing.assert_array_equal(values, [["a"], ["z"]])
+    np.testing.assert_array_equal(left, [[2], [1]])
+    np.testing.assert_array_equal(right, [[2], [1]])
+    _, values, left, right = language("name", [[np.nan, 3, np.inf]], [[np.nan, np.inf]], "sorted")
+    np.testing.assert_array_equal(values, [[np.inf]])
+    np.testing.assert_array_equal(left, [[3]])
+    np.testing.assert_array_equal(right, [[2]])
 print("PASS compiled MATLAB identifier deletion, unique suffixes and column shape")
+print("PASS compiled portable identifier validation and MATLAB vector intersection")
 print("PASS compiled explicit dimension sort, stable ties and one-based indices")
 
 tensor = np.arange(24).reshape(3, 4, 2, order="F")

@@ -4414,6 +4414,26 @@ def set_difference(first, second, order="sorted"):
     return result
 
 
+def set_intersection(first, second, order="sorted", *, outputs=1):
+    if not isinstance(order, str) or order not in ("sorted", "stable"):
+        raise Unsupported("intersect links sorted and stable vector order")
+    if not all(isinstance(value, (np.ndarray, Text, Real, np.bool_)) for value in (first, second)):
+        raise Unsupported("intersect links numeric, logical and string vectors")
+    left, right = np.asarray(first), np.asarray(second)
+    if (any(item.ndim > 2 or item.ndim == 2 and item.size and 1 not in item.shape
+            or item.dtype.kind not in "bifuU" for item in (left, right))
+            or (left.dtype.kind == "U") != (right.dtype.kind == "U")):
+        raise Unsupported("intersect requires compatible numeric, logical or string vectors")
+    values, first_indices = unique_with_indices(left, order)
+    values = np.asarray(values).ravel(order="F")
+    keep, second_indices = member_locations(values, right)
+    row = all(data.ndim < 2 or data.shape[0] == 1 for data in (left, right))
+    result = values[keep].reshape(1, -1) if row else values[keep].reshape(-1, 1)
+    if outputs == 1:
+        return result
+    return (result, first_indices[keep], second_indices[keep, None])[:outputs]
+
+
 def sind(values):
     angle = np.fmod(values, 360)
     result = np.sin(np.deg2rad(angle))
@@ -6138,6 +6158,16 @@ def vertcat(*values):
 
 
 name_length_max = 63
+MATLAB_KEYWORDS = frozenset({
+    "break", "case", "catch", "classdef", "continue", "else", "elseif", "end",
+    "for", "function", "global", "if", "otherwise", "parfor", "persistent",
+    "return", "spmd", "switch", "try", "while",
+})
+
+
+def is_variable_name(value):
+    return (isinstance(value, str) and len(value) <= name_length_max
+            and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", value) is not None and value not in MATLAB_KEYWORDS)
 
 
 def make_valid_name(value, *pairs, **named):

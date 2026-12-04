@@ -118,6 +118,7 @@ BUILTINS = {
     "acosd": "_m_runtime.acosd",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
     "ismember": "_m_runtime.is_member",
+    "intersect": "_m_runtime.set_intersection",
     "find": "_m_runtime.find", "log10": "_m_np.log10", "floor": "_m_np.floor", "fix": "_m_np.trunc",
     "contains": "_m_runtime.contains_text", "regexp": "_m_runtime.regex_match",
     "lower": "_m_runtime.lower_text", "upper": "_m_runtime.upper_text", "regexprep": "_m_runtime.regex_replace",
@@ -134,6 +135,7 @@ BUILTINS = {
     "error": "_m_runtime.raise_error", "assert": "_m_runtime.assert_condition", "rethrow": "_m_runtime.rethrow",
 
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
+    "isvarname": "_m_runtime.is_variable_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
 ONE_INPUT = {"isdatetime", "isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "readlines", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
@@ -1061,6 +1063,15 @@ class Emitter:
         if target == "_m_runtime.save_figure" and (outputs or len(node.l_args) != 2 or any(
                 isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "savefig requires a staged figure and destination path")
+        if target == "_m_runtime.is_variable_name" and (len(node.l_args) != 1 or isinstance(
+                node.l_args[0], a.Name_Value_Pair)):
+            fail(node, "semantic", "isvarname requires one positional value")
+        if target == "_m_runtime.set_intersection":
+            if (not 1 <= outputs <= 3 or len(node.l_args) not in (2, 3)
+                    or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+                fail(node, "semantic", "intersect requires two vectors, optional order and one to three outputs")
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.set_intersection({args}, outputs={outputs})"
         if target == "_m_runtime.datetime_now" and (
                 outputs != 1 or not node.l_args or not isinstance(node.l_args[0], (a.String_Literal, a.Char_Array_Literal))
                 or node.l_args[0].t_string.value != "now"):

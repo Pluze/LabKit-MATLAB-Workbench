@@ -51,6 +51,10 @@ and `TimeZone="UTC"`. The default display and `Format="yyyyMMdd_HHmmss"`
 flow through both `string` and `jsonencode`. Date arrays and named time
 zones still require additional target support.
 
+`isvarname` follows the portable 63-character MATLAB baseline used by
+the target's `namelengthmax`. `intersect` links sorted or stable numeric,
+logical, and string vectors with one-based first-occurrence indices.
+
 Command selection searches the public `apps/` tree and configured private App
 roots under `private_apps/apps/`, `LABKIT_PRIVATE_APP_ROOTS`, or repeatable
 `--private-root` options. Specify the App checkout or its `apps/` folder for
