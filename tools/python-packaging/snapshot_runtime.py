@@ -8,7 +8,7 @@ import numpy as np
 
 from PySide6 import QtCore as C, QtWidgets as W
 
-from matlab_subset import is_datetime, workbook_date_text
+from matlab_datetime import datetime_string, is_datetime
 from sdk_links import list_selection
 from workbench import RangeInput, Unsupported
 
@@ -224,7 +224,13 @@ def prepare_snapshot(workbench, operations, renderers):
                         raise Unsupported(f"Editable table requires scalar display cells: {target}")
                     if cell is None:
                         cell = ""
-                    text = workbook_date_text(cell) if is_datetime(cell) else str(cell)
+                    if is_datetime(cell):
+                        display = datetime_string(cell)
+                        if isinstance(display, np.ndarray):
+                            raise Unsupported(f"Table requires scalar datetime cells: {target}")
+                        text = "NaT" if display is None else display
+                    else:
+                        text = str(cell)
                     item = W.QTableWidgetItem(text)
                     if has_edits:
                         item.setData(C.Qt.ItemDataRole.UserRole, cell)

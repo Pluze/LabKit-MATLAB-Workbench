@@ -1,12 +1,15 @@
 """Verify typed table selection against a real source-derived layout."""
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 from PySide6 import QtWidgets as W
 
 from declaration_plan import source_plan
-from matlab_subset import Snapshot, snapshot_operation, NumericalError
+from matlab_datetime import DateTimeValue
+from matlab_subset import Snapshot, snapshot_operation, NumericalError, not_a_time
+from matlab_values import CellRows
 from workbench import Workbench
 from snapshot_runtime import prepare_snapshot
 from sdk_links import table_cell_selection
@@ -32,7 +35,10 @@ def handler(state, node, event):
     return state
 
 def present(window, state, _):
-    view = snapshot_operation(Snapshot(), 'tableData', 'stepTable', np.arange(8).reshape(2, 4))
+    data = CellRows([[DateTimeValue(datetime(2025, 2, 3, 4, 5, 6, tzinfo=UTC), "yyyyMMdd_HHmmss"),
+                      not_a_time(1, TimeZone="UTC"), 2, 3],
+                     [4, 5, 6, 7]], shape=(2, 4))
+    view = snapshot_operation(Snapshot(), 'tableData', 'stepTable', data)
     view = snapshot_operation(view, 'tableCellSelection', 'stepTable',
         table_cell_selection(np.array(state['session']['cells']).reshape(-1, 2)))
     view = snapshot_operation(view, "text", "poseFile", "No pose file loaded")
@@ -42,6 +48,8 @@ window = Workbench(plan, {callback: handler}, prepare_view=present)
 try:
     widget = window.findChild(W.QTableWidget, 'stepTable')
     assert widget.rowCount() == 2 and not observed
+    assert widget.item(0, 0).text() == "20250203_040506"
+    assert widget.item(0, 1).text() == "NaT"
     assert window.findChild(W.QLabel, 'poseFile_status').text() == 'No pose file loaded'
     widget.item(1, 2).setSelected(True)
     assert observed == [[[2.0, 3.0]]]

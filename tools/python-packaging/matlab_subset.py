@@ -6,7 +6,7 @@ import csv
 import json
 import os
 from dataclasses import dataclass, field, fields, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import chain, dropwhile
 from math import gcd, isfinite, prod
@@ -21,6 +21,7 @@ from time import perf_counter
 import numpy as np
 
 from graphics_colors import graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
+from matlab_datetime import DateTimeValue, MissingDateTimes, datetime_string, is_datetime, is_not_a_time
 from matlab_values import (
     Cell, CellRows, MISSING, NumericalError, StructVector, Text, Unsupported,
     VideoHandle, cell_literal_rows, strlength, text,
@@ -2366,7 +2367,7 @@ def argument(value):
         if not real_tensor and (array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text)):
             raise Unsupported("Expected a real array or a text vector or matrix")
         return array.copy()
-    if value is None or value is MISSING or isinstance(value, (Real, str, np.bool_, date, DateTimeValue)):
+    if value is None or value is MISSING or isinstance(value, (Real, str, np.bool_)) or is_datetime(value):
         return value
     raise Unsupported(f"Unsupported MATLAB argument {type(value).__name__}")
 
@@ -2605,12 +2606,6 @@ def format_argument_string(value):
     return csv_value(value)
 
 
-@dataclass(frozen=True)
-class DateTimeValue:
-    value: datetime
-    format: str
-
-
 def datetime_now(mode, *pairs, **options):
     settings = named_arguments(pairs, options, ("TimeZone", "Format"))
     if mode != "now":
@@ -2629,13 +2624,6 @@ def datetime_now(mode, *pairs, **options):
     return DateTimeValue(value, "dd-MMM-uuuu HH:mm:ss" if display is MISSING else display)
 
 
-@dataclass(frozen=True)
-class MissingDateTimes:
-    shape: tuple[int, ...]
-    zone: str
-    format: str
-
-
 def not_a_time(*arguments, **options):
     first_option = next((i for i, value in enumerate(arguments) if isinstance(value, str)), len(arguments))
     settings = named_arguments(arguments[first_option:], options, ("TimeZone", "Format"))
@@ -2649,42 +2637,9 @@ def not_a_time(*arguments, **options):
                             "dd-MMM-uuuu HH:mm:ss" if display is MISSING else display)
 
 
-def is_not_a_time(value):
-    if isinstance(value, MissingDateTimes):
-        return True if value.shape == (1, 1) else np.ones(value.shape, dtype=bool)
-    if is_datetime(value):
-        return False
-    raise Unsupported("isnat requires a linked datetime value")
-
-
-def is_datetime(value):
-    return isinstance(value, (date, DateTimeValue, MissingDateTimes))
-
-
-def calendar_date_text(value):
-    months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-    return f"{value.day:02d}-{months[value.month - 1]}-{value.year:04d}"
-
-
-def workbook_date_text(value):
-    if not isinstance(value, date) or isinstance(value, datetime) and value.tzinfo is not None:
-        raise Unsupported("Only timezone-free workbook dates are linked")
-    result = calendar_date_text(value)
-    if isinstance(value, datetime) and (value.hour or value.minute or value.second or value.microsecond):
-        result += f" {value.hour:02d}:{value.minute:02d}:{value.second:02d}"
-    return result
-
-
 def string_array(value):
-    if isinstance(value, MissingDateTimes):
-        return None if value.shape == (1, 1) else np.full(value.shape, None, dtype=object)
-    if isinstance(value, DateTimeValue):
-        stamp = value.value
-        if value.format == "yyyyMMdd_HHmmss":
-            return Text(stamp.strftime("%Y%m%d_%H%M%S"))
-        return Text(f"{calendar_date_text(stamp)} {stamp:%H:%M:%S}")
     if is_datetime(value):
-        return Text(workbook_date_text(value))
+        return datetime_string(value)
     if isinstance(value, str):
         return Text(value)
     if isinstance(value, (Real, np.bool_)):
@@ -4698,7 +4653,9 @@ def atan2d(y, x):
 
 
 def scalar(value):
-    if value is None or isinstance(value, (Real, np.bool_, Text, date, AnonymousFunction, NestedFunction)):
+    if is_datetime(value):
+        return numel(value) == 1
+    if value is None or isinstance(value, (Real, np.bool_, Text, AnonymousFunction, NestedFunction)):
         return True
     if type(value) is str:
         return strlength(value) == 1

@@ -112,9 +112,11 @@ with TemporaryDirectory(prefix="LabKit NaT ") as folder:
         'function [empty,scalar,mask,encoded,text] = natProbe()\n'
         'empty = NaT(0,1,"TimeZone","UTC");\n'
         'scalar = NaT(1,TimeZone="UTC");\n'
-        'mask = isnat(NaT(2,1));\n'
+        'mask = missingColumn(NaT(2,1));\n'
         'encoded = jsonencode(scalar);\n'
-        'text = string(scalar);\nend\n',
+        'text = string(scalar);\nend\n'
+        'function mask = missingColumn(value)\n'
+        'assert(~isscalar(value));\nmask = isnat(value);\nend\n',
         encoding="utf-8",
     )
     code, _ = link(["natProbe"], [source.parent])
