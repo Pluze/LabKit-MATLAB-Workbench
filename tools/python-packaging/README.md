@@ -127,6 +127,23 @@ unpacked package directory and pass that same directory as the argument. The
 test opens a temporary pseudoterminal. Physical devices and other OS serial
 backends require separate validation.
 
+NI-DMM Recorder also supports explicit packaging with a locked NI wrapper
+group. Connecting requires an x64 Windows host with the NI-DMM driver and
+NI System Configuration installed separately. The bundle provides driver
+diagnostics on other hosts. The Windows driver and physical instrument
+workflow remains to be verified.
+
+```sh
+uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
+  --group mat-objects --group nidmm python tools/python-packaging/package_probe.py \
+  --app labkit_NIDMMRecorder_app --mat-objects
+```
+
+The target links only the facade's private device adapters. Measurement
+period comes from the vendor C API on the same locked session as the
+official NI Python wrapper. The measurement facade and recorder logic are
+generated from MATLAB source.
+
 The graphics runtime supports `colormap(ax, rgb)` with an explicit RGB
 matrix and `colormap(ax)` on axes with an initialized target palette.
 Returned RGB matrices are independent values and can be applied to

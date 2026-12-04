@@ -5,6 +5,7 @@ requires-python = ">=3.13,<3.15"
 dependencies = ["PySide6-Essentials==6.12.1", "numpy==2.4.4"]
 
 [dependency-groups]
+nidmm = ["nidmm==1.4.9", "nisyscfg==0.2.1"]
 serial = ["pyserial==3.5"]
 video = ["av==19.0.2"]
 workbooks = ["python-calamine==0.10.0"]

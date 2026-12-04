@@ -58,13 +58,16 @@ def runtime_requirements(target_references, *, mat_objects=False):
                    if any(target.startswith(alias + ".") for target in target_references))
     if {"_m_runtime.graphics_surface", BUILTINS["openfig"]} & target_references:
         modules.add("surface_geometry.py")
+    if "nidmm_runtime.py" in modules:
+        groups.add("nidmm")
     if "serial_runtime.py" in modules:
         groups.add("serial")
     if "video_runtime.py" in modules:
         groups.add("video")
     needs_timetable_writer = {BUILTINS["timetable"], BUILTINS["save"]} <= target_references
+    needs_dmm_archive = {"_m_nidmm.open_backend", BUILTINS["save"]} <= target_references
     uses_mat_files = bool({BUILTINS["load"], BUILTINS["save"]} & target_references)
-    if needs_timetable_writer or (mat_objects and uses_mat_files):
+    if needs_timetable_writer or needs_dmm_archive or (mat_objects and uses_mat_files):
         groups.add("mat-objects")
         modules.add("mat_objects.py")
     return modules, sorted(groups)
@@ -76,12 +79,22 @@ ANCHOR_RUNTIME_ENTRIES = {
 }
 # Public data and scientific facades may link their generic MATLAB source.
 # App SDK calls cross the target runtime boundary unless explicitly shared.
-SOURCE_FACADES = frozenset({"biosignal", "dta", "image", "mark10", "rhs", "thermal"})
+SOURCE_FACADES = frozenset({"biosignal", "dta", "image", "mark10", "nidmm", "rhs", "thermal"})
 SHARED_SOURCE_SYMBOLS = frozenset({
     "labkit.app.interaction.interpolateAnchorPath",
     "labkit.app.interaction.scaleBarGeometry",
     "labkit.app.interaction.scaleCalibration",
 })
+
+
+PRIVATE_ADAPTERS = {
+    SDK_ROOT / "+labkit/+nidmm/private" / local: (f"_m_nidmm.{target}", 1)
+    for local, target in {
+        "niDmmAvailability.m": "availability",
+        "niDmmDiscovery.m": "discover",
+        "openNiDmmBackend.m": "open_backend",
+    }.items()
+}
 
 
 def is_shared_source_symbol(name):
@@ -260,6 +273,9 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 dependency = resolve_private_source(name, source)
                 if dependency is None:
                     return None
+                if dependency in PRIVATE_ADAPTERS:
+                    used_sources.add(dependency)
+                    return PRIVATE_ADAPTERS[dependency]
                 return schedule(source_owner(dependency, (*roots, SDK_ROOT)), dependency, name, slot)
             dependency = resolve_source(name, roots)
             if dependency is None:

@@ -16,7 +16,8 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_video": "video_runtime", "_m_graphics": "graphics_export",
                   "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime",
                   "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime",
-                  "_m_background": "background_runtime", "_m_serial": "serial_runtime"}
+                  "_m_background": "background_runtime", "_m_serial": "serial_runtime",
+                  "_m_nidmm": "nidmm_runtime"}
 
 AXES_INTERACTIONS = {"panInteraction": "pan", "zoomInteraction": "zoom",
                      "dataTipInteraction": "dataTip"}
