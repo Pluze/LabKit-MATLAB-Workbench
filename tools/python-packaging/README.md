@@ -787,13 +787,13 @@ close(f);
 ```
 
 The Python `savefig` adapter writes an editable legacy FIG for hidden
-figures with line panels or a single mesh per surface axes. Surface
-output preserves coordinates, CData, view, palette and color limits.
-Base MATLAB R2025a can reopen and edit these files. Writing uses the
-`mat` group. Python can reopen these line and surface figures through the
-same `openfig` operation as R2025a MCOS files, preserving panel order and
-positions for editable multi-panel figures. Raster graphics, legends,
-colorbars, and dual Y rulers require additional target support.
+figures with line panels, one raster below line overlays, or a single
+mesh per surface axes. It preserves source samples and relevant axes
+properties, including stored color maps and limits. Use Base MATLAB or
+Python `openfig` to reopen the legacy file. Writing uses the `mat` group.
+The MAT reader does not expose concrete plot types for the tested
+mixed MATLAB MCOS figures. Legends, colorbars, and dual Y rulers require
+additional target support.
 
 The shared Qt renderer supports `yyaxis(ax, "left")` and
 `yyaxis(ax, "right")` for ordinary line plots, with independent Y bounds,

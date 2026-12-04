@@ -679,7 +679,7 @@ class GraphicsAxis(GraphicsHandle):
         if property_name in ("XTick", "YTick"):
             return np.asarray(self.x_ticks if property_name == "XTick" else self.y_state().y_ticks)
         if property_name == "Children":
-            return GraphicsHandles(item for item in reversed(self.paint_order) if item.handle_visible
+            return GraphicsHandles(item for item in graphics_children(self).items if getattr(item, "handle_visible", True)
                                    and (self.right_y is None or getattr(item, "y_side", "left") == self.active_y_side))
         raise Unsupported(f"Unlinked axes property: {property_name}")
 
@@ -1191,11 +1191,8 @@ class GraphicsHandles(list):
 class GraphicsChildren:
     axis: GraphicsAxis
     items: tuple
-    has_raster: bool
 
     def handles(self):
-        if self.has_raster:
-            raise Unsupported("Raster handles cannot be enumerated")
         return GraphicsHandles(self.items)
 
 
@@ -2027,8 +2024,10 @@ def graphics_root_property(name):
 
 def graphics_children(axis):
     axis = graphics_axis(axis)
-    return GraphicsChildren(axis, tuple(reversed(axis.paint_order)),
-                            axis.raster is not None or axis.indexed_raster is not None)
+    children = tuple(reversed(axis.paint_order))
+    if axis.raster_handle is not None:
+        children += (axis.raster_handle,)
+    return GraphicsChildren(axis, children)
 
 
 def graphics_find_all(root, *options):
@@ -2058,7 +2057,7 @@ def graphics_find(root, *options, include_hidden=False):
                 or not isinstance(options[index + 1], str)):
             raise Unsupported(f"{operation} requires supported graphics property clauses")
         expected = options[index + 1]
-        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "boxchart", "errorbar", "image", "text"):
+        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "boxchart", "errorbar", "image", "text", "surface"):
             raise Unsupported(f"Unlinked {operation} graphics type {expected!r}")
         if key.lower() == "handlevisibility" and expected not in ("on", "off"):
             raise Unsupported(f"{operation} HandleVisibility requires on or off")
@@ -2067,9 +2066,7 @@ def graphics_find(root, *options, include_hidden=False):
     if not predicates[-1]:
         raise Unsupported(f"{operation} requires at least one complete query")
     if isinstance(root, GraphicsAxis):
-        candidates = [] if direct else list(reversed(root.paint_order))
-        if not direct and root.raster_handle is not None:
-            candidates.append(root.raster_handle)
+        candidates = [] if direct else graphics_children(root).items
     elif isinstance(root, GraphicsHandles):
         candidates = root
     else:
@@ -6882,6 +6879,8 @@ def convolve_vector(value, kernel, shape="full"):
 
 
 def flip_rows(value):
+    if isinstance(value, GraphicsChildren):
+        value = value.handles()
     if isinstance(value, GraphicsHandles):
         return GraphicsHandles(reversed(value) if value.column else value, column=value.column)
     if isinstance(value, Cell):

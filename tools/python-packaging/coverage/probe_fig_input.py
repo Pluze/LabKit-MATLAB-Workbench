@@ -67,6 +67,14 @@ def verify_linked_reader(directory, reference):
             "function saveProbe(figureValue,path)\n"
             "savefig(figureValue,path);\n"
             "end\n", encoding="utf-8")
+        (root / "overlayProbe.m").write_text(
+            """function handles = overlayProbe(ax)
+hold(ax,"on");
+plot(ax,[2 4],[5 7],"k",DisplayName="Measurement trace");
+hold(ax,"off");
+handles = flipud(allchild(ax));
+end
+""", encoding="utf-8")
         (root / "multiPanelProbe.m").write_text(
             """function multiPanelProbe(path)
 fig = figure(Visible="off",Units="pixels");
@@ -81,7 +89,7 @@ close(fig);
 end
 """, encoding="utf-8")
         targets = set()
-        generated, _ = link(["figureProbe", "closeProbe", "saveProbe", "multiPanelProbe"], [root], target_references=targets)
+        generated, _ = link(["figureProbe", "closeProbe", "saveProbe", "multiPanelProbe", "overlayProbe"], [root], target_references=targets)
         assert runtime_requirements(targets) == ({"fig_runtime.py", "fig_export.py", "surface_geometry.py"},
                                                 ["mat", "mat-objects"])
         scope = {}
@@ -161,6 +169,20 @@ end
             assert image_axis.raster_domain == (1, 5, 4, 8)
             assert image_axis.reverse_y
             np.testing.assert_array_equal(mapped_raster(image_axis), rgb)
+            handles = scope["ENTRIES"]["overlayProbe"](image_axis)
+            assert handles[0] is image and handles[1].display_name == "Measurement trace"
+            output = directory / f"editable {filename}"
+            scope["ENTRIES"]["saveProbe"](image_figure, str(output))
+            editable, (editable_axis,) = load(str(output), _m_nargout=2)
+            assert editable_axis.raster_domain == image_axis.raster_domain
+            assert editable_axis.reverse_y
+            assert editable_axis.raster_handle["CDataMapping"] == mode
+            assert editable_axis.raster_handle["CData"].dtype == pixels.dtype
+            np.testing.assert_array_equal(editable_axis.raster_handle["CData"], pixels)
+            np.testing.assert_array_equal(mapped_raster(editable_axis), rgb)
+            trace, = editable_axis.vectors
+            assert trace.display_name == "Measurement trace" and tuple(trace.x) == (2, 4) and tuple(trace.y) == (5, 7)
+            assert not scope["ENTRIES"]["closeProbe"](editable)
             assert not scope["ENTRIES"]["closeProbe"](image_figure)
         corrupt = root / "corrupt.fig"
         corrupt.write_bytes(b"not a MAT file")

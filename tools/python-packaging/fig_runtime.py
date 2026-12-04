@@ -157,7 +157,7 @@ def read_legacy_axes(figure, node):
         axis = staged_axes(figure)
     label_positions = dict(zip(special.tolist(), ("title", "x_label", "y_label", "z_label"), strict=True))
     axis.held = True
-    for index, child in reversed(list(enumerate(children, 1))):
+    for index, child in enumerate(children, 1):
         kind, props, nested, _ = legacy_node(child)
         if nested:
             raise Unsupported("Editable FIG import requires ordinary leaf graphics")
@@ -171,6 +171,14 @@ def read_legacy_axes(figure, node):
                 axis.label_sizes[label_field] = scalar(props, "FontSize", 12)
         elif kind == "graph2d.lineseries":
             read_legacy_line(axis, props)
+        elif kind == "image":
+            require_legacy_properties(props, "XData YData CData CDataMapping")
+            if axis.paint_order or axis.raster_handle is not None:
+                raise Unsupported("Editable FIG import requires one bottom raster layer")
+            axis.held = False
+            graphics_image(axis, "XData", props["XData"], "YData", props["YData"],
+                           "CData", props["CData"], "CDataMapping", legacy_text(props, "CDataMapping"))
+            axis.held = True
         elif kind == "surface":
             require_legacy_properties(props, "XData YData ZData CData CDataMapping FaceColor EdgeColor DisplayName")
             if (legacy_text(props, "FaceColor") != "flat" or legacy_text(props, "CDataMapping") != "scaled"
@@ -214,7 +222,7 @@ def read_legacy_figure(data):
     figure["Position"] = values["Position"]
     if not children:
         raise Unsupported("Editable FIG import requires an axes")
-    for child in reversed(children):
+    for child in children:
         read_legacy_axes(figure, child)
     return figure
 
@@ -249,11 +257,15 @@ def read_hidden_figure(path, visibility):
                 raise Unsupported("FIG surface import requires one mesh without mixed plot objects")
             read_surface(axis, source_axes, children[0])
             return figure
-        raster = any(isinstance(child, MatlabOpaque) and child.classname == IMAGE_CLASS for child in children)
-        if raster:
+        image = any(isinstance(child, MatlabOpaque) and child.classname == IMAGE_CLASS for child in children)
+        if image:
             if len(children) != 1:
-                raise Unsupported("FIG image import requires one raster without mixed plot objects")
+                raise Unsupported("MATLAB MCOS image import requires one raster without mixed plot objects")
             read_image_axes(axis, source_axes, children[0])
+            children = ()
+        elif any(isinstance(child, MatlabOpaque) and child.classname == "matlab.graphics.primitive.Data"
+                 for child in children):
+            raise Unsupported("The MAT reader does not expose concrete types for these FIG plot objects")
         for dimension in ("X", "Y"):
             ruler = properties(source_axes[f"{dimension}Ruler_I"], "matlab.graphics.axis.decorator.NumericRuler")
             axis[f"{dimension}Scale"] = scalar(ruler, "Scale_I", "linear")
@@ -266,7 +278,7 @@ def read_hidden_figure(path, visibility):
                 axis["YDir"] = scalar(ruler, "Direction_I", "normal")
                 axis.y_label = label(ruler.get("Label_IS"))
         axis.held = True
-        for child in (() if raster else reversed(children)):
+        for child in reversed(children):
             line = properties(child, "matlab.graphics.chart.primitive.Line")
             if "ZData_I" in line and np.size(line["ZData_I"]):
                 raise Unsupported("FIG import does not link three-dimensional line data")

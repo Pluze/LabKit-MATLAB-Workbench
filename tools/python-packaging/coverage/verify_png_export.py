@@ -177,7 +177,7 @@ with TemporaryDirectory(prefix="LabKit multi-panel export ") as directory:
     figure_data = loadmat(fig_path, simplify_cells=True)["hgS_070000"]
     assert figure_data["type"] == "figure"
     assert figure_data["properties"]["Position"].tolist() == [1, 1, 400, 360]
-    bottom, top = figure_data["children"]
+    top, bottom = figure_data["children"]
     for panel, position, color in ((bottom, second, [0, 0, 1]), (top, first, [1, 0, 0])):
         assert panel["properties"]["Position"].tolist() == position.tolist()
         line = panel["children"][0]

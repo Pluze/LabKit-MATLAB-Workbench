@@ -51,11 +51,11 @@ def write_editable_figure(figure, filename):
         return (kind, float(next(handles)), properties, nodes(children), np.asarray(special, dtype=float))
 
     def plot_panel(axis):
-        if axis.right_y is not None or axis.raster_handle is not None or axis.legend or axis.colorbar is not None:
-            raise Unsupported("savefig requires staged axes without raster, dual rulers, legend or colorbar")
+        if axis.right_y is not None or axis.legend or axis.colorbar is not None:
+            raise Unsupported("savefig requires staged axes without dual rulers, legend or colorbar")
         meshes = [item for item in axis.paint_order if isinstance(item, GraphicsSurface)]
         if meshes:
-            if len(meshes) != 1 or len(axis.paint_order) != 1:
+            if len(meshes) != 1 or len(axis.paint_order) != 1 or axis.raster_handle is not None:
                 raise Unsupported("savefig links a surface without mixed plot objects")
             mesh, = meshes
             if mesh.colors.ndim == 2 and axis.colormap is None:
@@ -72,7 +72,14 @@ def write_editable_figure(figure, filename):
                 raise Unsupported("savefig links axes with ordinary lines or a single surface")
             indices = {id(line): i for i, line in enumerate(axis.vectors)}
             primitives = [node("graph2d.lineseries", line_properties(line, indices[id(line)]))
-                          for line in reversed(axis.paint_order)]
+                          for line in axis.paint_order]
+        raster = axis.raster_handle
+        if raster is not None:
+            if axis.indexed_raster is not None and axis.colormap is None:
+                raise Unsupported("Editable indexed images require an explicit axes colormap")
+            properties = {key: raster[key] for key in ("XData", "YData", "CData")}
+            properties["CDataMapping"] = str(raster["CDataMapping"])
+            primitives.insert(0, node("image", properties))
         labels = []
         for name in ("title", "x_label", "y_label", "z_label"):
             text = getattr(axis, name)
@@ -105,16 +112,19 @@ def write_editable_figure(figure, filename):
                 properties[name] = value
         if meshes:
             properties["View"] = axis.view_angles or (0., 90.)
+        if meshes or raster is not None:
             if axis.colormap is not None:
                 properties["Colormap"] = axis.colormap
-            if axis.surface_color_limits is not None:
-                properties["CLim"] = axis.surface_color_limits
+            limits = axis.indexed_raster[1] if axis.indexed_raster is not None else axis.surface_color_limits
+            if limits is not None:
+                properties["CLim"] = limits
         if axis.equal_data_units:
             properties["DataAspectRatio"] = [1., 1., 1.]
         special = list(range(len(primitives) + 1, len(primitives) + 5))
         return node("axes", properties, [*primitives, *labels], special)
 
-    axes = [plot_panel(axis) for axis in reversed(figure.axes)]
+    # Legacy FIG objects are created in file order and inserted in front of existing children.
+    axes = [plot_panel(axis) for axis in figure.axes]
     root = node("figure", {"Units": "pixels", "Position": np.asarray(figure.position, dtype=float),
                            "Color": np.asarray(figure.background, dtype=float),
                            "Visible": "off"}, axes)
