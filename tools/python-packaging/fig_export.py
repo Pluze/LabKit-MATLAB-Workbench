@@ -86,6 +86,7 @@ def write_editable_figure(figure, filename):
             label = {"String": str(text), "Interpreter": "none"}
             if name in axis.label_sizes:
                 label["FontSize"] = axis.label_sizes[name]
+            label.update(axis.label_fonts.get(name, {}))
             labels.append(node("text", label))
         properties = {
             "XScale": axis.x_scale, "YScale": axis.y_scale, "YDir": "reverse" if axis.reverse_y else "normal",

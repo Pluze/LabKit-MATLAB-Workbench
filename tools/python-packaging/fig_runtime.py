@@ -33,6 +33,16 @@ def read_label(axis, role, value):
     text = properties(value, "matlab.graphics.primitive.Text")
     options = ("FontSize", scalar(text, "FontSize_I", None)) if "FontSize_I" in text else ()
     graphics_text(axis, role, scalar(text, "String_I", ""), *options)
+    read_label_font(axis, role, text, "_I")
+
+
+def read_label_font(axis, role, values, suffix=""):
+    label = axis[{"title": "Title", "x_label": "XLabel", "y_label": "YLabel", "z_label": "ZLabel"}[role]]
+    for name in ("FontName", "FontWeight"):
+        if name + suffix in values:
+            label[name] = scalar(values, name + suffix, None)
+    if suffix and "FontWeight_I" not in values and scalar(values, "FontWeightMode", "auto") == "manual":
+        label["FontWeight"] = "normal"
 
 
 SURFACE_CLASS = "matlab.graphics.primitive.Surface"
@@ -162,13 +172,14 @@ def read_legacy_axes(figure, node):
         if nested:
             raise Unsupported("Editable FIG import requires ordinary leaf graphics")
         if index in label_positions and kind == "text":
-            require_legacy_properties(props, "String Interpreter FontSize")
+            require_legacy_properties(props, "String Interpreter FontSize FontName FontWeight")
             if legacy_text(props, "Interpreter", "none") != "none":
                 raise Unsupported("Editable FIG import requires plain text labels")
             label_field = label_positions[index]
             setattr(axis, label_field, legacy_text(props, "String"))
             if "FontSize" in props:
                 axis.label_sizes[label_field] = scalar(props, "FontSize", 12)
+            read_label_font(axis, label_field, props)
         elif kind == "graph2d.lineseries":
             read_legacy_line(axis, props)
         elif kind == "image":

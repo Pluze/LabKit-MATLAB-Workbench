@@ -589,7 +589,7 @@ class GraphicsLabel(GraphicsHandle):
     owner: "GraphicsAxis"
     role: str
     side: str
-    properties = frozenset({"String", "Interpreter", "FontSize"})
+    properties = frozenset({"String", "Interpreter", "FontSize", "FontName", "FontWeight"})
 
     def __getitem__(self, key):
         if key == "Interpreter":
@@ -599,6 +599,11 @@ class GraphicsLabel(GraphicsHandle):
             return Text(getattr(state, self.role))
         if key == "FontSize":
             return state.label_sizes.get(self.role, self.owner["FontSize"] * 1.1)
+        if key == "FontName":
+            return Text(state.label_fonts.get(self.role, {}).get(key, self.owner["FontName"]))
+        if key == "FontWeight":
+            default = "bold" if self.role == "title" else "normal"
+            return Text(state.label_fonts.get(self.role, {}).get(key, default))
         raise Unsupported(f"Unlinked axes label property: {key}")
 
     def __setitem__(self, key, value):
@@ -609,6 +614,9 @@ class GraphicsLabel(GraphicsHandle):
             setattr(state, self.role, value)
         elif key == "FontSize":
             state.label_sizes[self.role] = graphics_font_size(value)
+        elif isinstance(value, str) and ((key == "FontName" and value)
+                                        or (key == "FontWeight" and value in ("normal", "bold"))):
+            state.label_fonts.setdefault(self.role, {})[key] = str(value)
         else:
             raise Unsupported(f"Unlinked axes label property assignment: {key}")
 
@@ -682,6 +690,7 @@ class SecondaryY:
     y_tick_rotation: float = 0.
     y_color: tuple | str | None = None
     label_sizes: dict = field(default_factory=dict)
+    label_fonts: dict = field(default_factory=dict)
 
 
 @dataclass(eq=False)
@@ -696,6 +705,7 @@ class GraphicsAxis(GraphicsHandle):
     y_label: str = ""
     z_label: str = ""
     label_sizes: dict = field(default_factory=dict)
+    label_fonts: dict = field(default_factory=dict)
     labels: dict = field(default_factory=dict, repr=False, compare=False)
     rulers: dict = field(default_factory=dict, repr=False, compare=False)
     grid: bool = False

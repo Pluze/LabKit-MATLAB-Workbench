@@ -77,6 +77,7 @@ class PlotYRuler:
     color: tuple | str | None
     label_size: float | None
     tick_rotation: float = 0.
+    label_font: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -126,6 +127,7 @@ class PlotSpec:
     x_axis_location: str = "bottom"
     y_axis_location: str = "left"
     label_sizes: dict = field(default_factory=dict)
+    label_fonts: dict = field(default_factory=dict)
 
     tick_font_name: str | None = None
     tick_font_size: float | None = None
@@ -247,12 +249,21 @@ class PlotView:
     def label_extra(self, name):
         return max(0, round(self.spec.label_sizes.get(name, 0) * 4 / 3) - 16)
 
-    def label_font(self, painter, name):
-        size = self.spec.label_sizes.get(name)
+    @staticmethod
+    def apply_label_font(painter, size, settings, default_family=None):
+        font = painter.font()
         if size is not None:
-            font = painter.font()
             font.setPointSizeF(size)
-            painter.setFont(font)
+        family = settings.get("FontName", default_family)
+        if family is not None:
+            font.setFamily(family)
+        if "FontWeight" in settings:
+            font.setBold(settings["FontWeight"] == "bold")
+        painter.setFont(font)
+
+    def label_font(self, painter, name):
+        self.apply_label_font(painter, self.spec.label_sizes.get(name),
+                              self.spec.label_fonts.get(name, {}), self.spec.tick_font_name)
 
     def available_area(self, rect, metrics):
         right_margin = 76 if self.spec.colorbar else 18
@@ -381,10 +392,7 @@ class PlotView:
         width = self.y_tick_width(metrics, ruler.labels, ruler.tick_rotation)
         painter.translate(area.right() + width + 13, area.top())
         painter.rotate(90)
-        if ruler.label_size is not None:
-            font = painter.font()
-            font.setPointSizeF(ruler.label_size)
-            painter.setFont(font)
+        self.apply_label_font(painter, ruler.label_size, ruler.label_font, self.spec.tick_font_name)
         painter.drawText(0, -3, ruler.title)
         painter.restore()
 
@@ -847,7 +855,8 @@ def staged_plot_spec(axis):
         if len(labels) != len(ticks) or not all(isfinite(tick) for tick in ticks):
             raise Unsupported("Right Y ticks require finite coordinates and matching labels")
         right_ruler = PlotYRuler(bounds, log_right, right_y.reverse_y, ticks, labels, right_y.y_label,
-                                right_y.y_color, right_y.label_sizes.get("y_label"), right_y.y_tick_rotation)
+                                right_y.y_color, right_y.label_sizes.get("y_label"), right_y.y_tick_rotation,
+                                right_y.label_fonts.get("y_label", {}).copy())
     labels, legend_order = axis.legend, None
     if axis.legend_handles is not None:
         indices = {line: index for index, line in enumerate(axis.vectors)}
@@ -888,6 +897,7 @@ def staged_plot_spec(axis):
                        x_axis_location=axis.x_axis_location, y_axis_location=axis.y_axis_location,
                        y_tick_rotation=axis.y_tick_rotation, y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels or tuple(format(tick, "g") for tick in axis.y_ticks),
                        label_sizes=axis.label_sizes.copy(),
+                       label_fonts={name: settings.copy() for name, settings in axis.label_fonts.items()},
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
                        tick_length=axis.tick_lengths[0] if axis.tick_lengths is not None else 0,
                        tick_direction=axis.tick_direction,

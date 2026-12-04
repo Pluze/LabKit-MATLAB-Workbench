@@ -694,6 +694,20 @@ assert max(ys) - min(ys) > 2 * (max(xs) - min(xs))
 assert magenta and all(x < area.left() for x, _ in magenta) and not green
 print("PASS compiled rotated text, axes font properties and per-label clipping")
 
+axis["Title"]["FontName"] = fonts[0]
+axis["Title"]["FontWeight"] = "bold"
+axis["Title"]["FontSize"] = 19
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+painter = G.QPainter(image)
+try:
+    view.label_font(painter, "title")
+    assert painter.font().family() == fonts[0]
+    assert painter.font().bold() and painter.font().pointSizeF() == 19
+finally:
+    painter.end()
+print("PASS staged title font family and weight reach the Qt painter")
+
+
 
 root = Path(__file__).resolve().parents[3] / "apps" / "wearable" / "ecg_print"
 entry = "ecg_print.analysisRun.drawResults"

@@ -100,6 +100,8 @@ hold(first,"on");
 first.Tag = "first-panel";
 first.Title.String = "Synthetic title";
 first.Title.FontSize = 23;
+first.Title.FontName = "Courier New";
+first.Title.FontWeight = "normal";
 first.XTickLabelRotation = 25;
 first.YTickLabelRotation = 35;
 first.ZLim = [-2 4];
@@ -210,6 +212,7 @@ end
         assert back.pixel_position == (10, 100, 160, 70)
         assert front["Tag"] == "" and back["Tag"] == "first-panel"
         assert back["Title"]["String"] == "Synthetic title" and back["Title"]["FontSize"] == 23
+        assert back["Title"]["FontName"] == "Courier New" and back["Title"]["FontWeight"] == "normal"
         assert back["XTickLabelRotation"] == 25 and back["YTickLabelRotation"] == 35
         assert back["ZScale"] == "linear" and back["XDir"] == back["ZDir"] == "normal"
         np.testing.assert_array_equal(back["ZLim"], [-2, 4])
