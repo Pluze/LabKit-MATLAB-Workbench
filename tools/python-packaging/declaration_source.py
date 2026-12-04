@@ -13,8 +13,8 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import ParsedSources, TranslationError, fail
 from link_matlab import resolve_private_source, resolve_source
-from matlab_subset import char, colon, hex2dec, pairwise, reshape, string_array
-from matlab_values import Unsupported
+from matlab_subset import InputParser, NestedFunction, char, colon, hex2dec, pairwise, reshape, string_array
+from matlab_values import NumericalError, Unsupported
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
 DECLARATION_FACADES = {"labkit.image.fileDialogFilter", "labkit.thermal.fileDialogFilter"}
@@ -56,13 +56,6 @@ class DeclarationLambda:
 class DeclarationEmptyStruct:
     def __init__(self, fields):
         self.fields = frozenset(fields)
-
-
-class DeclarationParser:
-    def __init__(self):
-        self.parameters = {}
-        self.results = {}
-
 
 
 def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None):
@@ -185,7 +178,8 @@ class DeclarationEvaluator:
                         if name in receiver:
                             scope[str(target.n_prefix)] = {**receiver, name: value}
                             continue
-                    if isinstance(receiver, DeclarationParser) and name == "FunctionName" and isinstance(value, str):
+                    if isinstance(receiver, InputParser) and name == "FunctionName" and isinstance(value, str):
+                        receiver[name] = value
                         continue
             elif isinstance(node, a.Compound_Assignment_Statement):
                 targets = [str(target) for target in node.l_lhs]
@@ -208,7 +202,7 @@ class DeclarationEvaluator:
                 call = node.n_expr
                 if isinstance(call.n_ident, a.Selection):
                     receiver = self.expression(source, scope, call.n_ident.n_prefix)
-                    if isinstance(receiver, DeclarationParser):
+                    if isinstance(receiver, InputParser):
                         self.parse_option_call(source, scope, call, receiver)
                         continue
             fail(node, "declaration", "expected a supported declaration statement")
@@ -228,29 +222,22 @@ class DeclarationEvaluator:
     def parse_option_call(self, source, scope, call, receiver):
         args = self.arguments(source, scope, call.l_args)
         name = str(call.n_ident.n_field)
-        if name == "addParameter" and len(args) == 3 and isinstance(args[0], str):
-            key, default, validator = args
-            if key in receiver.parameters or not isinstance(validator, dict) or validator.get("kind") != "scopedfunction":
-                fail(call, "declaration", "expected a unique parameter and local validator")
-            receiver.parameters[key] = (default, validator)
-            return
-        if name != "parse" or len(args) % 2:
-            fail(call, "declaration", "expected inputParser name/value pairs")
-        values = {key: default for key, (default, _) in receiver.parameters.items()}
-        for key, value in zip(args[::2], args[1::2], strict=True):
-            if not isinstance(key, str) or not key:
-                fail(call, "declaration", "expected a nonempty option name")
-            matches = [name for name in values if name.casefold().startswith(key.casefold())]
-            exact = [name for name in matches if name.casefold() == key.casefold()]
-            match = exact or matches
-            if len(match) != 1:
-                fail(call, "declaration", f"unknown or ambiguous option {key}")
-            parameter = match[0]
-            validator = receiver.parameters[parameter][1]
-            if not self.function(self.root / validator["file"], validator["symbol"], (value,)):
-                fail(call, "declaration", f"invalid value for {parameter}")
-            values[parameter] = value
-        receiver.results = values
+        try:
+            if name == "addParameter" and len(args) == 3:
+                key, default, validator = args
+                if not isinstance(validator, dict) or validator.get("kind") != "scopedfunction":
+                    fail(call, "declaration", "expected a local inputParser validator")
+
+                def validate(value, *, _m_nargout=1):
+                    return self.function(self.root / validator["file"], validator["symbol"], (value,))
+
+                receiver.add_parameter(key, default, NestedFunction(validate, 1))
+            elif name == "parse":
+                receiver.parse(*args)
+            else:
+                fail(call, "declaration", f"unsupported inputParser syntax: {name}")
+        except (NumericalError, Unsupported) as error:
+            fail(call, "declaration", str(error))
 
     def arguments(self, source, scope, arguments):
         values = []
@@ -344,7 +331,7 @@ class DeclarationEvaluator:
             if name in scope:
                 return scope[name]
             if name == "inputParser":
-                return DeclarationParser()
+                return InputParser()
             if name in ("true", "false"):
                 return name == "true"
             if name in ("eps", "realmax"):
@@ -367,8 +354,8 @@ class DeclarationEvaluator:
             record = self.expression(source, scope, node.n_prefix)
             key = (str(node.n_field) if isinstance(node, a.Selection)
                    else self.expression(source, scope, node.n_field))
-            if isinstance(record, DeclarationParser) and key == "Results":
-                return record.results.copy()
+            if isinstance(record, InputParser) and key == "Results":
+                return record["Results"]
             if not isinstance(record, dict) or not isinstance(key, str) or key not in record:
                 fail(node, "declaration", f"unresolved field {key}")
             return record[key]
@@ -542,7 +529,7 @@ class DeclarationEvaluator:
                     and args[1] == 1 and type(args[2]) in (int, float) and 0 <= args[2] == int(args[2])):
                 return DeclarationStringRow([args[0]] * int(args[2]))
             if symbol == "inputParser" and not args and not options:
-                return DeclarationParser()
+                return InputParser()
             if symbol in ("logical", "islogical", "isnumeric", "isscalar") and len(args) == 1 and not options:
                 value = args[0]
                 scalar = type(value) in (bool, int, float)

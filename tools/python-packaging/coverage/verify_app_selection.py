@@ -437,6 +437,17 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         declaration = json.loads(bundle.read(prefix + "selection_fixture.json"))
         panel, = (node for node in declaration["nodes"] if node["Kind"] == "fileList")
         assert panel["Configuration"]["Filters"][1] == ["*.*", "All files (*.*)"]
+    filter_layout = layout.read_text()
+    layout.write_text(filter_layout.replace("IncludeAll=true", "include=true"), encoding="utf-8")
+    abbreviated = source_plan(app, "fixture")
+    abbreviated_panel, = (node for node in abbreviated["nodes"] if node["Kind"] == "fileList")
+    assert abbreviated_panel["Configuration"]["Filters"] == panel["Configuration"]["Filters"]
+    layout.write_text(filter_layout.replace("IncludeAll=true", 'IncludeAll="invalid"'), encoding="utf-8")
+    rejected_filter = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+    assert rejected_filter.returncode == 2 and not rejected_filter.stdout
+    assert "fileDialogFilter.m:" in rejected_filter.stderr
+    assert "MATLAB:InputParser:ArgumentFailedValidation" in rejected_filter.stderr
+    layout.write_text(filter_layout, encoding="utf-8")
     definition.write_text(definition.read_text().replace(
         'project = load(initialInput, "project");',
         'project = labkit.biosignal.readRecording(initialInput);'), encoding="utf-8")
