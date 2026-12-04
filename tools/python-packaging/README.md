@@ -73,7 +73,9 @@ The command emits one JSON record per App in command order and exits with
 status 1 if any App fails. Each record contains a linked function count or a
 diagnostic. Source-located diagnostics also include separate `phase` and
 `location` fields for automation. The inventory only scans the checkout's public `apps/` directory.
-Use the workflow tests to verify behavior in a delivered package.
+Add `--with-runtime` to apply the bundled-runtime target checks for the
+current host. The inventory does not assemble or install the runtime. Use
+the workflow tests to verify behavior in a delivered package.
 
 Add `--each` to `--check-source` with a selected set of Apps to report
 each one's result, including trusted external roots. The command checks

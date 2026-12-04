@@ -17,7 +17,7 @@ from ast_probe import ParsedSources
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
-from package_probe import build_package, check_public_sources, compile_selection
+from package_probe import build_package, check_public_sources, compile_selection, main
 from verify_release import verify_app_assets, verify_source_fingerprints
 
 tool = Path(__file__).resolve().parents[1]
@@ -202,6 +202,19 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert record["phase"] == "parse" and record["location"].endswith(f"{command}.m:1")
     assert record["diagnostic"].startswith(record["location"] + ": parse:")
     selected_entry.write_bytes(entry_source)
+    video = repository / "apps" / "image_measurement" / "video_marker"
+    video_command = "labkit_VideoMarker_app"
+    video_inventory = {video_command: {video}}
+    with patch("package_probe.app_candidates", return_value=video_inventory):
+        source_inventory, runtime_inventory = StringIO(), StringIO()
+        with redirect_stdout(source_inventory):
+            assert main(["--check-source", "--all-public"]) == 0
+        with redirect_stdout(runtime_inventory):
+            assert main(["--check-source", "--all-public", "--with-runtime"]) == 1
+    assert json.loads(source_inventory.getvalue())["status"] == "pass"
+    runtime_record = json.loads(runtime_inventory.getvalue())
+    assert runtime_record["app"] == video_command and runtime_record["status"] == "fail"
+    assert "uv-managed source form" in runtime_record["diagnostic"]
     explicit = subprocess.run([sys.executable, str(tool / "package_probe.py"), "--check-source", "--each",
                                "--app-root", str(app)], cwd=root, env=environment, check=True,
                               capture_output=True, text=True)

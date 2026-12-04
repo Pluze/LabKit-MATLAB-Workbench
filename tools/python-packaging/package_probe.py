@@ -331,11 +331,12 @@ def check_sources_independently(commands, candidates, source_roots=(), *, mat_ob
     return int(failed)
 
 
-def check_public_sources(*, mat_objects=False):
+def check_public_sources(*, mat_objects=False, with_runtime=False):
     candidates = app_candidates(root, (), public_only=True)
     if not candidates:
         raise ValueError("No public App entry points found")
-    return check_sources_independently(sorted(candidates), candidates, mat_objects=mat_objects)
+    return check_sources_independently(sorted(candidates), candidates, mat_objects=mat_objects,
+                                       with_runtime=with_runtime)
 
 
 def main(argv=None):
@@ -370,10 +371,10 @@ def main(argv=None):
             parser.error("--each requires --check-source and an explicit selection")
         if args.all_public:
             if (not args.check_source or args.list_apps or args.request or args.verified or args.app
-                    or args.app_root or args.private_root or args.with_runtime
+                    or args.app_root or args.private_root
                     or args.bundle_label or args.release_version or args.output_dir):
-                parser.error("--all-public requires --check-source and accepts only --mat-objects")
-            return check_public_sources(mat_objects=args.mat_objects)
+                parser.error("--all-public requires --check-source and accepts only --mat-objects and --with-runtime")
+            return check_public_sources(mat_objects=args.mat_objects, with_runtime=args.with_runtime)
         if args.list_apps and (args.check_source or args.request or args.verified or args.app or args.app_root
                                or args.with_runtime or args.mat_objects or args.bundle_label
                                or args.release_version or args.output_dir):
