@@ -100,6 +100,9 @@ Use `--verified` in place of `--app-root` to build the standard release set
 together with Gait Analysis in one MAT object package. Add
 `--bundle-label RELEASE` to run the complete catalog against that ZIP with
 `coverage/smoke_source_bundle.sh` or `coverage/smoke_runtime_bundle.sh`.
+For a complete set named with the release asset filenames, use
+`verify_release.py DIRECTORY TAG SOURCE_COMMIT --mat-objects` to check
+provenance, file hashes, and shared payload consistency.
 
 For ROI Analyzer, use `--app-root apps/image_measurement/roi_analyzer` in
 the same command. Its object-enabled package saves and restores the ROI

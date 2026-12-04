@@ -9,10 +9,11 @@ sys.path.insert(0, str(TOOL / "target"))
 from bundle_manifest import decode_manifest, payload_entries, verify_payload
 
 
-def verify_release(archives, tag, commit):
+def verify_release(archives, tag, commit, *, mat_objects=False):
     catalog = (TOOL / "coverage/workflow_apps.tsv").read_text(encoding="utf-8")
     expected_apps = {path.rsplit("/", 1)[-1] for suite, path, _ in
-                     (line.split("\t") for line in catalog.splitlines()) if suite != "mat-objects"}
+                     (line.split("\t") for line in catalog.splitlines())
+                     if suite != "mat-objects" or mat_objects}
     source = None
     for suffix, expected_target in (("", None), ("-macOS-arm64", "macos-arm64"), ("-Linux-arm64", "linux-arm64")):
         path = archives / f"LabKit-Python-{tag}{suffix}.zip"
@@ -29,6 +30,8 @@ def verify_release(archives, tag, commit):
                 verify_payload(manifest, lambda entry: archive.open(prefix + entry))
             if manifest.get("sourceCommit") != commit or set(manifest["apps"]) != expected_apps:
                 raise ValueError("Invalid release provenance")
+            if ("mat-io" in manifest.get("dependencies", {})) != mat_objects:
+                raise ValueError("Unexpected MAT object dependency profile")
             if manifest.get("embeddedRuntime", {}).get("target") != expected_target:
                 raise ValueError("Unexpected runtime target")
             # Wheel license text and distribution metadata can differ across hosts.
@@ -47,8 +50,10 @@ if __name__ == "__main__":
     parser.add_argument("archives", type=Path)
     parser.add_argument("tag")
     parser.add_argument("commit")
+    parser.add_argument("--mat-objects", action="store_true",
+                        help="verify the catalog including Apps requiring the MAT object profile")
     args = parser.parse_args()
     try:
-        verify_release(args.archives, args.tag, args.commit)
+        verify_release(args.archives, args.tag, args.commit, mat_objects=args.mat_objects)
     except ValueError as error:
         parser.error(str(error))

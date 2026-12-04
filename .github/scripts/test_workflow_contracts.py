@@ -86,7 +86,7 @@ class WorkflowContracts(unittest.TestCase):
                     if not row.startswith("mat-objects\t")}
 
             def archive(suffix, *, source="expected", target=None, code=b"common", write=None,
-                        runtime_write=None, extra=False, omit_app=None, include_gait=False):
+                        runtime_write=None, extra=False, omit_app=None, include_gait=False, mat_objects=False):
                 name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
                 license_text = suffix.encode()
                 manifest = {"schema": 1, "sourceCommit": source,
@@ -95,6 +95,8 @@ class WorkflowContracts(unittest.TestCase):
                                               "LICENSES/example.txt": sha256(license_text).hexdigest()}}
                 if include_gait:
                     manifest["apps"]["gait_analysis"] = {}
+                if mat_objects:
+                    manifest["dependencies"] = {"mat-io": "1.0.2"}
                 interpreter = "runtime/bin/python3.14"
                 runtime = suffix.encode()
                 if target:
@@ -114,6 +116,10 @@ class WorkflowContracts(unittest.TestCase):
             archive("-macOS-arm64", target="macos-arm64")
             subprocess_options = {"cwd": folder, "capture_output": True,
                                   "env": {**os.environ, "RELEASE_TAG": "v1.2.3", "RELEASE_SHA": "expected"}}
+            command = verify["run"].strip().replace(
+                "tools/python-packaging/verify_release.py",
+                f'"{ROOT / "tools/python-packaging/verify_release.py"}"',
+            )
             for edited, expected_code in (
                 ({}, 0),
                 ({"source": "different"}, 1),
@@ -127,12 +133,18 @@ class WorkflowContracts(unittest.TestCase):
             ):
                 with self.subTest(edited=edited):
                     archive("-Linux-arm64", **({"target": "linux-arm64"} | edited))
-                    command = verify["run"].replace(
-                        "tools/python-packaging/verify_release.py",
-                        f'"{ROOT / "tools/python-packaging/verify_release.py"}"',
-                    )
                     result = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
                     self.assertEqual(result.returncode == 0, expected_code == 0, result.stderr)
+
+            archive("", include_gait=True, mat_objects=True)
+            archive("-macOS-arm64", target="macos-arm64", include_gait=True, mat_objects=True)
+            for include_gait, mat_objects in ((True, True), (False, True), (True, False)):
+                with self.subTest(mat_objects=mat_objects, include_gait=include_gait):
+                    archive("-Linux-arm64", target="linux-arm64", include_gait=include_gait,
+                            mat_objects=mat_objects)
+                    result = subprocess.run(["bash", "-e", "-c", command + " --mat-objects"],
+                                            **subprocess_options)
+                    self.assertEqual(result.returncode == 0, include_gait and mat_objects, result.stderr)
 
     def test_pr_scope_combines_all_changed_paths(self):
         from pr_scope import validation_scope
