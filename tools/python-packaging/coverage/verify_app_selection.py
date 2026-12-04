@@ -195,6 +195,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert per_app.returncode == 1
     assert records[public_command]["status"] == "pass"
     assert records[command]["status"] == "fail" and "primary function" in records[command]["diagnostic"]
+    assert records[command]["phase"] == "declaration"
+    assert records[command]["location"] == f"{selected_entry.resolve()}:1"
     assert records["labkit_missing_fixture_app"]["status"] == "fail"
     assert "No App entry point" in records["labkit_missing_fixture_app"]["diagnostic"]
     assert set(root.rglob("*")) == files_before

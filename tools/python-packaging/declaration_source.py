@@ -60,27 +60,36 @@ def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None)
     entries = sorted(root.glob("labkit_*_app.m"))
     definitions = sorted(root.glob("+*/definition.m"))
     if len(entries) != 1 or len(definitions) != 1:
-        raise TranslationError("An App root must have one entrypoint and one owning definition")
+        raise TranslationError(
+            f"{root}: declaration: an App root must have one entrypoint and one owning definition",
+            phase="declaration", location=str(root))
     entry, = entries
     if not entry.is_file() or entry.is_symlink():
-        raise TranslationError(f"{entry}:1: declaration: App entrypoint must be a regular source file")
+        location = f"{entry}:1"
+        raise TranslationError(f"{location}: declaration: App entrypoint must be a regular source file",
+                               phase="declaration", location=location)
     evaluator = DeclarationEvaluator(root, parsed_sources)
-    primary = next(iter(evaluator.functions(entry)), None)
-    if primary != entry.stem:
-        raise TranslationError(f"{entry}:1: declaration: primary function must match {entry.stem}")
+    primary = next(iter(evaluator.functions(entry).values()), None)
+    if primary is None:
+        location = f"{entry}:1"
+        raise TranslationError(f"{location}: declaration: primary function must match {entry.stem}",
+                               phase="declaration", location=location)
+    if str(primary.n_sig.n_name) != entry.stem:
+        fail(primary, "declaration", f"primary function must match {entry.stem}")
     symbol = definitions[0].parent.name[1:] + ".definition"
     source = resolve_source(symbol, (root,))
     app = evaluator.function(source, "definition")
+    definition = evaluator.functions(source)["definition"]
     if not isinstance(app, dict) or app.get("constructor") != "labkit.app.Definition":
-        raise TranslationError(f"{source}: declaration did not return a LabKit Definition")
+        fail(definition, "declaration", "declaration did not return a LabKit Definition")
     if app["arguments"]:
-        raise TranslationError(f"{source}: Definition requires named options")
+        fail(definition, "declaration", "Definition requires named options")
     if app["options"].get("Entrypoint") != entry.stem:
-        raise TranslationError(f"{source}: declaration entrypoint does not match {entry.name}")
+        fail(definition, "declaration", f"declaration entrypoint does not match {entry.name}")
     try:
         json.dumps(app["options"])
     except TypeError as error:
-        raise TranslationError(f"{source}: declaration contains an unevaluated value: {error}") from error
+        fail(definition, "declaration", f"declaration contains an unevaluated value: {error}")
     for symbol, node in evaluator.facade_calls.items():
         require_facade(node, symbol, app["options"].get("Requirements", {}), "declaration")
     if source_files is not None:
