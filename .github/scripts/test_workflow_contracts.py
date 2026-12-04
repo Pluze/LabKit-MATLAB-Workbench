@@ -72,11 +72,19 @@ class WorkflowContracts(unittest.TestCase):
         jobs = spec["jobs"]
         self.assertEqual(jobs["python-assets"]["needs"], "validate-request")
         self.assertEqual(jobs["python-assets"]["if"], "inputs.include_python")
-        build = next(step for step in jobs["python-assets"]["steps"]
+        assets = jobs["python-assets"]
+        reusable = "./.github/workflows/python-release-assets.yml"
+        self.assertEqual(assets["uses"], reusable)
+        self.assertEqual(assets["with"], {"version": "${{ needs.validate-request.outputs.version }}",
+                                          "python_profile": "${{ inputs.python_profile }}"})
+        builder_spec = workflow("python-release-assets")
+        self.assertEqual(builder_spec["permissions"], {"contents": "read"})
+        builder = builder_spec["jobs"]["python-assets"]
+        build = next(step for step in builder["steps"]
                      if "build_python_release_assets.sh" in step.get("run", ""))
         self.assertEqual(build["env"]["PYTHON_PROFILE"], "${{ inputs.python_profile }}")
         self.assertIn('"$PYTHON_PROFILE"', build["run"])
-        self.assertEqual({row["platform"] for row in jobs["python-assets"]["strategy"]["matrix"]["include"]},
+        self.assertEqual({row["platform"] for row in builder["strategy"]["matrix"]["include"]},
                          {"macos-arm64", "linux-arm64", "linux-x64", "windows-x64"})
         draft = jobs["create-draft"]
         self.assertIn("python-assets", draft["needs"])
@@ -294,10 +302,18 @@ class WorkflowContracts(unittest.TestCase):
         feedback = workflow("development-feedback")
         self.assertFalse(feedback[True]["workflow_dispatch"]["inputs"]["python_packaging"]["default"])
         self.assertEqual(feedback["jobs"]["python-packaging"]["uses"], reusable)
+        self.assertEqual(feedback[True]["workflow_dispatch"]["inputs"]["python_release_profile"]["default"], "none")
+        release_assets = feedback["jobs"]["python-release-assets"]
+        self.assertEqual(release_assets["uses"], "./.github/workflows/python-release-assets.yml")
+        self.assertEqual(release_assets["with"], {"version": "v0.0.0",
+                                                 "python_profile": "${{ inputs.python_release_profile }}",
+                                                 "retention_days": 1})
+        self.assertEqual(release_assets["if"],
+                         "github.event_name == 'workflow_dispatch' && inputs.python_release_profile != 'none'")
         self.assertEqual(feedback["jobs"]["python-packaging"]["if"],
-                         "github.event_name == 'workflow_dispatch' && inputs.python_packaging")
+                         "github.event_name == 'workflow_dispatch' && inputs.python_release_profile == 'none' && inputs.python_packaging")
         self.assertEqual(feedback["jobs"]["focused-feedback"]["if"],
-                         "github.event_name != 'workflow_dispatch' || !inputs.python_packaging")
+                         "github.event_name != 'workflow_dispatch' || (inputs.python_release_profile == 'none' && !inputs.python_packaging)")
         spec = workflow("python-packaging")
         self.assertIn("workflow_call", spec[True])
         job = spec["jobs"]["python-packaging"]
