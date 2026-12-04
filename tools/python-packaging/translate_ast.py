@@ -923,6 +923,15 @@ class Emitter:
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot) if self.resolve else None
             target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
+        if target is None and name == "get" and len(node.l_args) == 2:
+            root, prop = node.l_args
+            if isinstance(root, a.Identifier) and str(root) == "groot" and "groot" not in self.locals:
+                if (outputs != 1 or not isinstance(prop, (a.String_Literal, a.Char_Array_Literal))
+                        or prop.t_string.value.casefold() not in ("screenpixelsperinch", "defaultfigurevisible")
+                        or "groot" in self.nested
+                        or self.resolve is not None and self.resolve("groot", None) is not None):
+                    fail(node, "semantic", "get(groot, ...) links only literal display DPI and figure visibility properties")
+                return f"_m_runtime.graphics_root_property({prop.t_string.value.casefold()!r})"
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
         if target in ("_m_runtime.incomplete_beta", "_m_runtime.inverse_incomplete_beta") and (

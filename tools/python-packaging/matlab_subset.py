@@ -1730,6 +1730,22 @@ def graphics_pixel_position(axis):
     return graphics_axis(axis)["Position"]
 
 
+def graphics_root_property(name):
+    from PySide6.QtGui import QGuiApplication
+
+    application = QGuiApplication.instance()
+    if not isinstance(application, QGuiApplication):
+        raise NumericalError("Graphics root properties require an active Qt application.")
+    if name == "defaultfigurevisible":
+        return "off" if application.platformName() in ("offscreen", "minimal") else "on"
+    if name == "screenpixelsperinch":
+        screen = application.primaryScreen()
+        if screen is None:
+            raise NumericalError("No primary screen is available for graphics DPI.")
+        return screen.logicalDotsPerInch()
+    raise Unsupported(f"Unlinked graphics root property {name}")
+
+
 def graphics_children(axis):
     axis = graphics_axis(axis)
     return GraphicsChildren(axis, tuple(reversed(axis.paint_order)),

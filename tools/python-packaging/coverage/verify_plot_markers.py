@@ -9,6 +9,7 @@ import numpy as np
 
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
+from ast_probe import TranslationError
 from declaration_plan import PALETTE
 from link_matlab import link
 from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsHandles, NumericalError, StructVector, Table, Text, get_graphics_appdata, graphics_find
@@ -138,6 +139,29 @@ assert dashed.x == [0, .8] and dashed.y == [.3, .3] and dashed.color == (0, 1, 0
 assert all(line.width == 2 and line.appearance.marker_size == 4 for line in (dashed, black))
 
 application = W.QApplication([])
+with TemporaryDirectory(prefix="LabKit graphics root ") as folder:
+    root = Path(folder)
+    probe = root / "rootProbe.m"
+    probe.write_text(
+        "function [visibility,dpi] = rootProbe()\n"
+        "visibility = get(groot,'defaultFigureVisible');\n"
+        'dpi = get(groot,"ScreenPixelsPerInch");\nend\n',
+        encoding="utf-8",
+    )
+    code, _ = link(["rootProbe"], [root])
+    root_scope = {}
+    exec(code, root_scope)
+    visibility, dpi = root_scope["ENTRIES"]["rootProbe"](_m_nargout=2)
+    assert visibility == ("off" if application.platformName() in ("offscreen", "minimal") else "on")
+    assert np.isfinite(dpi) and dpi > 0 and dpi == application.primaryScreen().logicalDotsPerInch()
+    probe.write_text("function value = rootProbe(name)\nvalue = get(groot,name);\nend\n", encoding="utf-8")
+    try:
+        link(["rootProbe"], [root])
+    except TranslationError as error:
+        assert "rootProbe.m:2: semantic:" in str(error)
+    else:
+        raise AssertionError("Accepted a dynamic graphics root property")
+print("PASS compiled literal graphics root visibility and Qt logical DPI")
 lines = tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
                                 appearance=line.appearance) for line in axis.vectors)
 view = PlotView(PlotSpec("", lines=lines), None, (0, 1, 0, 1))
