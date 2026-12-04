@@ -144,7 +144,7 @@ end
     np.testing.assert_array_equal(closed_owners.ravel(), [1, 2, 3])
     owner = root / "+rectangle_fixture"
     owner.mkdir()
-    (root / "labkit_RectangleFixture_app.m").touch()
+    (root / "labkit_RectangleFixture_app.m").write_text("function labkit_RectangleFixture_app()\nend\n", encoding="utf-8")
     (owner / "definition.m").write_text(SOURCE, encoding="utf-8")
     _, document, code, _ = compile_declared(source_plan(root, "fixture"), root)
     scope = {}

@@ -150,6 +150,13 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
                              capture_output=True, text=True)
     assert set(root.rglob("*")) == files_before
     assert set(json.loads(checked.stdout)) == {"cic", "selection_fixture"}
+    entry_source = (app / f"{command}.m").read_bytes()
+    selected_entry = app / f"{command}.m"
+    selected_entry.write_bytes(entry_source.replace(command.encode(), b"wrongEntry", 1))
+    malformed_entry = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
+    assert malformed_entry.returncode == 2 and f"{command}.m:1: declaration:" in malformed_entry.stderr
+    assert f"primary function must match {command}" in malformed_entry.stderr
+    selected_entry.write_bytes(entry_source)
     first = root / "first"
     build("--app", public_command, "--app", command, "--private-root", str(independent), output=first)
     first_zip, = first.glob("*.zip")
@@ -163,6 +170,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert decoded["apps"]["selection_fixture"]["displayName"] == "Chrono Overlay"
         assert decoded["apps"]["selection_fixture"]["sourceSha256"][label_helper.relative_to(app).as_posix()] == (
             sha256(label_helper.read_bytes()).hexdigest())
+        assert decoded["apps"]["selection_fixture"]["sourceSha256"][selected_entry.name] == (
+            sha256(entry_source).hexdigest())
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
         assert not any(name.endswith("/biosignal_link.py") for name in bundle.namelist())
         assert not any(name.endswith("/workbook_runtime.py") for name in bundle.namelist())

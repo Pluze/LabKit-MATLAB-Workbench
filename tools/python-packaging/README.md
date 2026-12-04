@@ -103,6 +103,11 @@ Existing target adapters take precedence. Unsupported constructs and calls
 report the location of the source that could not be linked. The image reading
 facade uses compiled MATLAB option parsing, path handling, progress callbacks,
 and normalization. Qt supplies the image decoder.
+The App entrypoint must be a regular MATLAB function file whose primary
+function matches its filename and the Definition entrypoint. It is recorded
+in the source fingerprints. Python starts from the evaluated Definition
+and lifecycle callbacks. Keep portable startup behavior in those callbacks.
+
 An unqualified App-owned helper can live in the caller's `private` folder.
 Declaration evaluation and function linking both keep that lookup within
 the owning folder. Referenced private helpers are included in the source

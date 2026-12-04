@@ -64,7 +64,13 @@ def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None)
     definitions = sorted(root.glob("+*/definition.m"))
     if len(entries) != 1 or len(definitions) != 1:
         raise TranslationError("An App root must have one entrypoint and one owning definition")
+    entry, = entries
+    if not entry.is_file() or entry.is_symlink():
+        raise TranslationError(f"{entry}:1: declaration: App entrypoint must be a regular source file")
     evaluator = DeclarationEvaluator(root, parsed_sources)
+    primary = next(iter(evaluator.functions(entry)), None)
+    if primary != entry.stem:
+        raise TranslationError(f"{entry}:1: declaration: primary function must match {entry.stem}")
     symbol = definitions[0].parent.name[1:] + ".definition"
     source = resolve_source(symbol, (root,))
     app = evaluator.function(source, "definition")
@@ -72,8 +78,8 @@ def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None)
         raise TranslationError(f"{source}: declaration did not return a LabKit Definition")
     if app["arguments"]:
         raise TranslationError(f"{source}: Definition requires named options")
-    if app["options"].get("Entrypoint") != entries[0].stem:
-        raise TranslationError(f"{source}: declaration entrypoint does not match {entries[0].name}")
+    if app["options"].get("Entrypoint") != entry.stem:
+        raise TranslationError(f"{source}: declaration entrypoint does not match {entry.name}")
     try:
         json.dumps(app["options"])
     except TypeError as error:
