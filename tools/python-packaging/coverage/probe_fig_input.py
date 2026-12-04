@@ -94,6 +94,8 @@ first.CLim = [2 6];
 first.XTick = [0 1];
 first.XTickLabel = {'x_0','x_1'};
 first.TickLabelInterpreter = "none";
+first.XAxisLocation = "top";
+first.YAxisLocation = "right";
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
 plot(second,[0 1],[3 4],DisplayName="second");
@@ -178,6 +180,7 @@ end
         np.testing.assert_array_equal(back["ZLim"], [-2, 4])
         np.testing.assert_array_equal(back["CLim"], [2, 6])
         assert back["TickLabelInterpreter"] == "none"
+        assert back["XAxisLocation"] == "top" and back["YAxisLocation"] == "right"
         assert staged_plot_spec(back).x_tick_labels == ("x_0", "x_1")
         back["TickLabelInterpreter"] = "tex"
         try:

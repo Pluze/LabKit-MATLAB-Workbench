@@ -148,7 +148,7 @@ def read_legacy_axes(figure, node):
     _, values, children, special = legacy_node(node, "axes")
     require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
                              "Box Visible Layer XGrid YGrid GridAlpha TickDir XTickLabelRotation YTickLabelRotation "
-                             "TickLabelInterpreter FontSize FontName LineWidth XLim YLim XTick YTick "
+                             "TickLabelInterpreter XAxisLocation YAxisLocation FontSize FontName LineWidth XLim YLim XTick YTick "
                              "TickLength XTickLabel YTickLabel Color DataAspectRatio View Colormap CLim ZLim")
     if "Position" in values:
         axis = staged_axes(figure, "Units", legacy_text(values, "Units"), "Position", values["Position"])
@@ -193,7 +193,7 @@ def read_legacy_axes(figure, node):
     axis.held = False
     for name in ("XScale", "YScale", "YDir", "Box", "Visible", "Layer", "XGrid", "YGrid",
                  "GridAlpha", "TickDir", "XTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "FontSize",
-                 "FontName", "LineWidth"):
+                 "FontName", "LineWidth", "XAxisLocation", "YAxisLocation"):
         if name in values:
             axis[name] = scalar(values, name, None)
     for name in ("XLim", "YLim", "XTick", "YTick", "TickLength"):
@@ -271,6 +271,8 @@ def read_hidden_figure(path, visibility):
         x_ruler = properties(source_axes["XRuler_I"], NUMERIC_RULER)
         axis["XTickLabelRotation"] = scalar(x_ruler, "TickLabelRotation_I", 0)
         axis["TickLabelInterpreter"] = scalar(source_axes, "TickLabelInterpreter_I", "tex")
+        axis["XAxisLocation"] = scalar(source_axes, "XAxisLocation_I", "bottom")
+        axis["YAxisLocation"] = scalar(source_axes, "YAxisLocation_I", "left")
         color_space = source_axes.get("ColorSpace_I")
         if isinstance(color_space, MatlabOpaque) and color_space.classname == "matlab.graphics.axis.colorspace.MapColorSpace":
             color_properties = properties(color_space, color_space.classname)

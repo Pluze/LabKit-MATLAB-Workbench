@@ -847,6 +847,31 @@ xs, ys = zip(*ink, strict=True)
 assert max(ys) - min(ys) > 2 * (max(xs) - min(xs))
 print("PASS rotated Y tick label Qt pixels")
 
+axis = GraphicsAxis()
+axis["XAxisLocation"] = "top"
+axis["YAxisLocation"] = "right"
+axis["XTick"] = [.5]
+axis["XTickLabel"] = Text("Top label")
+axis["YTick"] = [.5]
+axis["YTickLabel"] = Text("Right label")
+axis.y_color = (1., 0., 0.)
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+canvas.fill(G.QColor("white"))
+painter = G.QPainter(canvas)
+try:
+    area = view.plot_area(canvas.rect(), painter.fontMetrics())
+    view.paint(painter, canvas.rect())
+finally:
+    painter.end()
+assert any(canvas.pixelColor(x, y).lightness() < 90
+           for x in range(round(area.center().x()) - 30, round(area.center().x()) + 30)
+           for y in range(round(area.top()) - 22, round(area.top()) - 4))
+assert any((color := canvas.pixelColor(x, y)).red() > 220 and color.green() < 40 and color.blue() < 40
+           for x in range(round(area.right()) + 6, canvas.width())
+           for y in range(round(area.center().y()) - 10, round(area.center().y()) + 10))
+print("PASS top and right axis labels painted outside their plot edges")
+
+
 
 with TemporaryDirectory(prefix="LabKit area fill ") as directory:
     root = Path(directory)

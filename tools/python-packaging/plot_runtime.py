@@ -109,6 +109,8 @@ class PlotSpec:
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
     y_tick_rotation: float = 0.
+    x_axis_location: str = "bottom"
+    y_axis_location: str = "left"
     label_sizes: dict = field(default_factory=dict)
 
     tick_font_name: str | None = None
@@ -246,12 +248,20 @@ class PlotView:
         if self.spec.legend and self.spec.legend_location in ("eastoutside", "northeastoutside"):
             right_margin += self.legend_width(rect, metrics) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
-        left_margin = max(48, 26 + self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation))
+        y_margin = max(48, 26 + self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation))
+        y_margin += self.label_extra("y_label")
+        if self.spec.y_axis_location == "right":
+            left_margin = 18
+            right_margin += y_margin
+        else:
+            left_margin = y_margin
+        top = 30 + 16 * (title_lines - 1) + title_lines * self.label_extra("title")
         bottom = 56 if self.spec.x_tick_labels else 37
-        return C.QRectF(rect).adjusted(left_margin + self.label_extra("y_label"),
-                                      30 + 16 * (title_lines - 1) + title_lines * self.label_extra("title"),
-                                      -right_margin, -bottom - self.label_extra("x_label")
-                                      - self.tick_rotation_space(metrics))
+        bottom += self.label_extra("x_label") + self.tick_rotation_space(metrics)
+        if self.spec.x_axis_location == "top":
+            top += bottom - 12
+            bottom = 12
+        return C.QRectF(rect).adjusted(left_margin, top, -right_margin, -bottom)
 
     def tick_rotation_space(self, metrics):
         if not metrics or not self.spec.x_tick_rotation:
@@ -278,22 +288,30 @@ class PlotView:
             painter.setPen(pen)
         if self.spec.boxed:
             painter.drawRect(area)
+        elif self.spec.x_axis_location == "top":
+            painter.drawLine(area.topLeft(), area.topRight())
+        if not self.spec.boxed and self.spec.y_axis_location == "right":
+            painter.drawLine(area.topRight(), area.bottomRight())
         left, right, bottom, top = self.viewport
+        x_top = self.spec.x_axis_location == "top"
+        y_right = self.spec.y_axis_location == "right"
+        x_edge = area.top() if x_top else area.bottom()
+        y_edge = area.right() if y_right else area.left()
         extent = self.spec.tick_length * max(area.width(), area.height())
         if extent:
             direction = 1 if self.spec.tick_direction == "out" else -1
             for tick in self.spec.x_ticks:
                 if left <= tick <= right:
                     x = area.left() + (tick - left) / (right - left) * area.width()
-                    painter.drawLine(C.QPointF(x, area.bottom()),
-                                     C.QPointF(x, area.bottom() + direction * extent))
+                    painter.drawLine(C.QPointF(x, x_edge),
+                                     C.QPointF(x, x_edge + (-direction if x_top else direction) * extent))
             for tick in self.spec.y_ticks:
                 if bottom <= tick <= top:
                     fraction = (tick - bottom) / (top - bottom)
                     y = (area.top() + fraction * area.height() if self.spec.reverse_y
                          else area.bottom() - fraction * area.height())
-                    painter.drawLine(C.QPointF(area.left(), y),
-                                     C.QPointF(area.left() - direction * extent, y))
+                    painter.drawLine(C.QPointF(y_edge, y),
+                                     C.QPointF(y_edge + (direction if y_right else -direction) * extent, y))
         painter.restore()
 
     @staticmethod
@@ -357,18 +375,22 @@ class PlotView:
                 font.setPointSizeF(self.spec.tick_font_size)
             painter.setFont(font)
             left, right, bottom, top = self.viewport
+            x_top = self.spec.x_axis_location == "top"
+            y_right = self.spec.y_axis_location == "right"
+            x_tick_baseline = area.top() - 6 if x_top else area.bottom() + 16
+            y_tick_anchor = area.right() + 6 if y_right else area.left() - 6
             for tick, label in zip(self.spec.x_ticks, self.spec.x_tick_labels):
                 if left <= tick <= right:
                     x = area.left() + (tick - left) * area.width() / (right - left)
                     width = painter.fontMetrics().horizontalAdvance(label)
                     if self.spec.x_tick_rotation:
                         painter.save()
-                        painter.translate(x, area.bottom() + 16)
+                        painter.translate(x, x_tick_baseline)
                         painter.rotate(-self.spec.x_tick_rotation)
-                        painter.drawText(C.QPointF(-width, 0), label)
+                        painter.drawText(C.QPointF(0 if x_top else -width, 0), label)
                         painter.restore()
                     else:
-                        painter.drawText(C.QPointF(x - width / 2, area.bottom() + 16), label)
+                        painter.drawText(C.QPointF(x - width / 2, x_tick_baseline), label)
             metrics = painter.fontMetrics()
             if self.spec.y_color is not None:
                 painter.setPen(G.QColor.fromRgbF(*self.spec.y_color))
@@ -377,21 +399,28 @@ class PlotView:
                     fraction = (tick - bottom) / (top - bottom)
                     y = (area.top() + area.height() * fraction if self.spec.reverse_y
                          else area.bottom() - area.height() * fraction)
-                    self.paint_y_tick_label(painter, C.QPointF(area.left() - 6, y), label,
-                                            self.spec.y_tick_rotation, right=False)
+                    self.paint_y_tick_label(painter, C.QPointF(y_tick_anchor, y), label,
+                                            self.spec.y_tick_rotation, right=y_right)
             title_offset = (36 if self.spec.x_tick_labels else 17) + self.tick_rotation_space(metrics)
             painter.restore()
             painter.save()
             self.label_font(painter, "x_label")
-            painter.drawText(C.QPointF(area.left(), area.bottom() + title_offset + self.label_extra("x_label")),
-                             self.spec.x_label)
+            label_offset = title_offset + self.label_extra("x_label")
+            label_y = area.top() - label_offset if x_top else area.bottom() + label_offset
+            painter.drawText(C.QPointF(area.left(), label_y), self.spec.x_label)
             painter.restore()
             painter.save()
             if self.spec.y_color is not None:
                 painter.setPen(G.QColor.fromRgbF(*self.spec.y_color))
             self.label_font(painter, "y_label")
-            painter.translate(15 + self.label_extra("y_label"), area.bottom())
-            painter.rotate(-90)
+            label_extra = self.label_extra("y_label")
+            if y_right:
+                label_x = y_tick_anchor + self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation)
+                painter.translate(label_x + 12 + label_extra, area.top())
+                painter.rotate(90)
+            else:
+                painter.translate(15 + label_extra, area.bottom())
+                painter.rotate(-90)
             painter.drawText(0, 0, self.spec.y_label)
             painter.restore()
             if self.spec.axes_layer == "bottom":
@@ -780,6 +809,7 @@ def staged_plot_spec(axis):
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
                        background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
                        grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels, x_tick_rotation=axis.x_tick_rotation,
+                       x_axis_location=axis.x_axis_location, y_axis_location=axis.y_axis_location,
                        y_tick_rotation=axis.y_tick_rotation, y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels or tuple(format(tick, "g") for tick in axis.y_ticks),
                        label_sizes=axis.label_sizes.copy(),
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,

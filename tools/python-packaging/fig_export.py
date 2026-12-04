@@ -96,6 +96,7 @@ def write_editable_figure(figure, filename):
             "XTickLabelRotation": axis.x_tick_rotation, "YTickLabelRotation": axis.y_tick_rotation,
             "Title": labels[0][1], "XLabel": labels[1][1], "YLabel": labels[2][1], "ZLabel": labels[3][1],
             "TickLabelInterpreter": axis.tick_label_interpreter,
+            "XAxisLocation": axis.x_axis_location, "YAxisLocation": axis.y_axis_location,
         }
         if axis.tag:
             properties["Tag"] = str(axis.tag)
