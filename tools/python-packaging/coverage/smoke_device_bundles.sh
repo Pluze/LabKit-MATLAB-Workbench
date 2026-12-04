@@ -9,7 +9,7 @@ unset PYTHONPATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT
 export PYTHONDONTWRITEBYTECODE=1 QT_QPA_PLATFORM=offscreen
 mat_python=$(PYTHONPATH="$tool" python3 -B -c 'from bundle_runtime import MAT_OBJECTS_PYTHON; print(MAT_OBJECTS_PYTHON)')
 builder=(uv run --project "$tool" --locked --python "$mat_python" --no-build
-         --group mat-objects --group serial --group nidmm python "$tool/package_probe.py"
+         --group mat-objects --group serial --group nidmm python "$tool/package_labkit_app.py"
          --app labkit_Mark10Monitor_app --app labkit_NIDMMRecorder_app
          --mat-objects --bundle-label DEVICES)
 

@@ -21,7 +21,7 @@ if [ "$#" -eq 0 ]; then
         esac
     done
     UV_PROJECT_ENVIRONMENT="$stage/build-env" uv sync --project "$exported_tool" --locked
-    PATH="$stage/no-tools" "$stage/build-env/bin/python" "$exported_tool/package_probe.py" \
+    PATH="$stage/no-tools" "$stage/build-env/bin/python" "$exported_tool/package_labkit_app.py" \
         "${exported_roots[@]}" --bundle-label "$workflow_slug" --output-dir "$stage/build"
     for check in app_selection independent_app condition_truth datetime_arithmetic exception_log regex drawnow mat_save renderer_factory snapshot_include rectangle point_slots startup background_runtime value_equality plot_markers graphics_guides graphics_patches dta_column biosignal_link ecg_peaks ecg_preparation ecgnext eis_groups table_json table_selection table_edit rhs_index image_records image_renderer png_export dic_registration video_marker_values thermal_region binary_file cell_index focus_presentation ttest_categories readcell ttest_statistics ttest_plot loading_analysis mark10_protocol mark10_recording mark10_replay; do
         QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$stage/build-env" \
@@ -71,16 +71,16 @@ if [ "$#" -eq 0 ]; then
             if [ "$app_suite" = video-source ]; then
                 builder+=(--group video)
             elif [ "$embedded_objects" = 1 ]; then
-                "$mat_env/bin/python" "$tool/package_probe.py" "${package_options[@]}" --with-runtime
+                "$mat_env/bin/python" "$tool/package_labkit_app.py" "${package_options[@]}" --with-runtime
                 bash "$coverage/smoke_runtime_bundle.sh" \
                     "$stage/build/LabKit-Python-$slug$suffix-linux-arm64.zip"
                 continue
             fi
         fi
         if [ "$embedded_objects" = 1 ] && [ "$app_suite" = video-source ]; then
-            "$mat_env/bin/python" "$tool/package_probe.py" "${package_options[@]}"
+            "$mat_env/bin/python" "$tool/package_labkit_app.py" "${package_options[@]}"
         else
-            UV_PROJECT_ENVIRONMENT="$build_env" "${builder[@]}" python "$tool/package_probe.py" \
+            UV_PROJECT_ENVIRONMENT="$build_env" "${builder[@]}" python "$tool/package_labkit_app.py" \
                 "${package_options[@]}"
         fi
         python3 -m zipfile -e "$stage/build/LabKit-Python-$slug$suffix.zip" "$stage"

@@ -112,7 +112,7 @@ def write_sources(root):
 
 def build_and_check(root, app, label, expected, *, app_id="force_impulse", peak=6, spacing=.5):
     output = root / label
-    subprocess.run([sys.executable, str(TOOL / "package_probe.py"), "--app-root", str(app),
+    subprocess.run([sys.executable, str(TOOL / "package_labkit_app.py"), "--app-root", str(app),
                     "--output-dir", str(output)], cwd=root, check=True)
     archive, = output.glob("*.zip")
     with ZipFile(archive) as bundle:

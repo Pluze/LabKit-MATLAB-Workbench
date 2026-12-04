@@ -17,7 +17,7 @@ from ast_probe import ParsedSources
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, locked_distributions, locked_versions
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
-from package_probe import build_package, check_public_sources, compile_payload, compile_selection, main
+from package_labkit_app import build_package, check_public_sources, compile_payload, compile_selection, main
 from verify_release import verify_compiled_payload
 
 tool = Path(__file__).resolve().parents[1]
@@ -28,7 +28,7 @@ environment.pop("LABKIT_PRIVATE_APP_ROOTS", None)
 
 
 def build(*options, output, env=environment, valid=True):
-    result = subprocess.run([sys.executable, str(tool / "package_probe.py"), *options,
+    result = subprocess.run([sys.executable, str(tool / "package_labkit_app.py"), *options,
                              "--output-dir", str(output)], env=env, check=valid, capture_output=True,
                             text=True)
     if not valid:
@@ -177,7 +177,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     label_source = 'function label = fixtureLabel()\nlabel = "Chrono Overlay";\nend\n'
     label_helper.write_text(label_source, encoding="utf-8")
     public_command = "labkit_CIC_app"
-    source_check = [sys.executable, str(tool / "package_probe.py"), "--check-source",
+    source_check = [sys.executable, str(tool / "package_labkit_app.py"), "--check-source",
                     "--app", public_command, "--app", command, "--private-root", str(independent)]
     files_before = set(root.rglob("*"))
     checked = subprocess.run(source_check, cwd=root, env=environment, check=True,
@@ -201,17 +201,26 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert f"primary function must match {command}" in malformed_entry.stderr
     selected_entry.write_text("function [", encoding="utf-8")
     inventory = StringIO()
-    with patch("package_probe.app_candidates", return_value={command: {app}}), redirect_stdout(inventory):
+    with patch("package_labkit_app.app_candidates", return_value={command: {app}}), redirect_stdout(inventory):
         assert check_public_sources() == 1
     record = json.loads(inventory.getvalue())
     assert record["app"] == command and record["status"] == "fail"
     assert record["phase"] == "parse" and record["location"].endswith(f"{command}.m:1")
     assert record["diagnostic"].startswith(record["location"] + ": parse:")
     selected_entry.write_bytes(entry_source)
+    all_public = root / "all public build"
+    with patch("package_labkit_app.app_candidates", return_value={command: {app}}) as discover:
+        with redirect_stdout(StringIO()):
+            assert main(["--all-public", "--output-dir", str(all_public)]) is None
+    discover.assert_called_once_with(repository, (), public_only=True)
+    all_public_zip, = all_public.glob("*.zip")
+    with ZipFile(all_public_zip) as bundle:
+        manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
+        assert set(json.loads(bundle.read(manifest_name))["apps"]) == {"selection_fixture"}
     video = repository / "apps" / "image_measurement" / "video_marker"
     video_command = "labkit_VideoMarker_app"
     video_inventory = {video_command: {video}}
-    with patch("package_probe.app_candidates", return_value=video_inventory):
+    with patch("package_labkit_app.app_candidates", return_value=video_inventory):
         source_inventory, runtime_inventory = StringIO(), StringIO()
         with redirect_stdout(source_inventory):
             assert main(["--check-source", "--all-public"]) == 0
@@ -221,7 +230,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     runtime_record = json.loads(runtime_inventory.getvalue())
     assert runtime_record["app"] == video_command and runtime_record["status"] == "fail"
     assert "uv-managed source form" in runtime_record["diagnostic"]
-    explicit = subprocess.run([sys.executable, str(tool / "package_probe.py"), "--check-source", "--each",
+    explicit = subprocess.run([sys.executable, str(tool / "package_labkit_app.py"), "--check-source", "--each",
                                "--app-root", str(app)], cwd=root, env=environment, check=True,
                               capture_output=True, text=True)
     explicit_record = json.loads(explicit.stdout)
@@ -408,7 +417,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         {"command": command, "root": str(app)},
     ]}
     request.write_text(json.dumps(request_data), encoding="utf-8")
-    request_check = [sys.executable, str(tool / "package_probe.py"), "--check-source", "--request", str(request)]
+    request_check = [sys.executable, str(tool / "package_labkit_app.py"), "--check-source", "--request", str(request)]
     files_before = set(root.rglob("*"))
     checked_request = subprocess.run(request_check, cwd=root, env=environment, check=True,
                                      capture_output=True, text=True)
@@ -466,7 +475,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     (hidden / "labkit_HiddenFixture_app.m").touch()
     error = build("--app", "labkit_HiddenFixture_app", output=first, env=env, valid=False)
     assert "No App entry point" in error.stderr
-    catalog_command = [sys.executable, str(tool / "package_probe.py"), "--list-apps"]
+    catalog_command = [sys.executable, str(tool / "package_labkit_app.py"), "--list-apps"]
     listed = subprocess.run(catalog_command, env=env, check=True, capture_output=True, text=True)
     commands = listed.stdout.splitlines()
     assert commands == sorted(commands)

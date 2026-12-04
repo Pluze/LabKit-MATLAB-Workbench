@@ -26,5 +26,5 @@ else
     escaped = replace(requestFile, quote, quote + doubleQuote + quote + doubleQuote + quote);
 end
 buildCommand = "uv run --project tools/python-packaging --locked python " + ...
-    "tools/python-packaging/package_probe.py --request " + quote + escaped + quote;
+    "tools/python-packaging/package_labkit_app.py --request " + quote + escaped + quote;
 end

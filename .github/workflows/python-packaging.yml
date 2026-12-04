@@ -48,7 +48,7 @@ jobs:
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/labkit-python-preflight
         run: |
           tool=tools/python-packaging
-          uv run --project "$tool" --locked python "$tool/package_probe.py" \
+          uv run --project "$tool" --locked python "$tool/package_labkit_app.py" \
             --check-source --verified --mat-objects
       - name: Verify source builds and packaged App workflows
         if: runner.os != 'Windows'
@@ -67,7 +67,7 @@ jobs:
           trap 'rm -rf "$stage"' EXIT
           export UV_PROJECT_ENVIRONMENT="$stage/build-env"
           tool=tools/python-packaging
-          uv run --project "$tool" --locked python "$tool/package_probe.py" \
+          uv run --project "$tool" --locked python "$tool/package_labkit_app.py" \
             --verified --with-runtime --bundle-label RELEASE --output-dir "$stage"
           bash "$tool/coverage/smoke_runtime_bundle.sh" \
             "$stage/LabKit-Python-RELEASE-$LABKIT_RUNTIME_TARGET.zip"
@@ -91,7 +91,7 @@ jobs:
           $stage = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "LabKit Windows $([guid]::NewGuid())")).FullName
           try {
               $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "build-env"
-              uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py `
+              uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py `
                   --verified --with-runtime --bundle-label RELEASE --output-dir $stage
               if ($LASTEXITCODE -ne 0) { throw "Windows runtime package build failed" }
               ./tools/python-packaging/coverage/smoke_runtime_bundle.ps1 "$stage/LabKit-Python-RELEASE-windows-x64.zip"

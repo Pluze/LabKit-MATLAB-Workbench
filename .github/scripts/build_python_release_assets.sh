@@ -37,7 +37,7 @@ case "$(uname -s)" in
         export UV_PROJECT_ENVIRONMENT="$stage/build-env"
         ;;
 esac
-build=(uv run --project "$tool" --locked python "$tool/package_probe.py"
+build=(uv run --project "$tool" --locked python "$tool/package_labkit_app.py"
        --verified --release-version "$tag" --bundle-label "$release_slug" --output-dir "$stage")
 
 platform=$("$launcher" -B - "$tool" <<'PYTHON'

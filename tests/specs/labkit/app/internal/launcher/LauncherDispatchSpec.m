@@ -383,7 +383,7 @@ classdef LauncherDispatchSpec < matlab.unittest.TestCase
             commands = ["labkit_Alpha_app", "labkit_Beta_app"];
             writeEntry(root, fullfile("apps", "fixture", "alpha"), commands(1));
             writeEntry(root, fullfile("apps", "fixture", "beta"), commands(2));
-            writeText(fullfile(root, "tools", "python-packaging", "package_probe.py"), ...
+            writeText(fullfile(root, "tools", "python-packaging", "package_labkit_app.py"), ...
                 "Synthetic builder availability fixture");
             cleanup = launcherGuiFixture(strings(0, 1));
             fig = labkit.app.internal.launcher.dispatch(root);
@@ -410,6 +410,7 @@ classdef LauncherDispatchSpec < matlab.unittest.TestCase
                 testCase.verifyEqual(sort(string({request.apps.command})), sort(commands));
                 testCase.verifyTrue(all(isfolder(string({request.apps.root}))));
                 quote = string(char(39));
+                testCase.verifyTrue(any(contains(text, "package_labkit_app.py")));
                 testCase.verifyTrue(any(contains(text, "--request " + quote + file + quote)));
                 testCase.verifyTrue(any(contains(launcherText(fig), "--check-source")));
             end

@@ -24,7 +24,7 @@ try {
     $previousPath = $env:PATH
     try {
         $env:PATH = Join-Path $stage "no-tools"
-        & $buildPython "$sourceTool/package_probe.py" `
+        & $buildPython "$sourceTool/package_labkit_app.py" `
             --app-root "$sourceTree/apps/electrochem/chrono_overlay" --app-root "$sourceTree/apps/electrochem/cic" `
             --app-root "$sourceTree/apps/electrochem/vt_resistance" --app-root "$sourceTree/apps/dic/dic_preprocess" `
             --bundle-label WORKFLOW-SMOKE --output-dir $stage
@@ -86,7 +86,7 @@ try {
         Write-Host "Verifying the $slug source bundle"
         $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "object-build-env"
         uv run --project $sourceTool --locked --python 3.13.18 --no-build --group mat-objects @extra `
-            python "$sourceTool/package_probe.py" --app-root "$sourceTree/apps/$path" --mat-objects --output-dir $stage
+            python "$sourceTool/package_labkit_app.py" --app-root "$sourceTree/apps/$path" --mat-objects --output-dir $stage
         Expand-Archive -LiteralPath "$stage/LabKit-Python-$slug-mat-objects.zip" -DestinationPath $stage
         $objectBundle = Join-Path $stage "LabKit Python $slug"
         & "$objectBundle/launch.ps1" --check

@@ -44,7 +44,7 @@ MATLAB App source remains the authority for product state, scientific behavior, 
 Use fixed function and callback references, declare the required public facades in Definition, and keep App assets inside their owning source tree. The normal MATLAB Codecheck applies to the repository sources. For a Python build, also run the target preflight with the intended App and dependency profile:
 
 ```sh
-uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --check-source --app labkit_CIC_app
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py --check-source --app labkit_CIC_app
 ```
 
 Source preflight checks the declaration, reachable calls, target links, assets, and required dependency groups. A failure identifies the first unsupported construct or unresolved call for that selection. Resolve the cause at the source or shared target boundary. Test the resulting package with the App's scientific inputs and user workflow to establish runtime compatibility.

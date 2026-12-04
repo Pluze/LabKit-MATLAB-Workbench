@@ -387,10 +387,15 @@ def check_sources_independently(commands, candidates, source_roots=(), *, mat_ob
     return int(failed)
 
 
-def check_public_sources(*, mat_objects=False, with_runtime=False):
+def public_app_candidates():
     candidates = app_candidates(root, (), public_only=True)
     if not candidates:
         raise ValueError("No public App entry points found")
+    return candidates
+
+
+def check_public_sources(*, mat_objects=False, with_runtime=False):
+    candidates = public_app_candidates()
     return check_sources_independently(sorted(candidates), candidates, mat_objects=mat_objects,
                                        with_runtime=with_runtime)
 
@@ -404,7 +409,7 @@ def main(argv=None):
     parser.add_argument("--each", action="store_true",
                         help="report one independent source check per selected App")
     parser.add_argument("--all-public", action="store_true",
-                        help="report an independent source check for every public App")
+                        help="select all public Apps; with --check-source, report each independently")
     parser.add_argument("--verified", action="store_true",
                         help="select verified Apps for the requested dependency profile")
     parser.add_argument("--app", action="append", default=[], metavar="COMMAND",
@@ -425,18 +430,19 @@ def main(argv=None):
     try:
         if args.each and (not args.check_source or args.all_public):
             parser.error("--each requires --check-source and an explicit selection")
-        if args.all_public:
-            if (not args.check_source or args.list_apps or args.request or args.verified or args.app
-                    or args.app_root or args.private_root
-                    or args.bundle_label or args.release_version or args.output_dir):
-                parser.error("--all-public requires --check-source and accepts only --mat-objects and --with-runtime")
-            return check_public_sources(mat_objects=args.mat_objects, with_runtime=args.with_runtime)
         if args.list_apps and (args.check_source or args.request or args.verified or args.app or args.app_root
                                or args.with_runtime or args.mat_objects or args.bundle_label
                                or args.release_version or args.output_dir):
             parser.error("--list-apps only supports source discovery options")
         if args.check_source and (args.bundle_label or args.release_version or args.output_dir):
             parser.error("--check-source requires source selection and accepts no archive output options")
+        if args.all_public:
+            if args.list_apps or args.request or args.verified or args.app or args.app_root or args.private_root:
+                parser.error("--all-public supplies the complete public App selection")
+            if args.check_source:
+                return check_public_sources(mat_objects=args.mat_objects, with_runtime=args.with_runtime)
+            public = public_app_candidates()
+            args.app_root = app_sources(sorted(public), public)
         candidates = {}
         if args.app or args.list_apps:
             configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
@@ -456,7 +462,7 @@ def main(argv=None):
             args.app_root = [root / "apps" / path
                              for path in release_app_paths(mat_objects=args.mat_objects)]
         if not args.app_root and not args.app:
-            parser.error("Select Apps via --verified, --request, --app, --app-root")
+            parser.error("Select Apps via --all-public, --verified, --request, --app, or --app-root")
         if args.private_root and not args.app:
             parser.error("--private-root requires --app or --list-apps")
         if args.each:

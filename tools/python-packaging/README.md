@@ -23,7 +23,7 @@ From the repository root, build Chrono Overlay directly from MATLAB source
 without invoking MATLAB or supplying an exported plan:
 
 ```sh
-uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --app-root apps/electrochem/chrono_overlay
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py --app-root apps/electrochem/chrono_overlay
 ```
 
 The same commands work from an extracted LabKit source archive created by
@@ -34,7 +34,7 @@ To build the public Apps in the standard release, use the same catalog
 selection as the release builder:
 
 ```sh
-uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --verified
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py --verified
 ```
 
 Add `--with-runtime` for a host-matched embedded runtime on a supported host.
@@ -43,7 +43,7 @@ Use repeatable `--app COMMAND` options to select the same entrypoint names
 used by the MATLAB Launcher. For example:
 
 ```sh
-uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --app labkit_CIC_app --app labkit_CSC_app
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py --app labkit_CIC_app --app labkit_CSC_app
 ```
 
 Use `--list-apps` with the same root options to see discoverable App
@@ -65,10 +65,15 @@ workspace export, use `exist("assignin", "builtin") == 5` to guard both the
 layout action and its Snapshot entries. Python evaluates this probe as absent.
 Declare a file export for use in both targets.
 
-For a public compatibility inventory, use:
+To request one ZIP containing every public App in the checkout, select
+`--all-public` instead of individual App commands. This selection checks the
+entire public tree and fails before writing an archive if any App cannot be
+linked for the chosen target.
+
+For an independent check of every public App, use:
 
 ```sh
-uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --check-source --all-public --mat-objects
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py --check-source --all-public --mat-objects
 ```
 
 The command emits one JSON record per App in command order and exits with
@@ -115,7 +120,7 @@ recording and playback. Build it from the checkout using:
 
 ```sh
 uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
-  --group mat-objects --group serial python tools/python-packaging/package_probe.py \
+  --group mat-objects --group serial python tools/python-packaging/package_labkit_app.py \
   --app labkit_Mark10Monitor_app --mat-objects
 ```
 
@@ -135,7 +140,7 @@ workflow remains to be verified.
 
 ```sh
 uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
-  --group mat-objects --group nidmm python tools/python-packaging/package_probe.py \
+  --group mat-objects --group nidmm python tools/python-packaging/package_labkit_app.py \
   --app labkit_NIDMMRecorder_app --mat-objects
 ```
 
@@ -293,7 +298,7 @@ project archives. Select the optional object profile for these workflows:
 
 ```sh
 uv run --project tools/python-packaging --python 3.13.18 --locked --no-build --group mat-objects \
-  python tools/python-packaging/package_probe.py --app-root apps/gait/gait_analysis --mat-objects
+  python tools/python-packaging/package_labkit_app.py --app-root apps/gait/gait_analysis --mat-objects
 ```
 
 For a Launcher request, replace the App selection above with
@@ -340,7 +345,7 @@ uv venv --python 3.13.18 "$build_dir/env"
 uv export --project "$tool" --locked --no-emit-project --group mat-objects > "$build_dir/requirements.txt"
 uv pip install --python "$build_dir/env/bin/python" --require-hashes \
   --build-constraint "$tool/mat-io-build-constraints.txt" -r "$build_dir/requirements.txt"
-"$build_dir/env/bin/python" "$tool/package_probe.py" --app labkit_GaitAnalysis_app \
+"$build_dir/env/bin/python" "$tool/package_labkit_app.py" --app labkit_GaitAnalysis_app \
   --mat-objects --with-runtime --output-dir "$build_dir"
 ```
 
@@ -361,7 +366,7 @@ On macOS ARM64, build the Video Marker source ZIP with the MAT object profile:
 
 ```sh
 uv run --project tools/python-packaging --locked --python 3.13.18 --no-build \
-  --group mat-objects --group video python tools/python-packaging/package_probe.py \
+  --group mat-objects --group video python tools/python-packaging/package_labkit_app.py \
   --app labkit_VideoMarker_app --mat-objects
 ```
 

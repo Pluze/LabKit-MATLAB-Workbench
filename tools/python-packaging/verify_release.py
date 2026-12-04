@@ -6,7 +6,7 @@ import stat
 from zipfile import BadZipFile, ZipFile
 
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, runtime_entrypoint
-from package_probe import compile_payload
+from package_labkit_app import compile_payload
 from target.bundle_manifest import decode_manifest, payload_entries, verify_payload
 from workflow_catalog import release_app_paths
 
