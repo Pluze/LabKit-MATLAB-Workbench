@@ -2423,7 +2423,7 @@ def graphics_show_message(axis, message, *pairs):
 def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
                           GraphicsPatch, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
-                          Choice, VideoHandle, StagedFigure, MatlabMap)):
+                          Choice, VideoHandle, StagedFigure, MatlabMap, InputParser)):
         return value
     if isinstance(value, Timetable):
         return clone(value)
@@ -2454,6 +2454,76 @@ def argument(value):
 
 def missing_argument():
     raise NumericalError("Not enough input arguments.", identifier="MATLAB:minrhs")
+
+
+class InputParser:
+    """Name-value inputParser subset used by the public image facades."""
+
+    def __init__(self):
+        self.parameters = {}
+        self.results = {}
+        self.function_name = ""
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def __getitem__(self, key):
+        if key == "Results":
+            return clone(self.results)
+        if key == "addParameter":
+            return NestedFunction(self.add_parameter, 0)
+        if key == "parse":
+            return NestedFunction(self.parse, 0)
+        raise Unsupported(f"Unlinked inputParser property: {key}")
+
+    def __setitem__(self, key, value):
+        if key != "FunctionName" or not isinstance(value, str):
+            raise Unsupported(f"Unlinked inputParser assignment: {key}")
+        self.function_name = value
+
+    def fail(self, code, message):
+        context = f"{self.function_name}: " if self.function_name else ""
+        raise NumericalError(context + message, identifier=f"MATLAB:InputParser:{code}")
+
+    def add_parameter(self, name, default, validator=None, *, _m_nargout=0):
+        if not is_variable_name(name) or name.casefold() in self.parameters:
+            raise Unsupported("inputParser requires distinct parameter names")
+        if validator is not None and not isinstance(validator, (AnonymousFunction, NestedFunction)):
+            raise Unsupported("inputParser requires a validation function handle")
+        self.parameters[name.casefold()] = (name, clone(default), validator)
+
+    def parse(self, *inputs, _m_nargout=0):
+        results = {name: clone(default) for name, default, _ in self.parameters.values()}
+        remaining = iter(inputs)
+        for item in remaining:
+            if isinstance(item, dict) and not isinstance(item, Table):
+                for key, value in item.items():
+                    self.store(results, key, value, allow_partial=False)
+                continue
+            value = next(remaining, MISSING)
+            if value is MISSING:
+                self.fail("ParamMissingValue", f"Missing value for parameter {item!r}.")
+            self.store(results, item, value, allow_partial=True)
+        self.results = dict(sorted(results.items()))
+
+    def store(self, results, key, value, *, allow_partial):
+        if not isinstance(key, str) or not key:
+            self.fail("UnmatchedParameter", "Expected a text parameter name.")
+        folded = key.casefold()
+        if allow_partial and folded not in self.parameters:
+            matches = [name for name in self.parameters if name.startswith(folded)]
+            if len(matches) > 1:
+                self.fail("AmbiguousParameter", f"Ambiguous parameter {key!r}.")
+            if matches:
+                folded = matches[0]
+        if folded not in self.parameters:
+            self.fail("UnmatchedParameter", f"Unrecognized parameter {key!r}.")
+        name, _, validator = self.parameters[folded]
+        if validator is not None:
+            valid = np.asarray(invoke_handle(validator, 1, value))
+            if valid.dtype.kind != "b" or valid.size != 1 or not valid.item():
+                self.fail("ArgumentFailedValidation", f"Value failed validation for {name!r}.")
+        results[name] = clone(value)
 
 
 def check_nargin(count, lower, upper):
@@ -3258,7 +3328,7 @@ def assign_scalar_field(record, key, value):
         record = {}
     if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
         return record
-    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, VideoHandle)):
+    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, VideoHandle, InputParser)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record

@@ -84,7 +84,9 @@ SDK constructors. The MATLAB-reference path uses the same linker and
 packager. Public source functions in the biosignal, DTA, image, RHS, and
 thermal facades can link from MATLAB when their reachable code is supported.
 Existing target adapters take precedence. Unsupported constructs and calls
-report the location of the source that could not be linked.
+report the location of the source that could not be linked. The image reading
+facade uses compiled MATLAB option parsing, path handling, progress callbacks,
+and normalization. Qt supplies the image decoder.
 An unqualified App-owned helper can live in the caller's `private` folder.
 Declaration evaluation and function linking both keep that lookup within
 the owning folder. Referenced private helpers are included in the source

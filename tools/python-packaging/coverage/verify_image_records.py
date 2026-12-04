@@ -89,12 +89,39 @@ rgb = labkit.image.ensureRgb(normalized);
 smoothed = labkit.image.meanFilter2(rgb, width);
 end
 """, encoding="utf-8")
+    (folder / "parserProbe.m").write_text(
+        """function result = parserProbe(varargin)
+parser = inputParser;
+parser.FunctionName = 'parserProbe';
+parser.addParameter('Alpha', 1, @(value) isnumeric(value));
+parser.addParameter('Allow', 2);
+parser.parse(varargin{:});
+result = parser.Results;
+end
+""", encoding="utf-8")
     sources = set()
-    code, _ = link(["normalizeProbe", "tensorProbe", "imagePathProbe", "validateImageOption", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
+    code, _ = link(["parserProbe", "normalizeProbe", "tensorProbe", "imagePathProbe", "validateImageOption", "readProbe", "writeProbe", "resizeProbe", entry, preview, manifest],
                    [folder, root / "apps/image_measurement/image_match"], source_files=sources)
-    assert {"im2double.m", "ensureRgb.m", "meanFilter2.m"} <= {path.name for path in sources}
+    assert {"im2double.m", "ensureRgb.m", "meanFilter2.m", "readFiles.m", "normalizePaths.m", "displayName.m"} <= {
+        path.name for path in sources}
     scope = {}
     exec(code, scope)
+    parse = scope["ENTRIES"]["parserProbe"]
+    assert parse() == {"Allow": 2, "Alpha": 1}
+    assert tuple(parse()) == ("Allow", "Alpha")
+    assert parse("Alph", 3, "ALPHA", 4) == {"Allow": 2, "Alpha": 4}
+    assert parse({"Alpha": 6}) == {"Allow": 2, "Alpha": 6}
+    for inputs, error_id in (
+        (("Other", 1), "UnmatchedParameter"), (("Al", 1), "AmbiguousParameter"),
+        (("Alpha", "bad"), "ArgumentFailedValidation"), (("Alpha",), "ParamMissingValue"),
+        (({"Alph": 6},), "UnmatchedParameter"),
+    ):
+        try:
+            parse(*inputs)
+        except NumericalError as error:
+            assert error.identifier == f"MATLAB:InputParser:{error_id}"
+        else:
+            raise AssertionError(f"Expected inputParser to report {error_id}")
     normalize = scope["ENTRIES"]["normalizeProbe"]
     signed = np.array([[-32768, 0, 32767]], dtype=np.int16)
     values, color, filtered = normalize(signed, "", 1)

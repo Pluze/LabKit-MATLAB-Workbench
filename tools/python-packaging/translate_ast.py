@@ -35,6 +35,7 @@ OPTIONAL_BUILTINS = {
 BUILTINS = {
     **{name: f"_m_runtime.{function}" for name, (function, _, _) in OPTIONAL_BUILTINS.items()},
     "validateattributes": "_m_runtime.validate_attributes",
+    "inputParser": "_m_runtime.InputParser",
     "warning": "_m_runtime.warning_state",
     "VideoReader": "_m_video.VideoReader", "VideoWriter": "_m_video.VideoWriter",
     "read": "_m_video.read_video", "readFrame": "_m_video.read_video",
@@ -515,6 +516,9 @@ class Emitter:
                 return repr(Path(node.loc().filename).stem)
             if name in ("ismac", "ispc", "isunix"):
                 return f"_m_runtime.{name}()"
+            if name == "inputParser" and name not in self.nested and (
+                    self.resolve is None or self.resolve(name, None) is None):
+                return "_m_runtime.InputParser()"
             if name in ("newline", "pwd", "tic", "tempdir", "tempname"):
                 return f"_m_runtime.{name}()"
             if name in constants:
@@ -782,7 +786,8 @@ class Emitter:
                 if any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
                     fail(node, "semantic", "Named arguments on a stored function handle are not linked")
                 args = [self.expression(callee), repr(outputs)]
-                args.extend(self.expression(arg) for arg in node.l_args)
+                args.extend(self.spread(arg) if self.is_cell_spread(arg) else self.expression(arg)
+                            for arg in node.l_args)
                 return f"_m_runtime.invoke_handle({', '.join(args)})"
             target = self.expression(callee)
             if len(node.l_args) == 1:
@@ -966,6 +971,8 @@ class Emitter:
         if target in ("_m_runtime.incomplete_beta", "_m_runtime.inverse_incomplete_beta") and (
                 len(node.l_args) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", f"{name} links three scalar inputs")
+        if target == "_m_runtime.InputParser" and (outputs != 1 or node.l_args):
+            fail(node, "semantic", "inputParser requires no constructor arguments")
         if target == "_m_runtime.validate_attributes" and (
                 outputs or len(node.l_args) not in (3, 4, 5)
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):

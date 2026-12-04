@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from dta_tables import detect_type, get_curve_xy
-from matlab_subset import AnonymousFunction, NestedFunction, Table, cell_spread, file_parts, interpolate_grid, invoke_nested, is_float, read_image, string_array, write_image
+from matlab_subset import interpolate_grid, string_array, write_image
 from matlab_values import Cell, NumericalError, StructVector, Text, Unsupported
 
 
@@ -113,67 +113,6 @@ def get_main_dta_curve(tables):
     return get_main_curve(tables)
 
 
-def image_read_files(paths, opts=None):
-    defaults = dict(Normalize=True, AllowEmpty=True, ValidateExtensions=True, RequireExisting=True)
-    if opts is None:
-        opts = {}
-    if not isinstance(opts, dict) or isinstance(opts, Table) or opts.keys() - (defaults.keys() | {"progressFcn"}):
-        raise NumericalError("Invalid image read options.", identifier="labkit:image:InvalidOptions")
-    flags = {}
-    for name, default in defaults.items():
-        value = np.asarray(opts.get(name, default))
-        if value.size != 1 or value.dtype.kind not in "biuf" or np.isnan(value.item()):
-            raise NumericalError(f"{name} must be a logical scalar.", identifier="labkit:image:InvalidOptions")
-        flags[name] = bool(value.item())
-    callback = opts.get("progressFcn")
-    if isinstance(callback, np.ndarray) and not callback.size:
-        callback = None
-    if callback is not None and not (isinstance(callback, NestedFunction)
-                                     or isinstance(callback, AnonymousFunction) and callback.arity == 1):
-        raise NumericalError("progressFcn must be a function handle when provided.",
-                             identifier="labkit:image:InvalidOptions")
-
-    if isinstance(paths, str):
-        raw_paths = [paths]
-    elif isinstance(paths, Cell):
-        raw_paths = cell_spread(paths)
-    elif isinstance(paths, np.ndarray) and (paths.dtype.kind == "U" or not paths.size):
-        raw_paths = paths.ravel(order="F")
-    else:
-        raise NumericalError("Image paths must be char, string, or a cell array.",
-                             identifier="labkit:image:InvalidPaths")
-    if not all(isinstance(path, str) for path in raw_paths):
-        raise NumericalError("Image paths must be text.", identifier="labkit:image:InvalidPaths")
-    paths = [Text(path.strip()) for path in raw_paths if path.strip()]
-    if not paths and not flags["AllowEmpty"]:
-        raise NumericalError("Select at least one image file.", identifier="labkit:image:NoPaths")
-    if flags["ValidateExtensions"]:
-        supported = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
-        for path in paths:
-            if Path(path).suffix.lower() not in supported:
-                raise NumericalError(f"Unsupported image file type: {path}", identifier="labkit:image:UnsupportedImageFile")
-
-    def report(stage, index, path, name):
-        progress = dict(stage=Text(stage), index=index, count=len(paths), path=path, name=name)
-        if isinstance(callback, AnonymousFunction):
-            callback.function(progress)
-        elif isinstance(callback, NestedFunction):
-            invoke_nested(callback, 0, progress)
-
-    records = StructVector(fields=("path", "name", "image"), column=True)
-    for index, path in enumerate(paths, 1):
-        if flags["RequireExisting"] and not Path(path).is_file():
-            raise NumericalError(f"Image file does not exist: {path}", identifier="labkit:image:ImageFileNotFound")
-        name = image_display_name(path)
-        report("beforeRead", index, path, name)
-        image = read_image(path)
-        if flags["Normalize"]:
-            image = np.clip(_ensure_decoded_rgb(_decoded_to_double(image)), 0, 1)
-        records.append(dict(path=path, name=name, image=image))
-        report("afterRead", index, path, name)
-    return records
-
-
 def image_write_file(image, path):
     value = string_array(path)
     if isinstance(value, np.ndarray) and value.size == 1:
@@ -245,43 +184,3 @@ def image_resize_to_fit(image, *pairs, **named):
             result = np.clip(result, *limits)
         result = result.astype(data.dtype)
     return result, scale
-
-
-def _decoded_to_double(image):
-    data = np.asarray(image)
-    if data.dtype.kind == "b" or is_float(data) and data.dtype.kind != "c":
-        return data.astype(float)
-    if data.dtype in (np.dtype("uint8"), np.dtype("uint16")):
-        values = data.astype(float)
-        return values / np.iinfo(data.dtype).max
-    if data.dtype == np.dtype("int16"):
-        limits = np.iinfo(data.dtype)
-        return (data.astype(float) - limits.min) / (limits.max - limits.min)
-    raise NumericalError("Unsupported image class.", identifier="labkit:image:im2double:UnsupportedClass")
-
-
-def _ensure_decoded_rgb(image):
-    data = np.asarray(image)
-    if data.dtype.kind not in "bifu" or data.ndim > 3:
-        raise NumericalError("Expected a real grayscale or color image.")
-    if not data.size:
-        return data.copy()
-    data = np.atleast_2d(data)
-    if data.ndim == 2:
-        data = data[:, :, None]
-    if data.shape[2] == 1:
-        return np.repeat(data, 3, axis=2)
-    if data.shape[2] == 2:
-        raise NumericalError("Image data must have one, three, or more than three channels.",
-                             identifier="labkit:image:ensureRgb:InvalidChannelCount")
-    return data[:, :, :3].copy()
-
-
-def image_display_name(path):
-    value = string_array(path)
-    if isinstance(value, np.ndarray):
-        if value.size != 1:
-            raise NumericalError("displayName expects one path value.", identifier="labkit:image:InvalidPath")
-        value = Text(value.item())
-    _, stem, extension = file_parts(value)
-    return Text(stem + extension or value.strip())
