@@ -187,6 +187,28 @@ assert class_scope["ENTRIES"]["classProbe"](GraphicsAxis()).ravel().tolist() == 
 ]
 print("PASS compiled graphics class names distinguish plotting and primitive lines")
 
+with TemporaryDirectory(prefix="LabKit graphics membership ") as folder:
+    root = Path(folder)
+    (root / "memberProbe.m").write_text("""function [match, loc, keep, first] = memberProbe(ax)
+a = plot(ax,[0 1],[2 3]);
+labels = [ax.Title; ax.XLabel; ax.YLabel; ax.ZLabel];
+[match, loc] = ismember([a; ax.Title; a], labels);
+keep = allchild(ax);
+keep = keep(:);
+keep(ismember(keep,labels)) = [];
+[~, first] = ismember(a,[a;a]);
+end
+""", encoding="utf-8")
+    code, _ = link(["memberProbe"], [root])
+member_scope = {}
+exec(code, member_scope)
+member_axis = GraphicsAxis()
+match, loc, kept, first = member_scope["ENTRIES"]["memberProbe"](member_axis, _m_nargout=4)
+np.testing.assert_array_equal(match, [[False], [True], [False]])
+np.testing.assert_array_equal(loc, [[0], [1], [0]])
+assert first == 1 and kept == member_axis.vectors and kept.shape == (1, 1)
+print("PASS graphics membership preserves orientation and matches the first identical handle")
+
 application = W.QApplication([])
 with TemporaryDirectory(prefix="LabKit graphics root ") as folder:
     root = Path(folder)

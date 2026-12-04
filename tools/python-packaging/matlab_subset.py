@@ -4702,10 +4702,14 @@ def pairwise(op, left, right):
 
 
 def row(values):
-    if values and all(isinstance(item, GraphicsAxis) for item in values):
-        return GraphicsHandles(values, column=False)
-    if values and all(isinstance(item, (GraphicsHandles, GraphicsLine, GraphicsPatch)) for item in values):
-        return vertcat(*values)
+    if values and all(isinstance(item, (GraphicsHandle, GraphicsHandles, GraphicsChildren)) for item in values):
+        parts = [item.handles() if isinstance(item, GraphicsChildren) else item for item in values]
+        if len(parts) == 1 and isinstance(parts[0], GraphicsHandles):
+            return GraphicsHandles(parts[0])
+        if any(isinstance(part, GraphicsHandles) and len(part) > 1 and part.column for part in parts):
+            raise Unsupported("Horizontal graphics concatenation currently links row vectors")
+        return GraphicsHandles(chain.from_iterable(part if isinstance(part, GraphicsHandles) else (part,)
+                                                  for part in parts), column=False)
     if values and all(isinstance(item, Cell) for item in values):
         parts = [item for item in values if item.shape != (0, 0)]
         if not parts:
@@ -4769,12 +4773,14 @@ def row(values):
 
 
 def concatenate_column_operand(value):
-    if isinstance(value, (StructVector, Cell)):
+    if isinstance(value, (StructVector, Cell, GraphicsHandles)):
         return value
     return np.asarray(value).reshape(-1, 1)
 
 
 def column(values):
+    if values and all(isinstance(value, (GraphicsHandle, GraphicsHandles, GraphicsChildren)) for value in values):
+        return vertcat(*values)
     if values and all(isinstance(value, (StructVector, dict)) and not isinstance(value, Table)
                       for value in values):
         records = row(values)
@@ -4985,6 +4991,8 @@ def reshape(value, *dimensions):
 
 
 def flatten(value):
+    if isinstance(value, GraphicsChildren):
+        value = value.handles()
     if isinstance(value, GraphicsHandles):
         return GraphicsHandles(value, column=True, empty_square=False)
     return np.asarray(value).ravel(order="F")
@@ -5209,6 +5217,27 @@ def assign_index2(value, row, column, replacement):
 
 
 def member_locations(query, reference):
+    if isinstance(query, (GraphicsHandle, GraphicsHandles, GraphicsChildren)) or isinstance(
+            reference, (GraphicsHandle, GraphicsHandles, GraphicsChildren)):
+        def handles(value):
+            if isinstance(value, GraphicsChildren):
+                value = value.handles()
+            if isinstance(value, GraphicsHandle):
+                return (value,), ()
+            if isinstance(value, GraphicsHandles):
+                return value, value.shape
+            if isinstance(value, np.ndarray) and not value.size:
+                return (), value.shape
+            raise Unsupported("Graphics membership requires staged handles")
+
+        entries, shape = handles(query)
+        candidates, _ = handles(reference)
+        locations = {}
+        for i, item in enumerate(candidates, 1):
+            locations.setdefault(id(item), i)
+        indices = np.fromiter((locations.get(id(item), 0) for item in entries), dtype=int,
+                              count=len(entries)).reshape(shape)
+        return indices != 0, indices
     if type(query) is str and type(reference) is str:
         query, reference = char_units(query), char_units(reference)
     query, reference = np.asarray(query), np.asarray(reference)
@@ -6986,9 +7015,14 @@ def cell_spread(value):
 
 
 def vertcat(*values):
-    if values and all(isinstance(value, (GraphicsHandles, GraphicsLine, GraphicsPatch)) for value in values):
-        return GraphicsHandles(chain.from_iterable(value if isinstance(value, GraphicsHandles) else (value,)
-                                                  for value in values))
+    if values and all(isinstance(value, (GraphicsHandle, GraphicsHandles, GraphicsChildren)) for value in values):
+        parts = [value.handles() if isinstance(value, GraphicsChildren) else value for value in values]
+        if len(parts) == 1 and isinstance(parts[0], GraphicsHandles):
+            return GraphicsHandles(parts[0])
+        if any(isinstance(part, GraphicsHandles) and part.shape[1] > 1 for part in parts):
+            raise Unsupported("Vertical graphics concatenation currently links column vectors")
+        return GraphicsHandles(chain.from_iterable(part if isinstance(part, GraphicsHandles) else (part,)
+                                                  for part in parts))
     if any(isinstance(value, (StructVector, dict)) and not isinstance(value, Table) for value in values):
         return row(values)
     if values and all(isinstance(value, Table) for value in values):
