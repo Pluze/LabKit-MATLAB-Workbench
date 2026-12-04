@@ -3,8 +3,8 @@ from numbers import Real
 
 import numpy as np
 
-from matlab_subset import Table, cell_spread, clone, logical, round_scalar
-from matlab_values import Cell, CellRows, NumericalError, Unsupported, strlength
+from matlab_subset import Table, clone, logical, round_scalar
+from matlab_values import Cell, CellRows, NumericalError, Unsupported, strlength, cell_spread
 from sdk_links import Snapshot
 
 

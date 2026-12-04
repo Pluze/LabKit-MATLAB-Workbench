@@ -6,7 +6,11 @@ import numpy as np
 
 from link_matlab import link
 from matlab_subset import (Cell, CellRows, NumericalError, assign_cell, assign_index, assign_index2,
-                           cell_index, cell_spread, cell_to_matrix, index, index2, make_cell, num_to_cell)
+                           cell_index, cell_to_matrix, index, index2, make_cell, num_to_cell)
+from matlab_values import cell_spread
+
+assert cell_spread(CellRows([[1, 2, 3], [4, 5, 6]])) == [1, 4, 2, 5, 3, 6]
+assert cell_spread(CellRows([], shape=(0, 3))) == []
 
 matrix = CellRows([[1, 2], [3, 4]])
 row = CellRows([[1, 2, 3]])

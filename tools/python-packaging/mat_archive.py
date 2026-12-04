@@ -6,8 +6,8 @@ from zlib import error as CompressionError
 
 import numpy as np
 
-from matlab_subset import cell_spread, matlab_shape
-from matlab_values import Cell, NumericalError, StructVector, Unsupported
+from matlab_subset import matlab_shape
+from matlab_values import Cell, NumericalError, StructVector, Unsupported, cell_spread
 
 
 def mat_value(value):

@@ -151,6 +151,15 @@ def cell_literal_rows(rows):
     return CellRows(rows, shape=(len(rows), width))
 
 
+def cell_spread(value):
+    """Expand a cell array in MATLAB linear (column-major) order."""
+    if not isinstance(value, Cell):
+        raise Unsupported("Comma-separated expansion requires a cell array")
+    if isinstance(value, CellRows):
+        return list(chain.from_iterable(zip(*value, strict=True)))
+    return value
+
+
 class StructVector(list):
     """A vector of scalar records with parenthesis indexing."""
 

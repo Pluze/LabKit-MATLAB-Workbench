@@ -29,7 +29,8 @@ from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, Se
                              datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
 from matlab_values import (
     AnonymousFunction, Cell, CellRows, MISSING, NestedFunction, NumericalError, RendererFactory,
-    RuntimeHandle, StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, invoke_anonymous,
+    RuntimeHandle, StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, cell_spread,
+    invoke_anonymous,
     invoke_handle, invoke_nested, is_float, strlength, text, vector,
 )
 from sdk_links import Snapshot
@@ -6731,14 +6732,6 @@ def _write_csv(path, rows, newline):
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-
-
-def cell_spread(value):
-    if not isinstance(value, Cell):
-        raise Unsupported("Comma-separated expansion requires a cell array")
-    if isinstance(value, CellRows):
-        return [cell_index(value, index) for index in range(1, numel(value) + 1)]
-    return value
 
 
 def vertcat(*values):
