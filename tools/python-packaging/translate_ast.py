@@ -17,7 +17,7 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime",
                   "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime",
                   "_m_background": "background_runtime", "_m_serial": "serial_runtime",
-                  "_m_nidmm": "nidmm_runtime"}
+                  "_m_nidmm": "nidmm_runtime", "_m_mat": "mat_archive"}
 
 AXES_INTERACTIONS = {"panInteraction": "pan", "zoomInteraction": "zoom",
                      "dataTipInteraction": "dataTip"}
@@ -26,10 +26,10 @@ AXES_INTERACTIONS = {"panInteraction": "pan", "zoomInteraction": "zoom",
 OPTIONAL_BUILTINS = {
     "betainc": ("_m_numeric.incomplete_beta", None, "mat"),
     "betaincinv": ("_m_numeric.inverse_incomplete_beta", None, "mat"),
-    "who": ("_m_runtime.mat_inventory", None, "mat"),
-    "whos": ("_m_runtime.mat_details", None, "mat"),
-    "load": ("_m_runtime.load_mat", None, "mat"),
-    "save": ("_m_runtime.save_mat", None, "mat"),
+    "who": ("_m_mat.mat_inventory", None, "mat"),
+    "whos": ("_m_mat.mat_details", None, "mat"),
+    "load": ("_m_mat.load_mat", None, "mat"),
+    "save": ("_m_mat.save_mat", None, "mat"),
     "scatteredInterpolant": ("_m_runtime.scattered_nearest", None, "mat"),
     "fminsearch": ("_m_numeric.minimize_simplex", None, "mat"),
     "fminbnd": ("_m_numeric.minimize_bounded", None, "mat"),
@@ -1210,7 +1210,7 @@ class Emitter:
                     or options not in (("nocallbacks",), ("limitrate", "nocallbacks"))):
                 fail(node, "semantic", "drawnow requires literal nocallbacks with optional limitrate")
             return f"_m_runtime.drawnow(rate_limited={options[0] == 'limitrate'!r})"
-        if target == "_m_runtime.save_mat":
+        if target == "_m_mat.save_mat":
             selectors = node.l_args[1:]
             if outputs or not selectors or any(not isinstance(arg, (a.Char_Array_Literal, a.String_Literal))
                                               for arg in selectors):
@@ -1226,20 +1226,20 @@ class Emitter:
                 if not name.isidentifier() or not name.isascii() or not name[0].isalpha() or local not in self.locals:
                     fail(arg, "semantic", "save requires a statically bound MATLAB variable")
                 pairs.append(f"{name!r}: {local}")
-            return f"_m_runtime.save_mat({self.expression(node.l_args[0])}, {{{', '.join(pairs)}}})"
+            return f"_m_mat.save_mat({self.expression(node.l_args[0])}, {{{', '.join(pairs)}}})"
         if target == "_m_runtime.cast_numeric" and len(node.l_args) != 2:
             args = node.l_args
             if (len(args) == 3 and isinstance(args[1], (a.String_Literal, a.Char_Array_Literal))
                     and args[1].t_string.value == "like"):
                 return f"_m_runtime.cast_like({self.expression(args[0])}, {self.expression(args[2])})"
             fail(node, "semantic", "cast requires a numeric class or a literal like prototype")
-        if target in ("_m_runtime.mat_inventory", "_m_runtime.mat_details"):
+        if target in ("_m_mat.mat_inventory", "_m_mat.mat_details"):
             args = node.l_args
             if (outputs != 1 or len(args) != 2 or
                     not isinstance(args[0], (a.Char_Array_Literal, a.String_Literal))
                     or args[0].t_string.value != "-file"):
                 fail(node, "semantic", f"{name} currently requires one output and literal -file mode")
-        if target == "_m_runtime.load_mat" and (outputs != 1 or len(node.l_args) < 2):
+        if target == "_m_mat.load_mat" and (outputs != 1 or len(node.l_args) < 2):
             fail(node, "semantic", "load currently requires a returned struct and named variables")
         if target == "_m_runtime.open_figure" and (
                 outputs != 1 or len(node.l_args) != 2

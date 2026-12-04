@@ -265,7 +265,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
         assert not any(name.endswith(("/biosignal_link.py", "/matlab_numeric.py"))
                        for name in bundle.namelist())
-        assert not any(name.endswith("/workbook_runtime.py") for name in bundle.namelist())
+        assert not any(name.endswith(("/workbook_runtime.py", "/mat_archive.py")) for name in bundle.namelist())
         assert str(independent).encode() not in manifest
         assert decoded["payloadSha256"][asset_member] == sha256(asset.read_bytes()).hexdigest()
         replaced = dict(payload, **{asset_member: sha256(b"substituted asset").hexdigest()})
@@ -531,7 +531,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     assert malformed.returncode == 2 and "definition.m:23: parse:" in malformed.stderr, malformed
     assert "Traceback" not in malformed.stderr and not malformed.stdout
     definition.write_text(original.replace(
-        "project = initialInput;", 'project = struct("message", "_m_runtime.load_mat(");'),
+        "project = initialInput;", 'project = struct("message", "_m_mat.load_mat(");'),
         encoding="utf-8")
     large_selection = []
     large_ids = [f"selection_independent_long_named_fixture_{index:02d}" for index in range(8)]
@@ -554,7 +554,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     with ZipFile(literal_zip) as bundle:
         manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
         compiled_name, = (name for name in bundle.namelist() if name.endswith("/compiled_selection_fixture.py"))
-        assert b"_m_runtime.load_mat(" in bundle.read(compiled_name)
+        assert b"_m_mat.load_mat(" in bundle.read(compiled_name)
         assert json.loads(bundle.read(manifest_name))["apps"]["selection_fixture"]["dependencyGroups"] == []
     definition.write_text(original, encoding="utf-8")
     definition.write_text(definition.read_text().replace(
@@ -571,6 +571,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         for script in ("launch.sh", "launch.ps1"):
             assert b"uv run --locked --group mat" in bundle.read(prefix + script)
         assert prefix + "LICENSES/scipy/LICENSE.txt" in bundle.namelist()
+        assert prefix + "mat_archive.py" in bundle.namelist()
     nested_definition = original.replace("project = initialInput;", "project = readProject(initialInput);")
     nested_definition = nested_definition.replace(
         '\nend\n\nfunction state = refreshState',

@@ -11,7 +11,8 @@ import numpy as np
 import pandas as pd
 
 from matlab_datetime import DateTimeColumn, DateTimeValue, MissingDateTimes, datetime_column
-from matlab_subset import Table, Timetable, cell_spread, mat_value, mat_write_value, matlab_shape
+from mat_archive import mat_value, mat_write_value
+from matlab_subset import Table, Timetable, cell_spread, matlab_shape
 from matlab_values import Cell, CellRows, NumericalError, StructVector, Text, Unsupported
 
 

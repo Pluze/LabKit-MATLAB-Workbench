@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from matio import load_from_mat
 import numpy as np
 
-from matlab_subset import load_mat, save_mat
+from mat_archive import load_mat, save_mat
 from matlab_values import Text
 
 with TemporaryDirectory(prefix="LabKit empty strings ") as folder:

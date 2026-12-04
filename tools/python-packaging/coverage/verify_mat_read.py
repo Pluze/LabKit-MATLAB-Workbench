@@ -6,7 +6,8 @@ import numpy as np
 from scipy.io import savemat
 
 from link_matlab import link
-from matlab_subset import NumericalError, load_mat
+from mat_archive import load_mat
+from matlab_values import NumericalError
 
 fixtures = Path(sys.argv[1])
 fixtures.mkdir(parents=True, exist_ok=True)

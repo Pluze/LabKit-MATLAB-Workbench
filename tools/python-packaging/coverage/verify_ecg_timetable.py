@@ -11,7 +11,8 @@ import numpy as np
 
 from link_matlab import link, runtime_requirements
 from matlab_datetime import DateTimeColumn
-from matlab_subset import CallbackContext, Choice, datetime_now, load_mat, not_a_time, save_mat
+from mat_archive import load_mat, save_mat
+from matlab_subset import CallbackContext, Choice, datetime_now, not_a_time
 from matlab_values import Text
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -23,7 +24,7 @@ source = root / "+ecg_print/+resultFiles/exportAnalysisRegionFile.m"
 targets = set()
 code, _ = link([symbol], [root], declared_sources={symbol: (source, source.stem)},
                context_roles={symbol: 1}, target_references=targets)
-assert runtime_requirements(targets) == ({"callback_runtime.py", "mat_objects.py"}, ["mat", "mat-objects"])
+assert runtime_requirements(targets) == ({"callback_runtime.py", "mat_archive.py", "mat_objects.py"}, ["mat", "mat-objects"])
 scope = {}
 exec(code, scope)
 
