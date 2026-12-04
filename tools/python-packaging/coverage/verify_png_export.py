@@ -4,10 +4,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import numpy as np
+from scipy.io import loadmat
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
-from link_matlab import link
+from link_matlab import link, runtime_requirements
 from matlab_subset import (Unsupported, close_figure, get_graphics_appdata, graphics_plot, is_float, is_graphics,
                            set_graphics_appdata, staged_axes, staged_figure, struct)
 
@@ -140,7 +141,7 @@ print("PASS independent copied axes and children preserve paint order and drop a
 with TemporaryDirectory(prefix="LabKit multi-panel export ") as directory:
     root = Path(directory)
     (root / "panelsProbe.m").write_text(
-        'function [first,second,children] = panelsProbe(path)\n'
+        'function [first,second,children] = panelsProbe(path,figPath)\n'
         'fig = figure(Visible="off",Units="pixels",MenuBar="none",ToolBar="none");\n'
         'fig.Position(3:4) = [400 360];\n'
         'ax = axes("Parent",fig,"Units","pixels","Position",[21 201 360 140]);\n'
@@ -150,12 +151,16 @@ with TemporaryDirectory(prefix="LabKit multi-panel export ") as directory:
         'first = ax.Position; second = other.Position;\n'
         'children = findobj(fig,"Type","axes");\n'
         'exportgraphics(fig,path,"Resolution",96);\n'
+        'savefig(fig,figPath);\n'
         'close(fig);\nend\n', encoding="utf-8")
-    code, _ = link(["panelsProbe"], [root])
+    targets = set()
+    code, _ = link(["panelsProbe"], [root], target_references=targets)
+    assert runtime_requirements(targets) == ({"fig_export.py"}, ["mat"])
     scope = {}
     exec(code, scope)
     destination = root / "two panels.png"
-    first, second, children = scope["ENTRIES"]["panelsProbe"](str(destination), _m_nargout=3)
+    fig_path = root / "editable panels.fig"
+    first, second, children = scope["ENTRIES"]["panelsProbe"](str(destination), str(fig_path), _m_nargout=3)
     assert first.tolist() == [21, 201, 360, 140] and second.tolist() == [21, 21, 360, 140]
     assert [axis.pixel_position for axis in children] == [tuple(second), tuple(first)]
     assert not is_graphics(children).any()
@@ -166,5 +171,14 @@ with TemporaryDirectory(prefix="LabKit multi-panel export ") as directory:
     blue = (pixels[:, :, 0] < 80) & (pixels[:, :, 2] > 200)
     assert np.count_nonzero(red[:180]) > 100 and not np.any(red[180:])
     assert np.count_nonzero(blue[180:]) > 100 and not np.any(blue[:180])
+    figure_data = loadmat(fig_path, simplify_cells=True)["hgS_070000"]
+    assert figure_data["type"] == "figure"
+    assert figure_data["properties"]["Position"].tolist() == [1, 1, 400, 360]
+    bottom, top = figure_data["children"]
+    for panel, position, color in ((bottom, second, [0, 0, 1]), (top, first, [1, 0, 0])):
+        assert panel["properties"]["Position"].tolist() == position.tolist()
+        line = panel["children"][0]
+        assert line["type"] == "graph2d.lineseries"
+        assert line["properties"]["Color"].dtype.kind == "f" and line["properties"]["Color"].tolist() == color
     assert not app.topLevelWidgets()
-print("PASS hidden multi-panel figure preserves layout and both series in the PNG")
+print("PASS hidden multi-panel figure preserves layout and both series in PNG and editable FIG")

@@ -25,6 +25,7 @@ OPTIONAL_BUILTINS = {
     "sheetnames": ("workbook_sheet_names", "workbook_runtime.py", "workbooks"),
     "readcell": ("read_cells", "workbook_runtime.py", "workbooks"),
     "openfig": ("open_figure", "fig_runtime.py", "mat-objects"),
+    "savefig": ("save_figure", "fig_export.py", "mat"),
 }
 
 BUILTINS = {
@@ -1057,6 +1058,9 @@ class Emitter:
             fail(node, "semantic", "copyobj requires source graphics and one destination parent")
         if target == "_m_runtime.staged_axes" and (outputs != 1 or not node.l_args):
             fail(node, "semantic", "axes requires an explicit staged parent and one output")
+        if target == "_m_runtime.save_figure" and (outputs or len(node.l_args) != 2 or any(
+                isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", "savefig requires a staged figure and destination path")
         if target == "_m_runtime.datetime_now" and (
                 outputs != 1 or not node.l_args or not isinstance(node.l_args[0], (a.String_Literal, a.Char_Array_Literal))
                 or node.l_args[0].t_string.value != "now"):

@@ -1212,6 +1212,12 @@ def open_figure(path, visibility):
     return read_hidden_figure(path, visibility)
 
 
+def save_figure(figure, path):
+    from fig_export import write_editable_figure
+
+    write_editable_figure(figure, path)
+
+
 def close_figure(figure):
     if isinstance(figure, VideoHandle):
         figure.close()
@@ -1449,6 +1455,9 @@ def graphics_rectangle(axis, *options):
                       "HandleVisibility", "on" if "Tag" in settings else "off")
     finally:
         axis.held, axis.line_width = held, line_width
+
+
+DEFAULT_STAGE_LINE_COLORS = ("#0072bd", "#d95319", "#27884c", "#7e2f8e")
 
 
 def graphics_plot(axis, x, y, *options):
@@ -4700,14 +4709,18 @@ def save_mat(filename, variables):
                 raise
             raise error from missing
         writer = write_mat_objects
+    if writer is None:
+        write_mat_file(path, lambda temporary: savemat(temporary, contents, appendmat=False, long_field_names=True))
+    else:
+        write_mat_file(path, lambda temporary: writer(temporary, variables))
+
+
+def write_mat_file(path, write):
     temporary = None
     try:
         with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
             temporary = Path(stream.name)
-        if writer is None:
-            savemat(temporary, contents, appendmat=False, long_field_names=True)
-        else:
-            writer(temporary, variables)
+        write(temporary)
         temporary.replace(path)
     except (OSError, ValueError, OverflowError) as error:
         raise NumericalError("Unable to write the selected MAT file.") from error

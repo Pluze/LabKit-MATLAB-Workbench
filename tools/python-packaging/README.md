@@ -641,6 +641,12 @@ disp(folder);
 From `tools/python-packaging`, run
 `PYTHONPATH=. uv run --locked --python 3.13.18 --no-build --group mat-objects python coverage/probe_fig_input.py FOLDER`.
 
+The Python `savefig` adapter writes a legacy MATLAB FIG hierarchy for
+hidden figures with ordinary line panels. Base MATLAB R2025a can reopen
+and edit the resulting axes and lines. This route uses the `mat` group.
+Raster graphics, legends, and colorbars are rejected. The Python FIG
+reader currently handles the separate R2025a MCOS input format.
+
 The shared renderer links one truecolor RGB image per axis with default
 pixel-centered coordinates, reversed Y, and equal data units through
 `axis image`. `coverage/verify_image_renderer.py` exercises the original

@@ -6,7 +6,7 @@ from weakref import ref
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsBar, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
+from matlab_subset import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE, GraphicsAxis, GraphicsBar, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, scaled_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -320,11 +320,10 @@ class PlotView:
                 if grid_y:
                     painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
         left, right, bottom, top = self.viewport
-        colors = ("#0072bd", "#d95319", "#27884c", "#7e2f8e")
         def line_color(index):
             if index < len(self.spec.lines) and self.spec.lines[index].color is not None:
                 return G.QColor.fromRgbF(*self.spec.lines[index].color)
-            return G.QColor(colors[index % len(colors)])
+            return G.QColor(DEFAULT_STAGE_LINE_COLORS[index % len(DEFAULT_STAGE_LINE_COLORS)])
 
         styles = {"-": C.Qt.PenStyle.SolidLine, "--": C.Qt.PenStyle.DashLine,
                   ":": C.Qt.PenStyle.DotLine, "-.": C.Qt.PenStyle.DashDotLine,

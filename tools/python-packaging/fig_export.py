@@ -1,0 +1,97 @@
+"""Write editable legacy MATLAB FIG files from the staged line model."""
+from itertools import count
+from pathlib import Path
+
+import numpy as np
+from scipy.io import savemat
+
+from matlab_subset import DEFAULT_STAGE_LINE_COLORS, GraphicsLine, StagedFigure, Unsupported, write_mat_file
+
+NODE_FIELDS = ("type", "handle", "properties", "children", "special")
+
+
+def nodes(children):
+    result = np.empty((1, len(children)), dtype=[(key, object) for key in NODE_FIELDS])
+    for index, child in enumerate(children):
+        result[0, index] = child
+    return result
+
+
+def on_off(value):
+    return "on" if value else "off"
+
+
+def line_properties(line, index):
+    if line.color is None:
+        hex_color = DEFAULT_STAGE_LINE_COLORS[index % len(DEFAULT_STAGE_LINE_COLORS)]
+        color = [int(hex_color[offset:offset + 2], 16) / 255 for offset in (1, 3, 5)]
+    else:
+        color = line.color
+    appearance = line.appearance
+    return {
+        "XData": np.asarray(line.x, dtype=float), "YData": np.asarray(line.y, dtype=float),
+        "Color": np.asarray(color, dtype=float), "LineStyle": appearance.style, "LineWidth": line.width,
+        "Marker": appearance.marker or "none", "MarkerSize": appearance.marker_size,
+        "MarkerEdgeColor": np.asarray(appearance.marker_edge, dtype=float) if appearance.marker_edge is not None else "auto",
+        "MarkerFaceColor": np.asarray(appearance.marker_face, dtype=float) if appearance.marker_face is not None else "none",
+        "DisplayName": line.display_name, "Tag": line.tag,
+        "Visible": on_off(line.visible), "HandleVisibility": on_off(line.handle_visible),
+    }
+
+
+def write_editable_figure(figure, filename):
+    if (not isinstance(figure, StagedFigure) or figure.closed or not figure.axes
+            or not isinstance(filename, str) or Path(filename).suffix.lower() != ".fig"):
+        raise Unsupported("savefig requires a live staged figure and a FIG path")
+    handles = count(1)
+
+    def node(kind, properties, children=(), special=()):
+        return (kind, float(next(handles)), properties, nodes(children), np.asarray(special, dtype=float))
+
+    def plot_panel(axis):
+        if (axis.raster_handle is not None or axis.legend or axis.colorbar is not None
+                or any(not isinstance(line, GraphicsLine) or line.cap_size is not None for line in axis.paint_order)):
+            raise Unsupported("savefig links axes with ordinary lines and without a legend or colorbar")
+        indices = {id(line): i for i, line in enumerate(axis.vectors)}
+        lines = [node("graph2d.lineseries", line_properties(line, indices[id(line)]))
+                 for line in reversed(axis.paint_order)]
+        labels = []
+        for name, text in (("title", axis.title), ("xlabel", axis.x_label), ("ylabel", axis.y_label)):
+            label = {"String": text, "Interpreter": "none"}
+            if name in axis.label_sizes:
+                label["FontSize"] = axis.label_sizes[name]
+            labels.append(node("text", label))
+        properties = {
+            "XScale": axis.x_scale, "YScale": axis.y_scale, "YDir": "reverse" if axis.reverse_y else "normal",
+            "Box": on_off(axis.boxed), "Visible": on_off(axis.axes_visible), "Layer": axis.axes_layer,
+            "XGrid": on_off(axis.grid if axis.x_grid is None else axis.x_grid),
+            "YGrid": on_off(axis.grid if axis.y_grid is None else axis.y_grid),
+            "GridAlpha": axis.grid_alpha, "TickDir": axis.tick_direction,
+            "XTickLabelRotation": axis.x_tick_rotation,
+            "Title": labels[0][1], "XLabel": labels[1][1], "YLabel": labels[2][1],
+            "TickLabelInterpreter": "none",
+        }
+        if axis.pixel_position is not None:
+            properties.update(Units="pixels", Position=axis.pixel_position)
+        for name, value in (
+            ("XLim", axis.x_bounds), ("YLim", axis.y_bounds),
+            ("Color", None if axis.background is None else np.asarray(axis.background, dtype=float)),
+            ("FontSize", axis.tick_font_size), ("FontName", axis.tick_font_name), ("LineWidth", axis.axis_stroke_width),
+            ("TickLength", [axis.tick_length, axis.tick_length] if axis.tick_length else None),
+            ("XTick", axis.x_ticks or None), ("YTick", axis.y_ticks or None),
+            ("XTickLabel", np.asarray(axis.x_tick_labels, dtype=object) if axis.x_tick_labels else None),
+            ("YTickLabel", np.asarray(axis.y_tick_labels, dtype=object) if axis.y_tick_labels else None),
+        ):
+            if value is not None:
+                properties[name] = value
+        if axis.equal_data_units:
+            properties["DataAspectRatio"] = [1., 1., 1.]
+        special = [len(lines) + 1, len(lines) + 2, len(lines) + 3, 0]
+        return node("axes", properties, [*lines, *labels], special)
+
+    axes = [plot_panel(axis) for axis in reversed(figure.axes)]
+    root = node("figure", {"Units": "pixels", "Position": np.asarray(figure.position, dtype=float),
+                           "Color": np.asarray(figure.background, dtype=float),
+                           "Visible": "off"}, axes)
+    write_mat_file(Path(filename), lambda path: savemat(
+        path, {"hgS_070000": nodes([root])}, appendmat=False, do_compression=True))
