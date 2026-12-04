@@ -2,6 +2,7 @@
 import argparse
 import ast
 from contextlib import ExitStack
+from functools import cache
 from hashlib import sha256
 import json
 import os
@@ -96,30 +97,33 @@ def source_commit():
     return commit
 
 
-def runtime_import_closure(roots):
-    """Follow eager local imports from the launcher and linked runtime modules.
+def local_runtime_imports(name):
+    """Read eager local imports. Function-local imports are selected by the linker."""
+    source = folder / name
+    if not source.is_file():
+        return ()  # The package file check reports missing explicit roots.
+    dependencies = set()
+    for node in ast.parse(source.read_bytes(), filename=str(source)).body:
+        if isinstance(node, ast.Import):
+            imports = [item.name for item in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            imports = [node.module]
+        else:
+            continue
+        for module in imports:
+            filename = f"{module}.py"
+            if (folder / filename).is_file():
+                dependencies.add(filename)
+    return frozenset(dependencies)
 
-    Function-local imports stay optional and are selected by the linker.
-    """
+
+def runtime_import_closure(roots, read_imports=local_runtime_imports):
     runtime = set()
     pending = set(roots)
     while pending:
         name = pending.pop()
         runtime.add(name)
-        source = folder / name
-        if not source.is_file():
-            continue  # The package file check reports missing explicit roots.
-        for node in ast.parse(source.read_bytes(), filename=str(source)).body:
-            if isinstance(node, ast.Import):
-                imports = [item.name for item in node.names]
-            elif isinstance(node, ast.ImportFrom) and not node.level:
-                imports = [node.module]
-            else:
-                continue
-            for module in imports:
-                filename = f"{module}.py"
-                if filename not in runtime and (folder / filename).is_file():
-                    pending.add(filename)
+        pending.update(set(read_imports(name)) - runtime)
     return runtime
 
 
@@ -157,7 +161,8 @@ def package_file_bytes(name, source, groups):
     return data.replace(b"uv run --locked", command.encode())
 
 
-def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, parsed_sources=None):
+def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, parsed_sources=None,
+                      read_runtime_imports=local_runtime_imports):
     """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
@@ -209,7 +214,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
         compiled_entries[f"{module}.py"] = code.encode()
     if not compiled_entries:
         raise ValueError("Select one or more Apps to build")
-    runtime = runtime_import_closure(runtime)
+    runtime = runtime_import_closure(runtime, read_runtime_imports)
     files = package_files(runtime, dependency_groups)
     missing = sorted(path.relative_to(folder if path.is_relative_to(folder) else root).as_posix()
                      for path in files.values() if not path.is_file())
@@ -350,6 +355,7 @@ def check_sources_independently(commands, candidates, source_roots=(), *, mat_ob
     from ast_probe import ParsedSources, TranslationError
 
     parsed_sources = ParsedSources()
+    read_runtime_imports = cache(local_runtime_imports)
     failed = False
     selections = [(command, None) for command in dict.fromkeys(commands)]
     selections.extend((source.name, source) for source in dict.fromkeys(source_roots))
@@ -359,7 +365,8 @@ def check_sources_independently(commands, candidates, source_roots=(), *, mat_ob
             if source is None:
                 source, = app_sources([label], candidates)
             manifest, _, _, _ = compile_selection(
-                [source], mat_objects=mat_objects, with_runtime=with_runtime, parsed_sources=parsed_sources)
+                [source], mat_objects=mat_objects, with_runtime=with_runtime, parsed_sources=parsed_sources,
+                read_runtime_imports=read_runtime_imports)
             details, = manifest["apps"].values()
             result = {"app": label, "status": "pass", "functions": details["functions"]}
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
