@@ -9,6 +9,9 @@ on:
       python_profile:
         required: true
         type: string
+      verify_assembly:
+        default: false
+        type: boolean
       retention_days:
         default: 14
         type: number
@@ -66,3 +69,25 @@ jobs:
           path: ${{ runner.temp }}/python-release/*.zip
           if-no-files-found: error
           retention-days: ${{ inputs.retention_days }}
+
+  verify-assembly:
+    name: Verify Python release archive set
+    needs: python-assets
+    if: inputs.verify_assembly
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: python-release-assets-*
+          path: ${{ runner.temp }}/python-release
+          merge-multiple: true
+      - uses: ./.github/actions/verify-python-release
+        with:
+          version: ${{ inputs.version }}
+          profile: ${{ inputs.python_profile }}
+          archives: ${{ runner.temp }}/python-release

@@ -95,13 +95,27 @@ class WorkflowContracts(unittest.TestCase):
         tag_index = next(i for i, step in enumerate(steps) if step["name"] == "Push validated tag")
         self.assertLess(verify_index, tag_index)
         self.assertEqual(verify["if"], "inputs.include_python")
-        self.assertEqual(verify["env"]["PYTHON_PROFILE"], build["env"]["PYTHON_PROFILE"])
-        self.assertIn('verifier_args=(--mat-objects)', verify["run"])
-        self.assertIn("uv run --project tools/python-packaging --locked", verify["run"])
-        self.assertIn("verify_release.py artifacts/python-release", verify["run"])
-        self.assertIn('"$RELEASE_TAG" "$RELEASE_SHA"', verify["run"])
-        self.assertIn("--print-paths", verify["run"])
-        self.assertIn("labkit-python-release-assets.txt", verify["run"])
+        verifier_action = "./.github/actions/verify-python-release"
+        self.assertEqual(verify["uses"], verifier_action)
+        self.assertEqual(verify["with"], {"version": assets["with"]["version"],
+                                          "profile": assets["with"]["python_profile"],
+                                          "archives": "artifacts/python-release"})
+        self.assertFalse(builder_spec[True]["workflow_call"]["inputs"]["verify_assembly"]["default"])
+        assembly = builder_spec["jobs"]["verify-assembly"]
+        self.assertEqual(assembly["needs"], "python-assets")
+        self.assertEqual(assembly["if"], "inputs.verify_assembly")
+        download, = action_steps(assembly, "actions/download-artifact")
+        self.assertTrue(download["with"]["merge-multiple"])
+        rehearsal_verify, = action_steps(assembly, verifier_action)
+        self.assertEqual(rehearsal_verify["with"], {"version": "${{ inputs.version }}",
+                                                     "profile": "${{ inputs.python_profile }}",
+                                                     "archives": download["with"]["path"]})
+        verifier = yaml.safe_load((ROOT / verifier_action / "action.yml").read_text())
+        run = verifier["runs"]["steps"][-1]["run"]
+        self.assertIn('verify+=(--mat-objects)', run)
+        self.assertIn("uv run --project tools/python-packaging --locked", run)
+        self.assertIn('verify_release.py "$PYTHON_ARCHIVES" "$RELEASE_TAG" "$GITHUB_SHA" --print-paths', run)
+        self.assertIn("labkit-python-release-assets.txt", run)
 
     def test_release_verifier_rejects_divergence_from_compiled_source(self):
         with patch.object(sys, "path", [str(ROOT / "tools/python-packaging"), *sys.path]):
@@ -307,7 +321,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(release_assets["uses"], "./.github/workflows/python-release-assets.yml")
         self.assertEqual(release_assets["with"], {"version": "v0.0.0",
                                                  "python_profile": "${{ inputs.python_release_profile }}",
-                                                 "retention_days": 1})
+                                                 "retention_days": 1, "verify_assembly": True})
         self.assertEqual(release_assets["if"],
                          "github.event_name == 'workflow_dispatch' && inputs.python_release_profile != 'none'")
         self.assertEqual(feedback["jobs"]["python-packaging"]["if"],

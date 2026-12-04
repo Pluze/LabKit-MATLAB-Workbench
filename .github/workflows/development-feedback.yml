@@ -35,6 +35,7 @@ jobs:
       version: v0.0.0
       python_profile: ${{ inputs.python_release_profile }}
       retention_days: 1
+      verify_assembly: true
 
   python-packaging:
     if: github.event_name == 'workflow_dispatch' && inputs.python_release_profile == 'none' && inputs.python_packaging

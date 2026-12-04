@@ -1,0 +1,42 @@
+name: Verify Python release archives
+description: Check the five Python archives against the checked-out release source.
+inputs:
+  version:
+    required: true
+    description: Expected archive version.
+  profile:
+    required: true
+    description: Standard or MATLAB-object build profile.
+  archives:
+    required: true
+    description: Directory containing the downloaded ZIPs.
+runs:
+  using: composite
+  steps:
+    - name: Install the verified uv version
+      shell: bash
+      env:
+        PIPX_HOME: ${{ runner.temp }}/labkit-pipx
+        PIPX_BIN_DIR: ${{ runner.temp }}/labkit-uv-bin
+      run: |
+        pipx install uv==0.13.10
+        echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+    - name: Verify the downloaded archives
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.version }}
+        PYTHON_PROFILE: ${{ inputs.profile }}
+        PYTHON_ARCHIVES: ${{ inputs.archives }}
+      run: |
+        export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/labkit-release-verifier"
+        builder=(uv run --project tools/python-packaging --locked)
+        verify=(tools/python-packaging/verify_release.py "$PYTHON_ARCHIVES" "$RELEASE_TAG" "$GITHUB_SHA" --print-paths)
+        case "$PYTHON_PROFILE" in
+          standard) ;;
+          mat-objects)
+            builder+=(--python 3.13.18 --no-build --group mat-objects --group video)
+            verify+=(--mat-objects)
+            ;;
+          *) echo "Unknown Python archive profile: $PYTHON_PROFILE" >&2; exit 2 ;;
+        esac
+        "${builder[@]}" python -B "${verify[@]}" > "$RUNNER_TEMP/labkit-python-release-assets.txt"

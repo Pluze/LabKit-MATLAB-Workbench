@@ -115,32 +115,13 @@ jobs:
           path: artifacts/python-release
           merge-multiple: true
 
-      - name: Install the locked Python release verifier
-        if: inputs.include_python
-        env:
-          PIPX_HOME: ${{ runner.temp }}/labkit-pipx
-          PIPX_BIN_DIR: ${{ runner.temp }}/labkit-uv-bin
-        run: |
-          pipx install uv==0.13.10
-          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
-
       - name: Verify Python archives against the release source before tagging
         if: inputs.include_python
-        env:
-          RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
-          RELEASE_SHA: ${{ github.sha }}
-          PYTHON_PROFILE: ${{ inputs.python_profile }}
-        run: |
-          export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/labkit-release-verifier"
-          profile_args=()
-          verifier_args=()
-          if [ "$PYTHON_PROFILE" = mat-objects ]; then
-            profile_args=(--python 3.13.18 --no-build --group mat-objects --group video)
-            verifier_args=(--mat-objects)
-          fi
-          uv run --project tools/python-packaging --locked "${profile_args[@]}" python -B \
-            tools/python-packaging/verify_release.py artifacts/python-release "$RELEASE_TAG" "$RELEASE_SHA" \
-            "${verifier_args[@]}" --print-paths > "$RUNNER_TEMP/labkit-python-release-assets.txt"
+        uses: ./.github/actions/verify-python-release
+        with:
+          version: ${{ needs.validate-request.outputs.version }}
+          profile: ${{ inputs.python_profile }}
+          archives: artifacts/python-release
 
       - name: Create annotated tag and stage launcher from its blob
         env:
