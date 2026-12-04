@@ -660,10 +660,29 @@ class GraphicsToolbar(GraphicsHandle):
             raise Unsupported("The linked axes toolbar supports only hidden visibility")
 
 
+@dataclass
 class NumericRuler:
+    axis: "GraphicsAxis | None" = None
+    side: str = "left"
+
     def __setitem__(self, name, value):
+        if name == "Color" and self.axis is not None:
+            self.axis.y_state(self.side).y_color = graphics_rgb(value)
+            return
         if name != "Exponent" or not isinstance(value, Real) or value != 0:
             raise Unsupported("Staged numeric rulers link only an explicit zero exponent")
+
+
+@dataclass
+class SecondaryY:
+    y_bounds: tuple | None = None
+    y_scale: str = "linear"
+    reverse_y: bool = False
+    y_label: str = ""
+    y_ticks: tuple = ()
+    y_tick_labels: tuple = ()
+    y_color: tuple | None = None
+    label_sizes: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -722,14 +741,24 @@ class GraphicsAxis(GraphicsHandle):
     axis_stroke_width: float | None = None
     toolbar: GraphicsToolbar = field(default_factory=GraphicsToolbar)
     default_interactivity: bool = True
+    active_y_side: str = "left"
+    right_y: SecondaryY | None = None
+    y_color: tuple | None = None
+
+    def y_state(self, side=None):
+        side = self.active_y_side if side is None else side
+        return self.right_y if side == "right" else self
 
     def __getitem__(self, property_name):
         if property_name == "Toolbar":
             return self.toolbar
         if property_name == "NextPlot":
             return "add" if self.held else "replace"
-        if property_name in ("XAxis", "YAxis"):
+        if property_name == "XAxis":
             return NumericRuler()
+        if property_name == "YAxis":
+            left = NumericRuler(self, "left")
+            return left if self.right_y is None else GraphicsHandles((left, NumericRuler(self, "right")))
         if property_name in ("XLim", "YLim"):
             return graphics_get_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds")
         if property_name in ("Position", "InnerPosition") and self.geometry is not None:
@@ -737,16 +766,19 @@ class GraphicsAxis(GraphicsHandle):
         if property_name == "Position" and self.pixel_position is not None:
             return np.asarray(self.pixel_position)
         if property_name in ("XScale", "YScale"):
-            return Text(self.x_scale if property_name == "XScale" else self.y_scale)
+            return Text(self.x_scale if property_name == "XScale" else self.y_state().y_scale)
+        if property_name == "YDir":
+            return Text("reverse" if self.y_state().reverse_y else "normal")
         if property_name in ("XLabel", "YLabel", "ZLabel", "Title"):
-            attribute = {"XLabel": self.x_label, "YLabel": self.y_label, "ZLabel": self.z_label, "Title": self.title}
+            attribute = {"XLabel": self.x_label, "YLabel": self.y_state().y_label, "ZLabel": self.z_label, "Title": self.title}
             return {"String": Text(attribute[property_name])}
         if property_name == "Legend":
             return {"String": np.asarray(self.legend, dtype=str)[None, :]} if self.legend else np.array([])
         if property_name in ("XTick", "YTick"):
-            return np.asarray(self.x_ticks if property_name == "XTick" else self.y_ticks)
+            return np.asarray(self.x_ticks if property_name == "XTick" else self.y_state().y_ticks)
         if property_name == "Children":
-            return GraphicsHandles(item for item in reversed(self.paint_order) if item.handle_visible)
+            return GraphicsHandles(item for item in reversed(self.paint_order) if item.handle_visible
+                                   and (self.right_y is None or getattr(item, "y_side", "left") == self.active_y_side))
         raise Unsupported(f"Unlinked axes property: {property_name}")
 
     def __setitem__(self, property_name, value):
@@ -759,7 +791,8 @@ class GraphicsAxis(GraphicsHandle):
         elif property_name in ("XLim", "YLim"):
             graphics_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds", value)
         elif property_name in ("XLimMode", "YLimMode") and value == "auto":
-            setattr(self, "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
+            setattr(self if property_name == "XLimMode" else self.y_state(),
+                    "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
         elif property_name in ("XGrid", "YGrid", "Box", "Visible") and value in ("on", "off"):
             field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "Box": "boxed", "Visible": "axes_visible"}[property_name]
             setattr(self, field_name, value == "on")
@@ -789,17 +822,19 @@ class GraphicsAxis(GraphicsHandle):
             ticks = np.asarray(value)
             if ticks.dtype.kind not in "iuf" or not np.all(np.isfinite(ticks)):
                 raise Unsupported("Expected finite ticks")
-            setattr(self, "x_ticks" if property_name == "XTick" else "y_ticks",
+            setattr(self if property_name == "XTick" else self.y_state(), "x_ticks" if property_name == "XTick" else "y_ticks",
                     tuple(ticks.ravel(order="F").tolist()))
         elif property_name == "XTickLabelRotation" and isinstance(value, Real) and np.isfinite(value):
             self.x_tick_rotation = float(value) % 360
         elif property_name in ("XTickLabel", "YTickLabel"):
-            setattr(self, "x_tick_labels" if property_name == "XTickLabel" else "y_tick_labels",
+            setattr(self if property_name == "XTickLabel" else self.y_state(),
+                    "x_tick_labels" if property_name == "XTickLabel" else "y_tick_labels",
                     tuple(cell_spread(cellstr(value))))
         elif property_name == "YDir" and value in ("normal", "reverse"):
-            self.reverse_y = value == "reverse"
+            self.y_state().reverse_y = value == "reverse"
         elif property_name in ("XScale", "YScale") and isinstance(value, str) and value in ("linear", "log"):
-            setattr(self, "x_scale" if property_name == "XScale" else "y_scale", value)
+            setattr(self if property_name == "XScale" else self.y_state(),
+                    "x_scale" if property_name == "XScale" else "y_scale", value)
         elif property_name == "DataAspectRatioMode" and value == "auto":
             self.equal_data_units = False
         elif property_name in ("XTickMode", "YTickMode", "PlotBoxAspectRatioMode") and value == "auto":
@@ -961,6 +996,7 @@ class GraphicsLine(GraphicsHandle):
     error_arms: tuple = ()
     cap_size: float | None = None
     data_tip_template: dict | None = None
+    y_side: str = "left"
 
     def __getitem__(self, name):
         if name == "DataTipTemplate":
@@ -1189,6 +1225,8 @@ def copy_plot_child(child, owner):
 
 def copy_graphics_object(source, parent):
     if isinstance(source, GraphicsAxis):
+        if source.right_y is not None:
+            raise Unsupported("copyobj does not support dual Y rulers")
         if not is_graphics(source) or not isinstance(parent, StagedFigure) or parent.closed or parent.axes:
             raise Unsupported("copyobj requires a valid axes and an empty staged figure")
         context = {"figure", "panel", "geometry", "linked_x_axes", "y_limit_listeners",
@@ -1517,11 +1555,11 @@ def graphics_plot(axis, x, y, *options):
         raise Unsupported("Unlinked plot visibility, marker or line style")
     x_values, y_values = graphics_line_vectors(x, y)
     if not axis.held:
-        graphics_clear(axis)
+        graphics_clear_active(axis)
     axis.line_width = width
     appearance = LineAppearance(style, "" if marker == "none" else marker, marker_size, face, edge)
     line = GraphicsLine(x_values, y_values, color, width, str(tag), axis,
-                        appearance, visibility == "on", display_name, visible == "on")
+                        appearance, visibility == "on", display_name, visible == "on", y_side=axis.active_y_side)
     axis.vectors.append(line)
     axis.paint_order.append(line)
     return line
@@ -2009,15 +2047,31 @@ def padded_plot_bounds(values):
     return low - padding, high + padding
 
 
-def graphics_get_limits(axis, name):
+def graphics_select_y(axis, side):
     axis = graphics_axis(axis)
-    limits = getattr(axis, name)
+    if not isinstance(side, str) or side not in ("left", "right"):
+        raise Unsupported("yyaxis requires left or right")
+    if axis.right_y is None:
+        if axis.raster_handle is not None or any(not isinstance(item, GraphicsLine) for item in axis.paint_order):
+            raise Unsupported("Dual Y rulers link ordinary line axes")
+        axis.right_y = SecondaryY()
+    axis.active_y_side = side
+
+
+def graphics_get_limits(axis, name, side=None):
+    axis = graphics_axis(axis)
+    state = axis if name == "x_bounds" else axis.y_state(side)
+    lines = axis.vectors
+    if name == "y_bounds" and axis.right_y is not None:
+        selected = axis.active_y_side if side is None else side
+        lines = [line for line in lines if line.y_side == selected]
+    limits = getattr(state, name)
     if limits is None:
         dimension = 0 if name == "x_bounds" else 1
         if axis.tight:
-            limits = graphics_tight_bounds(axis.vectors)[dimension]
+            limits = graphics_tight_bounds(lines)[dimension]
         else:
-            points = [point for line in axis.vectors for point in zip(line.x, line.y, strict=True)
+            points = [point for line in lines for point in zip(line.x, line.y, strict=True)
                       if all(np.isfinite(coordinate) for coordinate in point)]
             if points:
                 limits = padded_plot_bounds([point[dimension] for point in points])
@@ -2042,7 +2096,7 @@ def graphics_link_axes(axes, mode):
             axis.x_bounds = bounds
 
 
-def graphics_limits(axis, name, value):
+def graphics_limits(axis, name, value, *, side=None):
     if isinstance(value, str) and value == "auto":
         limits = None
     else:
@@ -2055,7 +2109,7 @@ def graphics_limits(axis, name, value):
     if axis.tight:
         axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
         axis.tight = False
-    setattr(axis, name, limits)
+    setattr(axis.y_state(side) if name == "y_bounds" else axis, name, limits)
     if name == "x_bounds":
         for peer in axis.linked_x_axes:
             peer.x_bounds = limits
@@ -2127,6 +2181,7 @@ def graphics_text(axis, name, text, *options):
         raise Unsupported("Linked axes labels support literal text")
     size = settings["FontSize"]
     axis = graphics_axis(axis)
+    axis = axis.y_state() if name == "y_label" else axis
     if size is not MISSING:
         axis.label_sizes[name] = graphics_font_size(size)
     setattr(axis, name, text)
@@ -2152,6 +2207,15 @@ def graphics_clear(axis):
     axis.raster = None
     axis.indexed_raster = None
     axis.raster_domain = None
+
+
+def graphics_clear_active(axis):
+    axis = graphics_axis(axis)
+    if axis.right_y is None:
+        graphics_clear(axis)
+    else:
+        axis.vectors[:] = [line for line in axis.vectors if line.y_side != axis.active_y_side]
+        axis.paint_order[:] = [line for line in axis.paint_order if getattr(line, "y_side", "left") != axis.active_y_side]
 
 
 def graphics_clear_axes(axis, *pairs):

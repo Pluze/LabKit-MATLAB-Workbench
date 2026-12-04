@@ -49,7 +49,7 @@ def write_editable_figure(figure, filename):
         return (kind, float(next(handles)), properties, nodes(children), np.asarray(special, dtype=float))
 
     def plot_panel(axis):
-        if (axis.raster_handle is not None or axis.legend or axis.colorbar is not None
+        if (axis.right_y is not None or axis.raster_handle is not None or axis.legend or axis.colorbar is not None
                 or any(not isinstance(line, GraphicsLine) or line.cap_size is not None for line in axis.paint_order)):
             raise Unsupported("savefig links axes with ordinary lines and without a legend or colorbar")
         indices = {id(line): i for i, line in enumerate(axis.vectors)}

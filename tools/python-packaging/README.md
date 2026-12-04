@@ -658,8 +658,12 @@ From `tools/python-packaging`, run
 The Python `savefig` adapter writes a legacy MATLAB FIG hierarchy for
 hidden figures with ordinary line panels. Base MATLAB R2025a can reopen
 and edit the resulting axes and lines. This route uses the `mat` group.
-Raster graphics, legends, and colorbars are rejected. The Python FIG
-reader currently handles the separate R2025a MCOS input format.
+Raster graphics, legends, colorbars, and dual Y rulers are rejected. The
+Python FIG reader currently handles the separate R2025a MCOS input format.
+
+The shared Qt renderer supports `yyaxis(ax, "left")` and
+`yyaxis(ax, "right")` for ordinary line plots, with independent Y bounds,
+scales, and labels on the two sides.
 
 The shared renderer links one truecolor RGB image per axis with default
 pixel-centered coordinates, reversed Y, and equal data units through

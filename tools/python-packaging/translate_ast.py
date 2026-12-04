@@ -863,7 +863,7 @@ class Emitter:
                     "grid": ("graphics_mode", "grid"),
                     "hold": ("graphics_mode", "held"), "xlim": ("graphics_limits", "x_bounds"),
                     "ylim": ("graphics_limits", "y_bounds")}
-        if ((name in graphics or name in ("cla", "delete", "disableDefaultInteractivity"))
+        if ((name in graphics or name in ("cla", "delete", "disableDefaultInteractivity", "yyaxis"))
                 and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
             if name in ("xlim", "ylim") and outputs == 1 and len(node.l_args) == 1 and not isinstance(
@@ -885,11 +885,13 @@ class Emitter:
                 function, attribute = graphics[name]
                 return f"_m_runtime.{function}({args[0]}, {attribute!r}, {', '.join(args[1:])})"
             if name == "cla" and len(args) == 1:
-                return f"_m_runtime.graphics_clear({args[0]})"
+                return f"_m_runtime.graphics_clear_active({args[0]})"
             if name == "delete" and len(args) == 1:
                 return f"_m_runtime.delete({args[0]})"
             if name == "disableDefaultInteractivity" and len(args) == 1:
                 return f"_m_runtime.disable_default_interactivity({args[0]})"
+            if name == "yyaxis" and len(args) == 2:
+                return f"_m_runtime.graphics_select_y({', '.join(args)})"
             fail(node, "semantic", f"Unsupported graphics call signature: {name}")
         if (name in ("single", "int8", "uint8", "int16", "uint16", "int32", "uint32", "uint64")
                 and name not in self.targets and name not in self.links

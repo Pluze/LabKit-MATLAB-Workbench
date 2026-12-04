@@ -643,3 +643,47 @@ with TemporaryDirectory(prefix="LabKit axes interactions ") as folder:
     print("PASS compiled axes interactivity disables default wheel and tooltip while retaining declared scrolling")
 wrapper.close()
 print("PASS compiled ECG morphology tooltips retain beat, window and sample coordinates")
+
+with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
+    root = Path(directory)
+    (root / "dualProbe.m").write_text(
+        'function dualProbe(ax,~)\n'
+        'yyaxis(ax,"left");\nplot(ax,[0 1],[0 10],Color=[1 0 0]);\n'
+        'ylim(ax,[0 10]); ylabel(ax,"Voltage");\n'
+        'yyaxis(ax,"right");\nplot(ax,[0 1],[1000 100],Color=[0 0 1]);\n'
+        'ax.YScale = "log"; ax.YAxis(2).Color = [0 0 1];\n'
+        'ylim(ax,[100 1000]); ylabel(ax,"Counts");\n'
+        'xlim(ax,[0 1]); yyaxis(ax,"left");\nend\n',
+        encoding="utf-8",
+    )
+    code, _ = link(["dualProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    stage = GraphicsAxis()
+    scope["ENTRIES"]["dualProbe"](stage, None)
+    assert [line.y_side for line in stage.vectors] == ["left", "right"]
+    assert len(stage["Children"]) == 1 and len(stage["YAxis"]) == 2
+    np.testing.assert_array_equal(stage["YLim"], [0, 10])
+    view = PlotView.prepare(None, staged_plot_spec(stage), 1)
+    assert view.viewport == (0, 1, 0, 10)
+    assert view.spec.right_y.limits == (2, 3) and view.spec.right_y.title == "Counts"
+    assert view.spec.right_y.color == (0, 0, 1)
+    canvas = G.QImage(520, 340, G.QImage.Format.Format_RGB32)
+    canvas.fill(G.QColor("white"))
+    painter = G.QPainter(canvas)
+    try:
+        area = view.plot_area(canvas.rect(), painter.fontMetrics())
+        view.paint(painter, canvas.rect())
+    finally:
+        painter.end()
+    for position, color in ((view.point_position(area, .25, 2.5), "red"),
+                            (view.point_position(area, .25, 2.75, True), "blue")):
+        point = position.toPoint()
+        assert G.QColor(color) in [canvas.pixelColor(point.x() + dx, point.y() + dy)
+                                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+    view.zoom(.5, .5, 1)
+    assert 0 < view.viewport[2] < view.viewport[3] < 10
+    assert 2 < view.right_viewport[0] < view.right_viewport[1] < 3
+    assert PlotView.prepare(view, view.spec, 1).right_viewport == view.right_viewport
+    assert PlotView.prepare(view, view.spec, 2).right_viewport == (2, 3)
+print("PASS compiled dual Y line plot retains separate limits, labels, rulers and scales")

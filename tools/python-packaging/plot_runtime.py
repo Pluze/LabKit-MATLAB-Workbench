@@ -31,17 +31,18 @@ class Line:
     visible: bool = True
     cap_size: float = 0
     data_tip_rows: tuple = ()
+    right_axis: bool = False
 
     @classmethod
     def from_vectors(cls, x, y, *, color=None, width=None, appearance=LineAppearance(),
-                     visible=True, bars=(), cap_size=0, data_tip_rows=()):
+                     visible=True, bars=(), cap_size=0, data_tip_rows=(), right_axis=False):
         x, y = coordinates(x), coordinates(y)
         if len(x) != len(y):
             raise Unsupported("Plot coordinates must be paired")
         if any(len(row.values) != len(x) for row in data_tip_rows):
             raise Unsupported("A data tip row must pair one value with each sample")
         return cls(x, y, bars=bars, color=color, width=width, appearance=appearance,
-                   visible=visible, cap_size=cap_size, data_tip_rows=data_tip_rows)
+                   visible=visible, cap_size=cap_size, data_tip_rows=data_tip_rows, right_axis=right_axis)
 
     def segments(self):
         points = []
@@ -54,6 +55,18 @@ class Line:
                 points.append((x, y))
         if points:
             yield points
+
+
+@dataclass(frozen=True)
+class PlotYRuler:
+    limits: tuple
+    logarithmic: bool
+    reversed: bool
+    ticks: tuple
+    labels: tuple
+    title: str
+    color: tuple | None
+    label_size: float | None
 
 
 @dataclass(frozen=True)
@@ -101,24 +114,31 @@ class PlotSpec:
     axes_layer: str = "bottom"
     axis_stroke_width: float | None = None
     default_interactivity: bool = True
+    right_y: PlotYRuler | None = None
+    y_color: tuple | None = None
+
+    def log_y_for(self, line):
+        return self.right_y.logarithmic if line.right_axis else self.log_y
 
     def bars(self, line):
+        log_y = self.log_y_for(line)
         for bar in line.bars:
-            if any((self.log_x and x <= 0) or (self.log_y and y <= 0) for x, y in bar):
+            if any((self.log_x and x <= 0) or (log_y and y <= 0) for x, y in bar):
                 continue
-            yield [(log10(x) if self.log_x else x, log10(y) if self.log_y else y)
+            yield [(log10(x) if self.log_x else x, log10(y) if log_y else y)
                    for x, y in bar]
 
     def segments(self, line):
+        log_y = self.log_y_for(line)
         for segment in line.segments():
             visible = []
             for x, y in segment:
-                if (self.log_x and x <= 0) or (self.log_y and y <= 0):
+                if (self.log_x and x <= 0) or (log_y and y <= 0):
                     if visible:
                         yield visible
                     visible = []
                 else:
-                    visible.append((log10(x) if self.log_x else x, log10(y) if self.log_y else y))
+                    visible.append((log10(x) if self.log_x else x, log10(y) if log_y else y))
             if visible:
                 yield visible
 
@@ -131,20 +151,31 @@ class PlotView:
     size_changed: object = None
     y_limits_changed: object = None
     x_limits_changed: object = None
+    right_viewport: tuple | None = None
 
     @classmethod
     def prepare(cls, previous, spec, revision):
-        bounds = previous.viewport if previous is not None and previous.revision == revision else fit(spec)
-        return cls(spec, revision, bounds)
+        same_revision = previous is not None and previous.revision == revision
+        bounds = previous.viewport if same_revision else fit(spec)
+        right_bounds = spec.right_y.limits if spec.right_y is not None else None
+        if right_bounds is not None and same_revision and previous.right_viewport is not None:
+            right_bounds = previous.right_viewport
+        return cls(spec, revision, bounds, right_viewport=right_bounds)
 
     def zoom(self, fraction_x, fraction_y, steps):
         left, right, bottom, top = self.viewport
         factor = 1.2 ** max(-10, min(10, -steps))
         x = left + (right - left) * fraction_x
-        if self.spec.reverse_y:
-            fraction_y = 1 - fraction_y
-        y = bottom + (top - bottom) * fraction_y
-        y_limits = (y + (bottom - y) * factor, y + (top - y) * factor)
+
+        def scaled_limits(lower, upper, reversed_axis):
+            fraction = 1 - fraction_y if reversed_axis else fraction_y
+            center = lower + (upper - lower) * fraction
+            return center + (lower - center) * factor, center + (upper - center) * factor
+
+        y_limits = scaled_limits(bottom, top, self.spec.reverse_y)
+        if self.spec.right_y is not None:
+            right_bottom, right_top = self.right_viewport or self.spec.right_y.limits
+            self.right_viewport = scaled_limits(right_bottom, right_top, self.spec.right_y.reversed)
         if self.y_limits_changed is not None:
             y_limits = self.y_limits_changed(y_limits)
         x_limits = (x + (left - x) * factor, x + (right - x) * factor)
@@ -152,10 +183,14 @@ class PlotView:
             self.x_limits_changed(x_limits)
         self.viewport = (*x_limits, *y_limits)
 
-    def point_position(self, area, x, y):
+    def point_position(self, area, x, y, right_axis=False):
         left, right, bottom, top = self.viewport
+        ruler = self.spec.right_y if right_axis else None
+        if ruler is not None:
+            bottom, top = self.right_viewport or ruler.limits
         fraction = (y - bottom) / (top - bottom)
-        if self.spec.reverse_y:
+        reverse_y = ruler.reversed if ruler is not None else self.spec.reverse_y
+        if reverse_y:
             fraction = 1 - fraction
         return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
                          area.bottom() - area.height() * fraction)
@@ -170,12 +205,13 @@ class PlotView:
         for line in self.spec.lines:
             if not line.visible or not line.data_tip_rows:
                 continue
+            log_y = self.spec.log_y_for(line)
             for index, (x, y) in enumerate(zip(line.x, line.y, strict=True)):
                 if (x is None or y is None or (self.spec.log_x and x <= 0)
-                        or (self.spec.log_y and y <= 0)):
+                        or (log_y and y <= 0)):
                     continue
                 pixel = self.point_position(area, log10(x) if self.spec.log_x else x,
-                                            log10(y) if self.spec.log_y else y)
+                                            log10(y) if log_y else y, line.right_axis)
                 distance = (pixel.x() - point.x()) ** 2 + (pixel.y() - point.y()) ** 2
                 if distance < nearest and area.contains(pixel):
                     nearest = distance
@@ -199,6 +235,10 @@ class PlotView:
 
     def available_area(self, rect, metrics):
         right_margin = 76 if self.spec.colorbar else 18
+        if self.spec.right_y is not None:
+            labels = self.spec.right_y.labels
+            label_width = max((metrics.horizontalAdvance(label) for label in labels), default=0) if metrics else 0
+            right_margin = max(48, 26 + label_width)
         if self.spec.legend and self.spec.legend_location in ("eastoutside", "northeastoutside"):
             right_margin += self.legend_width(rect, metrics) + 8
         title_lines = max(1, len(self.spec.title.splitlines()))
@@ -252,6 +292,29 @@ class PlotView:
                                      C.QPointF(area.left() - direction * extent, y))
         painter.restore()
 
+    def paint_right_y(self, painter, area):
+        ruler = self.spec.right_y
+        painter.save()
+        if ruler.color is not None:
+            painter.setPen(G.QColor.fromRgbF(*ruler.color))
+        painter.drawLine(area.topRight(), area.bottomRight())
+        bottom, top = self.right_viewport or ruler.limits
+        metrics = painter.fontMetrics()
+        for tick, label in zip(ruler.ticks, ruler.labels, strict=True):
+            if bottom <= tick <= top:
+                point = self.point_position(area, self.viewport[1], tick, True)
+                painter.drawLine(point, point + C.QPointF(4, 0))
+                painter.drawText(point + C.QPointF(7, (metrics.ascent() - metrics.descent()) / 2), label)
+        width = max((metrics.horizontalAdvance(label) for label in ruler.labels), default=0)
+        painter.translate(area.right() + width + 13, area.top())
+        painter.rotate(90)
+        if ruler.label_size is not None:
+            font = painter.font()
+            font.setPointSizeF(ruler.label_size)
+            painter.setFont(font)
+        painter.drawText(0, -3, ruler.title)
+        painter.restore()
+
     def paint(self, painter, rect):
         area = self.plot_area(rect, painter.fontMetrics())
         if area.width() <= 0 or area.height() <= 0:
@@ -285,6 +348,8 @@ class PlotView:
                     else:
                         painter.drawText(C.QPointF(x - width / 2, area.bottom() + 16), label)
             metrics = painter.fontMetrics()
+            if self.spec.y_color is not None:
+                painter.setPen(G.QColor.fromRgbF(*self.spec.y_color))
             for tick, label in zip(self.spec.y_ticks, self.spec.y_tick_labels):
                 if bottom <= tick <= top:
                     fraction = (tick - bottom) / (top - bottom)
@@ -300,6 +365,8 @@ class PlotView:
                              self.spec.x_label)
             painter.restore()
             painter.save()
+            if self.spec.y_color is not None:
+                painter.setPen(G.QColor.fromRgbF(*self.spec.y_color))
             self.label_font(painter, "y_label")
             painter.translate(15 + self.label_extra("y_label"), area.bottom())
             painter.rotate(-90)
@@ -307,6 +374,8 @@ class PlotView:
             painter.restore()
             if self.spec.axes_layer == "bottom":
                 self.paint_axis_marks(painter, area)
+            if self.spec.right_y is not None:
+                self.paint_right_y(painter, area)
         if self.spec.colorbar:
             self.paint_colorbar(painter, area)
         painter.save()
@@ -375,14 +444,15 @@ class PlotView:
             pen = G.QPen(color, width, styles[appearance.style])
             for first, last in self.spec.bars(line):
                 painter.setPen(G.QPen(color, width))
-                start, end = position(*first), position(*last)
+                start = self.point_position(area, *first, line.right_axis)
+                end = self.point_position(area, *last, line.right_axis)
                 painter.drawLine(start, end)
                 if line.cap_size:
                     half = line.cap_size / 2
                     shift = C.QPointF(half, 0) if first[0] == last[0] else C.QPointF(0, half)
                     painter.drawLine(end - shift, end + shift)
             for segment in self.spec.segments(line):
-                points = [position(x, y) for x, y in segment]
+                points = [self.point_position(area, x, y, line.right_axis) for x, y in segment]
                 painter.setPen(pen)
                 if len(points) == 1:
                     painter.drawPoint(points[0])
@@ -523,16 +593,17 @@ def raster_spec(axis):
 
 
 def fit(spec):
-    points = [point for line in spec.lines for segment in spec.segments(line) for point in segment]
-    points.extend(point for line in spec.lines for bar in spec.bars(line) for point in bar)
+    points = [(point, line.right_axis) for line in spec.lines for segment in spec.segments(line) for point in segment]
+    points.extend((point, line.right_axis) for line in spec.lines for bar in spec.bars(line) for point in bar)
     for item in spec.paint_order:
         if isinstance(item, GraphicsBar):
-            points.extend(point for lo, hi, height, _ in item.rectangles() for point in ((lo, 0), (hi, height)))
+            points.extend((point, False) for lo, hi, height, _ in item.rectangles() for point in ((lo, 0), (hi, height)))
     if not points:
         return (*(spec.x_domain or (0, 1)), *(spec.y_domain or (0, 1)))
 
-    xs, ys = zip(*points, strict=True)
-    return (*(spec.x_domain or padded_plot_bounds(xs)), *(spec.y_domain or padded_plot_bounds(ys)))
+    xs = [x for (x, _), _ in points]
+    ys = [y for (_, y), right in points if not right]
+    return (*(spec.x_domain or padded_plot_bounds(xs)), *(spec.y_domain or (padded_plot_bounds(ys) if ys else (0, 1))))
 
 
 def paint_order(axis):
@@ -581,6 +652,27 @@ def staged_plot_spec(axis):
         raise Unsupported("Bar plots require linear axes and a solid or hidden baseline")
     if (log_x and axis.x_tick_labels) or (log_y and axis.y_tick_labels):
         raise Unsupported("Custom logarithmic tick labels are not linked")
+    right_y = axis.right_y
+    right_ruler = None
+    if right_y is not None:
+        if raster is not None or axis.equal_data_units or any(not isinstance(item, GraphicsLine) for item in axis.paint_order):
+            raise Unsupported("Dual Y rulers link ordinary line axes")
+        log_right = right_y.y_scale == "log"
+        if log_right and right_y.y_bounds is None:
+            coordinates = [log10(y) for line in axis.vectors if line.y_side == "right"
+                           for y in line.y if isfinite(y) and y > 0]
+            bounds = padded_plot_bounds(coordinates) if coordinates else (0, 1)
+        else:
+            bounds = transformed_domain(graphics_get_limits(axis, "y_bounds", "right"), log_right)
+        raw_ticks = right_y.y_ticks or tuple(np.linspace(*bounds, 5))
+        if log_right and right_y.y_ticks and any(tick <= 0 for tick in raw_ticks):
+            raise Unsupported("Logarithmic right Y ticks must be positive")
+        ticks = tuple(log10(tick) for tick in raw_ticks) if log_right and right_y.y_ticks else raw_ticks
+        labels = right_y.y_tick_labels or tuple(format(10 ** tick if log_right else tick, "g") for tick in ticks)
+        if len(labels) != len(ticks) or not all(isfinite(tick) for tick in ticks):
+            raise Unsupported("Right Y ticks require finite coordinates and matching labels")
+        right_ruler = PlotYRuler(bounds, log_right, right_y.reverse_y, ticks, labels, right_y.y_label,
+                                right_y.y_color, right_y.label_sizes.get("y_label"))
     labels, legend_order = axis.legend, None
     if axis.legend_handles is not None:
         indices = {line: index for index, line in enumerate(axis.vectors)}
@@ -593,7 +685,7 @@ def staged_plot_spec(axis):
                                                appearance=line.appearance, visible=line.visible,
                                                bars=line.error_arms, cap_size=line.cap_size or 0,
                                                data_tip_rows=line.data_tip_template["DataTipRows"]
-                                               if line.data_tip_template else ())
+                                               if line.data_tip_template else (), right_axis=line.y_side == "right")
                              for line in axis.vectors),
                        axis.line_width, labels, log_x=log_x, log_y=log_y,
                        x_domain=transformed_domain(axis.x_bounds, log_x),
@@ -611,7 +703,7 @@ def staged_plot_spec(axis):
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
                        tick_length=axis.tick_length, tick_direction=axis.tick_direction,
                        axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width,
-                       default_interactivity=axis.default_interactivity)
+                       default_interactivity=axis.default_interactivity, right_y=right_ruler, y_color=axis.y_color)
 
 
 def render_staged_png(panels, background, dpi, size):
@@ -666,13 +758,14 @@ def resize_plot(axis):
         axis.panel.resize_callback.function(axis.panel, {})
         spec = staged_plot_spec(axis)
         view.spec, view.viewport = spec, fit(spec)
+        view.right_viewport = spec.right_y.limits if spec.right_y is not None else None
     return resize
 
 
 def notify_y_limits(axis, bounds):
     data = tuple(10 ** bound for bound in bounds) if axis.y_scale == "log" else bounds
-    graphics_limits(axis, "y_bounds", data)
-    updated = graphics_get_limits(axis, "y_bounds")
+    graphics_limits(axis, "y_bounds", data, side="left")
+    updated = graphics_get_limits(axis, "y_bounds", "left")
     return transformed_domain(updated, axis.y_scale == "log")
 
 
