@@ -2769,7 +2769,7 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
-    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
+    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsImage, GraphicsLine,
                           GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsLabel, AxesGuide, NumericRuler,
                           GraphicsPlaceholder, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
                           Choice, RuntimeHandle, StagedFigure, MatlabMap, InputParser)):

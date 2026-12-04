@@ -860,7 +860,8 @@ instantiating native graphics. The Python adapter links
 one numeric axes with line graphics, a single flat orthographic mesh,
 or a single opaque image. Indexed images retain their raw CData,
 coordinate endpoints, mapping and stored RGB palette. Scaled images
-also retain the recorded color limits. Mixed graphics, custom surface
+also retain recorded color limits and the native [0, 1] default when MATLAB
+omits that value. Mixed graphics, custom surface
 styling and indexed images without a stored palette require additional
 target support.
 Figure Studio still has additional source and graphics requirements.
@@ -907,6 +908,13 @@ imagesc(a, [2 4], [5 7], [-2 -0.5; 0.25 2]);
 clim(a, [-1 1]);
 colormap(a, map);
 savefig(f, fullfile(folder, "scaled.fig"));
+close(f);
+f = figure("Visible", "off");
+a = axes(f);
+imagesc(a, [2 4], [5 7], [0.5 1.5; 2 3]);
+clim(a, [0 1]);
+colormap(a, map);
+savefig(f, fullfile(folder, "default-scaled.fig"));
 close(f);
 writelines(jsonencode(r), fullfile(folder, "figure-reference.json"));
 disp(folder);

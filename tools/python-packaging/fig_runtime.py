@@ -67,7 +67,8 @@ def read_image_axes(axis, source_axes, child):
             raise Unsupported("FIG indexed images require an explicitly stored colormap")
         if mapping == "scaled":
             color = properties(source_axes["ColorSpace_I"], "matlab.graphics.axis.colorspace.MapColorSpace")
-            graphics_set_color_limits(axis, color["CLim_I"])
+            # MATLAB omits the default even when the axes are in manual mode.
+            graphics_set_color_limits(axis, color.get("CLim_I", (0, 1)))
 
 
 def read_surface(axis, source_axes, child):

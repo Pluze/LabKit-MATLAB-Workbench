@@ -84,13 +84,18 @@ end
             "savefig(figureValue,path);\n"
             "end\n", encoding="utf-8")
         (root / "overlayProbe.m").write_text(
-            """function [handles, filtered] = overlayProbe(ax)
+            """function [handles, filtered, raster] = overlayProbe(ax)
 hold(ax,"on");
 plot(ax,[2 4],[5 7],"k",DisplayName="Measurement trace");
 hold(ax,"off");
 handles = flipud(allchild(ax));
 filtered = handles;
 filtered(filtered == handles(1)) = [];
+raster = retainHandle(handles(1));
+end
+
+function result = retainHandle(handle)
+result = handle;
 end
 """, encoding="utf-8")
         (root / "multiPanelProbe.m").write_text(
@@ -257,6 +262,8 @@ end
                  [[[255, 0, 0], [0, 0, 255]], [[0, 255, 0], [0, 255, 0]]]),
                 ("scaled.fig", "scaled", np.array([[-2., -.5], [.25, 2.]]),
                  [[[255, 0, 0], [255, 0, 0]], [[0, 0, 255], [0, 255, 0]]]),
+                ("default-scaled.fig", "scaled", np.array([[.5, 1.5], [2., 3.]]),
+                 [[[0, 0, 255], [0, 255, 0]], [[0, 255, 0], [0, 255, 0]]]),
         ):
             image_figure, (image_axis,), _ = load(str(directory / filename), _m_nargout=3)
             image = image_axis.raster_handle
@@ -268,8 +275,8 @@ end
             assert image_axis.raster_domain == (1, 5, 4, 8)
             assert image_axis.reverse_y
             np.testing.assert_array_equal(mapped_raster(image_axis), rgb)
-            handles, filtered = scope["ENTRIES"]["overlayProbe"](image_axis, _m_nargout=2)
-            assert handles[0] is image and handles[1].display_name == "Measurement trace"
+            handles, filtered, raster = scope["ENTRIES"]["overlayProbe"](image_axis, _m_nargout=3)
+            assert raster is image and handles[0] is image and handles[1].display_name == "Measurement trace"
             assert filtered == [handles[1]] and is_graphics(image)
             output = directory / f"editable {filename}"
             scope["ENTRIES"]["saveProbe"](image_figure, str(output))
