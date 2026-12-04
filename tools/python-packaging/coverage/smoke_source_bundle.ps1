@@ -10,11 +10,31 @@ try {
     $foreignEnvironment = Join-Path $stage "build-env"
     $env:UV_PROJECT_ENVIRONMENT = $foreignEnvironment
     $env:PYTHONPATH = $null
-    uv run --project $tool --locked python "$tool/package_probe.py" `
-        --app-root "$root/apps/electrochem/chrono_overlay" --app-root "$root/apps/electrochem/cic" `
-        --app-root "$root/apps/electrochem/vt_resistance" --bundle-label WORKFLOW-SMOKE --output-dir $stage
+    Write-Host "Building three Apps from a LabKit source archive"
+    $sourceCommit = git -C $root rev-parse HEAD
+    $sourceArchive = Join-Path $stage "LabKit source.tar"
+    $sourceTree = (New-Item -ItemType Directory -Path (Join-Path $stage "LabKit source")).FullName
+    git -C $root archive --format=tar --output=$sourceArchive $sourceCommit
+    tar -xf $sourceArchive -C $sourceTree
+    $sourceTool = Join-Path $sourceTree "tools/python-packaging"
+    uv sync --project $sourceTool --locked
+    $pythonPath = if ($IsWindows) { "Scripts/python.exe" } else { "bin/python" }
+    $buildPython = Join-Path $foreignEnvironment $pythonPath
+    $previousPath = $env:PATH
+    try {
+        $env:PATH = Join-Path $stage "no-tools"
+        & $buildPython "$sourceTool/package_probe.py" `
+            --app-root "$sourceTree/apps/electrochem/chrono_overlay" --app-root "$sourceTree/apps/electrochem/cic" `
+            --app-root "$sourceTree/apps/electrochem/vt_resistance" --bundle-label WORKFLOW-SMOKE --output-dir $stage
+    } finally {
+        $env:PATH = $previousPath
+    }
     Expand-Archive -LiteralPath "$stage/LabKit-Python-WORKFLOW-SMOKE-experiment.zip" -DestinationPath $stage
     $bundle = Join-Path $stage "LabKit Python WORKFLOW-SMOKE"
+    $manifest = Get-Content -LiteralPath "$bundle/manifest.json" -Raw | ConvertFrom-Json
+    if ($manifest.sourceCommit -cne $sourceCommit) {
+        throw "Bundle sourceCommit does not match the exported LabKit revision"
+    }
     $env:PYTHONPATH = $stage
     Set-Content -LiteralPath "$stage/sitecustomize.py" -Value 'open("ambient-imported", "w").close()'
     Push-Location -LiteralPath $stage
