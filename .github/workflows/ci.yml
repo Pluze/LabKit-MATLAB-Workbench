@@ -405,6 +405,10 @@ jobs:
               if ($LASTEXITCODE -ne 0 -or $listed -notmatch '^chrono_overlay [0-9]') {
                 throw "Packaged launcher did not list Chrono Overlay: $listed"
               }
+              & "$bundle/launch.ps1" unknown_app
+              if ($LASTEXITCODE -ne 2 -or $PWD.Path -ne $stage) {
+                throw "Packaged launcher did not forward the argument error or restore the working directory"
+              }
             } finally {
               Pop-Location
             }

@@ -1,4 +1,6 @@
 $ErrorActionPreference = "Stop"
+# Forward the native exit status even when the caller treats it as an exception.
+$PSNativeCommandUseErrorActionPreference = $false
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot "runtime")) {
     Write-Error "This archive contains a Unix runtime. Use launch.sh on the platform named in manifest.json." -ErrorAction Continue
     exit 126

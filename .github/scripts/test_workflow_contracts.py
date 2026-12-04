@@ -237,7 +237,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(embedded["if"], "runner.os != 'Windows'")
         windows = next(step for step in steps if step.get("shell") == "pwsh")
         self.assertEqual(windows["if"], "runner.os == 'Windows'")
-        for check in ("launch.ps1", "--check", "--list", "probe_chrono_import.py"):
+        for check in ("launch.ps1", "--check", "--list", "unknown_app", "probe_chrono_import.py"):
             self.assertIn(check, windows["run"])
 
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):
