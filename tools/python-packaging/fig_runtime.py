@@ -139,7 +139,7 @@ def read_legacy_line(axis, values):
                   "DisplayName", legacy_text(values, "DisplayName"),
                   "Tag", legacy_text(values, "Tag"),
                   "Visible", legacy_text(values, "Visible", "on"),
-                  "HandleVisibility", legacy_text(values, "HandleVisibility", "on"))
+                  "HandleVisibility", legacy_text(values, "HandleVisibility", "on"), primitive=False)
 
 
 def read_legacy_axes(figure, node):
@@ -357,7 +357,7 @@ def read_hidden_figure(path, visibility):
                           "MarkerSize", scalar(line, "MarkerSize_I", 6),
                           "DisplayName", scalar(line, "DisplayName_I", ""),
                           "Visible", scalar(line, "Visible_I", "on"),
-                          "HandleVisibility", scalar(line, "HandleVisibility_I", "on"))
+                          "HandleVisibility", scalar(line, "HandleVisibility_I", "on"), primitive=False)
         axis.held = False
         if "ColorOrder_I" in source_axes:
             axis["ColorOrderIndex"] = scalar(source_axes, "ColorOrderIndex_I", 1)

@@ -1184,7 +1184,7 @@ def data_tip_row(label, value):
 class GraphicsLine(GraphicsHandle):
     properties = frozenset({
         "DataTipTemplate", "XData", "YData", "DisplayName", "Tag", "Visible",
-        "HandleVisibility", "LineWidth", "LineStyle", "Marker", "MarkerSize", "Type",
+        "HandleVisibility", "LineWidth", "LineStyle", "Marker", "MarkerSize", "Type", "Parent",
     })
     x: list
     y: list
@@ -1201,8 +1201,11 @@ class GraphicsLine(GraphicsHandle):
     data_tip_template: dict | None = None
     y_side: str = "left"
     kind: str = "line"
+    primitive_line: bool = False
 
     def __getitem__(self, name):
+        if name == "Parent":
+            return self.owner if self.owner is not None else np.array([])
         if name == "DataTipTemplate":
             if self.data_tip_template is None:
                 rows = DataTipRows((DataTipRow("X", tuple(self.x)), DataTipRow("Y", tuple(self.y))))
@@ -1937,12 +1940,14 @@ def advance_graphics_color(axis):
         axis.color_order_index = axis.color_order_index % len(axis.color_order) + 1
 
 
-def graphics_line(axis, x, y, *options):
+def graphics_line(axis, x, y, *options, primitive=True):
     axis = graphics_axis(axis)
     held, width = axis.held, axis.line_width
     axis.held = True
     try:
-        return graphics_plot(axis, x, y, *options, advance_color=False)
+        line = graphics_plot(axis, x, y, *options, advance_color=False)
+        line.primitive_line = primitive
+        return line
     finally:
         axis.held, axis.line_width = held, width
 
@@ -2200,6 +2205,8 @@ def graphics_type(handle):
         return "surface"
     if isinstance(handle, GraphicsLegend):
         return "legend"
+    if isinstance(handle, GraphicsColorbar):
+        return "colorbar"
     if isinstance(handle, GraphicsArea):
         return "area"
     if isinstance(handle, GraphicsBoxChart):
@@ -4052,6 +4059,40 @@ def swapbytes(value):
 
 def is_integer(value):
     return isinstance(value, (np.ndarray, np.integer)) and value.dtype.kind in "iu"
+
+
+GRAPHICS_CLASSES = {
+    "figure": "matlab.ui.Figure",
+    "axes": "matlab.graphics.axis.Axes",
+    "line": "matlab.graphics.chart.primitive.Line",
+    "scatter": "matlab.graphics.chart.primitive.Scatter",
+    "errorbar": "matlab.graphics.chart.primitive.ErrorBar",
+    "area": "matlab.graphics.chart.primitive.Area",
+    "bar": "matlab.graphics.chart.primitive.Bar",
+    "boxchart": "matlab.graphics.chart.primitive.BoxChart",
+    "constantline": "matlab.graphics.chart.decoration.ConstantLine",
+    "rectangle": "matlab.graphics.primitive.Rectangle",
+    "text": "matlab.graphics.primitive.Text",
+    "surface": "matlab.graphics.primitive.Surface",
+    "image": "matlab.graphics.primitive.Image",
+    "patch": "matlab.graphics.primitive.Patch",
+    "legend": "matlab.graphics.illustration.Legend",
+    "colorbar": "matlab.graphics.illustration.ColorBar",
+    "uipanel": "matlab.ui.container.Panel",
+}
+
+
+def class_of_value(value):
+    if isinstance(value, GraphicsLine) and value.kind == "line" and value.primitive_line:
+        return "matlab.graphics.primitive.Line"
+    if isinstance(value, NumericRuler):
+        return "matlab.graphics.axis.decorator.NumericRuler"
+    if isinstance(value, GraphicsHandle):
+        kind = graphics_type(value)
+        if kind in GRAPHICS_CLASSES:
+            return GRAPHICS_CLASSES[kind]
+        raise Unsupported("class requires a linked graphics handle type")
+    return class_of_numeric(value)
 
 
 def class_of_numeric(value):

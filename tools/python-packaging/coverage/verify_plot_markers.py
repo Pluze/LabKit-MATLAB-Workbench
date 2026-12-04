@@ -164,6 +164,29 @@ assert all_matches == [axis, black, dashed, marker] and all_matches.shape == (4,
 assert visible_matches == [axis, black, dashed] and root_only == [axis]
 assert kind == "line" and width == 2
 
+with TemporaryDirectory(prefix="LabKit graphics classes ") as folder:
+    root = Path(folder)
+    (root / "classProbe.m").write_text("""function out = classProbe(ax)
+hold(ax,"on");
+a = plot(ax,[0 1],[2 3]);
+b = line(ax,[0 1],[2 3]);
+c = scatter(ax,[0 1],[2 3]);
+d = errorbar(ax,[0 1],[2 3],[1 1]);
+out = [string(class(a)), string(class(b)), string(class(c)), string(class(d)), ...
+       string(class(ax.YAxis)), string(class(1))];
+assert(a.Parent == ax && b.Parent == ax);
+end
+""", encoding="utf-8")
+    code, _ = link(["classProbe"], [root])
+class_scope = {}
+exec(code, class_scope)
+assert class_scope["ENTRIES"]["classProbe"](GraphicsAxis()).ravel().tolist() == [
+    "matlab.graphics.chart.primitive.Line", "matlab.graphics.primitive.Line",
+    "matlab.graphics.chart.primitive.Scatter", "matlab.graphics.chart.primitive.ErrorBar",
+    "matlab.graphics.axis.decorator.NumericRuler", "double",
+]
+print("PASS compiled graphics class names distinguish plotting and primitive lines")
+
 application = W.QApplication([])
 with TemporaryDirectory(prefix="LabKit graphics root ") as folder:
     root = Path(folder)

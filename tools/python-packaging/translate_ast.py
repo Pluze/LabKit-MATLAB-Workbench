@@ -125,7 +125,7 @@ BUILTINS = {
     "size": "_m_runtime.size", "squeeze": "_m_runtime.squeeze_array", "reshape": "_m_runtime.reshape", "diff": "_m_runtime.diff_values",
     "startsWith": "_m_runtime.starts_with", "endsWith": "_m_runtime.ends_with", "strcmp": "_m_runtime.text_equal",
     "strcmpi": "_m_runtime.text_equal_ignore_case",
-    "cast": "_m_runtime.cast_numeric", "class": "_m_runtime.class_of_numeric",
+    "cast": "_m_runtime.cast_numeric", "class": "_m_runtime.class_of_value",
     "isinteger": "_m_runtime.is_integer", "gcd": "_m_runtime.integer_gcd",
     "double": "_m_runtime.double", "isstruct": "_m_runtime.isstruct", "istable": "_m_runtime.is_table", "isstring": "_m_runtime.is_string", "iscell": "_m_runtime.is_cell",
     "strlength": "_m_runtime.strlength", "round": "_m_runtime.round_scalar",
