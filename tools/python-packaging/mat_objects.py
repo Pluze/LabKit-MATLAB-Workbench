@@ -1,9 +1,11 @@
 """Convert MAT object values using the optional, locked mat-io backend."""
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+import warnings
 
 from matio import load_from_mat, save_to_mat
-from matio.utils.matclass import EmptyMatStruct, MatlabOpaque, MatReadError
-from matio.utils.matconvert import convert_py_to_mat
+from matio.utils.matclass import EmptyMatStruct, MatlabOpaque, MatConvertWarning, MatReadError
+from matio.utils.matconvert import convert_mat_to_py, convert_py_to_mat
+from matio.utils.matheaders import read_mat_header
 import numpy as np
 import pandas as pd
 
@@ -12,7 +14,42 @@ from matlab_subset import Table, Timetable, cell_spread, mat_value, mat_write_va
 from matlab_values import Cell, CellRows, NumericalError, StructVector, Text, Unsupported
 
 
-def convert(value):
+class DatetimeMetadataRequired(Unsupported):
+    """The default backend decoder discarded datetime zone and format."""
+
+
+def decode_datetime(value):
+    props = value.properties
+    if value.type_system != "MCOS" or not isinstance(props, dict):
+        raise Unsupported("Unsupported MAT datetime representation")
+    data = props["data"]
+    zone = props["tz"].item() if props["tz"].size else ""
+    display = props["fmt"].item() if props["fmt"].size else "dd-MMM-uuuu HH:mm:ss"
+    if zone not in ("", "UTC") or data.ndim != 2 or data.shape[1] != 1:
+        raise Unsupported("MAT datetime import requires UTC or unzoned column data")
+    if data.dtype.kind not in "fc" or np.isinf(data).any():
+        raise Unsupported("MAT datetime import requires finite times or NaT")
+    epoch = datetime(1970, 1, 1, tzinfo=UTC if zone else None)
+    stamps = []
+    for number in data[:, 0]:
+        if np.isnan(number.real):
+            stamps.append(None)
+            continue
+        fraction, millis = np.modf(number.real)
+        micros = int(millis) * 1000 + round((fraction + number.imag) * 1000)
+        stamps.append(epoch + timedelta(microseconds=micros))
+    column = DateTimeColumn(tuple(stamps), zone, display)
+    return column[0] if column.shape == (1, 1) else column
+
+
+def convert(value, *, byte_order=None):
+    if isinstance(value, MatlabOpaque):
+        if value.classname == "datetime":
+            return decode_datetime(value)
+        if value.classname == "string" and value.type_system == "MCOS":
+            return convert(convert_mat_to_py(value.properties, "string", byte_order=byte_order))
+        raise Unsupported(f"Unlinked MAT object class {value.classname}")
+
     if isinstance(value, EmptyMatStruct):
         if value.shape == (1, 1):
             return {}
@@ -29,15 +66,17 @@ def convert(value):
                     raise Unsupported("Missing MAT table strings are not linked")
                 table[name] = np.asarray(column, dtype=str)
             elif column.dtype.kind == "O":
-                table[name] = Cell(convert(item) for item in column)
+                table[name] = Cell(convert(item, byte_order=byte_order) for item in column)
             elif column.dtype.kind in "biuf":
                 table[name] = column.to_numpy()
             else:
                 raise Unsupported("Unlinked MAT table column type")
         return table
     if isinstance(value, np.ndarray):
+        if value.dtype.kind == "M":
+            raise DatetimeMetadataRequired("MAT datetime requires the original time zone metadata")
         if value.dtype.names:
-            records = [{name: convert(item[name]) for name in value.dtype.names}
+            records = [{name: convert(item[name], byte_order=byte_order) for name in value.dtype.names}
                        for item in value.ravel(order="F")]
             if value.shape == (1, 1):
                 return records[0]
@@ -48,7 +87,7 @@ def convert(value):
             if value.ndim != 2:
                 raise Unsupported("Only two-dimensional MAT cell arrays are linked")
             rows, columns = value.shape
-            items = [convert(item) for item in value.ravel(order="F")]
+            items = [convert(item, byte_order=byte_order) for item in value.ravel(order="F")]
             if not items or rows == 1 or columns == 1:
                 return Cell(items, shape=value.shape)
             return CellRows((items[row::rows] for row in range(rows)), shape=value.shape)
@@ -155,10 +194,25 @@ def encode(value):
 
 def read_mat_objects(path, variables):
     try:
-        result = load_from_mat(path, variable_names=list(variables))
-    except (OSError, MatReadError, ValueError, TypeError, IndexError, KeyError) as error:
+        # The normal loader converts datetime to numpy.datetime64. Retry only
+        # affected variables with the original object metadata when needed.
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=r"(MATLAB datetime was saved|mat_to_datetime: Ignoring)",
+                                    category=MatConvertWarning)
+            result = load_from_mat(path, variable_names=list(variables))
+        converted = {}
+        for name in variables:
+            if name not in result:
+                continue
+            try:
+                converted[name] = convert(result[name])
+            except DatetimeMetadataRequired:
+                raw = load_from_mat(path, variable_names=[name], raw_data=True)
+                _, _, byte_order = read_mat_header(path)
+                converted[name] = convert(raw[name], byte_order=byte_order)
+        return converted
+    except (OSError, MatReadError, ValueError, TypeError, IndexError, KeyError, OverflowError) as error:
         raise NumericalError("Unable to decode objects in the selected MAT file.") from error
-    return {name: convert(result[name]) for name in variables if name in result}
 
 
 def write_mat_objects(path, variables):

@@ -9,7 +9,7 @@ import numpy as np
 
 from link_matlab import link, runtime_requirements
 from matlab_datetime import DateTimeColumn
-from matlab_subset import CallbackContext, Choice, save_mat
+from matlab_subset import CallbackContext, Choice, load_mat, save_mat
 from matlab_values import Text
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -68,6 +68,8 @@ with TemporaryDirectory(prefix="LabKit timestamp archive ") as folder:
     assert properties["tz"].item() == "UTC" and properties["fmt"].item() == stamps.format
     data = properties["data"]
     assert data.shape == (3, 1) and np.isnan(data[1, 0])
+    decoded = load_mat(str(path), "recording")["recording"]
+    assert decoded == {"TimestampUTC": stamps, "Mode": Text("fixture")}
     epoch_ms = 1735689600000
     np.testing.assert_allclose((data[[0, 2], 0].real - epoch_ms) + data[[0, 2], 0].imag,
                                [125.123, 1375.901], rtol=0, atol=1e-9)
