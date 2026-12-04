@@ -592,9 +592,12 @@ addpath(fullfile(pwd, "tools", "python-packaging", "coverage"));
 verifyIndependentAppNative("APP_ROOT", 3, [0 0.5 1]);
 ```
 
-To reproduce the source update, change the time vector in
-`+force_impulse/+analysisRun/measure.m` to `[0 1 2]`. Repeat the native
-probe with expected impulse `6` and time vector `[0 1 2]`.
+The fixture imports a synthetic force trace using `labkit.biosignal.readRecording`.
+To reproduce the source update, double `sourceTimeSeconds` in
+`+force_impulse/+analysisRun/measure.m`. Repeat the native probe with
+expected impulse `6` and time vector `[0 1 2]`. The Python verifier also
+relocates the App, changes its product ID and display name, and updates the
+force in the bundled CSV.
 
 ## CV/CT loader reference
 

@@ -17,6 +17,7 @@ end
 app = labkit.app.Definition(AppId="force_impulse", AppVersion="1.0.0", ...
     Entrypoint="labkit_ForceImpulse_app", Title="Force Impulse", ...
     DisplayName="Force Impulse", Family="Mechanics", Updated="2026-12-03", ...
+    Requirements=labkit.contract.requirements("biosignal", ">=3.1 <4"), ...
     CreateState=@initial, PresentWorkbench=@force_impulse.workbench.present, ...
     Workbench=force_impulse.workbench.buildLayout());
 end
@@ -43,19 +44,26 @@ view = labkit.app.view.Snapshot().tableData("result", session.impulseNs, ...
 end
 """,
     "+force_impulse/+analysisRun/integrate.m": """function applicationState = integrate(applicationState, ~)
-% The synthetic force trace models a 2 N peak between equally spaced samples.
-forceN = applicationState.project.gain .* [0 2 0];
+source = fullfile(fileparts(mfilename("fullpath")), "assets", "force.csv");
+[recording, status] = labkit.biosignal.readRecording(source, ...
+    struct("headerLine", 1, "hasHeader", true, "timeColumn", "Time", ...
+    "timeUnit", "seconds", "resampleUniform", false));
+if ~status.ok
+    error("force_impulse:ReadFailed", "%s", status.message);
+end
+signal = recording.signals(1);
+forceN = applicationState.project.gain .* signal.values;
 applicationState.session.forceN = forceN;
 [applicationState.session.impulseNs, applicationState.session.timeSeconds] = ...
-    force_impulse.analysisRun.measure(forceN);
+    force_impulse.analysisRun.measure(forceN, signal.time);
 end
 """,
-    "+force_impulse/+analysisRun/measure.m": """function [impulseNs, timeSeconds] = measure(forceN)
-% Samples are spaced at half-second intervals.
-timeSeconds = [0 0.5 1];
+    "+force_impulse/+analysisRun/measure.m": """function [impulseNs, timeSeconds] = measure(forceN, sourceTimeSeconds)
+timeSeconds = sourceTimeSeconds;
 impulseNs = trapz(timeSeconds, forceN);
 end
 """,
+    "+force_impulse/+analysisRun/assets/force.csv": "Time,Force\n0,0\n0.5,2\n1,0\n",
     "+force_impulse/+analysisRun/draw.m": """function draw(axesById, model)
 if ~isempty(model.forceN)
     plot(axesById.main, model.timeSeconds, model.forceN);
@@ -64,17 +72,15 @@ end
 """,
 }
 PROBE = """
-import json
-from pathlib import Path
 import sys
 
 from PySide6.QtWidgets import QApplication, QPushButton, QTableWidget
-from compiled_force_impulse import ENTRIES
-from declared_runtime import declared_window
+from launcher import ROOT, decode_manifest, open_app
 from workbench import Axis
 
 app = QApplication([])
-window = declared_window(json.loads(Path("force_impulse.json").read_text()), ENTRIES)
+manifest = decode_manifest((ROOT / "manifest.json").read_bytes())
+window = open_app(manifest["apps"][sys.argv[2]])
 try:
     table = window.findChild(QTableWidget, "result")
     assert table.rowCount() == 0
@@ -88,8 +94,9 @@ try:
     assert float(table.item(0, 0).text()) == expected
     axis, = window.findChildren(Axis)
     line, = axis.plot_view.spec.lines
-    assert tuple(line.y) == (0, 6, 0)
-    assert tuple(line.x) == (0, expected / 6, expected / 3)
+    peak, spacing = map(float, sys.argv[3:])
+    assert tuple(line.y) == (0, peak, 0)
+    assert tuple(line.x) == (0, spacing, 2 * spacing)
     assert not window.isVisible()
 finally:
     window.close()
@@ -103,18 +110,19 @@ def write_sources(root):
         path.write_text(source, encoding="utf-8")
 
 
-def build_and_check(root, app, label, expected):
+def build_and_check(root, app, label, expected, *, app_id="force_impulse", peak=6, spacing=.5):
     output = root / label
     subprocess.run([sys.executable, str(TOOL / "package_probe.py"), "--app-root", str(app),
                     "--output-dir", str(output)], cwd=root, check=True)
     archive, = output.glob("*.zip")
     with ZipFile(archive) as bundle:
         bundle.extractall(output)
-    extracted = output / "LabKit Python FORCE-IMPULSE"
+    extracted, = (path for path in output.iterdir() if path.is_dir())
     manifest = json.loads((extracted / "manifest.json").read_text())
-    assert set(manifest["apps"]) == {"force_impulse"}
+    assert set(manifest["apps"]) == {app_id}
+    assert manifest["apps"][app_id]["dependencyGroups"] == ["mat"]
     assert str(app) not in json.dumps(manifest)
-    subprocess.run([sys.executable, "-c", PROBE, str(expected)], cwd=extracted,
+    subprocess.run([sys.executable, "-c", PROBE, str(expected), app_id, str(peak), str(spacing)], cwd=extracted,
                    env={**os.environ, "PYTHONPATH": "", "QT_QPA_PLATFORM": "offscreen"}, check=True)
     return manifest
 
@@ -129,11 +137,22 @@ else:
         baseline = build_and_check(root, app, "baseline", 3)
         source = app / "+force_impulse/+analysisRun/measure.m"
         source.write_text(source.read_text().replace(
-            "half-second", "one-second").replace("[0 0.5 1]", "[0 1 2]"), encoding="utf-8")
-        revised = build_and_check(root, app, "revised", 6)
+            "timeSeconds = sourceTimeSeconds;", "timeSeconds = 2 .* sourceTimeSeconds;"), encoding="utf-8")
+        revised = build_and_check(root, app, "revised", 6, spacing=1)
         assert baseline["dependencies"] == revised["dependencies"]
         changed = {name for name, digest in revised["payloadSha256"].items()
                    if baseline["payloadSha256"].get(name) != digest}
         assert changed == {"compiled_force_impulse.py"}
         assert baseline["payloadSha256"].keys() == revised["payloadSha256"].keys()
-    print("PASS external Force Impulse App, Qt event, analytic oracle and source-only regeneration")
+        renamed = root / "Relocated independent App"
+        app.rename(renamed)
+        definition = renamed / "+force_impulse/definition.m"
+        definition.write_text(definition.read_text().replace(
+            'AppId="force_impulse"', 'AppId="Mechanics.Force-Impulse"').replace(
+            'DisplayName="Force Impulse"', 'DisplayName="Calibrated Impulse"'), encoding="utf-8")
+        asset = renamed / "+force_impulse/+analysisRun/assets/force.csv"
+        asset.write_text(asset.read_text().replace("0.5,2", "0.5,4"), encoding="utf-8")
+        third = build_and_check(root, renamed, "renamed", 12, app_id="Mechanics.Force-Impulse", peak=12, spacing=1)
+        assert third["apps"]["Mechanics.Force-Impulse"]["displayName"] == "Calibrated Impulse"
+        assert third["dependencies"] == baseline["dependencies"]
+    print("PASS external Force Impulse App, public import facade, analytic oracle, asset update and regeneration")
