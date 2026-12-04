@@ -28,7 +28,7 @@ from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, Se
                              datetime_column, datetime_string, is_datetime, is_not_a_time)
 from matlab_values import (
     AnonymousFunction, Cell, CellRows, MISSING, NestedFunction, NumericalError, RendererFactory,
-    StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, invoke_anonymous,
+    RuntimeHandle, StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, invoke_anonymous,
     invoke_handle, invoke_nested, strlength, text, vector,
 )
 from sdk_links import Snapshot
@@ -2051,8 +2051,8 @@ def is_graphics(handles, kind=None):
 
 
 def valid_handle(handles):
-    if isinstance(handles, TimerHandle):
-        return not handles.deleted
+    if isinstance(handles, RuntimeHandle):
+        return handles.is_valid()
     if isinstance(handles, GraphicsHandles):
         return np.asarray([valid_handle(handle) for handle in handles], dtype=bool).reshape(handles.shape)
     if not isinstance(handles, GraphicsHandle):
@@ -2219,11 +2219,8 @@ def graphics_find(root, *options, include_hidden=False):
 
 
 def delete(value):
-    if isinstance(value, TimerHandle):
+    if isinstance(value, RuntimeHandle):
         value.delete()
-        return
-    if isinstance(value, VideoHandle):
-        value.close()
         return
     if isinstance(value, str):
         if any(character in value for character in "*?"):
@@ -2775,7 +2772,7 @@ def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
                           GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsLabel, AxesGuide, NumericRuler,
                           GraphicsPlaceholder, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
-                          Choice, TimerHandle, VideoHandle, StagedFigure, MatlabMap, InputParser)):
+                          Choice, RuntimeHandle, StagedFigure, MatlabMap, InputParser)):
         return value
     if isinstance(value, (Timetable, SecondsDuration)):
         return clone(value)
@@ -3746,7 +3743,7 @@ def assign_scalar_field(record, key, value):
         record = {}
     if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
         return record
-    if not isinstance(record, (dict, AxesGuide, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, StagedFigure, VideoHandle, InputParser)):
+    if not isinstance(record, (dict, AxesGuide, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, StagedFigure, RuntimeHandle, InputParser)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record

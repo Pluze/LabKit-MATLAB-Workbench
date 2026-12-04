@@ -88,18 +88,34 @@ def invoke_anonymous(handle, *args):
     return handle.function(*args)
 
 
-class VideoHandle:
+class RuntimeHandle:
+    """Identity and lifecycle hooks for opaque target runtime resources."""
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def __setitem__(self, name, value):
+        raise NumericalError("Dot assignment requires a scalar structure or compatible object")
+
+    def is_valid(self):
+        raise Unsupported("isvalid requires a supported target handle")
+
+    def delete(self):
+        raise Unsupported("delete requires a supported target handle")
+
+
+class VideoHandle(RuntimeHandle):
     """Reference identity shared by video readers and writers."""
 
-    def __deepcopy__(self, memo):
-        return self
+    def delete(self):
+        self.close()
 
 
-class TimerHandle:
+class TimerHandle(RuntimeHandle):
     """Reference identity for a target timer."""
 
-    def __deepcopy__(self, memo):
-        return self
+    def is_valid(self):
+        return not self.deleted
 
 
 class Text(str):
