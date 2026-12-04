@@ -1,6 +1,7 @@
 """Write hidden staged figures to raster, SVG, or the Qt clipboard."""
 from numbers import Real
 from pathlib import Path
+import re
 
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
@@ -32,6 +33,29 @@ def export_figure_graphics(target, filename, *pairs, **options):
         save_qt_image(image, destination, "PNG" if suffix == ".png" else "JPEG")
     else:
         raise Unsupported("exportgraphics requires a PNG, JPEG or SVG destination")
+
+
+def print_staged_figure(target, filename, device, resolution=MISSING):
+    """Link the file-output form used with auto paper dimensions."""
+    if not isinstance(target, StagedFigure) or target.paper_position_mode != "auto":
+        raise Unsupported("print requires a hidden figure with automatic paper position")
+    extensions = {"-dsvg": (".svg",), "-dpng": (".png",), "-djpeg": (".jpg", ".jpeg")}
+    if not isinstance(filename, str) or not filename or not isinstance(device, str) or device not in extensions:
+        raise Unsupported("print requires a filename and device -dsvg, -dpng or -djpeg")
+    destination = Path(filename)
+    suffixes = extensions[device]
+    if not destination.suffix:
+        destination = destination.with_suffix(suffixes[0])
+    if destination.suffix.lower() not in suffixes:
+        raise Unsupported("print filename extension must match the selected device")
+    background = "white" if target.invert_hardcopy == "on" else MISSING
+    if device == "-dsvg" and resolution is MISSING:
+        export_figure_graphics(target, str(destination), ContentType="vector", BackgroundColor=background)
+        return
+    if device != "-dsvg" and isinstance(resolution, str) and re.fullmatch(r"-r[1-9][0-9]*", resolution):
+        export_figure_graphics(target, str(destination), Resolution=int(resolution[2:]), BackgroundColor=background)
+        return
+    raise Unsupported("Raster print requires an explicit positive -rDPI; SVG print uses vector output")
 
 
 def render_figure_image(target, dpi, background=MISSING):

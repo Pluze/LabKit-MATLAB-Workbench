@@ -302,3 +302,48 @@ end
     finally:
         close_figure(figure)
 print("PASS compiled graphics handle column, mixed assignment and shape-preserving masks")
+
+
+with TemporaryDirectory(prefix="LabKit legacy print ") as directory:
+    root = Path(directory)
+    (root / "printProbe.m").write_text(
+        """function printProbe(fig, destination, device, resolution)
+    previous = fig.InvertHardcopy;
+    cleanup = onCleanup(@() restore(fig, previous));
+    fig.PaperPositionMode = "auto";
+    fig.InvertHardcopy = "off";
+    if device == "-dsvg"
+        print(fig,char(destination),char(device));
+    else
+        print(fig,char(destination),char(device),char(resolution));
+    end
+    clear cleanup
+    end
+
+    function restore(fig, invert)
+    fig.InvertHardcopy = invert;
+    end
+    """, encoding="utf-8",
+    )
+    print_code, _ = link(["printProbe"], [root])
+    print_scope = {}
+    exec(print_code, print_scope)
+    print_figure = print_scope["ENTRIES"]["printProbe"]
+    figure = staged_figure("Visible", "off", "Color", [0.2, 0.3, 0.4])
+    figure["Position"] = [1, 1, 360, 260]
+    axis = staged_axes(figure)
+    graphics_plot(axis, [0, 1], [1, 0], "r")
+    print_figure(figure, str(root / "legacy raster"), "-dpng", "-r144")
+    raster = QImage(str(root / "legacy raster.png"))
+    assert (raster.width(), raster.height()) == (540, 390)
+    assert raster.dotsPerMeterX() == round(144 / .0254)
+    assert raster.pixelColor(0, 0).getRgb()[:3] == (51, 77, 102)
+    print_figure(figure, str(root / "legacy vector"), "-dsvg", "")
+    svg = ElementTree.parse(root / "legacy vector.svg").getroot()
+    assert svg.get("viewBox") == "0 0 360 260"
+    assert any(node.tag.endswith(("}path", "}polyline")) for node in svg.iter())
+    print_figure(figure, str(root / "legacy photo.jpeg"), "-djpeg", "-r96")
+    assert QImage(str(root / "legacy photo.jpeg")).height() == 260
+    assert figure["InvertHardcopy"] == "on"
+    close_figure(figure)
+print("PASS compiled legacy print device selection, filename, DPI, background and cleanup")

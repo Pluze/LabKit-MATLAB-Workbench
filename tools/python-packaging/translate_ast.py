@@ -58,7 +58,7 @@ BUILTINS = {
     "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
     "copyobj": "_m_runtime.copy_graphics_object",
     "close": "_m_runtime.close_figure", "exportgraphics": "_m_graphics.export_figure_graphics",
-    "copygraphics": "_m_graphics.copy_figure_image",
+    "copygraphics": "_m_graphics.copy_figure_image", "print": "_m_graphics.print_staged_figure",
     "labkit.app.view.Snapshot": "_m_runtime.Snapshot",
     "isequal": "_m_runtime.values_equal", "isequaln": "_m_runtime.values_equal",
     "drawnow": "_m_runtime.drawnow",
@@ -1176,6 +1176,10 @@ class Emitter:
             return f"_m_runtime.order_fields({args}, outputs={outputs})"
         if target == "_m_runtime.graphics_objects" and len(node.l_args) > 2:
             fail(node, "semantic", "gobjects currently links up to two dimensions")
+        if target == "_m_graphics.print_staged_figure" and (
+                outputs or len(node.l_args) not in (3, 4)
+                or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", "print links the explicit figure, filename, device and optional resolution form")
         if target == "_m_graphics.copy_figure_image" and (outputs or not node.l_args):
             fail(node, "semantic", "copygraphics requires a target and no outputs")
         if target == "_m_runtime.floating_spacing" and len(node.l_args) > 1:

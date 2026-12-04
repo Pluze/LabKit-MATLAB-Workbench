@@ -1155,23 +1155,35 @@ class AxesLimitListener(GraphicsHandle):
 
 @dataclass(eq=False)
 class StagedFigure(GraphicsHandle):
-    properties = frozenset({"Position", "Units", "Visible"})
+    properties = frozenset({"Position", "Units", "Visible", "PaperPositionMode", "InvertHardcopy"})
     background: tuple
     axes: list = field(default_factory=list)
     position: tuple = (1, 1, 560, 420)
     closed: bool = False
+    paper_position_mode: str = "auto"
+    invert_hardcopy: str = "on"
 
     def __getitem__(self, key):
         if key == "Units":
             return Text("pixels")
         if key == "Visible":
             return Text("off")
+        if key == "PaperPositionMode":
+            return Text(self.paper_position_mode)
+        if key == "InvertHardcopy":
+            return Text(self.invert_hardcopy)
         if key != "Position":
             raise Unsupported(f"Unlinked staged figure property: {key}")
         return np.asarray(self.position)
 
     def __setitem__(self, key, value):
         if (key == "Units" and value == "pixels") or (key == "Visible" and value == "off"):
+            return
+        if key == "PaperPositionMode" and value in ("auto", "manual"):
+            self.paper_position_mode = str(value)
+            return
+        if key == "InvertHardcopy" and value in ("on", "off"):
+            self.invert_hardcopy = str(value)
             return
         if key != "Position":
             raise Unsupported(f"Unlinked staged figure property: {key}")

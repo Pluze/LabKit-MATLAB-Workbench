@@ -107,6 +107,9 @@ reuses an existing legend, and `legend(ax,"off")` removes it.
 The hidden figure exporter renders PNG and JPEG with an explicit raster
 resolution and SVG with vector painting. Use `Padding="figure"` for the
 complete canvas and `BackgroundColor` for an opaque export background.
+The explicit figure-to-file form of `print` shares the same renderer for
+`-dsvg`, `-dpng`, and `-djpeg`. Use automatic paper positioning and an
+explicit positive `-rDPI` for raster output.
 MATLAB release-version checks require a separate target capability mapping.
 
 For timed UI updates, `timer` links `ExecutionMode="fixedSpacing"` and
