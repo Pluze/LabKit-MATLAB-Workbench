@@ -4134,7 +4134,7 @@ def diff_values(value, count=1, dimension=None):
     return np.diff(data, n=int(count), axis=axis)
 
 
-def interp1(x, y, query, mode, outside=None):
+def interp1(x, y, query, mode="linear", outside=None):
     x, y = vector(x), vector(y)
     outside_nan = isinstance(outside, Real) and np.isnan(outside)
     if mode != "linear" or (outside not in (None, "extrap") and not outside_nan):
@@ -5902,9 +5902,11 @@ def filled_numeric_array(value, *dimensions):
     return np.full(tuple(map(int, dimensions)), value)
 
 
-def make_cell(rows, columns):
-    if any(not isinstance(n, Real) or int(n) != n or n < 0 for n in (rows, columns)):
-        raise Unsupported("Expected nonnegative integer cell dimensions")
+def make_cell(*dimensions):
+    shape = array_dimensions(dimensions or (0, 0))
+    if len(shape) != 2:
+        raise Unsupported("cell currently links two-dimensional arrays")
+    rows, columns = shape
 
     if rows == 1 or columns == 1:
         return Cell((np.array([], dtype=float) for _ in range(int(rows * columns))),

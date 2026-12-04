@@ -4,7 +4,7 @@ from numbers import Real
 
 import numpy as np
 
-from matlab_subset import AnonymousFunction, invoke_anonymous, matlab_shape, named_arguments, real_double_matrix
+from matlab_subset import AnonymousFunction, floating_spacing, invoke_anonymous, matlab_shape, named_arguments, real_double_matrix
 from matlab_values import MISSING, NumericalError, Unsupported, vector
 
 
@@ -334,16 +334,16 @@ def inverse_incomplete_beta(probability, a, b):
     return betaincinv(a, b, probability)
 
 
-SIMPLEX_OPTION_NAMES = ("Display", "MaxFunEvals", "MaxIter", "TolX", "TolFun")
+OPTIMIZATION_OPTION_NAMES = ("Display", "MaxFunEvals", "MaxIter", "TolX", "TolFun")
 
 
-def simplex_options(*pairs):
-    return {key: value for key, value in named_arguments(pairs, {}, SIMPLEX_OPTION_NAMES).items()
+def optimization_options(*pairs):
+    return {key: value for key, value in named_arguments(pairs, {}, OPTIMIZATION_OPTION_NAMES).items()
             if value is not MISSING}
 
 
 def simplex_settings(options, dimension):
-    if not isinstance(options, dict) or set(options) - set(SIMPLEX_OPTION_NAMES):
+    if not isinstance(options, dict) or set(options) - set(OPTIMIZATION_OPTION_NAMES):
         raise Unsupported("Invalid linked fminsearch options")
     options = options.copy()
     if options.pop("Display", "off") != "off":
@@ -379,3 +379,53 @@ def minimize_simplex(objective, start, options=None):
 
     result = minimize(evaluate, start.ravel(order="F"), method="Nelder-Mead", options=settings)
     return result.x.reshape(start.shape, order="F")
+
+
+
+def minimize_bounded(objective, lower, upper, options=None):
+    from scipy.optimize import minimize_scalar
+
+    if not isinstance(objective, AnonymousFunction) or objective.arity != 1:
+        raise Unsupported("fminbnd requires a single-argument anonymous objective")
+    if not all(isinstance(bound, Real) and np.isfinite(bound) for bound in (lower, upper)) or lower > upper:
+        raise NumericalError("fminbnd requires ordered finite scalar bounds")
+    options = {} if options is None else options
+    if not isinstance(options, dict) or set(options) - {"Display", "TolX"} or options.get("Display", "off") != "off":
+        raise Unsupported("fminbnd links silent display and TolX options")
+    tolerance = options.get("TolX", 1e-4)
+    if not isinstance(tolerance, Real) or not np.isfinite(tolerance) or tolerance <= 0:
+        raise Unsupported("fminbnd requires finite positive TolX")
+
+    def evaluate(candidate):
+        value = np.asarray(invoke_anonymous(objective, candidate))
+        if value.size != 1 or value.dtype.kind not in "iuf" or np.isnan(value.item()):
+            raise Unsupported("fminbnd objective requires a real scalar value")
+        return value.item()
+
+    if lower == upper:
+        evaluate(lower)
+        return lower
+    # +Inf can reject a model candidate. Brent's interpolation can temporarily
+    # subtract two such scores while recovering with a golden-section step.
+    with np.errstate(invalid="ignore"):
+        result = minimize_scalar(evaluate, bounds=(lower, upper), method="bounded",
+                                 options={"xatol": tolerance, "maxiter": 500})
+    if not result.success or not np.isfinite(result.fun):
+        raise NumericalError("fminbnd did not resolve a finite minimum")
+    return result.x
+
+
+
+def matrix_rank(value, tolerance=None):
+    data = real_double_matrix(value)
+    if not np.isfinite(data).all():
+        raise NumericalError("rank requires finite matrix entries")
+    if tolerance is not None and (
+            not isinstance(tolerance, Real) or not np.isfinite(tolerance) or tolerance < 0):
+        raise Unsupported("rank requires a finite nonnegative scalar tolerance")
+    singular = np.linalg.svd(data, compute_uv=False)
+    if not singular.size:
+        return 0
+    if tolerance is None:
+        tolerance = max(data.shape) * floating_spacing(singular[0])
+    return int(np.count_nonzero(singular > tolerance))

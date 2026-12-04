@@ -25,6 +25,7 @@ OPTIONAL_BUILTINS = {
     "save": ("_m_runtime.save_mat", None, "mat"),
     "scatteredInterpolant": ("_m_runtime.scattered_nearest", None, "mat"),
     "fminsearch": ("_m_numeric.minimize_simplex", None, "mat"),
+    "fminbnd": ("_m_numeric.minimize_bounded", None, "mat"),
     "filter": ("_m_numeric.filter_values", None, "mat"),
     "turbo": ("_m_runtime.turbo", "turbo_colors.py", None),
     "sheetnames": ("_m_runtime.workbook_sheet_names", "workbook_runtime.py", "workbooks"),
@@ -53,7 +54,7 @@ BUILTINS = {
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
     "inpolygon": "_m_numeric.in_polygon",
     "det": "_m_runtime.determinant", "norm": "_m_runtime.euclidean_norm",
-    "optimset": "_m_numeric.simplex_options",
+    "optimset": "_m_numeric.optimization_options",
     "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
     "copyobj": "_m_runtime.copy_graphics_object",
     "close": "_m_runtime.close_figure", "exportgraphics": "_m_graphics.export_figure_graphics",
@@ -86,7 +87,7 @@ BUILTINS = {
     "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
     "eye": "_m_runtime.identity_matrix", "cov": "_m_runtime.sample_covariance",
     "sqrtm": "_m_runtime.symmetric_matrix_sqrt", "real": "_m_np.real",
-    "cummax": "_m_numeric.cumulative_max",
+    "cummax": "_m_numeric.cumulative_max", "rank": "_m_numeric.matrix_rank",
     "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "cumsum": "_m_runtime.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
     "sortrows": "_m_runtime.sort_rows",
@@ -1143,6 +1144,14 @@ class Emitter:
             fail(node, "semantic", "datetime requires one output and literal now mode")
         if target == "_m_numeric.minimize_simplex" and len(node.l_args) not in (2, 3):
             fail(node, "semantic", "fminsearch requires an objective, initial values and optional settings")
+        if target == "_m_numeric.matrix_rank" and (
+                outputs != 1 or len(node.l_args) not in (1, 2)
+                or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", "rank links a real matrix and optional scalar tolerance")
+        if target == "_m_numeric.minimize_bounded" and (
+                outputs != 1 or len(node.l_args) not in (3, 4)
+                or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
+            fail(node, "semantic", "fminbnd links an objective, scalar bounds, optional settings and one output")
         if name in ONE_INPUT and len(node.l_args) != 1:
             fail(node, "semantic", f"{name} currently links one input")
         if outputs == 1 and arity == 0 and isinstance(node.n_parent, a.Lambda_Function):
