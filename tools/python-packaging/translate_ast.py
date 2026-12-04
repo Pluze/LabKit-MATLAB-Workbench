@@ -515,20 +515,25 @@ class Emitter:
             return self.spread(item)
         return self.expression(item)
 
+    def bare_call(self, node):
+        name = str(node)
+        target = self.nested.get(name) or self.links.get(name)
+        if target is None and self.resolve is not None:
+            target = self.resolve(name, None)
+        if target is None:
+            return None
+        function, arity = target
+        if arity < 1:
+            fail(node, "semantic", f"{name} requires an output in a value expression")
+        arguments = "_m_nargout=1" if function.startswith(("_linked_", "_m_nested_")) else ""
+        return f"{function}({arguments})"
+
     def qualified_value(self, node):
         head = node.n_prefix
         while isinstance(head, a.Selection):
             head = head.n_prefix
         if isinstance(head, a.Identifier) and ident(head) not in self.locals:
-            name = str(node)
-            target = self.links.get(name)
-            if target is None and self.resolve is not None:
-                target = self.resolve(name, None)
-            if target is not None:
-                function, arity = target
-                if arity < 1:
-                    fail(node, "semantic", f"{name} requires an output in a value expression")
-                return f"{function}(_m_nargout=1)" if function.startswith("_linked_") else f"{function}()"
+            return self.bare_call(node)
         return None
 
     def condition(self, node):
@@ -570,6 +575,9 @@ class Emitter:
                 return f"_m_runtime.{name}()"
             if name in constants:
                 return constants[name]
+            target = self.bare_call(node)
+            if target is not None:
+                return target
             fail(node, "semantic", f"unresolved variable {name}")
         if isinstance(node, a.Function_Pointer):
             name = str(node.n_name)

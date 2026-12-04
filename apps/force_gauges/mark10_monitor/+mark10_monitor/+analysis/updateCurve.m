@@ -5,7 +5,7 @@ try
     curve = mark10_monitor.analysis.prepareCurve(t,f,x,applicationState.session.analysis, ...
         applicationState.session.experiment.type);
 catch cause
-    applicationState=mark10_monitor.analysis.invalidate(applicationState,context,[]);
+    applicationState=mark10_monitor.analysis.invalidate(applicationState,[],context);
     applicationState.session.analysis.status="Curve unavailable: "+string(cause.message);
     context.log("error","analysis.curve_failed","Could not prepare stress-strain data.",Exception=cause);
     context.alert(cause.message,"Stress-Strain Analysis");

@@ -1,4 +1,4 @@
-function applicationState = invalidate(applicationState, context, ~)
+function applicationState = invalidate(applicationState, ~, context)
 %INVALIDATE Retire derived curve/fits without redefining initial length.
 applicationState = mark10_monitor.analysis.invalidateWindows(applicationState, context, []);
 a = applicationState.session.analysis;

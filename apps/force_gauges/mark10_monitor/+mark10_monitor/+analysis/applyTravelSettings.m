@@ -11,6 +11,6 @@ if ~any(settings.mode==mark10_monitor.analysis.travelModes()) || ...
 end
 applicationState.session.analysis.travel = settings;
 applicationState.session.analysis.contactSuggestion = "";
-applicationState = mark10_monitor.analysis.invalidate(applicationState,context,[]);
+applicationState = mark10_monitor.analysis.invalidate(applicationState,[],context);
 applicationState = mark10_monitor.analysis.reprojectPlots(applicationState,context);
 end

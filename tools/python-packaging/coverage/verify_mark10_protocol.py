@@ -20,7 +20,7 @@ end
     (package / "queueToken.m").write_text("function token = queueToken()\ntoken = 17;\nend\n",
                                          encoding="utf-8")
     (root / "qualifiedProbe.m").write_text("""function output = qualifiedProbe()
-output = [fixture.service.queueToken localSelection()];
+output = [fixture.service.queueToken localSelection];
 end
 
 function output = localSelection()

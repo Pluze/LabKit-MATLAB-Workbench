@@ -11,7 +11,7 @@ try
     review=struct("time_s",t(selected),"force_N",f(selected)-f0,"gap_mm",x(selected)-x0);
     estimate=mark10_monitor.analysis.estimateInitialLength(t,f,x,a,applicationState.session.experiment.type);
 catch cause
-    applicationState=mark10_monitor.analysis.invalidateReference(applicationState,context,[]);
+    applicationState=mark10_monitor.analysis.invalidateReference(applicationState,[],context);
     guidance="Adjust the approximate contact time to the intended loading approach. The recording must include unloaded baseline and initial loading. Inspect diagnostics or enter measured length.";
     applicationState.session.analysis.contactReview=review;
     applicationState.session.analysis.lengthFailure=string(cause.message)+" "+guidance;
@@ -19,7 +19,7 @@ catch cause
     context.log("error","analysis.length_estimate_failed","Contact estimation failed.",Exception=cause);
     context.alert(string(cause.message)+newline+guidance,"Initial Length Estimation");return;
 end
-applicationState=mark10_monitor.analysis.invalidate(applicationState,context,[]);
+applicationState=mark10_monitor.analysis.invalidate(applicationState,[],context);
 a=applicationState.session.analysis;
 a.estimate=estimate;a.contactReview=review;a.lengthFailure="";
 a.gaugeLength_mm=estimate.length_mm;a.geometryConfirmed=false;
