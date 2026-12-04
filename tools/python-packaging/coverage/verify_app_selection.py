@@ -66,7 +66,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
 
     with patch.dict("link_matlab.LINKS", {"labkit.app.source.paths": FacadeLink("missing_fixture_adapter", 1)}):
         try:
-            compile_selection([(None, public)])
+            compile_selection([public])
         except ValueError as error:
             assert "createSession.m:" in str(error) and "missing Python target _m_sdk.missing_fixture_adapter" in str(error)
         else:
@@ -80,21 +80,21 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     ):
         with patch.dict("link_matlab.LINKS", {"labkit.app.source.paths": facade}):
             try:
-                compile_selection([(None, public)])
+                compile_selection([public])
             except ValueError as error:
                 assert str(error) == expected, error
             else:
                 raise AssertionError("Accepted an incomplete fixture runtime")
 
     with patch("bundle_runtime.distribution", side_effect=AssertionError("Source checking inspected installed packages")):
-        checked_manifest, modules, _, _ = compile_selection([(None, public)])
+        checked_manifest, modules, _, _ = compile_selection([public])
         assert "file_stream_runtime.py" not in modules
         assert checked_manifest["dependencies"] == locked_versions(tool / "target", ())
 
     with patch("bundle_runtime.platform.system", return_value="Windows"), patch(
             "bundle_runtime.platform.machine", return_value="AMD64"):
         try:
-            compile_selection([(None, public)], with_runtime=True)
+            compile_selection([public], with_runtime=True)
         except ValueError as error:
             assert str(error) == "Bundled Python is unavailable for Windows AMD64"
         else:
@@ -102,7 +102,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
 
     with patch("bundle_runtime.platform.system", return_value="Darwin"), patch(
             "bundle_runtime.platform.machine", return_value="arm64"):
-        embedded_manifest, _, _, _ = compile_selection([(None, public)], with_runtime=True)
+        embedded_manifest, _, _, _ = compile_selection([public], with_runtime=True)
         assert embedded_manifest["embeddedRuntime"] == {
             "target": "macos-arm64", "python": PYTHON, "entrypoint": "runtime/bin/python3.14",
         }
@@ -293,7 +293,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     build("--request", str(request), output=third)
     requested_zip, = third.glob("*.zip")
     assert first_zip.read_bytes() == requested_zip.read_bytes()
-    direct_zip, _ = build_package([(None, repository / "apps/electrochem/cic"), (None, app)],
+    direct_zip, _ = build_package([repository / "apps/electrochem/cic", app],
                                   output_dir=root / "direct build")
     original_zip = direct_zip.read_bytes()
     assert original_zip == requested_zip.read_bytes()
@@ -306,7 +306,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
 
     with patch.object(ZipFile, "writestr", fail_candidate):
         try:
-            build_package([(None, repository / "apps/electrochem/cic"), (None, app)],
+            build_package([repository / "apps/electrochem/cic", app],
                           output_dir=direct_zip.parent)
         except OSError as error:
             assert str(error) == "fixture archive write failure"
@@ -387,7 +387,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         shutil.copytree(app, copy)
         (copy / definition.relative_to(app)).write_text(
             original.replace("selection_fixture", app_id), encoding="utf-8")
-        large_selection.append((None, copy))
+        large_selection.append(copy)
     large_zip, _ = build_package(large_selection, output_dir=root / "large selection")
     assert large_zip.name.startswith("LabKit-Python-APPS--8-")
     with ZipFile(large_zip) as bundle:
@@ -397,7 +397,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     assert reversed_zip.name == large_zip.name
     assert reversed_zip.read_bytes() == large_zip.read_bytes()
     literal_output = root / "runtime name in text"
-    literal_zip, _ = build_package([(None, app)], output_dir=literal_output)
+    literal_zip, _ = build_package([app], output_dir=literal_output)
     with ZipFile(literal_zip) as bundle:
         manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
         compiled_name, = (name for name in bundle.namelist() if name.endswith("/compiled_selection_fixture.py"))
@@ -476,7 +476,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         assert json.loads(bundle.read(prefix + "manifest.json"))["dependencies"]["scipy"] == "1.17.1"
     collision_directory = root / "archive naming"
     definition.write_text(original, encoding="utf-8")
-    single, _ = build_package([(None, app)], output_dir=collision_directory)
+    single, _ = build_package([app], output_dir=collision_directory)
     single_payload = single.read_bytes()
     collision_sources = []
     for app_id in ("selection", "fixture"):
@@ -484,7 +484,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         shutil.copytree(app, copy)
         (copy / definition.relative_to(app)).write_text(
             original.replace('AppId="selection_fixture"', f'AppId="{app_id}"'), encoding="utf-8")
-        collision_sources.append((None, copy))
+        collision_sources.append(copy)
     combined, _ = build_package(collision_sources, output_dir=collision_directory)
     assert single != combined and single.read_bytes() == single_payload
     assert combined.name.startswith("LabKit-Python-APPS--2-")
@@ -496,7 +496,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     shutil.copytree(app, other)
     (other / definition.relative_to(app)).write_text(
         original.replace('AppId="selection_fixture"', f'AppId="{ids[1]}"'), encoding="utf-8")
-    portable_zip, _ = build_package([(None, app), (None, other)], output_dir=root / "encoded IDs")
+    portable_zip, _ = build_package([app, other], output_dir=root / "encoded IDs")
     unpacked = root / "encoded Apps extracted"
     with ZipFile(portable_zip) as bundle:
         names = bundle.namelist()

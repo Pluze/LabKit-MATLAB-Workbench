@@ -94,7 +94,7 @@ def source_commit():
     return commit
 
 
-def compile_selection(selections, *, mat_objects=False, with_runtime=False):
+def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
     """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
@@ -110,14 +110,11 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
     dependency_groups = set()
     parsed_sources = ParsedSources()
 
-    for declaration_path, source_root in selections:
+    for source_root in source_roots:
         source_root = Path(source_root).resolve()
         source_files = set()
-        document = (json.loads(Path(declaration_path).read_text(encoding="utf-8"))
-                    if declaration_path is not None else source_plan(
-                        source_root, source, source_files=source_files, parsed_sources=parsed_sources))
-        if document["commit"] != source:
-            raise ValueError("Re-extract the declaration for this LabKit source commit")
+        document = source_plan(source_root, source, source_files=source_files,
+                               parsed_sources=parsed_sources)
         definition = document["definition"]
         check_facade_requirements(definition.get("Requirements"), definition["AppId"], parsed_sources, source_files)
         target_references = set()
@@ -133,7 +130,6 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
         manifest["apps"][app] = {"displayName": declaration["definition"].get("DisplayName") or app,
                                 "version": declaration["definition"]["AppVersion"], "declaration": name,
                                 "module": module, "mode": "declared", "functions": len(closure),
-                                "planOrigin": "reference" if declaration_path is not None else "source",
                                 "planSha256": sha256(plan_bytes).hexdigest(),
                                 "sourceSha256": {path.relative_to(source_root).as_posix():
                                                  parsed_sources.digest(path)
@@ -167,7 +163,7 @@ def compile_selection(selections, *, mat_objects=False, with_runtime=False):
     return manifest, runtime, compiled_entries, dependency_groups
 
 
-def build_package(selections, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
+def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
                   release_version=None):
     """Compile the selected declarations and atomically publish one archive."""
     from declared_package import package_app_key
@@ -178,7 +174,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         raise ValueError("Expected a vX.Y.Z release version")
 
     manifest, runtime, compiled_entries, dependency_groups = compile_selection(
-        selections, mat_objects=mat_objects, with_runtime=with_runtime)
+        source_roots, mat_objects=mat_objects, with_runtime=with_runtime)
     if release_version is not None:
         manifest["releaseVersion"] = release_version
     entries = {name: (folder / name).read_bytes() for name in runtime}
@@ -287,7 +283,7 @@ def check_public_sources(*, mat_objects=False):
     for command in sorted(candidates):
         try:
             source, = app_sources([command], candidates)
-            manifest, _, _, _ = compile_selection([(None, source)], mat_objects=mat_objects)
+            manifest, _, _, _ = compile_selection([source], mat_objects=mat_objects)
             details, = manifest["apps"].values()
             result = {"app": command, "status": "pass", "functions": details["functions"]}
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
@@ -313,8 +309,6 @@ def main(argv=None):
                         help="add a trusted private app checkout or its apps folder for command selection")
     parser.add_argument("--app-root", type=Path, action="append", default=[],
                         help="derive the declaration directly from one trusted App source folder")
-    parser.add_argument("--declared", nargs=2, action="append", default=[],
-                        metavar=("DECLARATION", "SOURCE_ROOT"))
     parser.add_argument("--mat-objects", action="store_true",
                         help="include MATLAB object archive reading for selected Apps that use load")
     parser.add_argument("--with-runtime", action="store_true",
@@ -327,15 +321,15 @@ def main(argv=None):
     try:
         if args.all_public:
             if (not args.check_source or args.list_apps or args.request or args.verified or args.app
-                    or args.app_root or args.private_root or args.declared or args.with_runtime
+                    or args.app_root or args.private_root or args.with_runtime
                     or args.bundle_label or args.release_version or args.output_dir):
                 parser.error("--all-public requires --check-source and accepts only --mat-objects")
             return check_public_sources(mat_objects=args.mat_objects)
-        if args.list_apps and (args.check_source or args.request or args.verified or args.app or args.app_root or args.declared
+        if args.list_apps and (args.check_source or args.request or args.verified or args.app or args.app_root
                                or args.with_runtime or args.mat_objects or args.bundle_label
                                or args.release_version or args.output_dir):
             parser.error("--list-apps only supports source discovery options")
-        if args.check_source and (args.declared or args.bundle_label or args.release_version or args.output_dir):
+        if args.check_source and (args.bundle_label or args.release_version or args.output_dir):
             parser.error("--check-source requires source selection and accepts no archive output options")
         if args.app or args.list_apps:
             configured_roots = [Path(path) for path in os.environ.get("LABKIT_PRIVATE_APP_ROOTS", "").split(os.pathsep)
@@ -346,30 +340,29 @@ def main(argv=None):
                     print(command if len(matches) == 1 else f"{command}\tambiguous")
                 return
         if args.request:
-            if args.verified or args.app or args.app_root or args.declared or args.private_root or args.with_runtime:
+            if args.verified or args.app or args.app_root or args.private_root or args.with_runtime:
                 parser.error("--request supplies both the App selection and target")
             args.app_root, args.with_runtime = load_package_request(args.request)
         if args.verified:
-            if args.app or args.app_root or args.declared:
+            if args.app or args.app_root:
                 parser.error("--verified supplies the complete App selection")
             args.app_root = [root / "apps" / path
                              for path in release_app_paths(mat_objects=args.mat_objects)]
-        if not args.declared and not args.app_root and not args.app:
-            parser.error("Select Apps via --verified, --request, --app, --app-root or --declared")
+        if not args.app_root and not args.app:
+            parser.error("Select Apps via --verified, --request, --app, --app-root")
         if args.private_root and not args.app:
             parser.error("--private-root requires --app or --list-apps")
         if args.app:
             discovered = app_sources(args.app, candidates)
             args.app_root = list(dict.fromkeys(path.resolve() for path in [*args.app_root, *discovered]))
 
-        selections = [*args.declared, *((None, path) for path in args.app_root)]
         if args.check_source:
             manifest, _, _, _ = compile_selection(
-                selections, mat_objects=args.mat_objects, with_runtime=args.with_runtime)
+                args.app_root, mat_objects=args.mat_objects, with_runtime=args.with_runtime)
             print(json.dumps({app: details["functions"] for app, details in manifest["apps"].items()},
                              sort_keys=True))
             return
-        destination, members = build_package(selections, output_dir=args.output_dir,
+        destination, members = build_package(args.app_root, output_dir=args.output_dir,
                                              mat_objects=args.mat_objects, with_runtime=args.with_runtime,
                                              bundle_label=args.bundle_label, release_version=args.release_version)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

@@ -96,9 +96,8 @@ writes the request using Base
 MATLAB and the terminal invocation runs uv independently. The request
 contains local source paths, so retain it in the authorized workspace.
 
-The source-only path evaluates App-owned source and normalizes supported
-SDK constructors. The MATLAB-reference path uses the same linker and
-packager. Public source functions in the biosignal, DTA, image, RHS, and
+The packager evaluates App-owned source and normalizes supported SDK
+constructors. Public source functions in the biosignal, DTA, image, RHS, and
 thermal facades can link from MATLAB when their reachable code is supported.
 Existing target adapters take precedence. Unsupported constructs and calls
 report the location of the source that could not be linked. The image reading
@@ -118,27 +117,8 @@ in the bundle's payload fingerprints. Paths that collide under case folding
 or contain Windows-reserved components fail during source checking. The
 generated path resolves relative
 to the installed package, including when launched from another directory.
-The R2025a reference below remains available for differential verification.
 
-To generate that reference, start MATLAB R2025a at the repository root
-and use the trusted App Definition.
-The variable `commit` contains the checkout's Git SHA.
-
-```matlab
-source = fullfile(pwd, "apps", "electrochem", "chrono_overlay");
-addpath(source, fullfile(pwd, "tools", "python-packaging"));
-output = string(tempname) + ".json";
-extract_plan(chrono_overlay.definition(), source, output, commit);
-```
-
-From `tools/python-packaging`, run the independent, locked build command.
-Substitute the absolute paths to the extracted declaration and App root.
-
-```sh
-uv run --locked python package_probe.py --declared DECLARATION SOURCE_ROOT
-```
-
-Repeat `--app-root` or `--declared` to select multiple App roots. The CLI
+Repeat `--app-root` to select multiple App roots. The CLI
 prints the archive path and defaults to a new system temporary directory.
 Use `--output-dir` to retain a selected deliverable. Multi-App selections use
 a short name derived from the sorted App IDs. The Launcher preserves the
@@ -486,6 +466,16 @@ the original MATLAB declaration and layout helpers through the same parser
 and package symbol resolver as the compiler. It emits the explicit SDK
 constructor graph with source-relative callback references. This diagnostic output is the intermediate constructor graph. The
 packaging command applies the supported SDK defaults and normalizes the graph.
+
+To generate a comparison reference from R2025a, run the following from the
+repository root with `commit` set to the checkout's Git SHA.
+
+```matlab
+source = fullfile(pwd, "apps", "electrochem", "chrono_overlay");
+addpath(source, fullfile(pwd, "tools", "python-packaging"));
+output = string(tempname) + ".json";
+extract_plan(chrono_overlay.definition(), source, output, commit);
+```
 
 The focused comparison uses the previously exported MATLAB PlatformPlan as
 an oracle. To repeat it, run
