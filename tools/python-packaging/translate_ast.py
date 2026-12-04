@@ -120,6 +120,7 @@ BUILTINS = {
     "readcell": "_m_runtime.read_cells",
     "readtable": "_m_runtime.read_csv_table",
     "var": "_m_runtime.sample_variance",
+    "length": "_m_runtime.array_length", "xcorr": "_m_runtime.cross_correlation", "discretize": "_m_runtime.discretize_values", "accumarray": "_m_runtime.accumulate_values",
     "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table", "timetable": "_m_runtime.timetable", "seconds": "_m_runtime.seconds",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
     "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
@@ -446,7 +447,9 @@ class Emitter:
             if count >= 3:
                 return f"{left} = _m_runtime.assign_tensor({left}, {right}, {keys})"
             operation = "assign_index" if count == 1 else "assign_index2"
-            return f"{left} = _m_runtime.{operation}({left}, {keys}, {right})"
+            value = (f"locals().get({left!r}, _m_runtime.MISSING)"
+                     if count == 1 and isinstance(target.n_ident, a.Identifier) else left)
+            return f"{left} = _m_runtime.{operation}({value}, {keys}, {right})"
         if isinstance(target, a.Cell_Reference) and len(target.l_args) in (1, 2):
             left = self.expression(target.n_ident)
             keys = self.subscripts(left, target.l_args)
@@ -905,7 +908,7 @@ class Emitter:
                 fail(node, "semantic", f"multiple CallbackContext arguments for {name}")
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot) if self.resolve else None
-            target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2}.get(name, 1))
+            target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
         self.target_references.add(target)

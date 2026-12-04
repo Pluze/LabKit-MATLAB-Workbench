@@ -2871,6 +2871,11 @@ def assign_scalar_field(record, key, value):
 
 
 def assign_index(value, key, replacement):
+    if value is MISSING:
+        dtype = np.asarray(replacement).dtype
+        if dtype.kind not in "biufc":
+            raise Unsupported("Uninitialized indexed assignment requires numeric or logical values")
+        value = np.empty(0, dtype=dtype)
     if isinstance(value, DataTipRows):
         if not isinstance(replacement, DataTipRow):
             raise Unsupported("DataTipRows require a data tip row")
@@ -2960,6 +2965,15 @@ def assign_index(value, key, replacement):
         replacement = replacement.item()
     if is_append(key, len(value)) and np.ndim(replacement) == 0:
         return np.append(value, replacement)
+    numeric_key = np.asarray(key)
+    if (value.dtype.kind in "biufc" and numeric_key.dtype.kind in "iuf"
+            and numeric_key.size and np.any(numeric_key > value.size)):
+        if (not np.isfinite(numeric_key).all() or np.any(numeric_key < 1)
+                or np.any(numeric_key != np.trunc(numeric_key))):
+            raise NumericalError("Vector growth indices must be positive integers.")
+        grown = np.zeros(int(numeric_key.max()), dtype=value.dtype)
+        grown[:value.size] = value
+        value = grown
     indices = subscript(value, key)
     if isinstance(replacement, np.ndarray) and replacement.ndim > 1:
         replacement = flatten(replacement)
@@ -3164,6 +3178,63 @@ def vector(value):
         result = result.ravel(order="F")
     if result.ndim != 1 or result.dtype.kind not in "bifu":
         raise Unsupported("Expected a real numeric vector")
+    return result
+
+
+def array_length(value):
+    shape = matlab_shape(value)
+    return max(shape) if all(shape) else 0
+
+
+def cross_correlation(first, second, maximum_lag):
+    x, y = (vector(np.atleast_1d(value)).astype(float) for value in (first, second))
+    if not x.size or not y.size or not np.isfinite(x).all() or not np.isfinite(y).all():
+        raise Unsupported("xcorr requires finite nonempty real vectors")
+    if (not isinstance(maximum_lag, Real) or not np.isfinite(maximum_lag)
+            or maximum_lag < 0 or int(maximum_lag) != maximum_lag):
+        raise NumericalError("Maximum correlation lag must be a nonnegative integer.")
+    lag = int(maximum_lag)
+    lags = np.arange(-lag, lag + 1)
+    positions = lags + y.size - 1
+    valid = (positions >= 0) & (positions < x.size + y.size - 1)
+    correlation = np.zeros(lags.size)
+    correlation[valid] = np.correlate(x, y, "full")[positions[valid]]
+    if np.ndim(first) == 2 and np.shape(first)[1] == 1:
+        correlation = correlation[:, None]
+    return correlation, lags
+
+
+def discretize_values(value, edges):
+    data = np.asarray(value)
+    bounds = vector(edges)
+    if data.dtype.kind not in "biuf" or bounds.size < 2:
+        raise Unsupported("discretize requires real numeric data and explicit bin edges")
+    if np.isnan(bounds).any() or np.any(bounds[1:] < bounds[:-1]):
+        raise NumericalError("Bin edges must be nondecreasing and cannot contain NaN.")
+    indices = np.searchsorted(bounds, data, side="right")
+    inside = (data >= bounds[0]) & (data <= bounds[-1])
+    return np.where(inside, np.minimum(indices, bounds.size - 1), nan)[()]
+
+
+def accumulate_values(indices, values, shape=None):
+    offsets = vector(np.atleast_1d(indices))
+    weights = vector(np.atleast_1d(values))
+    if (not np.isfinite(offsets).all() or np.any(offsets < 1)
+            or np.any(offsets != np.trunc(offsets))):
+        raise NumericalError("Accumulation indices must be positive integers.")
+    required = int(offsets.max(initial=0))
+    if shape is None:
+        rows = required
+    else:
+        dimensions = vector(shape)
+        if (dimensions.size != 2 or dimensions[1] != 1 or not np.isfinite(dimensions[0])
+                or int(dimensions[0]) != dimensions[0] or dimensions[0] < required):
+            raise NumericalError("Accumulation size must be a compatible column shape.")
+        rows = int(dimensions[0])
+    if weights.size not in (1, offsets.size):
+        raise NumericalError("Accumulation values must be scalar or match the index count.")
+    result = np.zeros((rows, 1))
+    np.add.at(result[:, 0], offsets.astype(np.intp) - 1, weights)
     return result
 
 

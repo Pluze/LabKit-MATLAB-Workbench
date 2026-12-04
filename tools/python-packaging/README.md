@@ -730,7 +730,9 @@ For FIR and ROI preparation, add the ECG Print source root as well and
 call `ecgPreparationReference(output)`. Use its JSON with
 `verify_ecg_preparation.py` to compare coefficients and prepared samples
 at 200, 1000 and 2000 Hz. The verifier also uses the independent Butterworth
-oracle from the MATLAB scientific spec.
+oracle from the MATLAB scientific spec. `verify_ecgnext.py` checks the
+source-linked extraction and analysis against the independent FDA noise
+reference, including sample attribution and per-beat amplitude and SNR.
 The ECG ROI MAT callback writes a duration timetable with column units
 and metadata using the MAT object profile. Run `verify_ecg_timetable.py`
 in the builder's MAT object environment with `--output PATH.mat`, then
