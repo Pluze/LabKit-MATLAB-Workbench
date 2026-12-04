@@ -1,5 +1,6 @@
 """Launch one supported App from the experiment bundle."""
 import argparse
+from collections import Counter
 from importlib import import_module
 import json
 import os
@@ -51,10 +52,18 @@ elif args.verify_events:
         parser.error("--verify-events requires the App selector in a multi-App bundle")
     selected = next(iter(apps))
 else:
-    selected, accepted = W.QInputDialog.getItem(
-        None, "LabKit Python", "App", list(apps), editable=False)
+    labels = {app_id: f"{info.get('displayName') or app_id} · {info['version']}"
+              for app_id, info in apps.items()}
+    counts = Counter(labels.values())
+    choices = {f"{label} ({app_id})" if counts[label] > 1 else label: app_id
+               for app_id, label in labels.items()}
+    release = manifest.get("releaseVersion")
+    title = f"LabKit Python {release}" if release else "LabKit Python"
+    choice, accepted = W.QInputDialog.getItem(
+        None, title, "App", sorted(choices, key=str.casefold), editable=False)
     if not accepted:
         raise SystemExit(0)
+    selected = choices[choice]
 
 document = json.loads((root / apps[selected]["declaration"]).read_text())
 window = None

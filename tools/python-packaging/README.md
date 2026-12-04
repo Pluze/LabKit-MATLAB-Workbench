@@ -172,7 +172,9 @@ release archive includes the standard-profile Apps and runs their workflow
 checks against that archive before publishing. The release builder checks for
 a clean checkout and the same source commit before exposing the archives.
 The launchers report the release version and source commit with `--version`.
-Local builds without a release version report the source commit.
+Local builds without a release version report the source commit. The graphical
+selector lists the bundled App display names and App versions from MATLAB
+Definitions. Command-line selection continues to use App IDs.
 
 The combined test fixture covers Chrono Overlay, CIC, CSC, DIC Postprocess
 and VT Resistance. EMG Review, EIS, RHS Preview,

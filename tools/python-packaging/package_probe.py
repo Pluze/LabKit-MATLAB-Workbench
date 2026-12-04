@@ -118,7 +118,8 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
             raise ValueError(f"Duplicate App identifier: {app}")
         name, module = f"{app}.json", f"compiled_{app}"
         plan_bytes = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
-        manifest["apps"][app] = {"version": declaration["definition"]["AppVersion"], "declaration": name,
+        manifest["apps"][app] = {"displayName": declaration["definition"].get("DisplayName") or app,
+                                "version": declaration["definition"]["AppVersion"], "declaration": name,
                                 "module": module, "mode": "declared", "functions": len(closure),
                                 "planOrigin": "reference" if declaration_path is not None else "source",
                                 "planSha256": sha256(plan_bytes).hexdigest(),

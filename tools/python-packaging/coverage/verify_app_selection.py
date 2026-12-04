@@ -83,6 +83,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         manifest = bundle.read(manifest_name)
         decoded = json.loads(manifest)
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
+        assert decoded["apps"]["cic"]["displayName"] == "CIC"
+        assert decoded["apps"]["selection_fixture"]["displayName"] == "Chrono Overlay"
         assert set(decoded["dependencies"]) == {"numpy", "PySide6-Essentials", "shiboken6"}
         assert not any(name.endswith("/biosignal_link.py") for name in bundle.namelist())
         assert str(independent).encode() not in manifest
@@ -90,6 +92,29 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     with ZipFile(first_zip) as bundle:
         bundle.extractall(extracted)
     bundle_path, = extracted.iterdir()
+    picker_probe = """
+import runpy
+import sys
+from unittest.mock import patch
+from PySide6.QtWidgets import QInputDialog
+expected = sys.argv[1:]
+sys.argv = ["launcher.py"]
+with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
+    try:
+        runpy.run_path("launcher.py", run_name="__main__")
+    except SystemExit as result:
+        assert result.code == 0
+    else:
+        raise AssertionError("Cancelling the picker should exit")
+    assert picker.call_args.args[1:3] == ("LabKit Python", "App")
+    assert picker.call_args.args[3] == expected
+"""
+    versions = decoded["apps"]
+    subprocess.run(
+        [sys.executable, "-c", picker_probe,
+         f"Chrono Overlay · {versions['selection_fixture']['version']}", f"CIC · {versions['cic']['version']}"],
+        cwd=bundle_path, check=True,
+    )
     check = [sys.executable, str(bundle_path / "launcher.py"), "--check"]
     subprocess.run(check, cwd=root, check=True, capture_output=True)
     compiled = bundle_path / "compiled_selection_fixture.py"
