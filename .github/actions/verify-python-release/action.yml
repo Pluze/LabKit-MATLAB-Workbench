@@ -35,14 +35,11 @@ runs:
         PYTHON_ARCHIVES: ${{ inputs.archives }}
       run: |
         export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/labkit-release-verifier"
-        builder=(uv run --project tools/python-packaging --locked)
         verify=(tools/python-packaging/verify_release.py "$PYTHON_ARCHIVES" "$RELEASE_TAG" "$GITHUB_SHA" --print-paths)
         case "$PYTHON_PROFILE" in
           standard) ;;
-          mat-objects)
-            builder+=(--python 3.13.18 --no-build --group mat-objects --group video)
-            verify+=(--mat-objects)
-            ;;
+          mat-objects) verify+=(--mat-objects) ;;
           *) echo "Unknown Python archive profile: $PYTHON_PROFILE" >&2; exit 2 ;;
         esac
-        "${builder[@]}" python -B "${verify[@]}" > "$RUNNER_TEMP/labkit-python-release-assets.txt"
+        uv run --project tools/python-packaging --locked python -B "${verify[@]}" \
+          > "$RUNNER_TEMP/labkit-python-release-assets.txt"

@@ -346,7 +346,7 @@ For a complete set built with `--release-version` and named with the
 release asset filenames, use
 `verify_release.py DIRECTORY TAG SOURCE_COMMIT --mat-objects` to check
 provenance and payload hashes against a fresh compile of the release sources.
-Run the verifier in the locked builder environment.
+Run the verifier in the locked base builder environment for either profile.
 
 For ROI Analyzer, use `--app-root apps/image_measurement/roi_analyzer` in
 the same command. Its object-enabled package saves and restores the ROI

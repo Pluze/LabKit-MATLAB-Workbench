@@ -117,7 +117,8 @@ class WorkflowContracts(unittest.TestCase):
         self.assertLess(verifier_steps.index(system_dependencies), len(verifier_steps) - 1)
         run = verifier_steps[-1]["run"]
         self.assertIn('verify+=(--mat-objects)', run)
-        self.assertIn("uv run --project tools/python-packaging --locked", run)
+        self.assertIn("uv run --project tools/python-packaging --locked python -B", run)
+        self.assertNotIn("--group", run)
         self.assertIn('verify_release.py "$PYTHON_ARCHIVES" "$RELEASE_TAG" "$GITHUB_SHA" --print-paths', run)
         self.assertIn("labkit-python-release-assets.txt", run)
 
