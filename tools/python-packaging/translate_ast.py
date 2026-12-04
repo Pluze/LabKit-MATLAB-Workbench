@@ -151,6 +151,8 @@ BUILTINS = {
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
     "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
     "error": "_m_runtime.raise_error", "assert": "_m_runtime.assert_condition", "rethrow": "_m_runtime.rethrow",
+    "MException": "_m_runtime.make_exception", "addCause": "_m_runtime.add_exception_cause",
+    "throwAsCaller": "_m_runtime.rethrow",
 
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "isvarname": "_m_runtime.is_variable_name",

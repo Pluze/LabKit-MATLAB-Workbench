@@ -7281,6 +7281,23 @@ def make_unique_strings(values, excluded=None, max_length=name_length_max):
     return Cell(result, shape=values.shape)
 
 
+def make_exception(identifier, template, *values):
+    if (not isinstance(identifier, str) or not isinstance(template, str)
+            or not re.fullmatch(r"[A-Za-z]\w*(?::[A-Za-z]\w*)+", identifier)):
+        raise Unsupported("MException requires a qualified identifier and scalar format")
+    try:
+        message = sprintf(template, *values)
+    except (TypeError, ValueError) as error:
+        raise Unsupported("Unsupported MException format") from error
+    return NumericalError(message, identifier=identifier)
+
+
+def add_exception_cause(error, cause):
+    if not isinstance(error, NumericalError) or not isinstance(cause, NumericalError):
+        raise Unsupported("addCause requires two MATLAB exceptions")
+    return NumericalError(error.message, identifier=error.identifier, causes=(*error.causes, cause))
+
+
 def raise_error(message, *values):
     if values and re.fullmatch(r"[A-Za-z]\w*(?::[A-Za-z]\w*)+", message):
         template, *values = values

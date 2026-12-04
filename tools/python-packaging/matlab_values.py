@@ -9,12 +9,13 @@ import numpy as np
 class NumericalError(ValueError):
     """A target error eligible for a MATLAB catch block."""
 
-    def __init__(self, message, *, identifier=None):
+    def __init__(self, message, *, identifier=None, causes=()):
         if identifier is None:
             tagged = re.fullmatch(r"([A-Za-z]\w*(?::[A-Za-z]\w*)+): (.*)", message, re.DOTALL)
             identifier, message = tagged.groups() if tagged else ("", message)
         self.identifier = identifier
         self.message = message
+        self.causes = causes
         super().__init__(f"{identifier}: {message}" if identifier else message)
 
     def __getitem__(self, field):
@@ -22,6 +23,9 @@ class NumericalError(ValueError):
             return Text(self.identifier)
         if field == "message":
             return Text(self.message)
+        if field == "cause":
+            shape = (len(self.causes), 1) if self.causes else (0, 0)
+            return Cell(self.causes, shape=shape)
         raise Unsupported(f"Unlinked MATLAB exception field {field!r}")
 
 

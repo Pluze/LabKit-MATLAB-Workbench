@@ -1,9 +1,10 @@
 """Exercise exception logging through a compiled MATLAB callback."""
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from link_matlab import link
-from matlab_subset import CallbackContext
+from matlab_subset import CallbackContext, json_encode
 
 with TemporaryDirectory() as folder:
     root = Path(folder)
@@ -44,3 +45,35 @@ for detail, expected in (
     ], events
     events.clear()
 print("PASS compiled exception logging, redaction, and ordinary logging")
+
+with TemporaryDirectory(prefix="LabKit exception chain ") as folder:
+    root = Path(folder)
+    (root / "exceptionChainProbe.m").write_text("""function report = exceptionChainProbe()
+try
+    error("Fixture:Details","could not read %s","sample");
+catch original
+    unused = MException("Fixture:Wrap","Connection %s at %d%%","mock",50);
+    changed = addCause(unused, original);
+    changed = addCause(changed, MException("Fixture:Cleanup", "literal 40%%"));
+    try
+        throwAsCaller(changed);
+    catch caught
+        report = struct("identifier",caught.identifier,"message",caught.message, ...
+            "originalCount",numel(unused.cause),"originalShape",size(unused.cause), ...
+            "shape",size(caught.cause),"count",numel(caught.cause), ...
+            "first",caught.cause{1}.identifier,"last",caught.cause{2}.message);
+    end
+end
+end
+""", encoding="utf-8")
+    code, _ = link(["exceptionChainProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    result = json.loads(json_encode(scope["ENTRIES"]["exceptionChainProbe"]()))
+    assert result == {
+        "identifier": "Fixture:Wrap", "message": "Connection mock at 50%",
+        "originalCount": 0, "originalShape": [0, 0], "shape": [2, 1],
+        "count": 2, "first": "Fixture:Details",
+        "last": "literal 40%",
+    }, result
+print("PASS generated exception construction, ordered value-semantic causes and throwing")
