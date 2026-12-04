@@ -103,7 +103,7 @@ BUILTINS = {
     "fieldnames": "_m_runtime.fieldnames", "rmfield": "_m_runtime.remove_fields", "isfield": "_m_runtime.isfield", "isnumeric": "_m_runtime.numeric",
     "orderfields": "_m_runtime.order_fields",
     "extractAfter": "_m_runtime.extract_after", "extractBefore": "_m_runtime.extract_before",
-    "extractBetween": "_m_runtime.extract_between",
+    "extractBetween": "_m_runtime.extract_between", "listfonts": "_m_runtime.listfonts",
     "str2double": "_m_runtime.str2double", "strtrim": "_m_runtime.strtrim", "strip": "_m_runtime.strip_text", "sprintf": "_m_runtime.sprintf",
     "tic": "_m_runtime.tic", "toc": "_m_runtime.toc",
     "compose": "_m_runtime.compose",
@@ -532,6 +532,15 @@ class Emitter:
             if name == "inputParser" and name not in self.nested and (
                     self.resolve is None or self.resolve(name, None) is None):
                 return "_m_runtime.InputParser()"
+            if name == "listfonts":
+                target = self.nested.get(name)
+                if target is None and self.resolve is not None:
+                    target = self.resolve(name, None)
+                if target is not None:
+                    if target[1] < 1:
+                        fail(node, "semantic", "listfonts shadow must provide an output")
+                    return f"{target[0]}(_m_nargout=1)"
+                return "_m_runtime.listfonts()"
             if name in ("newline", "pwd", "tic", "tempdir", "tempname"):
                 return f"_m_runtime.{name}()"
             if name in constants:
@@ -1189,6 +1198,8 @@ class Emitter:
                 outputs != 1 or len(node.l_args) not in (3, 4)
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "fminbnd links an objective, scalar bounds, optional settings and one output")
+        if target == "_m_runtime.listfonts" and node.l_args:
+            fail(node, "semantic", "listfonts links only the no-input form")
         if name == "extractBetween" and len(node.l_args) != 3:
             fail(node, "semantic", "extractBetween requires text and two numeric positions")
         if name in ONE_INPUT and len(node.l_args) != 1:

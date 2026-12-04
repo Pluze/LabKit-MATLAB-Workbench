@@ -151,17 +151,27 @@ with TemporaryDirectory(prefix="LabKit graphics root ") as folder:
     root = Path(folder)
     probe = root / "rootProbe.m"
     probe.write_text(
-        "function [visibility,dpi] = rootProbe()\n"
+        "function [visibility,dpi,fonts,fontsWithParens] = rootProbe()\n"
         "visibility = get(groot,'defaultFigureVisible');\n"
-        'dpi = get(groot,"ScreenPixelsPerInch");\nend\n',
+        'dpi = get(groot,"ScreenPixelsPerInch");\n'
+        'fonts = listfonts;\nfontsWithParens = listfonts();\nend\n',
         encoding="utf-8",
     )
     code, _ = link(["rootProbe"], [root])
     root_scope = {}
     exec(code, root_scope)
-    visibility, dpi = root_scope["ENTRIES"]["rootProbe"](_m_nargout=2)
+    visibility, dpi, fonts, explicit_fonts = root_scope["ENTRIES"]["rootProbe"](_m_nargout=4)
     assert visibility == ("off" if application.platformName() in ("offscreen", "minimal") else "on")
     assert np.isfinite(dpi) and dpi > 0 and dpi == application.primaryScreen().logicalDotsPerInch()
+    assert fonts == explicit_fonts and fonts.shape == (len(fonts), 1)
+    assert fonts and set(fonts) == set(G.QFontDatabase.families())
+    probe.write_text(
+        "function out = rootProbe()\nout = listfonts;\nend\n"
+        "function out = listfonts()\nout = 7;\nend\n", encoding="utf-8")
+    code, _ = link(["rootProbe"], [root])
+    root_scope = {}
+    exec(code, root_scope)
+    assert root_scope["ENTRIES"]["rootProbe"]() == 7
     probe.write_text("function value = rootProbe(name)\nvalue = get(groot,name);\nend\n", encoding="utf-8")
     try:
         link(["rootProbe"], [root])
@@ -169,7 +179,7 @@ with TemporaryDirectory(prefix="LabKit graphics root ") as folder:
         assert "rootProbe.m:2: semantic:" in str(error)
     else:
         raise AssertionError("Accepted a dynamic graphics root property")
-print("PASS compiled literal graphics root visibility and Qt logical DPI")
+print("PASS compiled graphics root properties, Qt font discovery and local function precedence")
 lines = tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
                                 appearance=line.appearance) for line in axis.vectors)
 view = PlotView(PlotSpec("", lines=lines), None, (0, 1, 0, 1))

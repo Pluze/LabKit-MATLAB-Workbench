@@ -2113,6 +2113,15 @@ def disable_default_interactivity(axis):
     graphics_axis(axis).default_interactivity = False
 
 
+def listfonts():
+    from PySide6.QtGui import QFontDatabase, QGuiApplication
+
+    if not isinstance(QGuiApplication.instance(), QGuiApplication):
+        raise NumericalError("Font discovery requires an active Qt application.")
+    names = sorted(set(QFontDatabase.families()), key=lambda name: (name.casefold(), name))
+    return Cell(names, shape=(len(names), 1))
+
+
 def graphics_root_property(name):
     from PySide6.QtGui import QGuiApplication
 
