@@ -721,6 +721,11 @@ linear axes in one renderer. ECG Print's linked plots share horizontal
 zoom while keeping their vertical ranges independent. Numeric
 `dataTipTextRow` vectors with default formatting are exposed as hover
 tips on the corresponding curve samples in the Qt plot.
+The source-linked ECG detector exercises local, Pan–Tompkins, streaming
+QRS and automatic selection with synthetic pulse times and inverted inputs.
+Generate a MATLAB reference with `ecgPeaksReference(output)` (repository
+root and `coverage` on the MATLAB path), then pass that JSON to
+`verify_ecg_peaks.py` for sample, amplitude, score and threshold comparison.
 The shared
 `coverage/verify_scaled_image.py` fixture checks color bins, image
 orientation, hidden axes decorations, and colorbar removal.

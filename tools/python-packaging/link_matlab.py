@@ -73,6 +73,8 @@ ANCHOR_RUNTIME_ENTRIES = {
     "runtime.insertAnchor": "labkit.app.internal.interaction.addOrInsertAnchor",
 }
 SDK_SOURCE_SYMBOLS = frozenset({
+    "labkit.biosignal.defaultEcgPeakOptions",
+    "labkit.biosignal.detectEcgPeaks",
     "labkit.image.isSupportedPath",
     "labkit.image.supportedExtensions",
     "labkit.rhs.findFiles",

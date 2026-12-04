@@ -17,6 +17,7 @@ SCIPY_BUILTINS = {
     "save": "_m_runtime.save_mat",
     "scatteredInterpolant": "_m_runtime.scattered_nearest",
     "fminsearch": "_m_runtime.minimize_simplex",
+    "filter": "_m_runtime.filter_values",
 }
 
 BUILTINS = {
@@ -104,7 +105,7 @@ BUILTINS = {
     "dot": "_m_runtime.vector_dot", "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows", "fliplr": "_m_runtime.flip_columns",
     "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_runtime.convolve_vector",
-    "fft": "_m_runtime.fft_values", "conj": "_m_np.conjugate",
+    "fft": "_m_runtime.fft_values", "ifft": "_m_runtime.ifft_values", "conj": "_m_np.conjugate",
     "acosd": "_m_runtime.acosd",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
     "ismember": "_m_runtime.is_member",

@@ -3165,14 +3165,21 @@ def vector(value):
     return result
 
 
-def median(value, mode=None):
-    if isinstance(mode, Real):
+def median(value, dimension=None, mode=None):
+    if isinstance(dimension, Real):
+        if mode not in (None, "omitnan", "includenan"):
+            raise Unsupported(f"Unsupported median mode: {mode}")
         data = np.atleast_2d(value)
-        return np.median(data, axis=reduction_axis(data, mode), keepdims=True)
+        reduce = np.nanmedian if mode == "omitnan" else np.median
+        return reduce(data, axis=reduction_axis(data, dimension), keepdims=True)
+    if dimension is not None:
+        if mode is not None:
+            raise Unsupported("Explicit median mode requires a numeric dimension")
+        mode = dimension
     values = vector(value)
     if mode == "omitnan":
         values = values[~np.isnan(values)]
-    elif mode is not None:
+    elif mode not in (None, "includenan"):
         raise Unsupported(f"Unsupported median mode: {mode}")
     return np.median(values) if values.size else nan
 
@@ -6199,10 +6206,10 @@ def flip_values(value):
     return np.flip(data, axis=axis).copy()
 
 
-def fft_values(value, length=None, dimension=None):
+def fft_values(value, length=None, dimension=None, *, inverse=False):
     data = np.asarray(value)
-    if data.ndim > 2 or data.dtype.kind not in "biuf":
-        raise Unsupported("fft requires a real vector or matrix")
+    if data.ndim > 2 or data.dtype.kind not in "biufc":
+        raise Unsupported("FFT requires a numeric vector or matrix")
     data = np.atleast_2d(data)
     if dimension is None:
         axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
@@ -6218,7 +6225,34 @@ def fft_values(value, length=None, dimension=None):
         shape = list(data.shape)
         shape[axis] = 0
         return np.empty(shape, dtype=complex)
-    return np.fft.fft(data, n=int(length), axis=axis)
+    transform = np.fft.ifft if inverse else np.fft.fft
+    return transform(data, n=int(length), axis=axis)
+
+
+def ifft_values(value, length=None, dimension=None):
+    return fft_values(value, length, dimension, inverse=True)
+
+
+def filter_values(numerator, denominator, value):
+    from scipy.signal import lfilter
+
+    data = np.atleast_2d(value)
+    coefficients = [np.atleast_1d(array) for array in (numerator, denominator)]
+    if (data.ndim != 2 or data.dtype.kind not in "biufc"
+            or any(c.ndim > 2 or (c.ndim == 2 and 1 not in c.shape)
+                   or not c.size or c.dtype.kind not in "biufc" or not np.isfinite(c).all()
+                   for c in coefficients)):
+        raise Unsupported("filter requires numeric matrices and finite coefficient vectors")
+    b, a = (c.ravel(order="F") for c in coefficients)
+    if a[0] == 0:
+        raise NumericalError("The first denominator coefficient must be nonzero.")
+    dtype = np.result_type(data, a, b)
+    if dtype.kind in "biu":
+        dtype = np.dtype(float)
+    if not data.size:
+        return data.astype(dtype)
+    axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
+    return lfilter(b.astype(dtype), a.astype(dtype), data.astype(dtype), axis=axis)
 
 
 def fft_matrix(value, *dimensions, inverse=False):
