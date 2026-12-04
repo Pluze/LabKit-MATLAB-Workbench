@@ -29,8 +29,6 @@ LINKS = {
     "labkit.rhs.readWindow": FacadeLink("read_rhs_window", 2, modules=("rhs_link.py",)),
     "labkit.biosignal.readRecording": FacadeLink(
         "read_biosignal_recording", 2, modules=("biosignal_link.py",), groups=("mat",)),
-    "labkit.biosignal.listChannels": FacadeLink("list_biosignal_channels", 1, modules=("biosignal_link.py",)),
-    "labkit.biosignal.getChannel": FacadeLink("get_biosignal_channel", 1, modules=("biosignal_link.py",)),
     "labkit.image.resizeToFit": FacadeLink("image_resize_to_fit", 2),
     "labkit.image.meanFilter2": FacadeLink("image_mean_filter", 1),
     "labkit.image.readFiles": FacadeLink("image_read_files", 1),

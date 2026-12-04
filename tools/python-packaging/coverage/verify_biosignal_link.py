@@ -8,6 +8,7 @@ from scipy.io import savemat
 
 from acq_fixture import write_acq
 from link_matlab import link
+from matlab_values import NumericalError, StructVector, Text
 
 
 with TemporaryDirectory() as directory:
@@ -17,14 +18,39 @@ with TemporaryDirectory() as directory:
 names = labkit.biosignal.listChannels(recording);
 first = [];
 if status.ok
-    first = labkit.biosignal.getChannel(recording,names{1});
+    labels = string(names);
+    assert(isstring(labels(1)) && isstring(labels(1,1)));
+    first = labkit.biosignal.getChannel(recording,labels(1));
 end
 end
 """)
-    code, _ = link(["readProbe"], [root])
+    (root / "channelProbe.m").write_text("""function first = channelProbe(recording, selector)
+first = labkit.biosignal.getChannel(recording, selector);
+end
+""")
+    sources = set()
+    code, _ = link(["readProbe", "channelProbe"], [root], source_files=sources)
+    assert {"listChannels.m", "getChannel.m"} <= {path.name for path in sources}
     scope = {}
     exec(code, scope)
     read = scope["ENTRIES"]["readProbe"]
+    channel = scope["ENTRIES"]["channelProbe"]
+    records = {"signals": StructVector([
+        {"name": Text("Signal"), "displayName": Text("Raw"), "values": np.array([1.])},
+        {"name": Text("Other"), "displayName": Text("Signal"), "values": np.array([2.])},
+    ])}
+    assert channel(records, Text("Signal"))["name"] == "Other"
+    chosen = channel(records, 1)
+    assert chosen["displayName"] == "Raw"
+    chosen["values"][0] = 99
+    np.testing.assert_array_equal(records["signals"][0]["values"], [1])
+    for selector, failure in ((0, "InvalidChannelIndex"), (True, "InvalidChannel"), ("Missing", "UnknownChannel")):
+        try:
+            channel(records, selector)
+        except NumericalError as error:
+            assert error.identifier == f"labkit:biosignal:{failure}"
+        else:
+            raise AssertionError(f"Accepted invalid channel selector {selector!r}")
     path = root / "synthetic.csv"
     path.write_text("time_ms,EMG_A,EMG_B\n1000,0,2\n1010,1,3\n1020.5,2,NaN\n"
                     "1030,3,5\n2000,4,6\n2010,5,7\n")

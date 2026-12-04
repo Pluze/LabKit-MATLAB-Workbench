@@ -3202,7 +3202,8 @@ def index(value, key):
         value = np.asarray([value])
     if isinstance(value, np.ndarray) and value.ndim == 0:
         value = value.reshape(1)
-    return value[subscript(value, key)]
+    selected = value[subscript(value, key)]
+    return Text(selected) if isinstance(selected, np.str_) else selected
 
 
 def index_cell(value, key):
@@ -4467,6 +4468,8 @@ def index2(value, row, column):
         value = value[:, None] if isinstance(value, TableColumn) else value[None, :]
     rows, columns = matrix_indices(value, row, column)
     result = value[rows, columns]
+    if isinstance(result, np.str_):
+        return Text(result)
     if isinstance(columns, (int, np.integer)) and not isinstance(rows, (int, np.integer)):
         return result.reshape(-1, 1)
     return result

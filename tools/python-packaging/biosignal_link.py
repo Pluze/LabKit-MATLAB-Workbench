@@ -9,7 +9,7 @@ import struct
 
 import numpy as np
 
-from matlab_subset import clone, make_unique_strings, make_valid_name, name_length_max, nan, str2double, strip_text
+from matlab_subset import make_unique_strings, make_valid_name, name_length_max, nan, str2double, strip_text
 from matlab_values import Cell, NumericalError, StructVector, Text
 
 
@@ -19,37 +19,6 @@ ATTEMPT_FIELDS = ("format", "ok", "message")
 UNITS = (("milliseconds", "ms", "msec", "millisecond", 1e-3),
          ("microseconds", "us", "usec", "microsecond", 1e-6),
          ("nanoseconds", "ns", "nsec", "nanosecond", 1e-9))
-
-
-def channel_records(recording):
-    if not isinstance(recording, dict) or "signals" not in recording:
-        raise NumericalError("Recording must be a biosignal recording struct.",
-                             identifier="labkit:biosignal:InvalidRecording")
-    signals = recording["signals"]
-    return [signals] if isinstance(signals, dict) else signals
-
-
-def list_channels(recording):
-    return Cell(str(signal["displayName"]) for signal in channel_records(recording))
-
-
-def get_channel(recording, channel):
-    signals = channel_records(recording)
-    if not signals:
-        raise NumericalError("Recording does not contain numeric biosignal channels.",
-                             identifier="labkit:biosignal:NoChannels")
-    if isinstance(channel, Real) and not isinstance(channel, (bool, np.bool_)):
-        if not 1 <= channel <= len(signals) or int(channel) != channel:
-            raise NumericalError("Channel index is out of range.", identifier="labkit:biosignal:InvalidChannelIndex")
-        return clone(signals[int(channel) - 1])
-    if not isinstance(channel, str):
-        raise NumericalError("Channel must be an index, character vector, or scalar string.",
-                             identifier="labkit:biosignal:InvalidChannel")
-    for field in ("displayName", "name"):
-        for signal in signals:
-            if signal[field] == channel:
-                return clone(signal)
-    raise NumericalError(f"Unknown biosignal channel: {channel}.", identifier="labkit:biosignal:UnknownChannel")
 
 
 def read_recording(filepath, options=None):

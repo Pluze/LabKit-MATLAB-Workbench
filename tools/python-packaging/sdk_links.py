@@ -89,18 +89,6 @@ def read_biosignal_recording(*args):
     return read_recording(*args)
 
 
-def list_biosignal_channels(recording):
-    from biosignal_link import list_channels
-
-    return list_channels(recording)
-
-
-def get_biosignal_channel(recording, channel):
-    from biosignal_link import get_channel
-
-    return get_channel(recording, channel)
-
-
 def load_dta_file(*args):
     from dta_link import load_file
 
