@@ -165,3 +165,41 @@ jobs:
             artifacts/development-feedback/**
             artifacts/test-results/development-feedback/**
             artifacts/logs/development-feedback/**
+
+  windows-release-probe:
+    name: Windows x64 / Python release candidate
+    runs-on: windows-2025
+    timeout-minutes: 15
+    if: github.ref_name == 'codex/python-packaging-compiler'
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install the verified uv version
+        shell: bash
+        env:
+          PIPX_HOME: ${{ runner.temp }}/labkit-pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/labkit-uv-bin
+        run: |
+          pipx install uv==0.13.10
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+      - name: Rehearse the shared release asset builder
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          stage=$(mktemp -d "/tmp/LabKit Windows release.XXXXXX")
+          trap 'rm -rf "$stage"' EXIT
+          bash .github/scripts/build_python_release_assets.sh v0.0.0 "$stage"
+          python -B - "$stage/LabKit-Python-v0.0.0-Windows-x64.zip" <<'PYTHON'
+          import json
+          import os
+          import sys
+          from zipfile import ZipFile
+
+          with ZipFile(sys.argv[1]) as archive:
+              name, = (name for name in archive.namelist() if name.endswith("/manifest.json"))
+              manifest = json.loads(archive.read(name))
+              assert manifest["sourceCommit"] == os.environ["GITHUB_SHA"]
+              assert manifest["releaseVersion"] == "v0.0.0"
+              assert manifest["embeddedRuntime"]["target"] == "windows-x64"
+          print("PASS Windows release filename, version and source provenance")
+          PYTHON

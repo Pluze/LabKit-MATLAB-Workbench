@@ -27,11 +27,20 @@ tool="$root/tools/python-packaging"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/LabKit release assets.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 source "$tool/coverage/packaged_workflows.sh"
-export UV_PROJECT_ENVIRONMENT="$stage/build-env"
+case "$(uname -s)" in
+    MINGW*|MSYS*)
+        launcher=python
+        export UV_PROJECT_ENVIRONMENT="$(cygpath -w "$stage/build-env")"
+        ;;
+    *)
+        launcher=python3
+        export UV_PROJECT_ENVIRONMENT="$stage/build-env"
+        ;;
+esac
 build=(uv run --project "$tool" --locked python "$tool/package_probe.py"
        --verified --release-version "$tag" --bundle-label "$release_slug" --output-dir "$stage")
 
-platform=$(python3 -B - "$tool" <<'PYTHON'
+platform=$("$launcher" -B - "$tool" <<'PYTHON'
 import sys
 
 sys.path.insert(0, sys.argv[1])
@@ -54,7 +63,11 @@ if [ "$target" = macos-arm64 ]; then
     bash "$tool/coverage/smoke_source_bundle.sh" "$pure"
 fi
 "${build[@]}" --with-runtime
-bash "$tool/coverage/smoke_runtime_bundle.sh" "$embedded"
+if [ "$target" = windows-x64 ]; then
+    pwsh -NoProfile -File "$(cygpath -w "$tool/coverage/smoke_runtime_bundle.ps1")" "$(cygpath -w "$embedded")"
+else
+    bash "$tool/coverage/smoke_runtime_bundle.sh" "$embedded"
+fi
 verify_source
 mkdir -p "$destination"
 if [ "$target" = macos-arm64 ]; then

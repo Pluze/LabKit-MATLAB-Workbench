@@ -74,8 +74,10 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                         raise ValueError("Embedded interpreter differs from the selected Python profile")
                     info = archive.getinfo(prefix + interpreter)
                     mode = info.external_attr >> 16
-                    if info.create_system != 3 or not stat.S_ISREG(mode) or not mode & stat.S_IXUSR:
-                        raise ValueError("Embedded interpreter is not an executable regular file")
+                    if info.create_system != 3 or not stat.S_ISREG(mode):
+                        raise ValueError("Embedded interpreter is not a regular file")
+                    if expected_target != "windows-x64" and not mode & stat.S_IXUSR:
+                        raise ValueError("Embedded interpreter is not executable")
                 verify_payload(manifest, lambda entry: archive.open(prefix + entry))
             if manifest.get("sourceCommit") != commit or set(manifest["apps"]) != expected_apps:
                 raise ValueError("Invalid release provenance")

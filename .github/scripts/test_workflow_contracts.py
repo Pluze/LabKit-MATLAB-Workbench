@@ -68,7 +68,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(jobs["python-assets"]["needs"], "validate-request")
         self.assertEqual(jobs["python-assets"]["if"], "inputs.include_python")
         self.assertEqual({row["platform"] for row in jobs["python-assets"]["strategy"]["matrix"]["include"]},
-                         {"macos-arm64", "linux-arm64", "linux-x64"})
+                         {"macos-arm64", "linux-arm64", "linux-x64", "windows-x64"})
         draft = jobs["create-draft"]
         self.assertIn("python-assets", draft["needs"])
         self.assertIn("needs.python-assets.result == 'success'", draft["if"])
@@ -114,7 +114,9 @@ class WorkflowContracts(unittest.TestCase):
                 expected_python = "3.13.18" if mat_objects else "3.14.4"
                 default_pin = expected_python if mat_objects else (tool / "target/.python-version").read_text().strip()
                 pin_data = f"{python_pin or default_pin}\n".encode()
-                interpreter = interpreter or f"runtime/bin/python{expected_python.rsplit('.', 1)[0]}"
+                native_entrypoint = ("runtime/python.exe" if target == "windows-x64"
+                                     else f"runtime/bin/python{expected_python.rsplit('.', 1)[0]}")
+                interpreter = interpreter or native_entrypoint
                 actual_lock = lock_data if lock_override is None else lock_override
                 groups = ["mat-objects"] if mat_objects else []
                 dependencies = locked_profiles[str(mat_objects)].copy()
@@ -158,6 +160,7 @@ class WorkflowContracts(unittest.TestCase):
             archive("")
             archive("-macOS-arm64", target="macos-arm64")
             archive("-Linux-x64", target="linux-x64")
+            archive("-Windows-x64", target="windows-x64", executable=False)
             subprocess_options = {"cwd": folder, "capture_output": True,
                                   "env": {**os.environ, "RELEASE_TAG": "v1.2.3", "RELEASE_SHA": "expected",
                                           "RUNNER_TEMP": folder}}
@@ -207,7 +210,8 @@ class WorkflowContracts(unittest.TestCase):
                 ({"altered_sdk": True}, "cic: Invalid payload fingerprint: +labkit/+app/version.m"),
             ):
                 for suffix, runtime in (("", None), ("-macOS-arm64", "macos-arm64"),
-                                        ("-Linux-arm64", "linux-arm64"), ("-Linux-x64", "linux-x64")):
+                                        ("-Linux-arm64", "linux-arm64"), ("-Linux-x64", "linux-x64"),
+                                        ("-Windows-x64", "windows-x64")):
                     archive(suffix, target=runtime, **edited)
                 result = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
                 self.assertNotEqual(result.returncode, 0)
@@ -216,6 +220,7 @@ class WorkflowContracts(unittest.TestCase):
             archive("", include_gait=True, mat_objects=True)
             archive("-macOS-arm64", target="macos-arm64", include_gait=True, mat_objects=True)
             archive("-Linux-x64", target="linux-x64", include_gait=True, mat_objects=True)
+            archive("-Windows-x64", target="windows-x64", include_gait=True, mat_objects=True)
             for include_gait, mat_objects in ((True, True), (False, True), (True, False)):
                 with self.subTest(mat_objects=mat_objects, include_gait=include_gait):
                     archive("-Linux-arm64", target="linux-arm64", include_gait=include_gait,
