@@ -37,6 +37,18 @@ When Base MATLAB cannot satisfy a proposed contract, that proposal stops at an a
 
 MATLAB's namespace names do not by themselves identify a Toolbox dependency. Base MATLAB includes one `backgroundPool` worker when Parallel Computing Toolbox is absent, together with explicit `parfeval(backgroundPool,...)` and `parallel.pool.PollableDataQueue` messaging. Production may use that explicit single-worker background path, but it must not open parallel pools, use parallel language constructs, or rely on Toolbox multi-worker acceleration.
 
+## Optional Python Deployment
+
+MATLAB App source remains the authority for product state, scientific behavior, and workflows. The optional Python builder reads the App entry point and Definition, resolves callbacks and renderers, and translates reachable App code. Target implementations serve the public SDK and supported scientific operations. The built App runs separately from the MATLAB checkout.
+
+Use fixed function and callback references, declare the required public facades in Definition, and keep App assets inside their owning source tree. The normal MATLAB Codecheck applies to the repository sources. For a Python build, also run the target preflight with the intended App and dependency profile:
+
+```sh
+uv run --project tools/python-packaging --locked python tools/python-packaging/package_probe.py --check-source --app labkit_CIC_app
+```
+
+Source preflight checks the declaration, reachable calls, target links, assets, and required dependency groups. A failure identifies the first unsupported construct or unresolved call for that selection. Resolve the cause at the source or shared target boundary. Test the resulting package with the App's scientific inputs and user workflow to establish runtime compatibility.
+
 ## Version Ownership
 
 Facade and App compatibility is expressed by the existing version metadata and dependency-requirement components. Saved-data schemas keep explicit numeric versions only inside their persistence and migration contracts. Change records preserve direct component transitions, and GitHub Releases summarize published LabKit versions.

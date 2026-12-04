@@ -359,6 +359,14 @@ jobs:
         run: |
           pipx install uv==0.13.10
           echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+      - name: Preflight verified Apps for Python
+        shell: bash
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/labkit-python-preflight
+        run: |
+          tool=tools/python-packaging
+          uv run --project "$tool" --locked python "$tool/package_probe.py" \
+            --check-source --verified --mat-objects
       - name: Verify source builds and packaged App workflows
         if: runner.os != 'Windows'
         shell: bash
