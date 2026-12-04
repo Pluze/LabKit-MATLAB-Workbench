@@ -4,8 +4,8 @@ from numbers import Real
 
 import numpy as np
 
-from matlab_subset import AnonymousFunction, floating_spacing, invoke_anonymous, matlab_shape, named_arguments, real_double_matrix
-from matlab_values import MISSING, NumericalError, Unsupported, vector
+from matlab_subset import floating_spacing, matlab_shape, named_arguments, real_double_matrix
+from matlab_values import AnonymousFunction, MISSING, NumericalError, Unsupported, invoke_anonymous, vector
 
 
 def color_triplets(image):

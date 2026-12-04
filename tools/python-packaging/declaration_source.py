@@ -13,8 +13,8 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import ParsedSources, TranslationError, fail
 from link_matlab import resolve_private_source, resolve_source
-from matlab_subset import InputParser, NestedFunction, char, colon, hex2dec, pairwise, reshape, string_array
-from matlab_values import NumericalError, Unsupported
+from matlab_subset import InputParser, char, colon, hex2dec, pairwise, reshape, string_array
+from matlab_values import NestedFunction, NumericalError, Unsupported
 
 SDK_ROOT = Path(__file__).resolve().parents[2]
 DECLARATION_FACADES = {"labkit.image.fileDialogFilter", "labkit.thermal.fileDialogFilter"}

@@ -23,55 +23,13 @@ import numpy as np
 from graphics_colors import cool, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
 from matlab_datetime import DateTimeValue, MissingDateTimes, datetime_string, is_datetime, is_not_a_time
 from matlab_values import (
-    Cell, CellRows, MISSING, NumericalError, StructVector, Text, Unsupported,
-    TimerHandle, VideoHandle, cell_literal_rows, strlength, text, vector,
+    AnonymousFunction, Cell, CellRows, MISSING, NestedFunction, NumericalError, RendererFactory,
+    StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, invoke_anonymous,
+    invoke_handle, invoke_nested, strlength, text, vector,
 )
 
 
 nan = float("nan")
-
-
-@dataclass(frozen=True)
-class AnonymousFunction:
-    function: object
-    arity: int
-
-
-@dataclass(frozen=True)
-class NestedFunction:
-    function: object
-    outputs: int
-
-
-@dataclass(frozen=True)
-class RendererFactory:
-    function: object
-    arguments: tuple
-
-    def create(self):
-        handle = self.function(*self.arguments, _m_nargout=1)
-        if not isinstance(handle, NestedFunction) or handle.outputs != 0:
-            raise Unsupported("Renderer factory must return a no-output MATLAB function handle")
-        return handle.function
-
-
-def invoke_nested(handle, outputs, *args):
-    if not isinstance(handle, NestedFunction):
-        raise Unsupported("Expected a compiled nested function handle")
-    if outputs > handle.outputs:
-        raise NumericalError("Too many output arguments.", identifier="MATLAB:maxlhs")
-    result = handle.function(*args, _m_nargout=outputs)
-    if outputs == 1 and handle.outputs > 1:
-        return result[0]
-    return result[:outputs] if 1 < outputs < handle.outputs else result
-
-
-def invoke_handle(handle, outputs, *args):
-    if isinstance(handle, AnonymousFunction):
-        if outputs > 1:
-            raise NumericalError("Too many output arguments.", identifier="MATLAB:maxlhs")
-        return invoke_anonymous(handle, *args)
-    return invoke_nested(handle, outputs, *args)
 
 
 def ismac():
@@ -3900,12 +3858,6 @@ def char_units(value):
 
 def char_from_units(value):
     return np.asarray(value, dtype="<u2").tobytes().decode("utf-16-le", errors="surrogatepass")
-
-
-def invoke_anonymous(handle, *args):
-    if handle.arity != len(args):
-        raise NumericalError("Anonymous function received an incorrect number of inputs")
-    return handle.function(*args)
 
 
 class MatlabMap:

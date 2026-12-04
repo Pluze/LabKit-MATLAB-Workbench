@@ -5,8 +5,7 @@ from numbers import Real
 
 from PySide6 import QtCore as C
 
-from matlab_subset import AnonymousFunction, invoke_anonymous
-from matlab_values import NumericalError, TimerHandle, Unsupported
+from matlab_values import AnonymousFunction, NumericalError, TimerHandle, Unsupported, invoke_anonymous
 
 
 class FixedSpacingTimer(TimerHandle):

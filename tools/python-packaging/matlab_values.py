@@ -1,4 +1,5 @@
 """Core MATLAB value types, character dimensions, and catchable diagnostics."""
+from dataclasses import dataclass
 from itertools import chain
 import re
 
@@ -26,6 +27,55 @@ class NumericalError(ValueError):
 
 class Unsupported(TypeError):
     pass
+
+
+@dataclass(frozen=True)
+class AnonymousFunction:
+    function: object
+    arity: int
+
+
+@dataclass(frozen=True)
+class NestedFunction:
+    function: object
+    outputs: int
+
+
+@dataclass(frozen=True)
+class RendererFactory:
+    function: object
+    arguments: tuple
+
+    def create(self):
+        handle = self.function(*self.arguments, _m_nargout=1)
+        if not isinstance(handle, NestedFunction) or handle.outputs != 0:
+            raise Unsupported("Renderer factory must return a no-output MATLAB function handle")
+        return handle.function
+
+
+def invoke_nested(handle, outputs, *args):
+    if not isinstance(handle, NestedFunction):
+        raise Unsupported("Expected a compiled nested function handle")
+    if outputs > handle.outputs:
+        raise NumericalError("Too many output arguments.", identifier="MATLAB:maxlhs")
+    result = handle.function(*args, _m_nargout=outputs)
+    if outputs == 1 and handle.outputs > 1:
+        return result[0]
+    return result[:outputs] if 1 < outputs < handle.outputs else result
+
+
+def invoke_handle(handle, outputs, *args):
+    if isinstance(handle, AnonymousFunction):
+        if outputs > 1:
+            raise NumericalError("Too many output arguments.", identifier="MATLAB:maxlhs")
+        return invoke_anonymous(handle, *args)
+    return invoke_nested(handle, outputs, *args)
+
+
+def invoke_anonymous(handle, *args):
+    if handle.arity != len(args):
+        raise NumericalError("Anonymous function received an incorrect number of inputs")
+    return handle.function(*args)
 
 
 class VideoHandle:
