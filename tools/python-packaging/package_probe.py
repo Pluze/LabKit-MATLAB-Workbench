@@ -1,5 +1,6 @@
 """Build a deterministic, selected-App experiment archive from generated artifacts."""
 import argparse
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 import os
@@ -215,12 +216,16 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
         entry.compress_type = ZIP_DEFLATED
         return entry
 
-    with TemporaryDirectory(prefix="LabKit package ", dir=destination.parent) as temp:
-        stage = Path(temp).resolve()
-        embedded = (prepare_runtime(folder / "target", stage, groups=selected_groups, version=version,
-                                    locked_names=wheels)
-                    if with_runtime else None)
-        candidate = stage / destination.name
+    with ExitStack() as cleanup:
+        embedded = None
+        if with_runtime:
+            runtime_stage = Path(cleanup.enter_context(TemporaryDirectory(prefix="LabKit runtime "))).resolve()
+            embedded = prepare_runtime(folder / "target", runtime_stage, groups=selected_groups,
+                                       version=version, locked_names=wheels)
+        # The candidate shares the destination filesystem for atomic replacement.
+        archive_stage = Path(cleanup.enter_context(
+            TemporaryDirectory(prefix="LabKit package ", dir=destination.parent)))
+        candidate = archive_stage / destination.name
         with ZipFile(candidate, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
             for name, contents in sorted(entries.items()):
                 archive.writestr(member(name, 0o755 if name == "launch.sh" else 0o644), contents)
@@ -235,7 +240,7 @@ def build_package(selections, *, output_dir=None, mat_objects=False, with_runtim
                     if not resolved.is_relative_to(embedded):
                         raise ValueError(f"Bundled runtime file points outside its root: {path.name}")
                     mode = 0o755 if resolved.stat().st_mode & stat.S_IXUSR else 0o644
-                    name = path.relative_to(stage).as_posix()
+                    name = path.relative_to(runtime_stage).as_posix()
                     digest = sha256()
                     with resolved.open("rb") as infile, archive.open(member(name, mode), "w") as outfile:
                         while chunk := infile.read(256 * 1024):

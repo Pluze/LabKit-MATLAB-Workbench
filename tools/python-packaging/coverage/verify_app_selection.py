@@ -250,7 +250,25 @@ assert ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCalibration
     assert first_zip.read_bytes() == requested_zip.read_bytes()
     direct_zip, _ = build_package([(None, repository / "apps/electrochem/cic"), (None, app)],
                                   output_dir=root / "direct build")
-    assert direct_zip.read_bytes() == requested_zip.read_bytes()
+    original_zip = direct_zip.read_bytes()
+    assert original_zip == requested_zip.read_bytes()
+    write_member = ZipFile.writestr
+
+    def fail_candidate(self, member, *args, **options):
+        if member.filename.endswith("/manifest.json"):
+            raise OSError("fixture archive write failure")
+        return write_member(self, member, *args, **options)
+
+    with patch.object(ZipFile, "writestr", fail_candidate):
+        try:
+            build_package([(None, repository / "apps/electrochem/cic"), (None, app)],
+                          output_dir=direct_zip.parent)
+        except OSError as error:
+            assert str(error) == "fixture archive write failure"
+        else:
+            raise AssertionError("The failed ZIP write must propagate to the caller")
+    assert list(direct_zip.parent.iterdir()) == [direct_zip]
+    assert direct_zip.read_bytes() == original_zip
     with ZipFile(direct_zip) as bundle:
         assert any(name.endswith("/file_stream_runtime.py") for name in bundle.namelist())
     error = build("--request", str(request), "--app", public_command, output=third, valid=False)
