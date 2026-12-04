@@ -72,6 +72,11 @@ jobs:
           bash "$tool/coverage/smoke_runtime_bundle.sh" \
             "$stage/LabKit-Python-RELEASE-$LABKIT_RUNTIME_TARGET.zip"
 
+      - name: Verify explicitly selected device packages
+        if: matrix.target == 'macos-arm64'
+        shell: bash
+        run: bash tools/python-packaging/coverage/smoke_device_bundles.sh
+
       - name: Verify Windows source package through PowerShell
         if: runner.os == 'Windows'
         shell: pwsh

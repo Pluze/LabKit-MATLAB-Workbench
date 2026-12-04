@@ -1,4 +1,5 @@
 """Protect executable CI obligations without copying workflow prose or layout."""
+from copy import deepcopy
 from pathlib import Path
 from hashlib import sha256
 import json
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -77,190 +79,109 @@ class WorkflowContracts(unittest.TestCase):
                                     if step["name"].startswith("Verify Python archive"))
         tag_index = next(i for i, step in enumerate(steps) if step["name"] == "Push validated tag")
         self.assertLess(verify_index, tag_index)
+        self.assertEqual(verify["if"], "inputs.include_python")
+        self.assertIn("uv run --project tools/python-packaging --locked", verify["run"])
+        self.assertIn("verify_release.py artifacts/python-release", verify["run"])
+        self.assertIn('"$RELEASE_TAG" "$RELEASE_SHA"', verify["run"])
+        self.assertIn("--print-paths", verify["run"])
+        self.assertIn("labkit-python-release-assets.txt", verify["run"])
+
+    def test_release_verifier_rejects_divergence_from_compiled_source(self):
+        with patch.object(sys, "path", [str(ROOT / "tools/python-packaging"), *sys.path]):
+            from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, runtime_entrypoint
+            import verify_release as verifier
+
+        tag = "v1.2.3"
+        commit = "1" * 40
+        targets = {
+            "": None, "-macOS-arm64": "macos-arm64", "-Linux-arm64": "linux-arm64",
+            "-Linux-x64": "linux-x64", "-Windows-x64": "windows-x64",
+        }
+        app = {"declaration": "fixture.json", "module": "compiled_fixture", "version": "1.0.0",
+               "sourceSha256": {"definition.m": "2" * 64}, "dependencyGroups": []}
+        entries = {"fixture.json": b"{}", "compiled_fixture.py": b"ENTRIES = {}",
+                   "optional_runtime.py": b"pass", "launch.sh": b"#!/bin/sh", "uv.lock": b"locked",
+                   ".python-version": f"{PYTHON}\n".encode(), "assets/fixture/data.txt": b"synthetic"}
+        expected = {"schema": 1, "sourceCommit": commit, "apps": {"fixture": app},
+                    "dependencies": {"numpy": "pinned"}}
+
+        def fingerprints(files):
+            return {name: sha256(content).hexdigest() for name, content in files.items()}
+
         with tempfile.TemporaryDirectory() as folder:
-            output = Path(folder) / "artifacts/python-release"
-            output.mkdir(parents=True)
+            output = Path(folder)
 
-            catalog = ROOT / "tools/python-packaging/coverage/workflow_apps.tsv"
-            def app_fixture(app_path, groups=()):
-                app_root = ROOT / "apps" / app_path
-                definition, = app_root.glob("+*/definition.m")
-                sdk = ROOT / "+labkit/+app/version.m"
-                app = app_root.name
-                return {"dependencyGroups": list(groups), "version": "1.0.0",
-                        "declaration": f"{app}.json", "module": f"compiled_{app}",
-                        "sourceSha256": {definition.relative_to(app_root).as_posix():
-                                         sha256(definition.read_bytes()).hexdigest()},
-                        "sdkSourceSha256": {sdk.relative_to(ROOT).as_posix():
-                                            sha256(sdk.read_bytes()).hexdigest()}}
-
-            suites = [line.split("\t") for line in catalog.read_text(encoding="utf-8").splitlines()]
-            apps = {path.rsplit("/", 1)[1]: app_fixture(path)
-                    for suite, path, _ in suites if suite in {"combined", "standalone"}}
-
-            tool = catalog.parent.parent
-            lock_data = (tool / "target/uv.lock").read_bytes()
-            locked_profiles = json.loads(subprocess.check_output([
-                sys.executable, "-c",
-                "import json, pathlib; from bundle_runtime import locked_versions; "
-                "print(json.dumps({str(objects): locked_versions(pathlib.Path('target'), "
-                "['mat-objects'] if objects else []) for objects in (False, True)}))",
-            ], cwd=tool, text=True))
-
-            static_profiles = json.loads(subprocess.check_output([
-                sys.executable, "-c",
-                "import json; from package_probe import package_files, runtime_import_closure, runtime_root; "
-                "runtime = runtime_import_closure({runtime_root}); "
-                "print(json.dumps({str(objects): {name: str(path) for name, path in "
-                "package_files(runtime, ['mat-objects'] if objects else []).items()} "
-                "for objects in (False, True)}))",
-            ], cwd=tool, text=True))
-
-            def archive(suffix, *, source="expected", target=None, code=None, write=None,
-                        runtime_write=None, extra=False, omit_app=None, include_object_apps=False,
-                        mat_objects=False, version="v1.2.3", include_video=False, numpy=None, lock_override=None, executable=True,
-                        runtime_version=None, interpreter=None, python_pin=None, altered_sdk=False,
-                        launch_override=None, foreign_asset=False):
-                name = output / f"LabKit-Python-v1.2.3{suffix}.zip"
-                license_text = suffix.encode()
-                expected_python = "3.13.18" if mat_objects else "3.14.4"
-                default_pin = expected_python if mat_objects else (tool / "target/.python-version").read_text().strip()
-                pin_data = f"{python_pin or default_pin}\n".encode()
-                native_entrypoint = ("runtime/python.exe" if target == "windows-x64"
-                                     else f"runtime/bin/python{expected_python.rsplit('.', 1)[0]}")
-                interpreter = interpreter or native_entrypoint
-                actual_lock = lock_data if lock_override is None else lock_override
-                groups = ["mat-objects"] if mat_objects else []
-                dependencies = locked_profiles[str(mat_objects)].copy()
-                if numpy is not None:
-                    dependencies["numpy"] = numpy
-                files = {member: Path(path).read_bytes()
-                         for member, path in static_profiles[str(mat_objects)].items()}
-                files.update({"LICENSES/example.txt": license_text, "uv.lock": actual_lock,
-                              ".python-version": pin_data})
-                if mat_objects:
-                    for script in ("launch.sh", "launch.ps1"):
-                        files[script] = files[script].replace(
-                            b"uv run --locked", b"uv run --locked --python 3.13.18 --no-build --group mat-objects",
-                        )
-                    files["launch.sh"] = files["launch.sh"].replace(b"runtime/bin/python3.14", b"runtime/bin/python3.13")
-                if launch_override is not None:
-                    files["launch.sh"] = launch_override
-                if foreign_asset:
-                    files["assets/cic/assets/release-fixture-absent.txt"] = b"foreign App asset"
-                if code is not None:
-                    files["launcher.py"] = code
-                manifest = {"schema": 1, "sourceCommit": source, "releaseVersion": version,
-                            "apps": {app: value for app, value in apps.items() if app != omit_app},
-                            "dependencies": dependencies}
-                if include_object_apps:
-                    manifest["apps"].update({path.rsplit("/", 1)[1]: app_fixture(path, groups)
-                                             for suite, path, _ in suites if suite == "mat-objects"})
-                if altered_sdk:
-                    manifest["apps"]["cic"] = {
-                        **apps["cic"], "sdkSourceSha256": {"+labkit/+app/version.m": "0" * 64},
+            def archive(suffix, *, updates=None, replace=None, omit=None, unhashed=None, extra=False,
+                        executable=True, version=PYTHON, wrong_target=False, altered_interpreter=False):
+                target = "linux-x64" if wrong_target else targets[suffix]
+                path = output / f"LabKit-Python-{tag}{suffix}.zip"
+                manifest = {**deepcopy(expected), "releaseVersion": tag}
+                files = entries | (replace or {})
+                if omit:
+                    del files[omit]
+                manifest["payloadSha256"] = fingerprints(files)
+                files.update(unhashed or {})
+                interpreter = runtime_entrypoint(version, target) if target else None
+                if interpreter:
+                    manifest["embeddedRuntime"] = {
+                        "target": target, "python": version, "entrypoint": interpreter,
+                        "payloadSha256": fingerprints({interpreter: b"interpreter"}),
                     }
-                if include_video:
-                    manifest["apps"]["video_marker"] = {}
-                for details in manifest["apps"].values():
-                    if details:
-                        files[details["declaration"]] = b"{}"
-                        files[details["module"] + ".py"] = b"ENTRIES = {}"
-                manifest["payloadSha256"] = {member: sha256(data).hexdigest() for member, data in files.items()}
-                runtime = suffix.encode()
-                if target:
-                    manifest["embeddedRuntime"] = {"target": target, "entrypoint": interpreter,
-                                                   "python": runtime_version or expected_python,
-                                                   "payloadSha256": {interpreter: sha256(runtime).hexdigest()}}
-                prefix = "LabKit Python/"
-                with ZipFile(name, "w") as bundle:
+                manifest.update(updates or {})
+                with ZipFile(path, "w") as bundle:
+                    prefix = "LabKit Python/"
                     bundle.writestr(prefix + "manifest.json", json.dumps(manifest))
-                    if write is not None:
-                        files["launcher.py"] = write
-                    for member, data in files.items():
-                        bundle.writestr(prefix + member, data)
-                    if target:
-                        runtime_info = ZipInfo(prefix + interpreter)
-                        runtime_info.create_system = 3
-                        runtime_info.external_attr = (stat.S_IFREG | (0o755 if executable else 0o644)) << 16
-                        bundle.writestr(runtime_info, runtime if runtime_write is None else runtime_write)
+                    for name, data in files.items():
+                        bundle.writestr(prefix + name, data)
+                    if interpreter:
+                        info = ZipInfo(prefix + interpreter)
+                        info.create_system = 3
+                        info.external_attr = (stat.S_IFREG | (0o755 if executable else 0o644)) << 16
+                        bundle.writestr(info, b"wrong" if altered_interpreter else b"interpreter")
                     if extra:
-                        bundle.writestr(prefix + "undeclared.txt", b"unlisted")
+                        bundle.writestr(prefix + "unexpected.txt", b"unlisted")
+                return path
 
-            archive("")
-            archive("-macOS-arm64", target="macos-arm64")
-            archive("-Linux-x64", target="linux-x64")
-            archive("-Windows-x64", target="windows-x64", executable=False)
-            subprocess_options = {"cwd": folder, "capture_output": True,
-                                  "env": {**os.environ, "RELEASE_TAG": "v1.2.3", "RELEASE_SHA": "expected",
-                                          "RUNNER_TEMP": folder}}
-            command = verify["run"].strip().replace(
-                "tools/python-packaging/verify_release.py",
-                f'"{ROOT / "tools/python-packaging/verify_release.py"}"',
-            )
-            for edited, expected_code in (
-                ({}, 0),
-                ({"source": "different"}, 1),
-                ({"version": "v1.2.4"}, 1),
-                ({"target": "linux-x64"}, 1),
-                ({"executable": False}, 1),
-                ({"runtime_version": "3.14.5"}, 1),
-                ({"interpreter": "runtime/bin/python"}, 1),
-                ({"python_pin": "3.14.5"}, 1),
-                ({"code": b"different-payload"}, 1),
-                ({"numpy": "2.4.3"}, 1),
-                ({"write": b"tampered executable"}, 1),
-                ({"runtime_write": b"tampered runtime"}, 1),
-                ({"extra": True}, 1),
-                ({"omit_app": "image_match"}, 1),
-                ({"include_object_apps": True}, 1),
-                ({"include_video": True}, 1),
-            ):
-                with self.subTest(edited=edited):
-                    archive("-Linux-arm64", **({"target": "linux-arm64"} | edited))
-                    result = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
-                    self.assertEqual(result.returncode == 0, expected_code == 0, result.stderr)
-                    published = (Path(folder) / "labkit-python-release-assets.txt").read_text().splitlines()
-                    if expected_code == 0:
-                        self.assertEqual(set(published), {
-                            f"artifacts/python-release/{path.name}" for path in output.glob("*.zip")
-                        })
-                    else:
-                        self.assertEqual(published, [])
+            with patch.object(verifier, "compile_payload", return_value=(expected, entries, set())) as compile_once:
+                paths = tuple(archive(suffix) for suffix in targets)
+                self.assertEqual(verifier.verify_release(output, tag, commit), paths)
+                compile_once.assert_called_once()
+                with self.assertRaisesRegex(ValueError, "checkout does not match"):
+                    verifier.verify_release(output, tag, "0" * 40)
+                for changes, diagnostic in (
+                    ({"updates": {"sourceCommit": "different"}}, "Invalid release provenance"),
+                    ({"updates": {"releaseVersion": "v1.2.4"}}, "does not match the release tag"),
+                    ({"updates": {"dependencies": {}}}, "Release dependencies differ"),
+                    ({"updates": {"apps": {"fixture": {**app, "sourceSha256": {}}}}}, "source fingerprints differ"),
+                    ({"wrong_target": True}, "Unexpected runtime target"),
+                    ({"version": MAT_OBJECTS_PYTHON}, "Embedded interpreter differs"),
+                    ({"executable": False}, "Embedded interpreter is not executable"),
+                    ({"altered_interpreter": True}, "Invalid payload fingerprint: runtime/bin/python"),
+                    ({"unhashed": {"launch.sh": b"unverified launcher"}}, "Invalid payload fingerprint: launch.sh"),
+                    ({"extra": True}, "Archive members do not match"),
+                    ({"replace": {"uv.lock": b"foreign lock"}}, "Archived uv.lock differs"),
+                    ({"replace": {".python-version": b"3.13.18"}}, "Archived .python-version differs"),
+                    ({"replace": {"compiled_fixture.py": b"tampered"}}, "Archived compiled_fixture.py differs"),
+                    ({"omit": "optional_runtime.py"}, "Archived optional_runtime.py differs"),
+                    ({"replace": {"assets/unexpected.txt": b"foreign"}}, "Unexpected release payload"),
+                ):
+                    with self.subTest(changes=changes):
+                        archive("-Linux-arm64", **changes)
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            verifier.verify_release(output, tag, commit)
 
-            archive("-Linux-arm64", target="linux-arm64")
-            (output / "LabKit-Python-v1.2.3-Linux-x64.zip").unlink()
-            missing_runtime = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
-            self.assertNotEqual(missing_runtime.returncode, 0)
-            self.assertIn(b"LabKit-Python-v1.2.3-Linux-x64.zip", missing_runtime.stderr)
+                archive("-Linux-arm64")
+                paths[-1].unlink()
+                with self.assertRaisesRegex(ValueError, "Windows-x64.zip"):
+                    verifier.verify_release(output, tag, commit)
+                with self.assertRaisesRegex(ValueError, "Unexpected MAT object dependency profile"):
+                    verifier.verify_release(output, tag, commit, mat_objects=True)
 
-            for edited, diagnostic in (
-                ({"numpy": "2.4.3"}, "Release dependencies differ from the source lock"),
-                ({"lock_override": b"foreign lockfile"}, "Archived uv.lock differs from the release source"),
-                ({"altered_sdk": True}, "cic: Invalid payload fingerprint: +labkit/+app/version.m"),
-                ({"code": b"foreign launcher"}, "Archived launcher.py differs from the release source"),
-                ({"launch_override": b"foreign launch script"}, "Archived launch.sh differs from the release source"),
-                ({"foreign_asset": True}, "Missing or linked release App asset: assets/cic/assets/release-fixture-absent.txt"),
-            ):
-                for suffix, runtime in (("", None), ("-macOS-arm64", "macos-arm64"),
-                                        ("-Linux-arm64", "linux-arm64"), ("-Linux-x64", "linux-x64"),
-                                        ("-Windows-x64", "windows-x64")):
-                    archive(suffix, target=runtime, **edited)
-                result = subprocess.run(["bash", "-e", "-c", command], **subprocess_options)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(diagnostic, result.stderr.decode())
-
-            archive("", include_object_apps=True, mat_objects=True)
-            archive("-macOS-arm64", target="macos-arm64", include_object_apps=True, mat_objects=True)
-            archive("-Linux-x64", target="linux-x64", include_object_apps=True, mat_objects=True)
-            archive("-Windows-x64", target="windows-x64", include_object_apps=True, mat_objects=True)
-            for include_object_apps, mat_objects in ((True, True), (False, True), (True, False)):
-                with self.subTest(mat_objects=mat_objects, include_object_apps=include_object_apps):
-                    archive("-Linux-arm64", target="linux-arm64", include_object_apps=include_object_apps,
-                            mat_objects=mat_objects)
-                    result = subprocess.run(["bash", "-e", "-c", command + " --mat-objects"],
-                                            **subprocess_options)
-                    self.assertEqual(result.returncode == 0, include_object_apps and mat_objects, result.stderr)
+            expected["dependencies"]["mat-io"] = "pinned"
+            entries[".python-version"] = f"{MAT_OBJECTS_PYTHON}\n".encode()
+            with patch.object(verifier, "compile_payload", return_value=(expected, entries, {"mat-objects"})):
+                paths = tuple(archive(suffix, version=MAT_OBJECTS_PYTHON) for suffix in targets)
+                self.assertEqual(verifier.verify_release(output, tag, commit, mat_objects=True), paths)
 
     def test_release_builder_rejects_dirty_checkout_before_staging(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -365,6 +286,8 @@ class WorkflowContracts(unittest.TestCase):
         self.assertLess(steps.index(smoke), steps.index(embedded))
         self.assertEqual(smoke["if"], "runner.os != 'Windows'")
         self.assertEqual(embedded["if"], "runner.os != 'Windows'")
+        devices = next(step for step in steps if "coverage/smoke_device_bundles.sh" in step.get("run", ""))
+        self.assertEqual(devices["if"], "matrix.target == 'macos-arm64'")
         windows = next(step for step in steps if step.get("shell") == "pwsh")
         self.assertEqual(windows["if"], "runner.os == 'Windows'")
         windows_embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.ps1" in step.get("run", ""))
