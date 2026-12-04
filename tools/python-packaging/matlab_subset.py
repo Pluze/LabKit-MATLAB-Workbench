@@ -667,6 +667,7 @@ class GraphicsAxis(GraphicsHandle):
     vectors: list = field(default_factory=list)
     paint_order: list = field(default_factory=list)
     x_bounds: tuple | None = None
+    linked_x_axes: tuple = field(default=(), repr=False, compare=False)
     y_bounds: tuple | None = None
     legend: tuple = ()
     legend_handles: tuple | None = None
@@ -1823,6 +1824,24 @@ def graphics_get_limits(axis, name):
     return np.asarray(limits if limits is not None else (0., 1.))
 
 
+def graphics_link_axes(axes, mode):
+    if (not isinstance(axes, GraphicsHandles) or len(axes) < 2
+            or any(not isinstance(axis, GraphicsAxis) or axis.x_scale != "linear" for axis in axes)
+            or len({id(axis) for axis in axes}) != len(axes)
+            or not isinstance(mode, str) or mode not in ("x", "off")):
+        raise Unsupported("linkaxes supports distinct linear axes with x or off mode")
+    for axis in axes:
+        for peer in axis.linked_x_axes:
+            peer.linked_x_axes = ()
+    if mode == "x":
+        domains = [graphics_get_limits(axis, "x_bounds") for axis in axes]
+        bounds = (min(domain[0] for domain in domains), max(domain[1] for domain in domains))
+        group = tuple(axes)
+        for axis in group:
+            axis.linked_x_axes = group
+            axis.x_bounds = bounds
+
+
 def graphics_limits(axis, name, value):
     if isinstance(value, str) and value == "auto":
         limits = None
@@ -1837,6 +1856,9 @@ def graphics_limits(axis, name, value):
         axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
         axis.tight = False
     setattr(axis, name, limits)
+    if name == "x_bounds":
+        for peer in axis.linked_x_axes:
+            peer.x_bounds = limits
     if name == "y_bounds":
         for listener in tuple(axis.y_limit_listeners):
             if listener in axis.y_limit_listeners:
@@ -2713,6 +2735,8 @@ def mapped_values(results, shape, uniform):
         return np.asarray(results).reshape(shape, order="F")
     if all(isinstance(item, Text) for item in results):
         return np.asarray(results, dtype=str).reshape(shape, order="F")
+    if 1 in shape and all(isinstance(item, GraphicsHandle) for item in results):
+        return GraphicsHandles(results, column=shape[1] == 1)
     raise NumericalError("UniformOutput requires supported scalar results")
 
 

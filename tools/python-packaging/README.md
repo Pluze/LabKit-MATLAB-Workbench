@@ -716,6 +716,9 @@ The target supports a scaled image with explicit color limits and a
 numeric colormap, plus a side colorbar with a label. The axes adapter
 shares its hold state with `NextPlot` for `add` and `replace`;
 the FLIR source renderer uses this to overlay readings on its raster.
+The axes adapter also supports `linkaxes` in `x` and `off` modes for
+linear axes in one renderer. ECG Print's linked plots share horizontal
+zoom while keeping their vertical ranges independent.
 The shared
 `coverage/verify_scaled_image.py` fixture checks color bins, image
 orientation, hidden axes decorations, and colorbar removal.

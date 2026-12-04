@@ -126,6 +126,7 @@ class PlotView:
     viewport: tuple
     size_changed: object = None
     y_limits_changed: object = None
+    x_limits_changed: object = None
 
     @classmethod
     def prepare(cls, previous, spec, revision):
@@ -142,7 +143,10 @@ class PlotView:
         y_limits = (y + (bottom - y) * factor, y + (top - y) * factor)
         if self.y_limits_changed is not None:
             y_limits = self.y_limits_changed(y_limits)
-        self.viewport = (x + (left - x) * factor, x + (right - x) * factor, *y_limits)
+        x_limits = (x + (left - x) * factor, x + (right - x) * factor)
+        if self.x_limits_changed is not None:
+            self.x_limits_changed(x_limits)
+        self.viewport = (*x_limits, *y_limits)
 
     def legend_width(self, rect, metrics):
         width = max(metrics.horizontalAdvance(part)
@@ -634,6 +638,16 @@ def notify_y_limits(axis, bounds):
     return transformed_domain(updated, axis.y_scale == "log")
 
 
+def notify_linked_x_limits(axis, peers, bounds):
+    graphics_limits(axis, "x_bounds", bounds)
+    for widget_ref in peers:
+        widget = widget_ref()
+        if widget is not None:
+            view = widget.plot_view
+            view.viewport = (*bounds, *view.viewport[2:])
+            widget.update()
+
+
 def renderer_for_callback(callback, node, palette=None):
     """Run a generated MATLAB renderer against isolated graphics state."""
     if isinstance(callback, RendererFactory):
@@ -671,12 +685,22 @@ def renderer_for_callback(callback, node, palette=None):
         for axis in staging.values():
             if axis.tight:
                 axis.x_bounds, axis.y_bounds = graphics_tight_bounds(axis.vectors)
+        widgets = {id(stage): ref(axes[name]) for name, stage in staging.items()}
+        links = {}
+        for name, stage in staging.items():
+            if stage.linked_x_axes:
+                if any(id(peer) not in widgets or peer.x_scale != "linear" for peer in stage.linked_x_axes):
+                    raise Unsupported("Linked x-axes must belong to the same renderer and have linear scales")
+                links[name] = tuple(widgets[id(peer)] for peer in stage.linked_x_axes if peer is not stage)
         specs = {name: staged_plot_spec(stage) for name, stage in staging.items()}
         apply = prepare_axes(axes, specs, revision)
 
         def commit():
             apply()
             for name, stage in staging.items():
+                if name in links:
+                    axes[name].plot_view.x_limits_changed = (
+                        lambda bounds, axis=stage, peers=links[name]: notify_linked_x_limits(axis, peers, bounds))
                 if stage.y_limit_listeners:
                     axes[name].plot_view.y_limits_changed = lambda bounds, axis=stage: notify_y_limits(axis, bounds)
                 if stage.panel is not None and stage.panel.resize_callback is not None:

@@ -9,7 +9,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from link_matlab import link
-from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, NumericalError, Table, Text, get_graphics_appdata, graphics_find
+from matlab_subset import GRAPHICS_PALETTE, GraphicsAxis, GraphicsHandles, NumericalError, Table, Text, get_graphics_appdata, graphics_find
 from plot_runtime import Line, PlotSpec, PlotView, renderer_for_callback, staged_plot_spec
 from workbench import Axis
 
@@ -490,3 +490,50 @@ end
     axis["Visible"] = "on"
     assert staged_plot_spec(axis).axes_visible
 print("PASS line overlays preserve existing plots and paint bold sized bracket labels")
+
+root = Path(__file__).resolve().parents[3] / "apps" / "wearable" / "ecg_print"
+entry = "ecg_print.analysisRun.drawResults"
+link_entry = "ecg_print.analysisRun.linkTimeAxes"
+code, _ = link([entry, link_entry], [root])
+scope = {}
+exec(code, scope)
+first, second = GraphicsAxis(x_bounds=(1, 3)), GraphicsAxis(x_bounds=(2, 4))
+group = GraphicsHandles([first, second], column=False)
+link_time = scope["ENTRIES"][link_entry]
+link_time(group, True)
+assert first.x_bounds == second.x_bounds == (1, 4)
+first["XLim"] = [2, 3]
+assert second.x_bounds == (2, 3)
+link_time(group, False)
+first["XLim"] = [1, 2]
+assert second.x_bounds == (2, 3)
+names = ("wave", "noise", "peak", "ratio")
+wrapper = W.QWidget()
+axes = {name: Axis("") for name in names}
+for name, axis in axes.items():
+    axis.setObjectName(name)
+    axis.setParent(wrapper)
+prepare = renderer_for_callback(scope["ENTRIES"][entry], {"Configuration": {}, "AxisIds": names})
+time = np.array([1., 2., 3.])
+amplitude = np.array([-1., 2., -.5])
+model = {"showRecording": False, "time": time, "ecg": amplitude, "peakTime": time[1:2],
+         "peakValues": amplitude[1:2], "unit": "mV", "beats": np.empty(0)}
+prepare(wrapper, model, 1)()
+views = {name: axis.plot_view for name, axis in axes.items()}
+assert {view.viewport[:2] for view in views.values()} == {(1, 3)}
+assert views["wave"].viewport[2:] == (-1.15, 2.15)
+original_y = {name: view.viewport[2:] for name, view in views.items()}
+views["wave"].zoom(.5, .5, 1)
+assert views["wave"].viewport[:2] != (1, 3)
+assert len({view.viewport[:2] for view in views.values()}) == 1
+assert all(view.viewport[2:] == original_y[name] for name, view in views.items() if name != "wave")
+prepare(wrapper, model, 1)()
+assert all(axis.plot_view.viewport[:2] == views["wave"].viewport[:2] for axis in axes.values())
+model["showRecording"] = True
+model["recording"] = {"time": time, "values": amplitude, "range": np.array([1, 3]), "unit": "mV"}
+prepare(wrapper, model, 2)()
+noise_bounds = axes["noise"].plot_view.viewport
+axes["wave"].plot_view.zoom(.5, .5, 1)
+assert axes["noise"].plot_view.viewport == noise_bounds
+wrapper.close()
+print("PASS compiled ECG time axes link, zoom together, keep independent y bounds and unlink on recording view")
