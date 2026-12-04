@@ -813,13 +813,17 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     assert list(concurrent.iterdir()) == [concurrent / first_label.name]
     assert (concurrent / first_label.name).read_bytes() == first_label_payload
 
-    ids = ("Facility.Pulse-v2", "facility.pulse-v2")
+    ids = ("Facility.Pulse-v2", "facility.pulse-v2", "manifest")
     other = root / "other App source"
     definition.write_text(original.replace('AppId="selection_fixture"', f'AppId="{ids[0]}"'), encoding="utf-8")
     shutil.copytree(app, other)
     (other / definition.relative_to(app)).write_text(
         original.replace('AppId="selection_fixture"', f'AppId="{ids[1]}"'), encoding="utf-8")
-    portable_zip, _ = build_package([app, other], output_dir=root / "encoded IDs")
+    reserved = root / "reserved archive name App source"
+    shutil.copytree(app, reserved)
+    (reserved / definition.relative_to(app)).write_text(
+        original.replace('AppId="selection_fixture"', f'AppId="{ids[2]}"'), encoding="utf-8")
+    portable_zip, _ = build_package([app, other, reserved], output_dir=root / "encoded IDs")
     unpacked = root / "encoded Apps extracted"
     with ZipFile(portable_zip) as bundle:
         names = bundle.namelist()
@@ -836,8 +840,9 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     for app_id in ids:
         subprocess.run([sys.executable, "-c", asset_probe, str(unpacked / prefix), asset.read_text(), app_id],
                        cwd=root, check=True)
-    listed = subprocess.check_output([sys.executable, str(unpacked / prefix / "launcher.py"), "--list"],
-                                     cwd=root, text=True)
+    launch = [sys.executable, str(unpacked / prefix / "launcher.py")]
+    subprocess.run([*launch, "--check"], cwd=root, check=True, capture_output=True)
+    listed = subprocess.check_output([*launch, "--list"], cwd=root, text=True)
     assert tuple(line.split()[0] for line in listed.splitlines()) == ids
 
     shutil.copytree(public, independent / "apps" / "duplicate")

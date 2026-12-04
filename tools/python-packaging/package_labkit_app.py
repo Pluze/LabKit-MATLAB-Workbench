@@ -18,7 +18,7 @@ from bundle_runtime import (
     MAT_OBJECTS_PYTHON, PYTHON, dependency_license_files, license_files, locked_distributions,
     locked_versions, prepare_runtime, runtime_entrypoint, runtime_target,
 )
-from target.bundle_manifest import app_entrypoints, package_app_key
+from target.bundle_manifest import MANIFEST_NAME, app_entrypoints, package_app_key
 from workflow_catalog import release_app_paths
 
 folder = Path(__file__).resolve().parent
@@ -317,7 +317,7 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
         manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
                                      for name, contents in entries.items()}
         if embedded is None:
-            entries["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
+            entries[MANIFEST_NAME] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
         # Publish the completed archive using one operation on the destination filesystem.
         archive_stage = Path(cleanup.enter_context(
             TemporaryDirectory(prefix="LabKit package ", dir=destination.parent)))
@@ -344,7 +344,7 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
                             digest.update(chunk)
                     runtime_hashes[name] = digest.hexdigest()
                 manifest["embeddedRuntime"]["payloadSha256"] = runtime_hashes
-                archive.writestr(member("manifest.json", 0o644),
+                archive.writestr(member(MANIFEST_NAME, 0o644),
                                  (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode())
             members = len(archive.namelist())
         if no_clobber:

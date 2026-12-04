@@ -6,7 +6,7 @@ from importlib import import_module
 import json
 from pathlib import Path
 
-from bundle_manifest import decode_manifest, verify_payload
+from bundle_manifest import MANIFEST_NAME, decode_manifest, verify_payload
 
 ROOT = Path(__file__).resolve().parent
 
@@ -25,7 +25,7 @@ def open_app(app_info):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     try:
-        manifest = decode_manifest((ROOT / "manifest.json").read_bytes())
+        manifest = decode_manifest((ROOT / MANIFEST_NAME).read_bytes())
     except (OSError, ValueError) as error:
         parser.error(f"Cannot read bundle manifest: {error}")
     apps = manifest["apps"]

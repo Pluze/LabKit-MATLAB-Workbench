@@ -304,7 +304,8 @@ concurrently. This option requires an output filesystem that supports hard
 links. Multi-App selections use
 a short name derived from the sorted App IDs. The Launcher preserves the
 original `Definition.AppId`, including case, periods, and hyphens. The builder
-encodes identifiers that cannot serve as portable Python or archive names.
+encodes identifiers that cannot serve as portable Python or archive names,
+including reserved archive metadata names.
 Use `--bundle-label` to set an
 explicit label of up to 40 uppercase ASCII letters, digits, or hyphens,
 starting with a letter or digit. The embedded

@@ -5,11 +5,15 @@ from pathlib import PurePosixPath
 import re
 
 
+MANIFEST_NAME = "manifest.json"
+
+
 def package_app_key(app):
     """Keep common identifiers readable and encode other valid IDs for archive paths."""
     if not isinstance(app, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", app):
         raise ValueError("Expected a valid LabKit Definition AppId")
     if (len(app) <= 63 and re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", app)
+            and f"{app}.json" != MANIFEST_NAME
             and not re.fullmatch(r"con|prn|aux|nul|(?:com|lpt)[1-9]", app)):
         return app
     return "app-id-" + sha256(app.encode("ascii")).hexdigest()

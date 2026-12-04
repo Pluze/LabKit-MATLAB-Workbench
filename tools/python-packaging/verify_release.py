@@ -8,7 +8,7 @@ from zipfile import BadZipFile, ZipFile
 
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, runtime_entrypoint
 from package_labkit_app import compile_payload, source_only_members
-from target.bundle_manifest import decode_manifest, payload_entries, verify_payload
+from target.bundle_manifest import MANIFEST_NAME, decode_manifest, payload_entries, verify_payload
 from workflow_catalog import release_app_paths
 
 TOOL = Path(__file__).resolve().parent
@@ -54,9 +54,9 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
         try:
             with ZipFile(path) as archive:
                 name, = [name for name in archive.namelist()
-                         if name.count("/") == 1 and name.endswith("/manifest.json")]
+                         if name.count("/") == 1 and name.endswith("/" + MANIFEST_NAME)]
                 manifest = decode_manifest(archive.read(name))
-                prefix = name.removesuffix("manifest.json")
+                prefix = name.removesuffix(MANIFEST_NAME)
                 members = [entry.filename for entry in archive.infolist() if not entry.is_dir()]
                 expected_members = {name, *(prefix + entry for entry in payload_entries(manifest))}
                 if len(members) != len(expected_members) or set(members) != expected_members:
