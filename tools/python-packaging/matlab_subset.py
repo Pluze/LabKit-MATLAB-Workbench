@@ -3922,27 +3922,6 @@ def sample_std(value, normalization=0):
     return np.sqrt(sample_variance(value, normalization))
 
 
-def beta_arguments(value, a, b):
-    if not all(isinstance(item, Real) and isfinite(item) for item in (value, a, b)):
-        raise Unsupported("Incomplete beta links finite real scalar inputs")
-    if not 0 <= value <= 1 or a <= 0 or b <= 0:
-        raise NumericalError("Incomplete beta requires a unit interval value and positive parameters")
-
-
-def incomplete_beta(value, a, b):
-    from scipy.special import betainc
-
-    beta_arguments(value, a, b)
-    return betainc(a, b, value)
-
-
-def inverse_incomplete_beta(probability, a, b):
-    from scipy.special import betaincinv
-
-    beta_arguments(probability, a, b)
-    return betaincinv(a, b, probability)
-
-
 def trapz(x, y):
     return np.trapezoid(vector(y), vector(x))
 
@@ -4266,53 +4245,6 @@ def right_divide(left, right):
         return np.linalg.solve(divisor.T, left.T).T
     except np.linalg.LinAlgError as error:
         raise Unsupported("Singular matrix right division is not linked") from error
-
-
-SIMPLEX_OPTION_NAMES = ("Display", "MaxFunEvals", "MaxIter", "TolX", "TolFun")
-
-
-def simplex_options(*pairs):
-    return {key: value for key, value in named_arguments(pairs, {}, SIMPLEX_OPTION_NAMES).items()
-            if value is not MISSING}
-
-
-def simplex_settings(options, dimension):
-    if not isinstance(options, dict) or set(options) - set(SIMPLEX_OPTION_NAMES):
-        raise Unsupported("Invalid linked fminsearch options")
-    options = options.copy()
-    if options.pop("Display", "off") != "off":
-        raise Unsupported("Only silent optimizer display is linked")
-    for key, value in options.items():
-        if (not isinstance(value, Real) or not np.isfinite(value) or value <= 0
-                or key.startswith("Max") and int(value) != value):
-            raise Unsupported(f"Invalid linked optimization option {key}")
-    budget = 200 * dimension
-    return {
-        "maxfev": int(options.get("MaxFunEvals", budget)),
-        "maxiter": int(options.get("MaxIter", budget)),
-        "xatol": options.get("TolX", 1e-4),
-        "fatol": options.get("TolFun", 1e-4),
-    }
-
-
-def minimize_simplex(objective, start, options=None):
-    from scipy.optimize import minimize
-
-    if not isinstance(objective, AnonymousFunction) or objective.arity != 1:
-        raise Unsupported("fminsearch requires a single-argument anonymous objective")
-    start = real_double_matrix(start)
-    if not start.size or not np.isfinite(start).all():
-        raise Unsupported("fminsearch requires finite, nonempty initial values")
-    settings = simplex_settings({} if options is None else options, start.size)
-
-    def evaluate(candidate):
-        value = np.asarray(invoke_anonymous(objective, candidate.reshape(start.shape, order="F")))
-        if value.size != 1 or value.dtype.kind not in "iuf" or not np.isfinite(value.item()):
-            raise Unsupported("fminsearch objective must return a finite real scalar")
-        return value.item()
-
-    result = minimize(evaluate, start.ravel(order="F"), method="Nelder-Mead", options=settings)
-    return result.x.reshape(start.shape, order="F")
 
 
 def left_divide(left, right):

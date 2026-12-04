@@ -17,14 +17,14 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
 
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
-    "betainc": ("_m_runtime.incomplete_beta", None, "mat"),
-    "betaincinv": ("_m_runtime.inverse_incomplete_beta", None, "mat"),
+    "betainc": ("_m_numeric.incomplete_beta", None, "mat"),
+    "betaincinv": ("_m_numeric.inverse_incomplete_beta", None, "mat"),
     "who": ("_m_runtime.mat_inventory", None, "mat"),
     "whos": ("_m_runtime.mat_details", None, "mat"),
     "load": ("_m_runtime.load_mat", None, "mat"),
     "save": ("_m_runtime.save_mat", None, "mat"),
     "scatteredInterpolant": ("_m_runtime.scattered_nearest", None, "mat"),
-    "fminsearch": ("_m_runtime.minimize_simplex", None, "mat"),
+    "fminsearch": ("_m_numeric.minimize_simplex", None, "mat"),
     "filter": ("_m_numeric.filter_values", None, "mat"),
     "turbo": ("_m_runtime.turbo", "turbo_colors.py", None),
     "sheetnames": ("_m_runtime.workbook_sheet_names", "workbook_runtime.py", "workbooks"),
@@ -53,7 +53,7 @@ BUILTINS = {
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
     "inpolygon": "_m_numeric.in_polygon",
     "det": "_m_runtime.determinant", "norm": "_m_runtime.euclidean_norm",
-    "optimset": "_m_runtime.simplex_options",
+    "optimset": "_m_numeric.simplex_options",
     "figure": "_m_runtime.staged_figure", "axes": "_m_runtime.staged_axes",
     "copyobj": "_m_runtime.copy_graphics_object",
     "close": "_m_runtime.close_figure", "exportgraphics": "_m_graphics.export_figure_graphics",
@@ -984,7 +984,7 @@ class Emitter:
             return f"_m_runtime.graphics_get_property({self.expression(root)}, {self.expression(prop)})"
         if target is None:
             fail(node, "semantic", f"unlinked call {name}")
-        if target in ("_m_runtime.incomplete_beta", "_m_runtime.inverse_incomplete_beta") and (
+        if target in ("_m_numeric.incomplete_beta", "_m_numeric.inverse_incomplete_beta") and (
                 len(node.l_args) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", f"{name} links three scalar inputs")
         if target == "_m_runtime.InputParser" and (outputs != 1 or node.l_args):
@@ -1137,7 +1137,7 @@ class Emitter:
                 outputs != 1 or not node.l_args or not isinstance(node.l_args[0], (a.String_Literal, a.Char_Array_Literal))
                 or node.l_args[0].t_string.value != "now"):
             fail(node, "semantic", "datetime requires one output and literal now mode")
-        if target == "_m_runtime.minimize_simplex" and len(node.l_args) not in (2, 3):
+        if target == "_m_numeric.minimize_simplex" and len(node.l_args) not in (2, 3):
             fail(node, "semantic", "fminsearch requires an objective, initial values and optional settings")
         if name in ONE_INPUT and len(node.l_args) != 1:
             fail(node, "semantic", f"{name} currently links one input")

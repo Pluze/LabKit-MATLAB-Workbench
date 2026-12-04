@@ -12,7 +12,8 @@ group_entry = "ttest_wizard.testRun.runGroupTTests"
 test_entry = "ttest_wizard.testRun.runTTest"
 targets = set()
 code, _ = link([group_entry, test_entry], [root], target_references=targets)
-assert runtime_requirements(targets)[1] == ["mat"]
+modules, groups = runtime_requirements(targets)
+assert "matlab_numeric.py" in modules and groups == ["mat"]
 scope = {}
 exec(code, scope)
 group_test = scope["ENTRIES"][group_entry]
