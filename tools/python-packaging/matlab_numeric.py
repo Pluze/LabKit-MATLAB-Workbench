@@ -4,7 +4,8 @@ from numbers import Real
 
 import numpy as np
 
-from matlab_subset import floating_spacing, matlab_shape, named_arguments, real_double_matrix
+from matlab_dimensions import matlab_shape
+from matlab_subset import floating_spacing, named_arguments, real_double_matrix
 from matlab_values import AnonymousFunction, MISSING, NumericalError, Unsupported, invoke_anonymous, vector
 
 

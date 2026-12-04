@@ -6,7 +6,7 @@ from zlib import error as CompressionError
 
 import numpy as np
 
-from matlab_subset import matlab_shape
+from matlab_dimensions import matlab_shape
 from matlab_values import Cell, NumericalError, StructVector, Unsupported, cell_spread
 
 

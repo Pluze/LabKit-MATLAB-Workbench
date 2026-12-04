@@ -27,6 +27,7 @@ from graphics_colors import cool, graphics_color_order, graphics_lines, graphics
 from graphics_raster import image_pixels
 from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
                              datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
+from matlab_dimensions import matlab_shape as data_shape
 from matlab_table import (Table, TableColumn, Timetable, is_table_column, struct_to_table, table_column_storage,
                           table_height, table_to_array, table_variable_positions)
 from matlab_values import (
@@ -4796,24 +4797,9 @@ def matrix(rows):
 
 
 def matlab_shape(value):
-    if isinstance(value, (DateTimeColumn, MissingDateTimes)):
-        return value.shape
     if isinstance(value, GraphicsHandles):
         return value.shape
-    if isinstance(value, StructVector):
-        return value.shape
-    if isinstance(value, Cell):
-        return value.shape
-    if type(value) is str:
-        return (1, strlength(value)) if value else (0, 0)
-    shape = np.shape(value)
-    if not shape:
-        return (1, 1)
-    if len(shape) == 1:
-        return (shape[0], 1) if isinstance(value, TableColumn) else (1, shape[0])
-    while len(shape) > 2 and shape[-1] == 1:
-        shape = shape[:-1]
-    return shape
+    return data_shape(value)
 
 
 def values_equal(first, second, *rest, missing_equal=False):
