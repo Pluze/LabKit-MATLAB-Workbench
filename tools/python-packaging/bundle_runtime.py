@@ -104,6 +104,10 @@ def dependency_license_files(project, versions, groups, version):
         return license_files(locked_distributions(versions, site))
 
 
+def dependency_metadata_path(name):
+    return f"LICENSES/{name}/METADATA.txt"
+
+
 def license_files(wheels):
     files = {}
     for name, wheel in wheels.items():
@@ -112,7 +116,7 @@ def license_files(wheels):
             if ".dist-info" in parts[0] and len(parts) > 1 and (
                     parts[1].lower().startswith(("license", "notice", "copying"))):
                 files[f"LICENSES/{name}/{'/'.join(parts[1:])}"] = wheel.locate_file(file).read_bytes()
-        files[f"LICENSES/{name}/METADATA.txt"] = wheel.read_text("METADATA").encode()
+        files[dependency_metadata_path(name)] = wheel.read_text("METADATA").encode()
     return files
 
 

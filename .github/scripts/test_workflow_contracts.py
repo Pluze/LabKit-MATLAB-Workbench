@@ -155,6 +155,10 @@ class WorkflowContracts(unittest.TestCase):
                 if target:
                     for name in ("uv.lock", ".python-version"):
                         del files[name]
+                dependency_versions = (updates or {}).get("dependencies", manifest["dependencies"])
+                for dependency, dependency_version in dependency_versions.items():
+                    files[f"LICENSES/{dependency}/METADATA.txt"] = (
+                        f"Metadata-Version: 2.4\nName: {dependency}\nVersion: {dependency_version}\n".encode())
                 files.update(replace or {})
                 if omit:
                     del files[omit]
@@ -202,6 +206,11 @@ class WorkflowContracts(unittest.TestCase):
                     ({"replace": {"uv.lock": b"foreign lock"}}, "Unexpected release payload: uv.lock"),
                     ({"replace": {"compiled_fixture.py": b"tampered"}}, "Archived compiled_fixture.py differs"),
                     ({"omit": "optional_runtime.py"}, "Archived optional_runtime.py differs"),
+                    ({"omit": "LICENSES/numpy/METADATA.txt"}, "Missing locked dependency metadata: numpy"),
+                    ({"replace": {"LICENSES/numpy/METADATA.txt": b"Name: numpy\nVersion: other\n"}},
+                     "Dependency metadata differs from the target lock: numpy"),
+                    ({"replace": {"LICENSES/numpy/METADATA.txt": b"Name: numpy\nName: scipy\nVersion: pinned\n"}},
+                     "Invalid dependency metadata: numpy"),
                     ({"replace": {"assets/unexpected.txt": b"foreign"}}, "Unexpected release payload"),
                 ):
                     with self.subTest(changes=changes):

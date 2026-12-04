@@ -446,6 +446,8 @@ Apps for source smoke and release archives. Each
 release archive includes the standard-profile Apps and runs their workflow
 checks against that archive before publishing. The release builder checks for
 a clean checkout and the same source commit before exposing the archives.
+Before publication, the archive verifier checks that each locked dependency
+has metadata with its expected package name and version.
 The launchers report the release version and source commit with `--version`.
 Local builds report the LabKit base commit and indicate when the checkout had
 uncommitted changes. The manifest also records hashes of the App and SDK

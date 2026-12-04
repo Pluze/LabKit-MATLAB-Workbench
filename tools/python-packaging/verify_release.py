@@ -1,12 +1,16 @@
 """Check the published Python archive set against the source checkout before tagging."""
 import argparse
+from email.parser import BytesHeaderParser
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
+import re
 import stat
 from zipfile import BadZipFile, ZipFile
 
-from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, runtime_entrypoint
+from bundle_runtime import (
+    MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, dependency_metadata_path, runtime_entrypoint,
+)
 from package_labkit_app import compile_payload, source_only_members
 from target.bundle_manifest import MANIFEST_NAME, decode_manifest, payload_entries, verify_payload
 from workflow_catalog import release_app_paths
@@ -31,6 +35,22 @@ def verify_compiled_payload(manifest, expected_manifest, entries):
     extra = sorted(name for name in payload.keys() - entries.keys() if not name.startswith(wheel_licenses))
     if extra:
         raise ValueError(f"Unexpected release payload: {', '.join(extra)}")
+
+
+def verify_dependency_metadata(archive, prefix, manifest):
+    parser = BytesHeaderParser()
+    for name, version in manifest["dependencies"].items():
+        member = dependency_metadata_path(name)
+        if member not in manifest["payloadSha256"]:
+            raise ValueError(f"Missing locked dependency metadata: {name}")
+        metadata = parser.parsebytes(archive.read(prefix + member))
+        names = metadata.get_all("Name", ())
+        versions = metadata.get_all("Version", ())
+        if len(names) != 1 or len(versions) != 1:
+            raise ValueError(f"Invalid dependency metadata: {name}")
+        normalized = re.sub(r"[-_.]+", "-", names[0].lower())
+        if normalized != name.lower() or versions[0] != version:
+            raise ValueError(f"Dependency metadata differs from the target lock: {name}")
 
 
 def verify_release(archives, tag, commit, *, mat_objects=False):
@@ -78,13 +98,14 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
                     if expected_target != "windows-x64" and not mode & stat.S_IXUSR:
                         raise ValueError("Embedded interpreter is not executable")
                 verify_payload(manifest, lambda entry: archive.open(prefix + entry))
-            if manifest.get("sourceModified"):
-                raise ValueError("Archive was built from a modified LabKit checkout")
-            if manifest.get("sourceCommit") != commit:
-                raise ValueError("Invalid release provenance")
-            if manifest.get("releaseVersion") != tag:
-                raise ValueError("Archive version does not match the release tag")
-            verify_compiled_payload(manifest, expected_manifest, entries)
+                if manifest.get("sourceModified"):
+                    raise ValueError("Archive was built from a modified LabKit checkout")
+                if manifest.get("sourceCommit") != commit:
+                    raise ValueError("Invalid release provenance")
+                if manifest.get("releaseVersion") != tag:
+                    raise ValueError("Archive version does not match the release tag")
+                verify_compiled_payload(manifest, expected_manifest, entries)
+                verify_dependency_metadata(archive, prefix, manifest)
         except (OSError, ValueError, KeyError, BadZipFile) as error:
             raise ValueError(f"{path.name}: {error}") from error
     return tuple(paths)
