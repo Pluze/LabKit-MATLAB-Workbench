@@ -6,7 +6,7 @@ import csv
 import json
 import os
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import chain, dropwhile
 from math import gcd, isfinite, prod
@@ -2234,7 +2234,7 @@ def argument(value):
         if not real_tensor and (array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text)):
             raise Unsupported("Expected a real array or a text vector or matrix")
         return array.copy()
-    if value is None or value is MISSING or isinstance(value, (Real, str, np.bool_, date)):
+    if value is None or value is MISSING or isinstance(value, (Real, str, np.bool_, date, DateTimeValue)):
         return value
     raise Unsupported(f"Unsupported MATLAB argument {type(value).__name__}")
 
@@ -2389,21 +2389,54 @@ def format_argument_string(value):
     return csv_value(value)
 
 
+@dataclass(frozen=True)
+class DateTimeValue:
+    value: datetime
+    format: str
+
+
+def datetime_now(mode, *pairs, **options):
+    settings = named_arguments(pairs, options, ("TimeZone", "Format"))
+    if mode != "now":
+        raise Unsupported("datetime currently links only the scalar now constructor")
+    zone = settings["TimeZone"]
+    display = settings["Format"]
+    if zone not in (MISSING, "", "local", "UTC"):
+        raise Unsupported("datetime now links local, UTC and unzoned values")
+    if display not in (MISSING, "dd-MMM-uuuu HH:mm:ss", "yyyyMMdd_HHmmss"):
+        raise Unsupported("datetime now links the default format and yyyyMMdd_HHmmss")
+    value = datetime.now(UTC)
+    if zone != "UTC":
+        value = value.astimezone()
+        if zone in (MISSING, ""):
+            value = value.replace(tzinfo=None)
+    return DateTimeValue(value, "dd-MMM-uuuu HH:mm:ss" if display is MISSING else display)
+
+
 def is_datetime(value):
-    return isinstance(value, date)
+    return isinstance(value, (date, DateTimeValue))
+
+
+def calendar_date_text(value):
+    months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    return f"{value.day:02d}-{months[value.month - 1]}-{value.year:04d}"
 
 
 def workbook_date_text(value):
-    if not is_datetime(value) or isinstance(value, datetime) and value.tzinfo is not None:
+    if not isinstance(value, date) or isinstance(value, datetime) and value.tzinfo is not None:
         raise Unsupported("Only timezone-free workbook dates are linked")
-    months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-    result = f"{value.day:02d}-{months[value.month - 1]}-{value.year:04d}"
+    result = calendar_date_text(value)
     if isinstance(value, datetime) and (value.hour or value.minute or value.second or value.microsecond):
         result += f" {value.hour:02d}:{value.minute:02d}:{value.second:02d}"
     return result
 
 
 def string_array(value):
+    if isinstance(value, DateTimeValue):
+        stamp = value.value
+        if value.format == "yyyyMMdd_HHmmss":
+            return Text(stamp.strftime("%Y%m%d_%H%M%S"))
+        return Text(f"{calendar_date_text(stamp)} {stamp:%H:%M:%S}")
     if is_datetime(value):
         return Text(workbook_date_text(value))
     if isinstance(value, str):
@@ -2671,6 +2704,8 @@ def json_encode(value, *pairs, **named):
             return bool(item)
         if isinstance(item, str):
             return str(item)
+        if isinstance(item, DateTimeValue):
+            return str(string_array(item))
         if isinstance(item, Integral):
             return int(item)
         if isinstance(item, Real):

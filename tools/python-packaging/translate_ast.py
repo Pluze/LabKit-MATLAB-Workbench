@@ -36,6 +36,7 @@ BUILTINS = {
     "writeVideo": "_m_runtime.write_video_frame", "movefile": "_m_runtime.replace_file",
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
     "hot": "_m_runtime.hot",
+    "datetime": "_m_runtime.datetime_now",
     "log1p": "_m_np.log1p",
     "tempname": "_m_runtime.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
@@ -1050,6 +1051,10 @@ class Emitter:
                 or not isinstance(node.l_args[1], (a.String_Literal, a.Char_Array_Literal))
                 or node.l_args[1].t_string.value != "invisible"):
             fail(node, "semantic", "openfig requires a FIG path, literal invisible mode and one output")
+        if target == "_m_runtime.datetime_now" and (
+                outputs != 1 or not node.l_args or not isinstance(node.l_args[0], (a.String_Literal, a.Char_Array_Literal))
+                or node.l_args[0].t_string.value != "now"):
+            fail(node, "semantic", "datetime requires one output and literal now mode")
         if target == "_m_runtime.minimize_simplex" and len(node.l_args) not in (2, 3):
             fail(node, "semantic", "fminsearch requires an objective, initial values and optional settings")
         if name in ONE_INPUT and len(node.l_args) != 1:
@@ -1075,6 +1080,7 @@ class Emitter:
                                      target == "_m_runtime.timetable" and str(arg.n_name) == "VariableNames")
                                  and not (target == "_m_runtime.read_cells"
                                      and str(arg.n_name) in ("FileType", "Delimiter", "Sheet"))
+                                 and not (target == "_m_runtime.datetime_now" and str(arg.n_name) in ("TimeZone", "Format"))
                                  and not (target == "_m_runtime.make_valid_name"
                                           and str(arg.n_name) == "ReplacementStyle")):
                     fail(arg, "semantic", f"unlinked Name=Value contract for {name}")

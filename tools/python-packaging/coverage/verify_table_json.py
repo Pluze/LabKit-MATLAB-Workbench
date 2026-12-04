@@ -1,7 +1,9 @@
 """Exercise the compiled table-to-JSON writer with Unicode data."""
+from datetime import UTC, datetime
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 
@@ -77,3 +79,29 @@ summary = scope["ENTRIES"][entry]()["summaryTable"]
 assert tuple(summary) == ("Metric", "Value")
 assert all(column.shape == (0,) and column.dtype.kind == "U"
            for column in summary.values())
+
+with TemporaryDirectory(prefix="LabKit datetime JSON ") as folder:
+    source = Path(folder) / "dateProbe.m"
+    source.write_text(
+        'function [encoded,local,plain] = dateProbe()\n'
+        'utc = datetime("now","TimeZone","UTC");\n'
+        'formatted = datetime("now",Format="yyyyMMdd_HHmmss",TimeZone="UTC");\n'
+        'encoded = jsonencode(struct("stamp",utc,"display",string(formatted),'
+        '"formatted",formatted,"valid",isdatetime(utc) && ~ismissing(utc)));\n'
+        'local = datetime("now",TimeZone="local");\n'
+        'plain = datetime("now");\nend\n',
+        encoding="utf-8",
+    )
+    code, _ = link(["dateProbe"], [source.parent])
+    exec(code, scope)
+    instant = datetime(2025, 2, 3, 4, 5, 6, tzinfo=UTC)
+    with patch("matlab_subset.datetime") as clock:
+        clock.now.return_value = instant
+        encoded, local, plain = scope["ENTRIES"]["dateProbe"](_m_nargout=3)
+    assert json.loads(encoded) == {
+        "stamp": "03-Feb-2025 04:05:06", "display": "20250203_040506",
+        "formatted": "20250203_040506", "valid": True,
+    }
+    assert local.value == instant.astimezone() and local.value.tzinfo is not None
+    assert plain.value == instant.astimezone().replace(tzinfo=None)
+print("PASS compiled datetime now, zone semantics and native JSON display strings")
