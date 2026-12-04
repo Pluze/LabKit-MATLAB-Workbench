@@ -5,7 +5,8 @@ from itertools import islice
 import av
 import numpy as np
 
-from matlab_subset import NumericalError, VideoHandle
+from matlab_subset import VideoHandle
+from matlab_values import NumericalError
 
 
 class VideoReader(VideoHandle):

@@ -5,10 +5,8 @@ from matio.utils.matconvert import convert_py_to_mat
 import numpy as np
 import pandas as pd
 
-from matlab_subset import (
-    Cell, CellRows, NumericalError, StructVector, Table, Text, Timetable, Unsupported,
-    cell_spread, mat_value, mat_write_value, matlab_shape,
-)
+from matlab_subset import Table, Timetable, cell_spread, mat_value, mat_write_value, matlab_shape
+from matlab_values import Cell, CellRows, NumericalError, StructVector, Text, Unsupported
 
 
 def convert(value):

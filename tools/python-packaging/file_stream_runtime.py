@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 
-from matlab_subset import NumericalError, Unsupported, strlength
+from matlab_values import NumericalError, Unsupported, strlength
 
 
 class FileId(int):

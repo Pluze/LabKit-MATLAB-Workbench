@@ -8,7 +8,8 @@ import numpy as np
 from dta_tables import _number, cvct_sections, detect_type, detection_lines, select_section, table_sections
 
 from chrono import Chrono, detect, phase, gap, timed_window
-from matlab_subset import Cell, NumericalError, StructVector, Text, Unsupported, clone, vector
+from matlab_subset import clone, vector
+from matlab_values import Cell, NumericalError, StructVector, Text, Unsupported
 
 
 def get_column(curve, name, *, matlab_shape=False):

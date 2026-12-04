@@ -8,7 +8,7 @@ import logging
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
-from matlab_subset import Cell, CellRows, Unsupported as MatlabUnsupported
+from matlab_values import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
 from interaction_runtime import AnchorPath, Interval, PairedAnchors, PointSlots, Rectangle, RegionSelection, ScaleReference
 

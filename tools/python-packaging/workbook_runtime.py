@@ -5,7 +5,8 @@ from pathlib import Path
 import numpy as np
 from python_calamine import CalamineError, CalamineWorkbook
 
-from matlab_subset import Cell, MISSING, NumericalError, Unsupported, WORKBOOK_EXTENSIONS, cell_literal_rows
+from matlab_subset import WORKBOOK_EXTENSIONS
+from matlab_values import Cell, MISSING, NumericalError, Unsupported, cell_literal_rows
 
 
 def workbook_sheet_names(path):

@@ -2,7 +2,8 @@
 import numpy as np
 from PySide6 import QtCore as C, QtWidgets as W
 
-from matlab_subset import Choice, NumericalError
+from matlab_subset import Choice
+from matlab_values import NumericalError
 
 
 def filters_for_qt(filters):

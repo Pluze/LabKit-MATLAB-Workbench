@@ -5,9 +5,8 @@ from pathlib import Path
 import numpy as np
 
 from dta_tables import detect_type, get_curve_xy
-from matlab_subset import (AnonymousFunction, Cell, NestedFunction, NumericalError, StructVector, Table, Text, Unsupported,
-                           cell_spread, convolve_same, file_parts, interpolate_grid, invoke_nested, is_float,
-                           read_image, string_array, write_image)
+from matlab_subset import AnonymousFunction, NestedFunction, Table, cell_spread, convolve_same, file_parts, interpolate_grid, invoke_nested, is_float, read_image, string_array, write_image
+from matlab_values import Cell, NumericalError, StructVector, Text, Unsupported
 
 
 def invalid(message):

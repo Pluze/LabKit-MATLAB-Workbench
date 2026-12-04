@@ -7,7 +7,8 @@ import re
 
 import numpy as np
 
-from matlab_subset import Cell, NumericalError, StructVector, Table, Text, cell_spread
+from matlab_subset import Table, cell_spread
+from matlab_values import Cell, NumericalError, StructVector, Text
 
 SAMPLES_PER_BLOCK = 128
 FAMILIES = dict(zip((0, 3, 4, 5, 6), ("amplifier", "boardAdc", "boardDac", "boardDigIn", "boardDigOut")))

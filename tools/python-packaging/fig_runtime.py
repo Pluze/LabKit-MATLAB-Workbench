@@ -5,7 +5,8 @@ from matio import load_from_mat
 from matio.utils.matclass import MatReadError, MatlabOpaque
 import numpy as np
 
-from matlab_subset import NumericalError, Unsupported, graphics_line, staged_axes, staged_figure
+from matlab_subset import graphics_line, staged_axes, staged_figure
+from matlab_values import NumericalError, Unsupported
 
 FIGURE_CHILDREN = "matlab.ui.container.Container.SerializableChildren"
 AXES_CHILDREN = "matlab.graphics.primitive.world.Group.SerializableChildren"

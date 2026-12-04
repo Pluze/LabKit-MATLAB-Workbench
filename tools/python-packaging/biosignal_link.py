@@ -9,8 +9,8 @@ import struct
 
 import numpy as np
 
-from matlab_subset import (Cell, NumericalError, StructVector, Text, clone, make_unique_strings,
-                           make_valid_name, name_length_max, nan, str2double, strip_text)
+from matlab_subset import clone, make_unique_strings, make_valid_name, name_length_max, nan, str2double, strip_text
+from matlab_values import Cell, NumericalError, StructVector, Text
 
 
 OPTIONS = {"headerLine", "hasHeader", "timeColumn", "timeUnit", "signalColumns", "fallbackFs",

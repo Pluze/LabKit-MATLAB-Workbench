@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from matlab_subset import Cell, NumericalError, Unsupported
+from matlab_values import Cell, NumericalError, Unsupported
 
 
 def get_curve_xy(curve, x_selection, y_selection):

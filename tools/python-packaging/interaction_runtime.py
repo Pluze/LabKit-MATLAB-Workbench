@@ -2,7 +2,7 @@
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_subset import Cell, Unsupported
+from matlab_values import Cell, Unsupported
 
 
 class PlotEditor:

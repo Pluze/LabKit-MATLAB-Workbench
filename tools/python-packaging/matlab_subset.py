@@ -20,85 +20,12 @@ from time import perf_counter
 
 import numpy as np
 
-
-class NumericalError(ValueError):
-    """A target error eligible for a MATLAB catch block."""
-
-    def __init__(self, message, *, identifier=None):
-        if identifier is None:
-            tagged = re.fullmatch(r"([A-Za-z]\w*(?::[A-Za-z]\w*)+): (.*)", message, re.DOTALL)
-            identifier, message = tagged.groups() if tagged else ("", message)
-        self.identifier = identifier
-        self.message = message
-        super().__init__(f"{identifier}: {message}" if identifier else message)
-
-    def __getitem__(self, field):
-        if field == "identifier":
-            return Text(self.identifier)
-        if field == "message":
-            return Text(self.message)
-        raise Unsupported(f"Unlinked MATLAB exception field {field!r}")
+from matlab_values import (
+    Cell, CellRows, MISSING, NumericalError, StructVector, Text, Unsupported,
+    cell_literal_rows, strlength, text,
+)
 
 
-class Unsupported(TypeError):
-    pass
-
-
-class Text(str):
-    """MATLAB scalar string, distinguished from a char row for concatenation."""
-
-
-text = Text
-
-
-class Cell(list):
-    """A cell vector with an explicit empty and singleton shape."""
-
-    def __init__(self, values=(), *, shape=None):
-        super().__init__(values)
-        self.shape = shape if shape is not None else ((1, len(self)) if self else (0, 0))
-
-
-class CellRows(Cell):
-    """Rectangular cells stored as equally sized rows."""
-
-    def __init__(self, values=(), *, shape=None):
-        super().__init__(values, shape=shape)
-        if shape is None:
-            self.shape = (len(self), len(self[0]) if self else 0)
-
-
-def cell_literal_rows(rows):
-    width = len(rows[0])
-    if any(len(row) != width for row in rows):
-        raise NumericalError("Cell rows must have equal width.", identifier="MATLAB:catenate:dimensionMismatch")
-    if width <= 1:
-        return Cell(chain.from_iterable(rows), shape=(len(rows), width))
-    return CellRows(rows, shape=(len(rows), width))
-
-
-class StructVector(list):
-    """A vector of scalar records with parenthesis indexing."""
-
-    def __init__(self, values=(), *, fields=None, column=None):
-        super().__init__(values)
-        self.column = getattr(values, "column", False) if column is None else column
-        self._fields = tuple(fields) if fields is not None else ()
-
-    def __getitem__(self, key):
-        if isinstance(key, str):
-            if len(self) != 1:
-                raise Unsupported("Scalar field access requires exactly one structure record")
-            return super().__getitem__(0)[key]
-        return super().__getitem__(key)
-
-    @property
-    def fields(self):
-        return tuple(self[0]) if self else self._fields
-
-
-
-MISSING = object()
 nan = float("nan")
 
 
@@ -5427,14 +5354,6 @@ def is_string(value):
 
 def is_cell(value):
     return isinstance(value, Cell)
-
-
-def strlength(value):
-    if isinstance(value, str):
-        return len(value.encode("utf-16-le", errors="surrogatepass")) // 2
-    if isinstance(value, np.ndarray) and value.dtype.kind == "U":
-        return np.array([strlength(item) for item in value.flat], dtype=int).reshape(value.shape)
-    raise Unsupported("strlength requires a char row or string array")
 
 
 def round_scalar(value, digits=None):
