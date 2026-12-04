@@ -43,11 +43,13 @@ if [ "$#" -eq 0 ]; then
             uv export --project "$tool" --locked --no-emit-project --group mat-objects --group video >"$stage/mat-requirements.txt"
             uv pip install --python "$mat_env/bin/python" --require-hashes \
                 --build-constraint "$tool/mat-io-build-constraints.txt" -r "$stage/mat-requirements.txt"
-            PYTHONPATH="$tool" "$mat_env/bin/python" "$coverage/verify_ecg_timetable.py"
         else
-            PYTHONPATH="$tool" UV_PROJECT_ENVIRONMENT="$mat_env" uv run --project "$tool" \
-                --locked --python "$mat_python" --no-build --group mat-objects python "$coverage/verify_ecg_timetable.py"
+            UV_PROJECT_ENVIRONMENT="$mat_env" uv sync --project "$tool" \
+                --locked --python "$mat_python" --no-build --group mat-objects
         fi
+        for check in ecg_timetable mat_object_strings; do
+            PYTHONPATH="$tool" "$mat_env/bin/python" "$coverage/verify_$check.py"
+        done
     fi
     for app in "${smoke_apps[@]}"; do
         echo "Verifying $app from its standalone source archive"

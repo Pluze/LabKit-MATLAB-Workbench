@@ -186,7 +186,13 @@ def encode(value):
     if isinstance(value, (np.ndarray, np.number)):
         data = np.asarray(value)
         if data.dtype.kind == "U":
-            return data.astype(np.dtypes.StringDType()).reshape(matlab_shape(data))
+            shape = matlab_shape(data)
+            if not data.size:
+                # mat-io 1.0.2 cannot concatenate the empty UTF-16 payload.
+                # The native v1 string header retains the full empty shape.
+                header = np.asarray([[1, len(shape), *shape]], dtype=np.uint64)
+                return MatlabOpaque(properties={"any": header}, classname="string", type_system="MCOS")
+            return data.astype(np.dtypes.StringDType()).reshape(shape)
         if data.dtype.kind in "biuf":
             return data.reshape(matlab_shape(data))
     return mat_write_value(value)
