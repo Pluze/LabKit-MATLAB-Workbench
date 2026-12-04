@@ -5,7 +5,8 @@ from numbers import Real
 import numpy as np
 
 from matlab_dimensions import matlab_shape
-from matlab_subset import floating_spacing, named_arguments, real_double_matrix
+from matlab_numeric_values import floating_spacing, real_double_matrix
+from matlab_subset import named_arguments
 from matlab_values import AnonymousFunction, MISSING, NumericalError, Unsupported, invoke_anonymous, vector
 
 

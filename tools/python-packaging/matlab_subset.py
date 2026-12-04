@@ -7,7 +7,6 @@ import json
 import os
 from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime
-from decimal import Decimal, ROUND_HALF_UP
 from enum import Enum
 from itertools import chain, dropwhile
 from math import gcd, isfinite, prod
@@ -28,11 +27,14 @@ from graphics_raster import image_pixels
 from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
                              datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
 from matlab_dimensions import matlab_shape as data_shape
+from matlab_numeric_values import (NUMERIC_DTYPES, cast_like, cast_numeric, class_of_numeric, floating_spacing,
+                                   is_integer, logical_array, real_double_matrix, round_scalar, swapbytes, typecast)
 from matlab_table import (Table, TableColumn, Timetable, is_table_column, struct_to_table, table_column_storage,
                           table_height, table_to_array, table_variable_positions)
 from matlab_values import (
     AnonymousFunction, Cell, CellRows, MISSING, NestedFunction, NumericalError, RendererFactory,
     RuntimeHandle, StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, cell_spread,
+    char_from_units, char_units,
     invoke_anonymous,
     invoke_handle, invoke_nested, is_float, strlength, text, vector,
 )
@@ -3293,20 +3295,6 @@ def logical_matrix(value, rows=1, columns=None):
     return np.full((int(rows), int(columns)), value, dtype=bool)
 
 
-def logical_array(value):
-    if isinstance(value, (Cell, dict)):
-        raise NumericalError("Value cannot be converted to logical.", identifier="MATLAB:invalidConversion")
-    values = char_units(value) if type(value) is str else np.asarray(value)
-    if values.dtype.kind == "c":
-        raise NumericalError("Complex values cannot be converted to logical.", identifier="MATLAB:nologicalcomplex")
-    if values.dtype.kind not in "bifu":
-        raise NumericalError("Value cannot be converted to logical.", identifier="MATLAB:invalidConversion")
-    if values.dtype.kind == "f" and np.isnan(values).any():
-        raise NumericalError("NaN values cannot be converted to logical.", identifier="MATLAB:nologicalnan")
-    result = values.astype(bool)
-    return result[()] if result.ndim == 0 else result
-
-
 def condition_truth(value):
     flags = np.asarray(logical_array(value))
     return bool(flags.size and flags.all())
@@ -3634,14 +3622,6 @@ def mapped_values(results, shape, uniform):
     if 1 in shape and all(isinstance(item, GraphicsHandle) for item in results):
         return GraphicsHandles(results, column=shape[1] == 1)
     raise NumericalError("UniformOutput requires supported scalar results")
-
-
-def char_units(value):
-    return np.frombuffer(value.encode("utf-16-le", errors="surrogatepass"), dtype="<u2")
-
-
-def char_from_units(value):
-    return np.asarray(value, dtype="<u2").tobytes().decode("utf-16-le", errors="surrogatepass")
 
 
 class MatlabMap:
@@ -4005,44 +3985,6 @@ def concatenate_dimension(dimension, *values):
                              identifier="MATLAB:catenate:dimensionMismatch") from error
 
 
-NUMERIC_DTYPES = {
-    "double": np.dtype("float64"), "single": np.dtype("float32"),
-    "int8": np.dtype("int8"), "uint8": np.dtype("uint8"),
-    "int16": np.dtype("int16"), "uint16": np.dtype("uint16"),
-    "int32": np.dtype("int32"), "uint32": np.dtype("uint32"), "uint64": np.dtype("uint64"),
-}
-
-
-def typecast(value, target):
-    data = np.asarray(value, dtype=float) if type(value) in (int, float) else np.asarray(value)
-    if (data.dtype not in NUMERIC_DTYPES.values() or not isinstance(target, str)
-            or target not in NUMERIC_DTYPES or data.ndim > 2
-            or (data.ndim == 2 and data.size and min(data.shape) != 1)):
-        raise Unsupported("typecast requires a supported real numeric vector and class")
-    dtype = NUMERIC_DTYPES[target]
-    if data.nbytes % dtype.itemsize:
-        raise NumericalError("Input byte count must be divisible by the output element size",
-                             identifier="MATLAB:typecast:notMultipleInputElements")
-    result = np.frombuffer(data.tobytes(order="F"), dtype=dtype).copy()
-    if result.size == 1:
-        return result[0]
-    if data.ndim == 2 and data.shape[1] == 1 and data.shape[0] != 1:
-        return result.reshape(-1, 1)
-    return result.reshape(1, -1)
-
-
-def swapbytes(value):
-    data = np.asarray(value, dtype=float) if type(value) in (int, float) else np.asarray(value)
-    if data.dtype not in NUMERIC_DTYPES.values():
-        raise Unsupported("swapbytes requires a supported real numeric array")
-    result = data.byteswap()
-    return result[()] if result.ndim == 0 else result
-
-
-def is_integer(value):
-    return isinstance(value, (np.ndarray, np.integer)) and value.dtype.kind in "iu"
-
-
 GRAPHICS_CLASSES = {
     "figure": "matlab.ui.Figure",
     "axes": "matlab.graphics.axis.Axes",
@@ -4079,54 +4021,11 @@ def class_of_value(value):
     return class_of_numeric(value)
 
 
-def class_of_numeric(value):
-    if isinstance(value, (bool, np.bool_)):
-        return "logical"
-    if type(value) in (int, float):
-        return "double"
-    if isinstance(value, (np.ndarray, np.generic)):
-        if value.dtype.kind == "b":
-            return "logical"
-        for name, dtype in NUMERIC_DTYPES.items():
-            if value.dtype == dtype:
-                return name
-    raise Unsupported("class currently links supported real numeric and logical classes")
-
-
 def integer_gcd(first, second):
     if not all(isinstance(value, Real) and isfinite(value) and value == int(value)
                and abs(value) <= 2**53 for value in (first, second)):
         raise Unsupported("gcd requires two exactly representable real integer scalars")
     return float(gcd(int(first), int(second)))
-
-
-def cast_numeric(value, target):
-    if isinstance(target, str) and target == "logical":
-        return logical_array(value)
-    data = (np.frombuffer(value.encode("utf-16-le", errors="surrogatepass"), dtype="<u2")
-            if type(value) is str else np.asarray(value))
-    if not isinstance(target, str) or target not in NUMERIC_DTYPES or data.dtype.kind not in "bifu":
-        raise Unsupported("cast requires real data and a supported numeric class")
-    dtype = NUMERIC_DTYPES[target]
-    if dtype == np.dtype("uint64"):
-        if data.dtype.kind == "f":
-            rounded = round_scalar(data.astype(float))
-            overflow = rounded >= float(2**64)
-            safe = np.where(np.isfinite(rounded) & ~overflow, np.maximum(0, rounded), 0).astype(dtype)
-            data = np.where(overflow, np.iinfo(dtype).max, safe)
-        elif data.dtype.kind == "i":
-            data = np.maximum(0, data)
-    elif dtype.kind in "iu":
-        bounds = np.iinfo(dtype)
-        data = np.clip(data.astype(float), bounds.min, bounds.max)
-        fraction, integral = np.modf(np.where(np.isnan(data), 0, data))
-        data = integral + np.where(np.abs(fraction) >= .5, np.sign(fraction), 0)
-    result = data.astype(dtype)
-    return result[()] if result.ndim == 0 else result
-
-
-def cast_like(value, prototype):
-    return cast_numeric(value, class_of_numeric(prototype))
 
 
 def zeros(*arguments):
@@ -4533,13 +4432,6 @@ def identity_matrix(rows, columns=None):
            for n in (rows, columns)):
         raise Unsupported("eye requires nonnegative integer dimensions")
     return np.eye(int(rows), int(columns))
-
-
-def real_double_matrix(value):
-    data = np.atleast_2d(value)
-    if data.ndim != 2 or data.dtype.kind not in "if" or data.dtype == np.dtype("float32"):
-        raise Unsupported("Expected a real double matrix")
-    return data.astype(float, copy=False)
 
 
 def euclidean_norm(value, order=2):
@@ -5834,34 +5726,6 @@ def is_cell(value):
     return isinstance(value, Cell)
 
 
-def round_scalar(value, digits=None):
-    if isinstance(value, np.ndarray) and value.dtype.kind in "fiu" and digits is None:
-        if value.dtype.kind != "f":
-            return value.copy()
-        result = value.copy()
-        mask = np.isfinite(value)
-        integral = np.trunc(value[mask])
-        result[mask] = integral + np.copysign(np.abs(value[mask] - integral) >= 0.5, value[mask])
-        return result
-    if not isinstance(value, Real):
-        raise Unsupported("round currently links one real scalar")
-    if not np.isfinite(value):
-        return value
-    if digits is not None:
-        if not isinstance(digits, Real) or int(digits) != digits or abs(digits) > 15:
-            raise Unsupported("Only integer decimal precision from -15 to 15 is linked")
-        return float(round_decimal(value, int(digits)))
-    integral = np.trunc(value)
-    return integral + np.copysign(float(abs(value - integral) >= 0.5), value)
-
-def round_decimal(value, digits):
-    decimal = Decimal(str(value))
-    factor = Decimal(1).scaleb(-digits)
-    if decimal.adjusted() >= 16 - digits:
-        return decimal
-    return decimal.quantize(factor, rounding=ROUND_HALF_UP)
-
-
 def power(base, exponent):
     if not isinstance(base, Real) or not isinstance(exponent, Real):
         raise Unsupported("Only scalar matrix power is linked")
@@ -5967,22 +5831,6 @@ def text_equal_ignore_case(left, right):
 
 eps = float(np.finfo(float).eps)
 
-
-def floating_spacing(value="double"):
-    if isinstance(value, str):
-        if value not in ("single", "double"):
-            raise NumericalError("eps requires single or double.")
-        return np.finfo(np.float32 if value == "single" else np.float64).eps
-    data = np.asarray(value, dtype=np.float64) if type(value) in (int, float) else np.asarray(value)
-    if data.dtype not in (np.dtype("float32"), np.dtype("float64")):
-        raise NumericalError("eps requires a single or double input.")
-    info = np.finfo(data.dtype)
-    # Clamp zero and subnormals to the spacing of the smallest normal value.
-    _, power = np.frexp(data)
-    exponent = np.where(data == 0, info.minexp, np.maximum(power - 1, info.minexp))
-    spacing = np.ldexp(np.ones_like(data), exponent - info.nmant)
-    result = np.where(np.isfinite(data), spacing, np.nan)
-    return result[()] if result.ndim == 0 else result
 
 realmin = float(np.finfo(float).tiny)
 

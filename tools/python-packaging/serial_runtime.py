@@ -5,7 +5,7 @@ from numbers import Real
 
 import numpy as np
 
-from matlab_subset import cast_numeric
+from matlab_numeric_values import cast_numeric
 from matlab_values import NumericalError, RuntimeHandle, Unsupported
 
 

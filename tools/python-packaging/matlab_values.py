@@ -190,6 +190,14 @@ class StructVector(list):
 MISSING = object()
 
 
+def char_units(value):
+    return np.frombuffer(value.encode("utf-16-le", errors="surrogatepass"), dtype="<u2")
+
+
+def char_from_units(value):
+    return np.asarray(value, dtype="<u2").tobytes().decode("utf-16-le", errors="surrogatepass")
+
+
 def strlength(value):
     if isinstance(value, str):
         return len(value.encode("utf-16-le", errors="surrogatepass")) // 2
