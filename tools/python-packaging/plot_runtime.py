@@ -103,6 +103,11 @@ class PlotSpec:
     x_grid: bool | None = None
     y_grid: bool | None = None
     grid_alpha: float = .28
+    minor_grid_alpha: float = .25
+    x_minor_grid: bool = False
+    y_minor_grid: bool = False
+    x_minor_ticks: tuple = ()
+    y_minor_ticks: tuple = ()
     x_ticks: tuple = ()
     x_tick_labels: tuple = ()
     x_tick_rotation: float = 0.
@@ -358,6 +363,46 @@ class PlotView:
         painter.drawText(0, -3, ruler.title)
         painter.restore()
 
+    def paint_grid(self, painter, area):
+        left, right, bottom, top = self.viewport
+        for axis, low, high in (("x", left, right), ("y", bottom, top)):
+            spec = self.spec
+            major_enabled = getattr(spec, f"{axis}_grid")
+            if major_enabled is None:
+                major_enabled = spec.grid
+            minor_enabled = getattr(spec, f"{axis}_minor_grid")
+            if not (major_enabled or minor_enabled):
+                continue
+            logarithmic = spec.log_x if axis == "x" else spec.log_y
+            ticks = spec.x_ticks if axis == "x" else spec.y_ticks
+            major = tuple(log10(tick) for tick in ticks if tick > 0) if logarithmic else ticks
+            anchors = major or tuple(np.linspace(low, high, 6))
+            if minor_enabled:
+                ticks = getattr(spec, f"{axis}_minor_ticks")
+                if ticks:
+                    minor = tuple(log10(tick) for tick in ticks if tick > 0) if logarithmic else ticks
+                else:
+                    minor = tuple(start + (end - start) * subdivision / 5
+                                  for start, end in zip(anchors, anchors[1:]) for subdivision in range(1, 5))
+                pen = G.QPen(G.QColor.fromRgbF(.16, .19, .23, spec.minor_grid_alpha))
+                pen.setStyle(C.Qt.PenStyle.DotLine)
+                painter.setPen(pen)
+                self.paint_grid_lines(painter, area, axis, low, high, minor)
+            if major_enabled:
+                painter.setPen(G.QColor.fromRgbF(.16, .19, .23, spec.grid_alpha))
+                self.paint_grid_lines(painter, area, axis, low, high, anchors)
+
+    def paint_grid_lines(self, painter, area, axis, low, high, ticks):
+        for tick in ticks:
+            if not low < tick < high:
+                continue
+            if axis == "x":
+                x = self.point_position(area, tick, low).x()
+                painter.drawLine(C.QPointF(x, area.top()), C.QPointF(x, area.bottom()))
+            else:
+                y = self.point_position(area, low, tick).y()
+                painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
+
     def paint(self, painter, rect):
         area = self.plot_area(rect, painter.fontMetrics())
         if area.width() <= 0 or area.height() <= 0:
@@ -434,17 +479,8 @@ class PlotView:
             self.paint_colorbar(painter, area)
         painter.save()
         painter.setClipRect(area.adjusted(-1, -1, 1, 1))
-        grid_x = self.spec.grid if self.spec.x_grid is None else self.spec.x_grid
-        grid_y = self.spec.grid if self.spec.y_grid is None else self.spec.y_grid
-        if (grid_x or grid_y) and self.spec.axes_visible:
-            painter.setPen(G.QColor.fromRgbF(0.16, 0.19, 0.23, self.spec.grid_alpha))
-            for index in range(1, 5):
-                x = area.left() + area.width() * index / 5
-                y = area.top() + area.height() * index / 5
-                if grid_x:
-                    painter.drawLine(C.QPointF(x, area.top()), C.QPointF(x, area.bottom()))
-                if grid_y:
-                    painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
+        if self.spec.axes_visible:
+            self.paint_grid(painter, area)
         left, right, bottom, top = self.viewport
         def line_color(index):
             if index < len(self.spec.lines) and self.spec.lines[index].color is not None:
@@ -732,6 +768,8 @@ def staged_plot_spec(axis):
                 or axis.right_y is not None or axis.x_bounds is not None or axis.y_bounds is not None
                 or axis.colorbar is not None or axis.annotations or axis.guides or axis.legend):
             raise Unsupported("The orthographic surface preview requires a single linear mesh with automatic limits")
+        if axis.grid or axis.x_grid or axis.y_grid or axis.z_grid or axis.x_minor_grid or axis.y_minor_grid or axis.z_minor_grid:
+            raise Unsupported("Three-dimensional grid rendering is not linked")
         surface = surfaces[0]
         faces = project_surface(surface.vertices, surface.colors, *(axis.view_angles or (0, 90)),
                                 axis.colormap, axis.surface_color_limits)
@@ -811,7 +849,9 @@ def staged_plot_spec(axis):
                        raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
                        background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
-                       grid_alpha=axis.grid_alpha, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels, x_tick_rotation=axis.x_tick_rotation,
+                       grid_alpha=axis.grid_alpha, minor_grid_alpha=axis.minor_grid_alpha,
+                       x_minor_grid=axis.x_minor_grid, y_minor_grid=axis.y_minor_grid,
+                       x_minor_ticks=axis.x_minor_ticks, y_minor_ticks=axis.y_minor_ticks, x_ticks=axis.x_ticks, x_tick_labels=axis.x_tick_labels, x_tick_rotation=axis.x_tick_rotation,
                        x_axis_location=axis.x_axis_location, y_axis_location=axis.y_axis_location,
                        y_tick_rotation=axis.y_tick_rotation, y_ticks=axis.y_ticks, y_tick_labels=axis.y_tick_labels or tuple(format(tick, "g") for tick in axis.y_ticks),
                        label_sizes=axis.label_sizes.copy(),

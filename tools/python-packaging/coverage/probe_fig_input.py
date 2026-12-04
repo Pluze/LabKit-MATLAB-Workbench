@@ -99,6 +99,11 @@ first.YAxisLocation = "right";
 first.TickLength = [.035 .07];
 first.TickDir = "both";
 first.Color = "none";
+first.XGrid = "on";
+first.YMinorGrid = "on";
+first.ZGrid = "on";
+first.ZMinorGrid = "on";
+first.MinorGridAlpha = .45;
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
 plot(second,[0 1],[3 4],DisplayName="second");
@@ -187,6 +192,8 @@ end
         np.testing.assert_array_equal(back["TickLength"], [.035, .07])
         assert back["TickDir"] == "both" and staged_plot_spec(back).tick_length == .035
         assert back["Color"] == "none" and staged_plot_spec(back).background is None
+        assert all(back[name] == "on" for name in ("XGrid", "YMinorGrid", "ZGrid", "ZMinorGrid"))
+        assert staged_plot_spec(back).minor_grid_alpha == .45
         assert staged_plot_spec(back).x_tick_labels == ("x_0", "x_1")
         back["TickLabelInterpreter"] = "tex"
         try:

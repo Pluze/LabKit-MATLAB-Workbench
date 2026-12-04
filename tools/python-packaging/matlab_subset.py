@@ -651,7 +651,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color",
     })
     title: str = ""
     x_label: str = ""
@@ -695,6 +695,13 @@ class GraphicsAxis(GraphicsHandle):
     x_grid: bool | None = None
     y_grid: bool | None = None
     grid_alpha: float = .28
+    minor_grid_alpha: float = .25
+    z_grid: bool = False
+    x_minor_grid: bool = False
+    y_minor_grid: bool = False
+    z_minor_grid: bool = False
+    x_minor_ticks: tuple = ()
+    y_minor_ticks: tuple = ()
     x_ticks: tuple = ()
     x_tick_labels: tuple = ()
     x_tick_rotation: float = 0.
@@ -740,6 +747,12 @@ class GraphicsAxis(GraphicsHandle):
                      "XGrid": self.grid if self.x_grid is None else self.x_grid,
                      "YGrid": self.grid if self.y_grid is None else self.y_grid}
             return Text("on" if flags[property_name] else "off")
+        grid_fields = {"ZGrid": self.z_grid, "XMinorGrid": self.x_minor_grid,
+                       "YMinorGrid": self.y_minor_grid, "ZMinorGrid": self.z_minor_grid}
+        if property_name in grid_fields:
+            return Text("on" if grid_fields[property_name] else "off")
+        if property_name == "MinorGridAlpha":
+            return self.minor_grid_alpha
         if property_name in ("Layer", "TickDir", "GridAlpha"):
             return {"Layer": Text(self.axes_layer), "TickDir": Text(self.tick_direction),
                     "GridAlpha": self.grid_alpha}[property_name]
@@ -826,8 +839,10 @@ class GraphicsAxis(GraphicsHandle):
         elif property_name in ("XLimMode", "YLimMode") and value == "auto":
             setattr(self if property_name == "XLimMode" else self.y_state(),
                     "x_bounds" if property_name == "XLimMode" else "y_bounds", None)
-        elif property_name in ("XGrid", "YGrid", "Box", "Visible") and value in ("on", "off"):
-            field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "Box": "boxed", "Visible": "axes_visible"}[property_name]
+        elif property_name in ("XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "Box", "Visible") and value in ("on", "off"):
+            field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "ZGrid": "z_grid", "XMinorGrid": "x_minor_grid",
+                          "YMinorGrid": "y_minor_grid", "ZMinorGrid": "z_minor_grid",
+                          "Box": "boxed", "Visible": "axes_visible"}[property_name]
             setattr(self, field_name, value == "on")
         elif property_name == "XAxisLocation" and value in ("bottom", "top"):
             self.x_axis_location = str(value)
@@ -857,8 +872,8 @@ class GraphicsAxis(GraphicsHandle):
             transparent = isinstance(value, str) and value == "none"
             self.background = None if transparent else (1, 1, 1) if isinstance(value, str) and value == "white" else graphics_rgb(value)
             self.background_transparent = transparent
-        elif property_name == "GridAlpha" and isinstance(value, Real) and 0 <= value <= 1:
-            self.grid_alpha = float(value)
+        elif property_name in ("GridAlpha", "MinorGridAlpha") and isinstance(value, Real) and 0 <= value <= 1:
+            setattr(self, "grid_alpha" if property_name == "GridAlpha" else "minor_grid_alpha", float(value))
         elif property_name in ("XTick", "YTick"):
             ticks = np.asarray(value)
             if ticks.dtype.kind not in "iuf" or not np.all(np.isfinite(ticks)):

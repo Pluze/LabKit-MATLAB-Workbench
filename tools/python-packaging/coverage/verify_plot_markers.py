@@ -887,6 +887,31 @@ assert all(canvas.pixelColor(x, y + offset).lightness() < 100 for offset in (-4,
 assert spec.tick_length == .035
 print("PASS bidirectional ticks use the 2-D length fraction")
 
+axis = GraphicsAxis()
+axis["XGrid"] = "on"
+axis["YMinorGrid"] = "on"
+axis["GridAlpha"] = .6
+axis["MinorGridAlpha"] = .35
+axis["XTick"] = [.25]
+axis.y_minor_ticks = (.75,)
+axis["YDir"] = "reverse"
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+canvas.fill(G.QColor("white"))
+painter = G.QPainter(canvas)
+try:
+    area = view.plot_area(canvas.rect(), painter.fontMetrics())
+    view.paint_grid(painter, area)
+finally:
+    painter.end()
+x = round(area.left() + area.width() * .25)
+y = round(area.top() + area.height() * .75)
+assert min(canvas.pixelColor(x, k).lightness() for k in range(round(area.top()) + 3, y - 3)) < 160
+samples = [min(canvas.pixelColor(k, row).lightness() for row in range(y - 1, y + 2))
+           for k in range(x + 4, round(area.right()) - 4)]
+assert 160 < min(samples) < 230 and max(samples) == 255
+print("PASS major and minor grids follow stored coordinates, direction, and independent alpha")
+
+
 
 
 

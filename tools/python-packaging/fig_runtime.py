@@ -147,7 +147,7 @@ def read_legacy_line(axis, values):
 def read_legacy_axes(figure, node):
     _, values, children, special = legacy_node(node, "axes")
     require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
-                             "Box Visible Layer XGrid YGrid GridAlpha TickDir XTickLabelRotation YTickLabelRotation "
+                             "Box Visible Layer XGrid YGrid ZGrid XMinorGrid YMinorGrid ZMinorGrid GridAlpha MinorGridAlpha TickDir XTickLabelRotation YTickLabelRotation "
                              "TickLabelInterpreter XAxisLocation YAxisLocation FontSize FontName LineWidth XLim YLim XTick YTick "
                              "TickLength XTickLabel YTickLabel Color DataAspectRatio View Colormap CLim ZLim")
     if "Position" in values:
@@ -192,7 +192,7 @@ def read_legacy_axes(figure, node):
             raise Unsupported(f"Editable FIG import does not link {kind}")
     axis.held = False
     for name in ("XScale", "YScale", "YDir", "Box", "Visible", "Layer", "XGrid", "YGrid",
-                 "GridAlpha", "TickDir", "XTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "FontSize",
+                 "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "GridAlpha", "MinorGridAlpha", "TickDir", "XTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "FontSize",
                  "FontName", "LineWidth", "XAxisLocation", "YAxisLocation"):
         if name in values:
             axis[name] = scalar(values, name, None)
@@ -273,6 +273,9 @@ def read_hidden_figure(path, visibility):
         axis["TickLabelInterpreter"] = scalar(source_axes, "TickLabelInterpreter_I", "tex")
         if "Color_I" in source_axes:
             axis["Color"] = legacy_color(source_axes["Color_I"])
+        for name in ("XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "GridAlpha", "MinorGridAlpha"):
+            if f"{name}_I" in source_axes:
+                axis[name] = scalar(source_axes, f"{name}_I", None)
         axis["TickLength"] = source_axes.get("TickLength_I", (.01, .025))
         axis["TickDir"] = scalar(source_axes, "TickDir_I", "in")
         axis["XAxisLocation"] = scalar(source_axes, "XAxisLocation_I", "bottom")
@@ -316,6 +319,8 @@ def read_hidden_figure(path, visibility):
             axis[f"{dimension}Lim"] = ruler["Limits_I"]
             if "TickValues_I" in ruler:
                 axis[f"{dimension}Tick"] = ruler["TickValues_I"]
+            if "MinorTickValues_I" in ruler:
+                setattr(axis, f"{dimension.lower()}_minor_ticks", tuple(np.asarray(ruler["MinorTickValues_I"]).ravel()))
             if "TickLabels_I" in ruler:
                 axis[f"{dimension}TickLabel"] = Cell(str(np.asarray(item).item()) for item in ruler["TickLabels_I"].flat)
             if dimension == "X":
