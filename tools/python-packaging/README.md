@@ -207,6 +207,12 @@ or cached wheel for the target and keeps its no-build policy.
 
 ### Video Marker source bundle
 
+Video Marker uses the uv-managed source form. The pinned PyAV wheel
+includes FFmpeg libraries. The source archive records the dependency
+and uv fetches the wheel on the destination. The embedded target rejects
+this dependency because it would redistribute those codec binaries.
+[PyAV wheel documentation](https://github.com/PyAV-Org/PyAV/blob/v19.0.2/docs/overview/installation.rst)
+
 On macOS ARM64, build the Video Marker source ZIP with the MAT object profile:
 
 ```sh

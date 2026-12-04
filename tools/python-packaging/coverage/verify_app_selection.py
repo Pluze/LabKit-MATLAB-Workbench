@@ -308,7 +308,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     assert unsupported_target.returncode == 2
     failure = build("--request", str(request), "--mat-objects", output=root / "unsupported runtime", valid=False)
     assert failure.stderr == unsupported_target.stderr
-    assert "Video packages currently require the source form" in failure.stderr
+    assert "Video packages require the uv-managed source form" in failure.stderr
     assert set(root.rglob("*")) == files_before
 
     request.write_text(json.dumps(request_data), encoding="utf-8")

@@ -12,6 +12,10 @@ from compiled_video_marker import ENTRIES
 from declared_runtime import declared_window
 import matlab_subset as runtime
 
+manifest = json.loads(Path("manifest.json").read_text(encoding="utf-8"))
+assert {"mat-objects", "video"} <= set(manifest["apps"]["video_marker"]["dependencyGroups"])
+assert "embeddedRuntime" not in manifest
+assert not Path("runtime").exists()
 declaration = json.loads(Path("video_marker.json").read_text())
 app = QApplication([])
 with TemporaryDirectory(prefix="LabKit Video Marker ") as directory:

@@ -155,7 +155,9 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
         raise ValueError(f"Missing Python package files: {', '.join(missing)}")
     if with_runtime:
         if "video" in dependency_groups:
-            raise ValueError("Video packages currently require the source form without bundled codec binaries")
+            raise ValueError(
+                "Video packages require the uv-managed source form because the locked PyAV wheel "
+                "contains FFmpeg codec binaries")
         target, _ = runtime_target()
         version = MAT_OBJECTS_PYTHON if "mat-objects" in dependency_groups else PYTHON
         manifest["embeddedRuntime"] = {"target": target, "python": version,
