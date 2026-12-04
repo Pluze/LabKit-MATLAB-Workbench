@@ -2772,11 +2772,13 @@ def index_cell(value, key):
             raise NumericalError("Logical index outside the available range")
     else:
         validated = subscript(positions, array_key.ravel(order="F") if array_key.ndim else key)
-        offsets = np.atleast_1d(validated)
+        offsets = np.atleast_1d(positions[validated])
     selected = [cell_index(value, int(offset) + 1) for offset in offsets]
     length = len(selected)
     rows, columns = value.shape
-    if rows == 1 and columns != 1 and (array_key.ndim < 2 or 1 in array_key.shape):
+    if isinstance(key, slice):
+        shape = (length, 1)
+    elif rows == 1 and columns != 1 and (array_key.ndim < 2 or 1 in array_key.shape):
         shape = (1, length)
     elif columns == 1 and rows != 1 and (array_key.ndim < 2 or 1 in array_key.shape):
         shape = (length, 1)
@@ -2845,6 +2847,16 @@ def assign_index(value, key, replacement):
                          else (1, len(remaining)))
                 return Cell(remaining, shape=shape)
             return StructVector(remaining, fields=value.fields, column=value.column)
+        if isinstance(value, Cell) and isinstance(replacement, Cell):
+            positions = np.arange(len(value))
+            offsets = np.atleast_1d(positions[subscript(positions, flatten(key) if np.ndim(key) else key)])
+            count = numel(replacement)
+            if count not in (1, len(offsets)):
+                raise NumericalError("Cell assignment must match the selected element count")
+            for number, offset in enumerate(offsets, 1):
+                updated[offset] = clone(cell_index(replacement, 1 if count == 1 else number))
+            updated.shape = value.shape
+            return updated
         if isinstance(value, StructVector) and isinstance(replacement, dict):
             if value.fields and value.fields != tuple(replacement):
                 raise NumericalError("Cannot assign a record with different fields")
@@ -5162,10 +5174,9 @@ def make_cell(rows, columns):
     if any(not isinstance(n, Real) or int(n) != n or n < 0 for n in (rows, columns)):
         raise Unsupported("Expected nonnegative integer cell dimensions")
 
-    if columns == 1:
-        return Cell((np.array([], dtype=float) for _ in range(int(rows))), shape=(int(rows), 1))
-    if rows == 1 and columns == 0:
-        return Cell(shape=(1, 0))
+    if rows == 1 or columns == 1:
+        return Cell((np.array([], dtype=float) for _ in range(int(rows * columns))),
+                    shape=(int(rows), int(columns)))
     return CellRows((Cell(np.array([], dtype=float) for _ in range(int(columns))) for _ in range(int(rows))),
                     shape=(int(rows), int(columns)))
 

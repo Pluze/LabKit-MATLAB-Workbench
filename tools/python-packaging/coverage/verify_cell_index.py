@@ -7,6 +7,8 @@ matrix = CellRows([[1, 2], [3, 4]])
 row = CellRows([[1, 2, 3]])
 column = Cell([1, 2, 3], shape=(3, 1))
 cases = (
+    (matrix, slice(None), (4, 1), [1, 3, 2, 4]),
+    (row, slice(None), (3, 1), [1, 2, 3]),
     (matrix, np.array([1, 2, 3]), (1, 3), [1, 3, 2]),
     (matrix, np.array([[1, 2], [3, 4]]), (2, 2), [1, 2, 3, 4]),
     (matrix, np.array([[True, False], [False, True]]), (2, 1), [1, 4]),

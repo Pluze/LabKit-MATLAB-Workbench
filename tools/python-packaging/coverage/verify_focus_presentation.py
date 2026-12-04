@@ -11,6 +11,7 @@ from matlab_subset import Cell, NumericalError, StructVector, Text
 
 root = Path(__file__).resolve().parents[3] / "apps" / "image_measurement" / "focus_stack"
 entry = "focus_stack.workbench.present"
+details_entry = "focus_stack.focusPreview.details"
 scientific_entry = "focus_stack.analysisRun.computeFocusStack"
 with TemporaryDirectory() as directory:
     source = Path(directory)
@@ -24,7 +25,7 @@ name = labkit.image.displayName(path);
 end
 """
     )
-    code, _ = link([entry, scientific_entry, "textProbe"], [root, source])
+    code, _ = link([entry, scientific_entry, details_entry, "textProbe"], [root, source])
 scope = {}
 exec(code, scope)
 entries = scope["ENTRIES"]
@@ -68,6 +69,12 @@ for shape in ((1, 1), (1, 5), (5, 1), (2, 2)):
     np.testing.assert_array_equal(result["focusIndex"], np.ones(shape))
     np.testing.assert_array_equal(result["focusCoverage"], [1, 0])
 print("PASS identical singleton and small images preserve intensity, shape and first focus slice")
+
+details = entries[details_entry](result, np.array(["first.png", "second.png"]), Cell(["Aligned", "Checked"]))
+assert details.shape == (1, 10)
+assert details[5:] == ["  1. first.png: 100.00%", "  2. second.png: 0.00%",
+                       "Registration:", "Aligned", "Checked"]
+print("PASS generated Focus Stack result details preserve ordered cell assignments")
 
 parser = argparse.ArgumentParser(description=__doc__)
 reference = parser.add_mutually_exclusive_group()
