@@ -11,6 +11,7 @@ import re
 
 from ast_probe import ParsedSources, TranslationError, fail
 from facade_requirements import SDK_ROOT, require_facade
+from matlab_source import SourceResolutionError, qualified_parts, resolve_private_source, resolve_source, source_owner
 from translate_ast import BASE_IMPORTS, BUILTINS, LINKED_IMPORTS, OPTIONAL_BUILTINS, Emitter, named_constraints
 
 
@@ -103,53 +104,6 @@ def is_shared_source_symbol(name):
     return (name in SHARED_SOURCE_SYMBOLS
             or (len(parts) == 3 and parts[0] == "labkit" and parts[1] in SOURCE_FACADES
                 and parts[2] != "version"))
-
-
-def qualified_parts(symbol):
-    parts = symbol.split(".")
-    if not all(part.isascii() and part.isidentifier() for part in parts):
-        raise TranslationError(f"Invalid qualified MATLAB symbol: {symbol!r}")
-    return parts
-
-
-def resolve_source(symbol, roots):
-    parts = qualified_parts(symbol)
-    relative = Path(*("+" + part for part in parts[:-1]), parts[-1] + ".m")
-    matches = set()
-    for root in roots:
-        path = root / relative
-        if path.is_file():
-            resolved = path.resolve()
-            if not resolved.is_relative_to(root):
-                raise TranslationError(f"MATLAB symbol {symbol} resolves outside its declared root")
-            matches.add(resolved)
-    if len(matches) > 1:
-        raise TranslationError(f"Ambiguous MATLAB symbol {symbol}: {sorted(map(str, matches))}")
-    return next(iter(matches), None)
-
-
-def resolve_private_source(symbol, caller):
-    name, = qualified_parts(symbol)
-    parent = caller.parent
-    private = parent if parent.name == "private" else parent / "private"
-    candidate = private / (name + ".m")
-    if not candidate.is_file():
-        return None
-    resolved = candidate.resolve()
-    if resolved.parent != private:
-        raise TranslationError(f"MATLAB private symbol {name} resolves outside its owning folder")
-    return resolved
-
-
-def source_owner(source, roots):
-    parents = [root for root in roots if source.is_relative_to(root)]
-    if not parents or not source.is_file() or source.suffix != ".m":
-        raise TranslationError(f"Declared source outside the configured roots: {source}")
-    relative = source.relative_to(max(parents, key=lambda root: len(root.parts)))
-    qualifiers = [part[1:] for part in relative.parts[:-1] if part.startswith("+")]
-    if relative.parent.name == "private":
-        qualifiers.append("private")
-    return ".".join([*qualifiers, source.stem])
 
 
 def linked_runtime_references(tree, source_functions):
@@ -260,30 +214,34 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         functions = load(source)
         node = functions[function]
 
-        def resolve(name, slot):
-            if name in functions:
-                return schedule(owner, source, name, slot)
-            if required_facades is not None and not source.is_relative_to(SDK_ROOT / "+labkit"):
-                require_facade(node, name, required_facades, "link")
-            if name in facade_links:
-                return facade_links[name]
-            if is_shared_source_symbol(name):
-                dependency = find_source(name, (SDK_ROOT,))
-                if dependency is not None:
-                    return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
-                return None
-            if "." not in name:
-                dependency = find_private_source(name, source)
+        def resolve(name, slot, location=None):
+            try:
+                if name in functions:
+                    return schedule(owner, source, name, slot)
+                if required_facades is not None and not source.is_relative_to(SDK_ROOT / "+labkit"):
+                    require_facade(node, name, required_facades, "link")
+                if name in facade_links:
+                    return facade_links[name]
+                if is_shared_source_symbol(name):
+                    dependency = find_source(name, (SDK_ROOT,))
+                    if dependency is not None:
+                        return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
+                    return None
+                if "." not in name:
+                    dependency = find_private_source(name, source)
+                    if dependency is None:
+                        return None
+                    if dependency in PRIVATE_ADAPTERS:
+                        used_sources.add(dependency)
+                        return PRIVATE_ADAPTERS[dependency]
+                    return schedule(source_owner(dependency, (*roots, SDK_ROOT)), dependency, name, slot)
+                dependency = find_source(name, roots)
                 if dependency is None:
                     return None
-                if dependency in PRIVATE_ADAPTERS:
-                    used_sources.add(dependency)
-                    return PRIVATE_ADAPTERS[dependency]
-                return schedule(source_owner(dependency, (*roots, SDK_ROOT)), dependency, name, slot)
-            dependency = find_source(name, roots)
-            if dependency is None:
-                return None
-            return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
+                return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
+            except SourceResolutionError as error:
+                fail(location if location is not None else node, "link", str(error),
+                     code=error.code, symbol=error.symbol)
 
         def asset_path(location, parts):
             app, source_root, assets = app_assets

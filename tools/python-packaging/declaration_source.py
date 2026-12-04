@@ -13,7 +13,7 @@ from miss_hit_core import m_ast as a
 
 from ast_probe import ParsedSources, TranslationError, fail, literal_number, literal_text, require_unique_named_options
 from facade_requirements import SDK_ROOT, check_facade_requirements, require_facade
-from link_matlab import resolve_private_source, resolve_source
+from matlab_source import SourceResolutionError, resolve_private_source, resolve_source
 from matlab_subset import InputParser, char, colon, hex2dec, pairwise, reshape, string_array
 from matlab_values import NestedFunction, NumericalError, Text, Unsupported
 from translate_ast import ABSENT_MATLAB_FUNCTIONS
@@ -120,15 +120,18 @@ class DeclarationEvaluator:
         self.files.add(source)
         return self.parsed_sources.functions(source)
 
-    def resolve(self, symbol, caller):
-        if "." not in symbol:
-            if symbol in self.functions(caller):
-                return caller
-            if caller.is_relative_to(self.root):
-                private = resolve_private_source(symbol, caller)
-                if private is not None:
-                    return private
-        return resolve_source(symbol, (self.root,))
+    def resolve(self, symbol, caller, node):
+        try:
+            if "." not in symbol:
+                if symbol in self.functions(caller):
+                    return caller
+                if caller.is_relative_to(self.root):
+                    private = resolve_private_source(symbol, caller)
+                    if private is not None:
+                        return private
+            return resolve_source(symbol, (self.root,))
+        except SourceResolutionError as error:
+            fail(node, "declaration", str(error), code=error.code, symbol=error.symbol)
 
     def function(self, source, name, arguments=(), *, requested=1):
         function = self.functions(source).get(name)
@@ -488,7 +491,7 @@ class DeclarationEvaluator:
             return DeclarationLambda(source, parameters, node.n_body, scope.copy())
         if isinstance(node, a.Function_Pointer):
             symbol = str(node.n_name)
-            target = self.resolve(symbol, source)
+            target = self.resolve(symbol, source, node)
             if target is None:
                 fail(node, "declaration", f"unresolved MATLAB function handle @{symbol}",
                      code="unresolved-function-handle", symbol=symbol)
@@ -512,7 +515,7 @@ class DeclarationEvaluator:
             if requested > 1:
                 if options or not all(part.isidentifier() for part in symbol.split(".")) or symbol in scope or local_field:
                     fail(node, "declaration", "multiple outputs require a static positional declaration helper")
-                target = self.resolve(symbol, source)
+                target = self.resolve(symbol, source, node)
                 if target is None:
                     fail(node, "declaration", f"unresolved multi-output declaration helper {symbol}")
                 return self.function(target, symbol.rsplit(".", 1)[-1], args, requested=requested)
@@ -551,7 +554,7 @@ class DeclarationEvaluator:
                 return DeclarationStringRow([args[0]] * int(args[2]))
             if (symbol == "exist" and not options and len(args) == 2
                     and all(isinstance(arg, str) for arg in args)
-                    and tuple(args) in ABSENT_MATLAB_FUNCTIONS and self.resolve(symbol, source) is None):
+                    and tuple(args) in ABSENT_MATLAB_FUNCTIONS and self.resolve(symbol, source, node) is None):
                 return 0
             if symbol == "inputParser" and not args and not options:
                 return InputParser()
@@ -584,7 +587,7 @@ class DeclarationEvaluator:
                           "labkit.app.interaction.pointSlots", "labkit.app.interaction.regionSelection") or (
                     symbol.startswith("labkit.app.layout.") and symbol.rsplit(".", 1)[-1] in LAYOUT_CONSTRUCTORS):
                 return {"constructor": symbol, "arguments": args, "options": options}
-            target = self.resolve(symbol, source)
+            target = self.resolve(symbol, source, node)
             if target is not None and not options:
                 factory = self.nested_factory(target, symbol, args)
                 if factory is not None:

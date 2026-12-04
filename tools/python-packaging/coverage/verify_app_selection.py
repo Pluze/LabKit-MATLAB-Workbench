@@ -545,6 +545,24 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         label_helper.symlink_to(outside_helper)
         escaped = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
         assert escaped.returncode == 2 and "resolves outside its owning folder" in escaped.stderr, escaped
+        original_definition = definition.read_text(encoding="utf-8")
+        for phase in ("declaration", "link"):
+            if phase == "link":
+                definition.write_text(original_definition.replace(
+                    'DisplayName=fixtureLabel()', 'DisplayName="Chrono Overlay"'), encoding="utf-8")
+            escaped_each = subprocess.run([*source_check, "--each"], cwd=root, env=environment,
+                                          capture_output=True, text=True)
+            assert escaped_each.returncode == 1, escaped_each.stderr
+            records = {row["app"]: row for row in map(json.loads, escaped_each.stdout.splitlines())}
+            assert records[public_command]["status"] == "pass"
+            record = records[command]
+            assert (record["phase"], record["code"], record["symbol"]) == (
+                phase, "source-outside-root", "fixtureLabel"), record
+            fragment = "DisplayName=fixtureLabel()" if phase == "declaration" else "&& fixtureLabel()"
+            line, = (number for number, text in enumerate(original_definition.splitlines(), 1)
+                     if fragment in text)
+            assert record["location"] == f"{definition.resolve()}:{line}", record
+        definition.write_text(original_definition, encoding="utf-8")
         label_helper.unlink()
         label_helper.write_text(label_source, encoding="utf-8")
     original = definition.read_text()

@@ -8,7 +8,8 @@ from PySide6.QtWidgets import QApplication, QLabel, QWidget
 from declaration_plan import _constructor, layout_nodes
 from declaration_source import DeclarationEvaluator
 from declared_runtime import declared_window
-from link_matlab import link_declaration, resolve_source
+from link_matlab import link_declaration
+from matlab_source import resolve_source
 from matlab_subset import NumericalError
 from snapshot_contract import Snapshot, snapshot_operation
 from plot_runtime import renderer_for_callback

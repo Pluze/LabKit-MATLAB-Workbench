@@ -580,7 +580,7 @@ class Emitter:
         name = str(node)
         target = self.nested.get(name) or self.links.get(name)
         if target is None and self.resolve is not None:
-            target = self.resolve(name, None)
+            target = self.resolve(name, None, node)
         if target is None and name in ("backgroundPool", "parallel.pool.PollableDataQueue"):
             return f"{BUILTINS[name]}()"
         if target is None:
@@ -648,7 +648,7 @@ class Emitter:
             name = str(node.n_name)
             target = self.nested.get(name)
             if target is None and name not in self.locals and self.resolve is not None:
-                target = self.resolve(name, None)
+                target = self.resolve(name, None, node)
             if target is not None:
                 return f"_m_runtime.NestedFunction({target[0]}, {target[1]})"
             if name in ("isempty", "isfile") and name not in self.locals:
@@ -1083,7 +1083,7 @@ class Emitter:
             if len(contextual_arguments) > 1:
                 fail(node, "semantic", f"multiple CallbackContext arguments for {name}")
             slot = contextual_arguments[0] if contextual_arguments else None
-            resolved = self.resolve(name, slot) if self.resolve else None
+            resolved = self.resolve(name, slot, node) if self.resolve else None
             target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
         if target == "_m_video.read_video" and name == "read" and len(node.l_args) == 3:
             precision = node.l_args[2]
