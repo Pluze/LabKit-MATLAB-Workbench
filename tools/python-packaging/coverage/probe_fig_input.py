@@ -10,6 +10,7 @@ from scipy.io import loadmat
 from link_matlab import link, runtime_requirements
 from matlab_subset import NumericalError, Unsupported, is_graphics, mapped_raster
 from plot_runtime import staged_plot_spec
+from workbench import Unsupported as RenderUnsupported
 
 
 def single_primitive(path, expected_class):
@@ -90,6 +91,9 @@ first.XTickLabelRotation = 25;
 first.YTickLabelRotation = 35;
 first.ZLim = [-2 4];
 first.CLim = [2 6];
+first.XTick = [0 1];
+first.XTickLabel = {'x_0','x_1'};
+first.TickLabelInterpreter = "none";
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
 plot(second,[0 1],[3 4],DisplayName="second");
@@ -173,6 +177,15 @@ end
         assert back["ZScale"] == "linear" and back["XDir"] == back["ZDir"] == "normal"
         np.testing.assert_array_equal(back["ZLim"], [-2, 4])
         np.testing.assert_array_equal(back["CLim"], [2, 6])
+        assert back["TickLabelInterpreter"] == "none"
+        assert staged_plot_spec(back).x_tick_labels == ("x_0", "x_1")
+        back["TickLabelInterpreter"] = "tex"
+        try:
+            staged_plot_spec(back)
+        except RenderUnsupported as error:
+            assert "without markup" in str(error)
+        else:
+            raise AssertionError("TeX tick markup was silently rendered as literal text")
         assert tuple(line.display_name for line in front.paint_order) == ("second",)
         assert tuple(line.display_name for line in back.paint_order) == ("first", "front")
         assert not scope["ENTRIES"]["closeProbe"](panels)

@@ -650,7 +650,7 @@ class SecondaryY:
 class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
-        "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
+        "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
         "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth",
     })
     title: str = ""
@@ -721,6 +721,7 @@ class GraphicsAxis(GraphicsHandle):
     z_ticks: tuple | None = None
     z_tick_labels: tuple = ()
     z_tick_rotation: float = 0.
+    tick_label_interpreter: str = "tex"
 
     def y_state(self, side=None):
         side = self.active_y_side if side is None else side
@@ -739,6 +740,8 @@ class GraphicsAxis(GraphicsHandle):
         if property_name in ("Layer", "TickDir", "GridAlpha"):
             return {"Layer": Text(self.axes_layer), "TickDir": Text(self.tick_direction),
                     "GridAlpha": self.grid_alpha}[property_name]
+        if property_name == "TickLabelInterpreter":
+            return Text(self.tick_label_interpreter)
         if property_name == "XTickLabelRotation":
             return self.x_tick_rotation
         if property_name == "Tag":
@@ -813,8 +816,8 @@ class GraphicsAxis(GraphicsHandle):
         elif property_name in ("XGrid", "YGrid", "Box", "Visible") and value in ("on", "off"):
             field_name = {"XGrid": "x_grid", "YGrid": "y_grid", "Box": "boxed", "Visible": "axes_visible"}[property_name]
             setattr(self, field_name, value == "on")
-        elif property_name == "TickLabelInterpreter" and value == "none":
-            return
+        elif property_name == "TickLabelInterpreter" and isinstance(value, str) and value in ("none", "tex", "latex"):
+            self.tick_label_interpreter = str(value)
         elif property_name == "Tag" and isinstance(value, str):
             self.tag = value
         elif property_name == "FontName" and isinstance(value, str) and value:

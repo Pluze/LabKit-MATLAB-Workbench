@@ -1,6 +1,7 @@
 """Shared Qt plotting and prepared viewport updates."""
 from dataclasses import dataclass, field, replace
 from math import cos, isfinite, log10, radians, sin
+import re
 from weakref import ref
 
 import numpy as np
@@ -710,6 +711,11 @@ def staged_plot_spec(axis):
                         axes_visible=False, equal_data_units=True, background=axis.background)
     if axis.view_angles not in (None, (0., 90.)):
         raise Unsupported("A three-dimensional view requires a linked surface")
+    labels = (*axis.x_tick_labels, *axis.y_tick_labels,
+              *(axis.right_y.y_tick_labels if axis.right_y is not None else ()))
+    if axis.axes_visible and axis.tick_label_interpreter != "none" and any(
+            label and (axis.tick_label_interpreter == "latex" or re.search(r"[\\_^{}]", label)) for label in labels):
+        raise Unsupported("Qt tick labels require literal text or plain TeX labels without markup")
     raster, colorbar = raster_spec(axis)
     log_x, log_y = axis.x_scale == "log", axis.y_scale == "log"
     if (log_x or log_y) and (raster is not None or axis.equal_data_units):

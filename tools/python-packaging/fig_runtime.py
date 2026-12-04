@@ -270,6 +270,7 @@ def read_hidden_figure(path, visibility):
                 axis[name] = scalar(source_axes, f"{name}_I", None)
         x_ruler = properties(source_axes["XRuler_I"], NUMERIC_RULER)
         axis["XTickLabelRotation"] = scalar(x_ruler, "TickLabelRotation_I", 0)
+        axis["TickLabelInterpreter"] = scalar(source_axes, "TickLabelInterpreter_I", "tex")
         color_space = source_axes.get("ColorSpace_I")
         if isinstance(color_space, MatlabOpaque) and color_space.classname == "matlab.graphics.axis.colorspace.MapColorSpace":
             color_properties = properties(color_space, color_space.classname)
