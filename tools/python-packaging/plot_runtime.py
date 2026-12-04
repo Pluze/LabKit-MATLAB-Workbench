@@ -8,7 +8,7 @@ import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
-from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, mapped_raster, image_pixels
+from matlab_subset import GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, RendererFactory, graphics_tight_bounds, graphics_limits, graphics_get_limits, padded_plot_bounds, qt_image, mapped_raster, image_pixels
 from workbench import Axis, Unsupported
 
 
@@ -904,6 +904,26 @@ def staged_plot_spec(axis):
                        axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width,
                        default_interactivity=axis.default_interactivity, right_y=right_ruler,
                        x_color=axis.x_color, y_color=axis.y_color)
+
+
+def axes_tight_inset(axis):
+    """Space reserved by the Qt renderer, in left, bottom, right, top order."""
+    application = G.QGuiApplication.instance()
+    if not isinstance(application, G.QGuiApplication):
+        raise NumericalError("Measuring axes margins requires an active Qt application.")
+    if axis.pixel_position is not None:
+        width, height = axis.pixel_position[2:]
+    elif axis.figure is not None:
+        width, height = axis.figure.position[2:]
+    elif axis.geometry is not None:
+        _, _, width, height = axis.geometry(axis, False)
+    else:
+        raise NumericalError("No axes geometry is available for margin measurement.")
+    rectangle = C.QRectF(0, 0, width, height)
+    spec = staged_plot_spec(axis)
+    area = PlotView(spec, None, ()).available_area(rectangle, G.QFontMetricsF(application.font()))
+    return np.asarray([area.left() - rectangle.left(), rectangle.bottom() - area.bottom(),
+                       rectangle.right() - area.right(), area.top() - rectangle.top()])
 
 
 def plot_geometry(widget_ref):

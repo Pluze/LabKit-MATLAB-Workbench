@@ -46,6 +46,19 @@ with TemporaryDirectory() as directory:
 print("PASS compiled DIC PNG export matches native RGB and grayscale pixels")
 
 app = QApplication([])
+figure = staged_figure("Visible", "off")
+axis = staged_axes(figure)
+axis["Title"]["String"] = "Export title"
+axis["XTickLabel"] = np.array(["wide horizontal tick label", "next"])
+baseline = axis["TightInset"]
+axis["Title"]["FontSize"] = 30
+axis["XTickLabelRotation"] = 45
+measured = axis["TightInset"]
+np.testing.assert_array_equal(measured[[0, 2]], baseline[[0, 2]])
+assert measured[1] > baseline[1] and measured[3] > baseline[3]
+assert axis["Title"]["Visible"] == "on"
+close_figure(figure)
+print("PASS staged axes tight inset responds to title size and tick rotation")
 root = coverage.parents[2] / "apps" / "image_measurement" / "curvature"
 entry = "curvature.resultFiles.writeOverlayPng"
 code, _ = link([entry], [root])

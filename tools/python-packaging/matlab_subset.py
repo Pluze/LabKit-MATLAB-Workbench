@@ -589,11 +589,13 @@ class GraphicsLabel(GraphicsHandle):
     owner: "GraphicsAxis"
     role: str
     side: str
-    properties = frozenset({"String", "Interpreter", "FontSize", "FontName", "FontWeight"})
+    properties = frozenset({"String", "Interpreter", "FontSize", "FontName", "FontWeight", "Visible"})
 
     def __getitem__(self, key):
         if key == "Interpreter":
             return Text("none")
+        if key == "Visible":
+            return Text("on")
         state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
         if key == "String":
             return Text(getattr(state, self.role))
@@ -698,7 +700,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XLimMode", "YLimMode", "SizeChangedFcn", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "Colorbar", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "TightInset", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
     title: str = ""
     x_label: str = ""
@@ -880,6 +882,10 @@ class GraphicsAxis(GraphicsHandle):
             return Text("auto" if bounds is None else "manual")
         if property_name in ("XLim", "YLim"):
             return graphics_get_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds")
+        if property_name == "TightInset":
+            from plot_runtime import axes_tight_inset
+
+            return axes_tight_inset(self)
         if property_name == "Units" and (self.figure is not None or self.geometry is not None):
             return Text("pixels")
         if property_name in ("Position", "InnerPosition") and self.geometry is not None:
