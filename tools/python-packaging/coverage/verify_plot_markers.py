@@ -781,6 +781,35 @@ with TemporaryDirectory(prefix="LabKit axes interactions ") as folder:
 wrapper.close()
 print("PASS compiled ECG morphology tooltips retain beat, window and sample coordinates")
 
+with TemporaryDirectory(prefix="LabKit numeric ruler ") as directory:
+    root = Path(directory)
+    (root / "rulerProbe.m").write_text("""function [scale, dir, limits, ticks, labels, color, identity] = rulerProbe(ax)
+r = ax.YAxis;
+v = r(1);
+scale = v.Scale;
+dir = v.Direction;
+limits = v.Limits;
+ticks = v.TickValues;
+labels = string(v.TickLabels);
+color = v.Color;
+identity = v == r && v.Label == ax.YLabel;
+end
+""", encoding="utf-8")
+    code, _ = link(["rulerProbe"], [root])
+ruler_scope = {}
+exec(code, ruler_scope)
+ruler_axis = GraphicsAxis()
+ruler_axis["YLim"] = [2, 4]
+ruler_axis["YTick"] = [2, 3, 4]
+ruler_axis["YTickLabel"] = np.array(["two", "three", "four"])
+scale, direction, limits, ticks, labels, color, identity = ruler_scope["ENTRIES"]["rulerProbe"](ruler_axis, _m_nargout=7)
+assert (scale, direction, identity) == ("linear", "normal", True)
+np.testing.assert_array_equal(limits, [2, 4])
+np.testing.assert_array_equal(ticks, [2, 3, 4])
+assert labels.ravel().tolist() == ["two", "three", "four"]
+np.testing.assert_array_equal(color, [33 / 255] * 3)
+print("PASS scalar numeric ruler indexing, live display metadata and handle identity")
+
 with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
     root = Path(directory)
     (root / "dualProbe.m").write_text(
@@ -800,6 +829,10 @@ with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
     scope["ENTRIES"]["dualProbe"](stage, None)
     assert [line.y_side for line in stage.vectors] == ["left", "right"]
     assert len(stage["Children"]) == 1 and len(stage["YAxis"]) == 2
+    left_ruler, right_ruler = stage["YAxis"]
+    assert left_ruler["Scale"] == "linear" and right_ruler["Scale"] == "log"
+    np.testing.assert_array_equal(right_ruler["Limits"], [100, 1000])
+    assert right_ruler["Label"]["String"] == "Counts"
     np.testing.assert_array_equal(stage["YLim"], [0, 10])
     assert stage["YTickLabelRotation"] == -35 and staged_plot_spec(stage).right_y.tick_rotation == 70
     stage["YTickLabelRotation"] = 0

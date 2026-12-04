@@ -19,10 +19,12 @@ axis(ax, "image");
 axis(ax, "off");
 colormap(ax, jet(4));
 if model.showScale
-    scale = colorbar(ax);
+    colorbar(ax);
+    scale = ax.Colorbar;
     scale.Label.String = "Relative score";
 else
     colorbar(ax, "off");
+    assert(isempty(ax.Colorbar));
 end
 end
 """

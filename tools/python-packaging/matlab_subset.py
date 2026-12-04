@@ -613,20 +613,43 @@ class GraphicsLabel(GraphicsHandle):
             raise Unsupported(f"Unlinked axes label property assignment: {key}")
 
 
-@dataclass
-class NumericRuler:
-    axis: "GraphicsAxis | None" = None
+@dataclass(eq=False)
+class NumericRuler(GraphicsHandle):
+    axis: "GraphicsAxis"
+    dimension: str
     side: str = "left"
+    properties = frozenset({"Exponent", "Color", "Scale", "Direction", "Limits", "TickValues", "TickLabels", "Label"})
 
     def __getitem__(self, name):
         if name == "Exponent":
             return 0
-        if name == "Color" and self.axis is not None and self.axis.y_state(self.side).y_color is not None:
-            return np.asarray(self.axis.y_state(self.side).y_color)
+        if name == "Label":
+            role = f"{self.dimension.lower()}_label"
+            return self.axis.labels.setdefault((role, self.side), GraphicsLabel(self.axis, role, self.side))
+        if self.dimension == "Y":
+            state = self.axis.y_state(self.side)
+            if name == "Color":
+                return np.asarray(state.y_color if state.y_color is not None else (33 / 255,) * 3)
+            if name == "Scale":
+                return Text(state.y_scale)
+            if name == "Direction":
+                return Text("reverse" if state.reverse_y else "normal")
+            if name == "Limits":
+                return graphics_get_limits(self.axis, "y_bounds", self.side)
+            if name == "TickValues":
+                return np.asarray(state.y_ticks)
+            if name == "TickLabels":
+                return Cell(state.y_tick_labels, shape=(len(state.y_tick_labels), 1))
+        else:
+            mapping = {"Scale": "Scale", "Direction": "Dir", "Limits": "Lim", "TickValues": "Tick", "TickLabels": "TickLabel"}
+            if name in mapping:
+                return self.axis[self.dimension + mapping[name]]
+            if name == "Color":
+                return np.asarray((33 / 255,) * 3)
         raise Unsupported(f"Unlinked numeric ruler property: {name}")
 
     def __setitem__(self, name, value):
-        if name == "Color" and self.axis is not None:
+        if name == "Color" and self.dimension == "Y":
             self.axis.y_state(self.side).y_color = graphics_rgb(value)
             return
         if name != "Exponent" or not isinstance(value, Real) or value != 0:
@@ -650,7 +673,7 @@ class SecondaryY:
 class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XScale", "YScale",
-        "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
+        "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "Colorbar", "XTick", "YTick",
         "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "Color", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
     title: str = ""
@@ -659,6 +682,7 @@ class GraphicsAxis(GraphicsHandle):
     z_label: str = ""
     label_sizes: dict = field(default_factory=dict)
     labels: dict = field(default_factory=dict, repr=False, compare=False)
+    rulers: dict = field(default_factory=dict, repr=False, compare=False)
     grid: bool = False
     held: bool = False
     line_width: float = 1.25
@@ -811,11 +835,13 @@ class GraphicsAxis(GraphicsHandle):
             return self.toolbar
         if property_name == "NextPlot":
             return "add" if self.held else "replace"
-        if property_name in ("XAxis", "ZAxis"):
-            return NumericRuler()
-        if property_name == "YAxis":
-            left = NumericRuler(self, "left")
-            return left if self.right_y is None else GraphicsHandles((left, NumericRuler(self, "right")))
+        if property_name in ("XAxis", "YAxis", "ZAxis"):
+            dimension = property_name[0]
+            left = self.rulers.setdefault((dimension, "left"), NumericRuler(self, dimension))
+            if dimension != "Y" or self.right_y is None:
+                return left
+            right = self.rulers.setdefault((dimension, "right"), NumericRuler(self, dimension, "right"))
+            return GraphicsHandles((left, right))
         if property_name in ("XLim", "YLim"):
             return graphics_get_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds")
         if property_name in ("Position", "InnerPosition") and self.geometry is not None:
@@ -851,6 +877,8 @@ class GraphicsAxis(GraphicsHandle):
             return self.labels.setdefault((role, side), GraphicsLabel(self, role, side))
         if property_name == "Legend":
             return self.legend_handle if self.legend_handle is not None else np.array([])
+        if property_name == "Colorbar":
+            return self.colorbar if self.colorbar is not None else np.array([])
         if property_name in ("XTick", "YTick"):
             return np.asarray(self.x_ticks if property_name == "XTick" else self.y_state().y_ticks)
         if property_name == "Children":
@@ -1363,9 +1391,6 @@ def graphics_has_property(handle, key):
     if isinstance(handle, GraphicsHandles):
         return np.asarray([graphics_has_property(item, key) for item in handle], dtype=bool).reshape(handle.shape)
     key = key.casefold()
-    if isinstance(handle, NumericRuler):
-        return key == "exponent" or (key == "color" and handle.axis is not None
-                                     and handle.axis.y_state(handle.side).y_color is not None)
     if isinstance(handle, GraphicsAxis):
         if key == "position":
             return handle.geometry is not None or handle.pixel_position is not None
@@ -1389,9 +1414,7 @@ def graphics_get_property(handle, name):
             return Cell((graphics_get_property(item, name) for item in handle),
                         shape=(len(handle), 1))
         handle = handle[0]
-    if isinstance(handle, NumericRuler):
-        properties = ("Exponent", "Color")
-    elif isinstance(handle, GraphicsHandle):
+    if isinstance(handle, GraphicsHandle):
         properties = handle.properties
     else:
         raise Unsupported("get requires a staged graphics handle")
@@ -1578,7 +1601,7 @@ def copy_graphics_object(source, parent):
         context = {"figure", "panel", "geometry", "linked_x_axes", "linked_y_axes", "y_limit_listeners",
                    "toolbar", "default_interactivity",
                    "legend", "legend_handles", "legend_handle", "colorbar", "vectors", "paint_order",
-                   "annotations", "guides", "raster_handle", "labels"}
+                   "annotations", "guides", "raster_handle", "labels", "rulers"}
         values = {item.name: deepcopy(getattr(source, item.name)) for item in fields(source)
                   if item.name not in context}
         copied = GraphicsAxis(figure=parent, **values)
@@ -2200,6 +2223,8 @@ def is_graphics(handles, kind=None):
         return handles.owner.legend_handle is handles and is_graphics(handles.owner)
     if isinstance(handles, GraphicsLabel):
         return is_graphics(handles.owner)
+    if isinstance(handles, NumericRuler):
+        return is_graphics(handles.axis)
     if isinstance(handles, AxesLimitListener):
         return handles in handles.owner.y_limit_listeners
     if isinstance(handles, GraphicsLine):
@@ -3745,6 +3770,8 @@ def index(value, key):
         return np.asarray([str(value)])[indices]
     if isinstance(value, Cell):
         return index_cell(value, key)
+    if isinstance(value, GraphicsHandle):
+        value = GraphicsHandles((value,))
     if isinstance(value, (StructVector, GraphicsHandles)):
         positions = np.arange(len(value))
         offsets = subscript(positions, flatten(key) if isinstance(key, np.ndarray) else key)
