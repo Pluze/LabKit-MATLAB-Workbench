@@ -59,6 +59,10 @@ class ParsedSources:
             self._files[path] = self._files[resolved]
         return self._files[path]
 
+    def retain_under(self, root):
+        """Release App-local syntax trees between independent preflight checks."""
+        self._files = {path: entry for path, entry in self._files.items() if path.is_relative_to(root)}
+
     def functions(self, path):
         return self._load(path)[0]
 

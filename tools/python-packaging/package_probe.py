@@ -153,7 +153,7 @@ def package_file_bytes(name, source, groups):
     return data.replace(b"uv run --locked", command.encode())
 
 
-def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
+def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, parsed_sources=None):
     """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
     from declaration_plan import source_plan
@@ -167,7 +167,8 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
     runtime = {runtime_root}
     compiled_entries = {}
     dependency_groups = set()
-    parsed_sources = ParsedSources()
+    if parsed_sources is None:
+        parsed_sources = ParsedSources()
 
     for source_root in source_roots:
         source_root = Path(source_root).resolve()
@@ -334,8 +335,9 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
 
 def check_sources_independently(commands, candidates, source_roots=(), *, mat_objects=False, with_runtime=False):
     """Report each selected App using the normal single-App compiler path."""
-    from ast_probe import TranslationError
+    from ast_probe import ParsedSources, TranslationError
 
+    parsed_sources = ParsedSources()
     failed = False
     selections = [(command, None) for command in dict.fromkeys(commands)]
     selections.extend((source.name, source) for source in dict.fromkeys(source_roots))
@@ -344,7 +346,8 @@ def check_sources_independently(commands, candidates, source_roots=(), *, mat_ob
             source = explicit_root
             if source is None:
                 source, = app_sources([label], candidates)
-            manifest, _, _, _ = compile_selection([source], mat_objects=mat_objects, with_runtime=with_runtime)
+            manifest, _, _, _ = compile_selection(
+                [source], mat_objects=mat_objects, with_runtime=with_runtime, parsed_sources=parsed_sources)
             details, = manifest["apps"].values()
             result = {"app": label, "status": "pass", "functions": details["functions"]}
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
@@ -357,6 +360,8 @@ def check_sources_independently(commands, candidates, source_roots=(), *, mat_ob
                 if error.code is not None:
                     result["code"] = error.code
                     result["symbol"] = error.symbol
+        finally:
+            parsed_sources.retain_under(root / "+labkit")
         if explicit_root is not None:
             result["sourceRoot"] = str(explicit_root)
         print(json.dumps(result, sort_keys=True), flush=True)
