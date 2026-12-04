@@ -350,9 +350,13 @@ def check_sources_independently(commands, candidates, source_roots=(), *, mat_ob
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             failed = True
             result = {"app": label, "status": "fail", "diagnostic": str(error).replace(str(root) + os.sep, "")}
-            if isinstance(error, TranslationError) and error.phase is not None:
-                result["phase"] = error.phase
-                result["location"] = error.location.removeprefix(str(root) + os.sep)
+            if isinstance(error, TranslationError):
+                if error.phase is not None:
+                    result["phase"] = error.phase
+                    result["location"] = error.location.removeprefix(str(root) + os.sep)
+                if error.code is not None:
+                    result["code"] = error.code
+                    result["symbol"] = error.symbol
         if explicit_root is not None:
             result["sourceRoot"] = str(explicit_root)
         print(json.dumps(result, sort_keys=True), flush=True)

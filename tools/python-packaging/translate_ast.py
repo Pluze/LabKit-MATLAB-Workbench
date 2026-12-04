@@ -1018,8 +1018,9 @@ class Emitter:
             return f"_m_runtime.graphics_get_property({self.expression(root)}, {self.expression(prop)})"
         if target is None:
             if name == "assignin":
-                fail(node, "semantic", "assignin requires a MATLAB workspace; use a file export for Python delivery")
-            fail(node, "semantic", f"unlinked call {name}")
+                fail(node, "semantic", "assignin requires a MATLAB workspace; use a file export for Python delivery",
+                     code="matlab-workspace-required", symbol=name)
+            fail(node, "semantic", f"unlinked call {name}", code="unlinked-call", symbol=name)
         if target in ("_m_numeric.incomplete_beta", "_m_numeric.inverse_incomplete_beta") and (
                 len(node.l_args) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", f"{name} links three scalar inputs")

@@ -493,6 +493,14 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     assert failed.returncode == 2 and "unlinked call missingHelper" in failed.stderr, failed
     assert "definition.m:23: semantic:" in failed.stderr
     assert not failed.stdout
+    link_checks = subprocess.run([*source_check, "--each", "--app", "labkit_ECGPrint_app"],
+                                 cwd=root, env=environment, capture_output=True, text=True)
+    assert link_checks.returncode == 1
+    records = {row["app"]: row for row in map(json.loads, link_checks.stdout.splitlines())}
+    assert records[public_command]["status"] == "pass"
+    assert (records[command]["code"], records[command]["symbol"]) == ("unlinked-call", "missingHelper")
+    workspace = records["labkit_ECGPrint_app"]
+    assert (workspace["code"], workspace["symbol"]) == ("matlab-workspace-required", "assignin")
     definition.write_text(original.replace("project = initialInput;", "project = @;"),
                           encoding="utf-8")
     malformed = subprocess.run(source_check, cwd=root, env=environment, capture_output=True, text=True)
