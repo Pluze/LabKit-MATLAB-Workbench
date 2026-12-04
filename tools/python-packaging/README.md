@@ -593,9 +593,11 @@ types and `imwrite` for nonempty real floating-point or uint8 grayscale/RGB
 PNG images. Native integer storage still represents MATLAB double literals in
 generated code. `coverage/verify_png_export.py` checks decoded pixels through
 the unchanged DIC export helper.
-Hidden figures with a single axes also support `copygraphics` with
+Hidden figures support PNG export and `copygraphics` with
 `ContentType="image"` and an explicit positive integer `Resolution`.
-The clipboard uses the same raster renderer as PNG export.
+Use `axes(Parent=fig,Units="pixels",Position=[x y width height])` for each
+panel in a multi-panel figure. The shared raster renderer places the
+panels on the figure canvas using their bottom-left pixel coordinates.
 
 `copyobj` can copy an axes into an empty staged figure or copy supported
 plot children into an existing axes. The copies retain paint order and

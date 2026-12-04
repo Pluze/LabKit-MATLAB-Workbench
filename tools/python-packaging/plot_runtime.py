@@ -611,10 +611,8 @@ def staged_plot_spec(axis):
                        axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width)
 
 
-def render_staged_png(axis, background, dpi):
-    spec = staged_plot_spec(axis)
-    view = PlotView.prepare(None, spec, 0)
-    width, height = 560, 420
+def render_staged_png(panels, background, dpi, size):
+    width, height = size
     scale = dpi / 96
     image = G.QImage(round(width * scale), round(height * scale), G.QImage.Format.Format_RGB888)
     if image.isNull():
@@ -624,7 +622,15 @@ def render_staged_png(axis, background, dpi):
     try:
         painter.setRenderHint(G.QPainter.RenderHint.Antialiasing)
         painter.scale(scale, scale)
-        view.paint(painter, C.QRectF(0, 0, width, height))
+        for axis, position in panels:
+            view = PlotView.prepare(None, staged_plot_spec(axis), 0)
+            rectangle = C.QRectF(*position)
+            painter.save()
+            try:
+                painter.setClipRect(rectangle)
+                view.paint(painter, rectangle)
+            finally:
+                painter.restore()
     finally:
         painter.end()
     dots_per_meter = round(dpi / .0254)

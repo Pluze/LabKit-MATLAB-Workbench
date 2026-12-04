@@ -135,7 +135,7 @@ BUILTINS = {
     "matlab.lang.makeValidName": "_m_runtime.make_valid_name",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"isdatetime", "isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "readlines", "det", "isvalid", "axes", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"isdatetime", "isvector", "sheetnames", "ismissing", "hot", "turbo", "log1p", "sign", "readlines", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flip", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -1055,6 +1055,8 @@ class Emitter:
         if target == "_m_runtime.copy_graphics_object" and (len(node.l_args) != 2 or any(
                 isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "copyobj requires source graphics and one destination parent")
+        if target == "_m_runtime.staged_axes" and (outputs != 1 or not node.l_args):
+            fail(node, "semantic", "axes requires an explicit staged parent and one output")
         if target == "_m_runtime.datetime_now" and (
                 outputs != 1 or not node.l_args or not isinstance(node.l_args[0], (a.String_Literal, a.Char_Array_Literal))
                 or node.l_args[0].t_string.value != "now"):
@@ -1084,6 +1086,9 @@ class Emitter:
                                      target == "_m_runtime.timetable" and str(arg.n_name) == "VariableNames")
                                  and not (target == "_m_runtime.read_cells"
                                      and str(arg.n_name) in ("FileType", "Delimiter", "Sheet"))
+                                 and not (target == "_m_runtime.staged_axes" and str(arg.n_name) in ("Parent", "Units", "Position"))
+                                 and not (target == "_m_runtime.staged_figure" and str(arg.n_name) in
+                                          ("Visible", "Color", "Units", "MenuBar", "ToolBar", "HandleVisibility"))
                                  and not (target == "_m_runtime.datetime_now" and str(arg.n_name) in ("TimeZone", "Format"))
                                  and not (target == "_m_runtime.make_valid_name"
                                           and str(arg.n_name) == "ReplacementStyle")):

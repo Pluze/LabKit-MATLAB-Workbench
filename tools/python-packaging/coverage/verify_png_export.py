@@ -8,7 +8,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from link_matlab import link
-from matlab_subset import (Unsupported, close_figure, get_graphics_appdata, graphics_plot, is_float,
+from matlab_subset import (Unsupported, close_figure, get_graphics_appdata, graphics_plot, is_float, is_graphics,
                            set_graphics_appdata, staged_axes, staged_figure, struct)
 
 coverage = Path(__file__).resolve().parent
@@ -122,7 +122,7 @@ with TemporaryDirectory(prefix="LabKit graphics copy ") as directory:
     other_axes = staged_axes(staged_figure("Visible", "off"))
     existing = graphics_plot(other_axes, [1, 2], [0, 1], "Tag", "existing")
     copied, children = scope["ENTRIES"]["objectCopyProbe"](axis, target, other_axes, _m_nargout=2)
-    assert target.axis is copied and copied.figure is target
+    assert target.axes == [copied] and copied.figure is target
     assert copied.title == axis.title and copied["XLim"].tolist() == [0, 6]
     assert [child.tag for child in copied["Children"]] == ["front", "back"]
     assert [child.tag for child in children] == ["front", "back"]
@@ -136,3 +136,35 @@ with TemporaryDirectory(prefix="LabKit graphics copy ") as directory:
     close_figure(source)
     assert copied["Children"][0].tag == "front" and children[1].x == [1, 2]
 print("PASS independent copied axes and children preserve paint order and drop application data")
+
+with TemporaryDirectory(prefix="LabKit multi-panel export ") as directory:
+    root = Path(directory)
+    (root / "panelsProbe.m").write_text(
+        'function [first,second,children] = panelsProbe(path)\n'
+        'fig = figure(Visible="off",Units="pixels",MenuBar="none",ToolBar="none");\n'
+        'fig.Position(3:4) = [400 360];\n'
+        'ax = axes("Parent",fig,"Units","pixels","Position",[21 201 360 140]);\n'
+        'plot(ax,[0 1],[0 1],"r",LineWidth=5);\n'
+        'other = axes(Parent=fig,Units="pixels",Position=[21 21 360 140]);\n'
+        'plot(other,[0 1],[1 0],Color=[0 0 1],LineWidth=5);\n'
+        'first = ax.Position; second = other.Position;\n'
+        'children = findobj(fig,"Type","axes");\n'
+        'exportgraphics(fig,path,"Resolution",96);\n'
+        'close(fig);\nend\n', encoding="utf-8")
+    code, _ = link(["panelsProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    destination = root / "two panels.png"
+    first, second, children = scope["ENTRIES"]["panelsProbe"](str(destination), _m_nargout=3)
+    assert first.tolist() == [21, 201, 360, 140] and second.tolist() == [21, 21, 360, 140]
+    assert [axis.pixel_position for axis in children] == [tuple(second), tuple(first)]
+    assert not is_graphics(children).any()
+    image = QImage(str(destination)).convertToFormat(QImage.Format.Format_RGBA8888)
+    assert (image.width(), image.height()) == (400, 360)
+    pixels = np.frombuffer(image.constBits(), np.uint8).reshape(360, 400, 4)
+    red = (pixels[:, :, 0] > 200) & (pixels[:, :, 2] < 80)
+    blue = (pixels[:, :, 0] < 80) & (pixels[:, :, 2] > 200)
+    assert np.count_nonzero(red[:180]) > 100 and not np.any(red[180:])
+    assert np.count_nonzero(blue[180:]) > 100 and not np.any(blue[:180])
+    assert not app.topLevelWidgets()
+print("PASS hidden multi-panel figure preserves layout and both series in the PNG")

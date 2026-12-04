@@ -698,6 +698,7 @@ class GraphicsAxis(GraphicsHandle):
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
     geometry: object = None
+    pixel_position: tuple | None = None
     panel: GraphicsPanel | None = None
     figure: object = None
     y_limit_listeners: list = field(default_factory=list)
@@ -717,6 +718,8 @@ class GraphicsAxis(GraphicsHandle):
             return graphics_get_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds")
         if property_name in ("Position", "InnerPosition") and self.geometry is not None:
             return self.geometry(self, property_name == "InnerPosition")
+        if property_name == "Position" and self.pixel_position is not None:
+            return np.asarray(self.pixel_position)
         if property_name in ("XScale", "YScale"):
             return Text(self.x_scale if property_name == "XScale" else self.y_scale)
         if property_name in ("XLabel", "YLabel", "Title"):
@@ -731,7 +734,11 @@ class GraphicsAxis(GraphicsHandle):
         raise Unsupported(f"Unlinked axes property: {property_name}")
 
     def __setitem__(self, property_name, value):
-        if property_name == "NextPlot" and isinstance(value, str) and value in ("add", "replace"):
+        if property_name == "Position" and isinstance(self.figure, StagedFigure):
+            self.pixel_position = pixel_rectangle(value)
+        elif property_name == "Units" and isinstance(self.figure, StagedFigure) and value == "pixels":
+            return
+        elif property_name == "NextPlot" and isinstance(value, str) and value in ("add", "replace"):
             self.held = value == "add"
         elif property_name in ("XLim", "YLim"):
             graphics_limits(self, "x_bounds" if property_name == "XLim" else "y_bounds", value)
@@ -794,8 +801,19 @@ class AxesLimitListener(GraphicsHandle):
 @dataclass(eq=False)
 class StagedFigure(GraphicsHandle):
     background: tuple
-    axis: GraphicsAxis | None = None
+    axes: list = field(default_factory=list)
+    position: tuple = (1, 1, 560, 420)
     closed: bool = False
+
+    def __getitem__(self, key):
+        if key != "Position":
+            raise Unsupported(f"Unlinked staged figure property: {key}")
+        return np.asarray(self.position)
+
+    def __setitem__(self, key, value):
+        if key != "Position":
+            raise Unsupported(f"Unlinked staged figure property: {key}")
+        self.position = pixel_rectangle(value)
 
 
 @dataclass(eq=False)
@@ -1106,10 +1124,21 @@ class GraphicsChildren:
         return GraphicsHandles(self.items)
 
 
-def staged_figure(*pairs):
-    options = named_arguments(pairs, {}, ("Visible", "Color"))
+def pixel_rectangle(value):
+    data = np.asarray(value)
+    if (data.shape not in ((4,), (1, 4)) or data.dtype.kind not in "iuf" or not np.isfinite(data).all()
+            or np.any(data.flat[2:] <= 0)):
+        raise NumericalError("Position requires a finite pixel rectangle with positive dimensions")
+    return tuple(map(float, data.flat))
+
+
+def staged_figure(*pairs, **named):
+    options = named_arguments(pairs, named, ("Visible", "Color", "Units", "MenuBar", "ToolBar", "HandleVisibility"))
     if options["Visible"] != "off":
         raise Unsupported("Only explicitly hidden figures are linked")
+    if (options["Units"] not in (MISSING, "pixels") or options["MenuBar"] not in (MISSING, "none")
+            or options["ToolBar"] not in (MISSING, "none") or options["HandleVisibility"] not in (MISSING, "off", "on")):
+        raise Unsupported("Staged figures link pixel units and inactive menus and toolbars")
     color = options["Color"]
     if color is MISSING or isinstance(color, str) and color in ("w", "white"):
         color = (1., 1., 1.)
@@ -1117,11 +1146,21 @@ def staged_figure(*pairs):
     return StagedFigure(color)
 
 
-def staged_axes(figure):
-    if not isinstance(figure, StagedFigure) or figure.closed or figure.axis is not None:
-        raise Unsupported("Export figures require one axes with a live hidden parent")
-    figure.axis = GraphicsAxis(figure=figure)
-    return figure.axis
+def staged_axes(*pairs, **named):
+    if pairs and isinstance(pairs[0], StagedFigure):
+        pairs = ("Parent", *pairs)
+    options = named_arguments(pairs, named, ("Parent", "Units", "Position"))
+    figure = options["Parent"]
+    if not isinstance(figure, StagedFigure) or figure.closed:
+        raise Unsupported("Staged axes require a live hidden parent")
+    position = options["Position"]
+    if options["Units"] not in (MISSING, "pixels") or position is not MISSING and options["Units"] != "pixels":
+        raise Unsupported("Explicit staged axes positions require pixel units")
+    axis = GraphicsAxis(figure=figure, pixel_position=None if position is MISSING else pixel_rectangle(position))
+    if figure.axes and (axis.pixel_position is None or any(item.pixel_position is None for item in figure.axes)):
+        raise Unsupported("Multi-panel figures require explicit pixel positions for all axes")
+    figure.axes.append(axis)
+    return axis
 
 
 def copy_plot_child(child, owner):
@@ -1134,7 +1173,7 @@ def copy_plot_child(child, owner):
 
 def copy_graphics_object(source, parent):
     if isinstance(source, GraphicsAxis):
-        if not is_graphics(source) or not isinstance(parent, StagedFigure) or parent.closed or parent.axis is not None:
+        if not is_graphics(source) or not isinstance(parent, StagedFigure) or parent.closed or parent.axes:
             raise Unsupported("copyobj requires a valid axes and an empty staged figure")
         context = {"figure", "panel", "geometry", "linked_x_axes", "y_limit_listeners",
                    "legend", "legend_handles", "colorbar", "vectors", "paint_order",
@@ -1147,7 +1186,7 @@ def copy_graphics_object(source, parent):
             setattr(copied, field_name, [children[id(child)] for child in getattr(source, field_name)])
         if source.raster_handle is not None:
             copied.raster_handle = copy_plot_child(source.raster_handle, copied)
-        parent.axis = copied
+        parent.axes.append(copied)
         return copied
 
     if not isinstance(parent, GraphicsAxis) or not is_graphics(parent):
@@ -1179,30 +1218,40 @@ def close_figure(figure):
         return
     if not isinstance(figure, StagedFigure):
         raise Unsupported("close requires a linked hidden figure")
-    if figure.axis is not None:
-        graphics_clear(figure.axis)
+    for axis in figure.axes:
+        graphics_clear(axis)
     figure.closed = True
-    figure.axis = None
+    figure.axes.clear()
     return True
 
 
-def export_figure_png(axis, filename, *pairs):
-    axis = graphics_axis(axis)
-    if not isinstance(axis.figure, StagedFigure) or axis.figure.closed:
-        raise Unsupported("PNG export requires an axes in a live hidden figure")
+def export_figure_png(target, filename, *pairs):
     if not isinstance(filename, str) or Path(filename).suffix.lower() != ".png":
         raise Unsupported("exportgraphics currently supports PNG destinations")
     settings = named_arguments(pairs, {}, ("Resolution",))
-    image = render_figure_image(axis, settings["Resolution"])
+    image = render_figure_image(target, settings["Resolution"])
     save_qt_image(image, Path(filename), "PNG")
 
 
-def render_figure_image(axis, dpi):
+def render_figure_image(target, dpi):
     from plot_runtime import render_staged_png
 
     if not isinstance(dpi, Real) or not np.isfinite(dpi) or dpi < 1 or int(dpi) != dpi:
         raise Unsupported("Figure image output requires an explicit positive integer resolution")
-    return render_staged_png(axis, axis.figure.background, dpi)
+    figure = target.figure if isinstance(target, GraphicsAxis) else target
+    if not isinstance(figure, StagedFigure) or figure.closed or not figure.axes:
+        raise Unsupported("Figure image output requires a live hidden figure with axes")
+    _, _, width, height = figure.position
+    if isinstance(target, GraphicsAxis):
+        if target.pixel_position is not None:
+            _, _, width, height = target.pixel_position
+        panels = [(target, (0, 0, width, height))]
+    else:
+        panels = []
+        for axis in figure.axes:
+            left, bottom, w, h = axis.pixel_position or (1, 1, width, height)
+            panels.append((axis, (left - 1, height - bottom - h + 1, w, h)))
+    return render_staged_png(panels, figure.background, dpi, (width, height))
 
 
 def copy_figure_image(target, *pairs):
@@ -1211,13 +1260,10 @@ def copy_figure_image(target, *pairs):
     options = named_arguments(pairs, {}, ("ContentType", "Resolution"))
     if options["ContentType"] != "image":
         raise Unsupported("copygraphics requires ContentType=image")
-    figure = target.figure if isinstance(target, GraphicsAxis) else target
-    if not isinstance(figure, StagedFigure) or figure.closed or figure.axis is None:
-        raise Unsupported("copygraphics requires a live hidden figure with one axes")
     application = QGuiApplication.instance()
     if not isinstance(application, QGuiApplication):
         raise NumericalError("Clipboard output requires an active Qt application.")
-    image = render_figure_image(figure.axis, options["Resolution"])
+    image = render_figure_image(target, options["Resolution"])
     application.clipboard().setImage(image)
 
 
@@ -1838,7 +1884,7 @@ def graphics_find(root, *options, include_hidden=False):
         if len(options) != 2 or any(not isinstance(value, str) for value in options) or (
                 options[0].lower(), options[1].lower()) != ("type", "axes"):
             raise Unsupported(f"{operation} on a staged figure requires a Type=axes query")
-        return GraphicsHandles([root.axis] if not root.closed and root.axis is not None else [])
+        return GraphicsHandles(reversed(root.axes))
     direct = (len(options) >= 2 and isinstance(options[0], str) and options[0] == "-depth"
               and isinstance(options[1], Real) and options[1] == 0)
     if direct:
