@@ -84,6 +84,9 @@ first = axes(fig,Units="pixels",Position=[10 100 160 70]);
 second = axes(fig,Units="pixels",Position=[10 10 160 70]);
 hold(first,"on");
 first.Tag = "first-panel";
+first.Title.String = "Synthetic title";
+first.Title.FontSize = 23;
+first.XTickLabelRotation = 25;
 plot(first,[0 1],[1 2],DisplayName="first");
 plot(first,[0 1],[8 9],DisplayName="front");
 plot(second,[0 1],[3 4],DisplayName="second");
@@ -156,6 +159,8 @@ end
         assert front.pixel_position == (10, 10, 160, 70)
         assert back.pixel_position == (10, 100, 160, 70)
         assert front["Tag"] == "" and back["Tag"] == "first-panel"
+        assert back["Title"]["String"] == "Synthetic title" and back["Title"]["FontSize"] == 23
+        assert back["XTickLabelRotation"] == 25
         assert tuple(line.display_name for line in front.paint_order) == ("second",)
         assert tuple(line.display_name for line in back.paint_order) == ("first", "front")
         assert not scope["ENTRIES"]["closeProbe"](panels)

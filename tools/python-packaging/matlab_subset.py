@@ -589,24 +589,28 @@ class GraphicsLabel(GraphicsHandle):
     owner: "GraphicsAxis"
     role: str
     side: str
-    properties = frozenset({"String", "Interpreter"})
+    properties = frozenset({"String", "Interpreter", "FontSize"})
 
     def __getitem__(self, key):
         if key == "Interpreter":
             return Text("none")
+        state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
         if key == "String":
-            state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
             return Text(getattr(state, self.role))
+        if key == "FontSize":
+            return state.label_sizes.get(self.role, self.owner["FontSize"] * 1.1)
         raise Unsupported(f"Unlinked axes label property: {key}")
 
     def __setitem__(self, key, value):
         if key == "Interpreter" and value == "none":
             return
+        state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
         if key == "String" and isinstance(value, str):
-            state = self.owner.y_state(self.side) if self.role == "y_label" else self.owner
             setattr(state, self.role, value)
-            return
-        raise Unsupported(f"Unlinked axes label property assignment: {key}")
+        elif key == "FontSize":
+            state.label_sizes[self.role] = graphics_font_size(value)
+        else:
+            raise Unsupported(f"Unlinked axes label property assignment: {key}")
 
 
 @dataclass
@@ -646,7 +650,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Toolbar", "NextPlot", "XAxis", "YAxis", "XLim", "YLim", "XScale", "YScale",
         "YDir", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation",
     })
     title: str = ""
     x_label: str = ""
@@ -725,6 +729,8 @@ class GraphicsAxis(GraphicsHandle):
         if property_name in ("Layer", "TickDir", "GridAlpha"):
             return {"Layer": Text(self.axes_layer), "TickDir": Text(self.tick_direction),
                     "GridAlpha": self.grid_alpha}[property_name]
+        if property_name == "XTickLabelRotation":
+            return self.x_tick_rotation
         if property_name == "Tag":
             return Text(self.tag)
         if property_name == "FontName":
@@ -2122,10 +2128,12 @@ def graphics_ancestor(axis, kind):
     return parent if parent is not None else np.array([])
 
 
-def graphics_pixel_position(axis, recursive=False):
-    axis = graphics_axis(axis)
+def graphics_pixel_position(handle, recursive=False):
     if not isinstance(recursive, (bool, np.bool_)):
         raise Unsupported("getpixelposition requires a logical recursion flag")
+    if isinstance(handle, StagedFigure) and is_graphics(handle):
+        return handle["Position"]
+    axis = graphics_axis(handle)
     if recursive and axis.panel is not None:
         raise Unsupported("Recursive pixel positions require axes directly inside a figure")
     return axis["Position"]

@@ -6,7 +6,7 @@ from matio.utils.matclass import MatReadError, MatlabOpaque
 import numpy as np
 
 from matlab_subset import (graphics_colormap, graphics_image, graphics_line, graphics_set_color_limits, graphics_surface,
-                           graphics_view, pixel_rectangle, staged_axes, staged_figure)
+                           graphics_text, graphics_view, pixel_rectangle, staged_axes, staged_figure)
 from matlab_values import Cell, NumericalError, Unsupported
 
 FIGURE_CHILDREN = "matlab.ui.container.Container.SerializableChildren"
@@ -27,13 +27,12 @@ def scalar(values, name, default):
     return array.item()
 
 
-def label(value):
+def read_label(axis, role, value):
     if value is None or isinstance(value, MatlabOpaque) and value.classname == "matlab.graphics.GraphicsPlaceholder":
-        return ""
-    text = scalar(properties(value, "matlab.graphics.primitive.Text"), "String_I", "")
-    if not isinstance(text, str):
-        raise Unsupported("FIG labels must be scalar text")
-    return text
+        return
+    text = properties(value, "matlab.graphics.primitive.Text")
+    options = ("FontSize", scalar(text, "FontSize_I", None)) if "FontSize_I" in text else ()
+    graphics_text(axis, role, scalar(text, "String_I", ""), *options)
 
 
 SURFACE_CLASS = "matlab.graphics.primitive.Surface"
@@ -83,7 +82,7 @@ def read_surface(axis, source_axes, child):
                 or scalar(ruler, "Direction_I", "normal") != "normal"
                 or scalar(ruler, "LimitsMode", "auto") != "auto"):
             raise Unsupported("FIG surface import requires forward linear rulers with automatic limits")
-        setattr(axis, dimension.lower() + "_label", label(ruler.get("Label_IS")))
+        read_label(axis, dimension.lower() + "_label", ruler.get("Label_IS"))
     view = np.asarray(source_axes.get("View_I", (0., 90.))).ravel()
     if view.size != 2:
         raise Unsupported("FIG surface requires azimuth and elevation")
@@ -264,10 +263,15 @@ def read_hidden_figure(path, visibility):
         axis = (staged_axes(figure, "Units", "pixels", "Position", axis_position)
                 if axis_position is not None and units == "pixels" else staged_axes(figure))
         axis["Tag"] = scalar(source_axes, "Tag_I", "")
-        axis.title = label(source_axes.get("Title_IS"))
+        for name in ("FontName", "FontSize"):
+            if f"{name}_I" in source_axes:
+                axis[name] = scalar(source_axes, f"{name}_I", None)
+        x_ruler = properties(source_axes["XRuler_I"], NUMERIC_RULER)
+        axis["XTickLabelRotation"] = scalar(x_ruler, "TickLabelRotation_I", 0)
+        read_label(axis, "title", source_axes.get("Title_IS"))
         z_ruler = source_axes.get("ZRuler_I")
         if isinstance(z_ruler, MatlabOpaque) and z_ruler.classname == "matlab.graphics.axis.decorator.NumericRuler":
-            axis.z_label = label(properties(z_ruler, z_ruler.classname).get("Label_IS"))
+            read_label(axis, "z_label", properties(z_ruler, z_ruler.classname).get("Label_IS"))
         if any(isinstance(child, MatlabOpaque) and child.classname == SURFACE_CLASS for child in children):
             if len(children) != 1:
                 raise Unsupported("FIG surface import requires one mesh without mixed plot objects")
@@ -289,10 +293,10 @@ def read_hidden_figure(path, visibility):
             if dimension == "X":
                 if scalar(ruler, "Direction_I", "normal") != "normal":
                     raise Unsupported("FIG import does not link reversed X axes")
-                axis.x_label = label(ruler.get("Label_IS"))
+                read_label(axis, "x_label", ruler.get("Label_IS"))
             else:
                 axis["YDir"] = scalar(ruler, "Direction_I", "normal")
-                axis.y_label = label(ruler.get("Label_IS"))
+                read_label(axis, "y_label", ruler.get("Label_IS"))
         axis.held = True
         for child in reversed(children):
             line = properties(child, "matlab.graphics.chart.primitive.Line")
