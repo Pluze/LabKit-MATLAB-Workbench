@@ -7,7 +7,8 @@ and run `./launch.ps1 APP_ID`.
 An archive with a `runtime/` directory includes Python and its dependencies.
 Extract it on the platform listed in `manifest.json`. Preserve executable
 permissions on macOS and Linux. Run the same launch command for your
-platform. uv is unnecessary at launch.
+platform. The embedded interpreter uses the dependencies recorded in the
+manifest.
 
 Run `./launch.sh --check` to check the extracted payload against its
 manifest fingerprints, including the Python runtime where bundled. On

@@ -22,8 +22,10 @@ from workflow_catalog import release_app_paths
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
 runtime_root = "declared_runtime.py"
-target_files = (".python-version", "README.md", "bundle_manifest.py", "launch.ps1",
-                "launch.sh", "launcher.py", "pyproject.toml", "uv.lock")
+target_files = ("README.md", "bundle_manifest.py", "launch.ps1", "launch.sh", "launcher.py")
+uv_project_files = (".python-version", "pyproject.toml", "uv.lock")
+mat_build_constraints = "mat-io-build-constraints.txt"
+source_only_members = frozenset((*uv_project_files, mat_build_constraints))
 
 
 def app_candidates(repository, private_roots, *, public_only=False):
@@ -127,7 +129,7 @@ def runtime_import_closure(roots, read_imports=local_runtime_imports):
     return runtime
 
 
-def package_files(runtime, dependency_groups):
+def package_files(runtime, dependency_groups, *, with_runtime=False):
     """Map archive members to the static inputs required by checks and builds."""
     files = {name: folder / name for name in runtime}
     files.update({name: folder / "target" / name for name in target_files})
@@ -138,9 +140,10 @@ def package_files(runtime, dependency_groups):
         files["LICENSES/nidmm/MIT.txt"] = folder / "licenses" / "nidmm-MIT.txt"
     if "serial" in dependency_groups:
         files["LICENSES/pyserial/BSD-3-Clause.txt"] = folder / "licenses" / "pyserial-BSD-3-Clause.txt"
-    if "mat-objects" in dependency_groups:
-        constraints = "mat-io-build-constraints.txt"
-        files[constraints] = folder / constraints
+    if not with_runtime:
+        files.update({name: folder / "target" / name for name in uv_project_files})
+        if "mat-objects" in dependency_groups:
+            files[mat_build_constraints] = folder / mat_build_constraints
     return files
 
 
@@ -215,7 +218,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
     if not compiled_entries:
         raise ValueError("Select one or more Apps to build")
     runtime = runtime_import_closure(runtime, read_runtime_imports)
-    files = package_files(runtime, dependency_groups)
+    files = package_files(runtime, dependency_groups, with_runtime=with_runtime)
     missing = sorted(path.relative_to(folder if path.is_relative_to(folder) else root).as_posix()
                      for path in files.values() if not path.is_file())
     if missing:
@@ -238,7 +241,7 @@ def compile_payload(source_roots, *, mat_objects=False, with_runtime=False):
     manifest, runtime, compiled_entries, groups = compile_selection(
         source_roots, mat_objects=mat_objects, with_runtime=with_runtime)
     entries = {name: package_file_bytes(name, path, groups)
-               for name, path in package_files(runtime, groups).items()}
+               for name, path in package_files(runtime, groups, with_runtime=with_runtime).items()}
     entries.update(compiled_entries)
     return manifest, entries, groups
 

@@ -6,7 +6,7 @@ import stat
 from zipfile import BadZipFile, ZipFile
 
 from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, runtime_entrypoint
-from package_labkit_app import compile_payload
+from package_labkit_app import compile_payload, source_only_members
 from target.bundle_manifest import decode_manifest, payload_entries, verify_payload
 from workflow_catalog import release_app_paths
 
@@ -20,6 +20,8 @@ def verify_compiled_payload(manifest, expected_manifest, entries):
     if manifest.get("dependencies") != expected_manifest["dependencies"]:
         raise ValueError("Release dependencies differ from the source lock")
     payload = manifest["payloadSha256"]
+    if "embeddedRuntime" in manifest:
+        entries = {name: data for name, data in entries.items() if name not in source_only_members}
     for name, data in entries.items():
         if payload.get(name) != sha256(data).hexdigest():
             raise ValueError(f"Archived {name} differs from the release source")

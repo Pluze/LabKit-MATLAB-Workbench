@@ -246,6 +246,17 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         expected, entries, _ = compile_payload([repository / "apps" / "electrochem" / "cic", app])
         verify_compiled_payload(decoded, expected, entries)
         payload = decoded["payloadSha256"]
+        uv_files = {".python-version", "pyproject.toml", "uv.lock"}
+        assert uv_files <= payload.keys()
+        embedded = dict(decoded, embeddedRuntime={}, payloadSha256={
+            name: digest for name, digest in payload.items() if name not in uv_files})
+        verify_compiled_payload(embedded, expected, entries)
+        try:
+            verify_compiled_payload(dict(embedded, payloadSha256=payload), expected, entries)
+        except ValueError as error:
+            assert "Unexpected release payload" in str(error) and "uv.lock" in str(error)
+        else:
+            raise AssertionError("Release verification accepted the uv project in an embedded archive")
         for omitted in ("chrono.py", "dta_link.py", decoded["apps"]["cic"]["declaration"]):
             assert omitted in payload
             missing = {name: digest for name, digest in payload.items() if name != omitted}
