@@ -2,7 +2,7 @@
 import numpy as np
 from PySide6 import QtCore as C, QtWidgets as W
 
-from matlab_subset import Choice
+from callback_runtime import Choice
 from matlab_values import NumericalError
 
 

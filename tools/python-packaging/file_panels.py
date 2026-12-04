@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from PySide6 import QtWidgets as W
 
-from matlab_subset import dialog_context, notify_context
+from callback_runtime import dialog_context, notify_context
 from matlab_values import StructVector
 from sdk_links import list_selection, source_paths, source_record
 from workbench import Unsupported, binding
