@@ -837,7 +837,9 @@ class Emitter:
                 if (outputs > arity or len(node.l_args) != count
                         or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
                     fail(node, "semantic", f"Unsupported CallbackContext.{method} signature")
-                args = [self.context, repr(method), *(self.expression(arg) for arg in node.l_args)]
+                args = [self.context, repr(method)]
+                args.extend(self.expression(arg, lambda_outputs=0 if index == 2 else 1)
+                            for index, arg in enumerate(node.l_args))
                 return f"_m_callback.resource_context({', '.join(args)}, clone=_m_runtime.clone)"
             if method not in ("alert", "inform"):
                 fail(node, "semantic", f"unlinked CallbackContext operation {method}")

@@ -31,7 +31,7 @@ state = struct("project", struct("count", 0), "session", struct());
 end
 
 function state = start(state, context)
-context.setResource("startup-marker", getenv("LABKIT_TEST_CLEANUP_DESTINATION"), @clean);
+context.setResource("startup-marker", getenv("LABKIT_TEST_CLEANUP_DESTINATION"), @(path) clean(path));
 state.project.count = state.project.count + 1;
 context.inform("Startup ran", "Startup fixture");
 end

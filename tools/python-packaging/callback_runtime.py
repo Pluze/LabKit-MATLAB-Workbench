@@ -6,7 +6,7 @@ import re
 
 import numpy as np
 
-from matlab_values import MISSING, NestedFunction, NumericalError, Unsupported, invoke_nested
+from matlab_values import AnonymousFunction, MISSING, NestedFunction, NumericalError, Unsupported, invoke_handle, invoke_nested
 
 
 class CallbackContext:
@@ -27,7 +27,7 @@ class CallbackContext:
     def _dispose_resource(entry):
         value, cleanup = entry
         if cleanup is not None:
-            invoke_nested(cleanup, 0, value)
+            invoke_handle(cleanup, 0, value)
 
     def close_resources(self):
         self.closed = True
@@ -79,7 +79,8 @@ def resource_context(context, method, resource_id, *args, clone):
     if isinstance(cleanup, np.ndarray) and not cleanup.size:
         cleanup = None
     if cleanup is not None and not (
-            isinstance(cleanup, NestedFunction) and cleanup.outputs == 0
+            isinstance(cleanup, AnonymousFunction) and cleanup.arity == 1
+            or isinstance(cleanup, NestedFunction) and cleanup.outputs == 0
             and getattr(cleanup.function, "_m_inputs", None) == 1):
         raise NumericalError("labkit:app:contract:InvalidValue: Cleanup must accept one value and return no outputs.")
     if resource_id in context.resources:
