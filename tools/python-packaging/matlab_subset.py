@@ -890,8 +890,11 @@ class AxesAnnotation(GraphicsHandle):
     font_size: float | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(eq=False)
 class AxesGuide(GraphicsHandle):
+    properties = frozenset({"Label", "DisplayName", "HandleVisibility"})
+
+    owner: GraphicsAxis
     dimension: str
     value: float
     style: str
@@ -901,6 +904,26 @@ class AxesGuide(GraphicsHandle):
     horizontal: str
     vertical: str
     handle_visible: bool = True
+    display_name: str = ""
+
+    def __getitem__(self, key):
+        if key == "Label":
+            return Text(self.label)
+        if key == "DisplayName":
+            return Text(self.display_name)
+        if key == "HandleVisibility":
+            return Text("on" if self.handle_visible else "off")
+        raise Unsupported(f"Unlinked reference line property {key}")
+
+    def __setitem__(self, key, value):
+        if key == "Label" and isinstance(value, str):
+            self.label = value
+        elif key == "DisplayName" and isinstance(value, str):
+            self.display_name = value
+        elif key == "HandleVisibility" and isinstance(value, str) and value in ("on", "off"):
+            self.handle_visible = value == "on"
+        else:
+            super().__setitem__(key, value)
 
 
 def graphics_guide(axis, dimension, value, *arguments):
@@ -913,7 +936,7 @@ def graphics_guide(axis, dimension, value, *arguments):
         style, *arguments = arguments
     settings = {"Color": (.15, .15, .15), "LineWidth": .5,
                 "LabelHorizontalAlignment": "right", "LabelVerticalAlignment": "top",
-                "HandleVisibility": "on"}
+                "HandleVisibility": "on", "DisplayName": ""}
     label = ""
     if arguments and isinstance(arguments[0], str) and arguments[0] not in settings:
         label, *arguments = arguments
@@ -934,11 +957,14 @@ def graphics_guide(axis, dimension, value, *arguments):
     if (horizontal not in ("left", "center", "right") or vertical not in ("top", "middle", "bottom")
             or settings["HandleVisibility"] not in ("on", "off")):
         raise Unsupported("Unlinked reference line alignment or visibility")
-    guide = AxesGuide(dimension, float(value), style, str(label),
+    if not isinstance(settings["DisplayName"], str):
+        raise Unsupported("Reference line DisplayName requires scalar text")
+    guide = AxesGuide(axis, dimension, float(value), style, str(label),
                       tuple(color.tolist()), float(width), horizontal, vertical,
-                      settings["HandleVisibility"] == "on")
+                      settings["HandleVisibility"] == "on", settings["DisplayName"])
     axis.guides.append(guide)
     axis.paint_order.append(guide)
+    return guide
 
 
 @dataclass(frozen=True)
@@ -1985,6 +2011,8 @@ def graphics_type(handle):
         return "uipanel"
     if isinstance(handle, GraphicsImage):
         return "image"
+    if isinstance(handle, AxesGuide):
+        return "constantline"
     if isinstance(handle, (AxesAnnotation, GraphicsLabel)):
         return "text"
     return "axes" if isinstance(handle, GraphicsAxis) else ""
@@ -2005,6 +2033,8 @@ def is_graphics(handles, kind=None):
         return handles.owner is not None and handles in handles.owner.vectors
     if isinstance(handles, (GraphicsPatch, GraphicsBar, GraphicsArea, GraphicsBoxChart, GraphicsSurface)):
         return handles in handles.owner.paint_order
+    if isinstance(handles, AxesGuide):
+        return handles in handles.owner.guides and is_graphics(handles.owner)
     if isinstance(handles, GraphicsImage):
         return handles.owner.raster_handle is handles
     if isinstance(handles, AxesAnnotation):
@@ -2129,7 +2159,7 @@ def graphics_find(root, *options, include_hidden=False):
                 or not isinstance(options[index + 1], str)):
             raise Unsupported(f"{operation} requires supported graphics property clauses")
         expected = options[index + 1]
-        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "boxchart", "errorbar", "image", "text", "surface"):
+        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "boxchart", "errorbar", "image", "text", "surface", "constantline"):
             raise Unsupported(f"Unlinked {operation} graphics type {expected!r}")
         if key.lower() == "handlevisibility" and expected not in ("on", "off"):
             raise Unsupported(f"{operation} HandleVisibility requires on or off")
@@ -2152,7 +2182,7 @@ def graphics_find(root, *options, include_hidden=False):
         return getattr(item, "tag", None) == expected
 
     return GraphicsHandles(item for item in candidates
-                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea, GraphicsBoxChart, AxesAnnotation, GraphicsSurface))
+                           if isinstance(item, (GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea, GraphicsBoxChart, AxesAnnotation, AxesGuide, GraphicsSurface))
                            and (include_hidden or getattr(item, "handle_visible", True))
                            and any(all(matches(item, *clause) for clause in group) for group in predicates))
 
@@ -2189,7 +2219,7 @@ def graphics_delete(handles):
     if isinstance(handles, GraphicsChildren):
         graphics_clear(handles.axis)
         return
-    if isinstance(handles, (GraphicsLine, GraphicsPatch, GraphicsImage, GraphicsArea, GraphicsBoxChart, AxesAnnotation, GraphicsSurface)):
+    if isinstance(handles, (GraphicsLine, GraphicsPatch, GraphicsImage, GraphicsArea, GraphicsBoxChart, AxesAnnotation, AxesGuide, GraphicsSurface)):
         handles = GraphicsHandles([handles])
     if not isinstance(handles, GraphicsHandles) or not all(is_graphics(line) for line in handles):
         raise Unsupported("delete requires valid staged graphics handles")
@@ -2205,6 +2235,8 @@ def graphics_delete(handles):
                 axis.vectors[:] = [line for line in axis.vectors if line not in item.parts]
             elif isinstance(item, AxesAnnotation):
                 axis.annotations.remove(item)
+            elif isinstance(item, AxesGuide):
+                axis.guides.remove(item)
 
 
 def padded_plot_bounds(values):
@@ -2644,7 +2676,7 @@ def graphics_show_message(axis, message, *pairs):
 
 def argument(value):
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsLine,
-                          GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsLabel, NumericRuler,
+                          GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsLabel, AxesGuide, NumericRuler,
                           GraphicsPlaceholder, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
                           Choice, TimerHandle, VideoHandle, StagedFigure, MatlabMap, InputParser)):
         return value
@@ -3564,7 +3596,7 @@ def assign_scalar_field(record, key, value):
         record = {}
     if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
         return record
-    if not isinstance(record, (dict, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, VideoHandle, InputParser)):
+    if not isinstance(record, (dict, AxesGuide, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, VideoHandle, InputParser)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record

@@ -838,7 +838,7 @@ class Emitter:
                 return result + "[0]" if outputs == 1 else result
             return f"_m_runtime.{function}({args})"
         guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
-                         "LabelVerticalAlignment", "HandleVisibility")
+                         "LabelVerticalAlignment", "HandleVisibility", "DisplayName")
         plot_helpers = {
             "legend": ("graphics_legend", 1, 1, ("Interpreter", "Location", "Box", "AutoUpdate")),
             "set": ("graphics_set_lines", 1, 0, ("XData", "YData", "LineWidth", "Marker", "MarkerSize", "Color")),
@@ -863,8 +863,8 @@ class Emitter:
             "area": ("graphics_area", 3, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "DisplayName")),
             "bar": ("graphics_bar", 2, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "HitTest", "DisplayName")),
             "errorbar": ("graphics_errorbar", 4, 1, ("LineWidth", "Color", "Marker", "MarkerSize", "LineStyle", "CapSize", "DisplayName")),
-            "xline": ("graphics_guide", 2, 0, guide_options),
-            "yline": ("graphics_guide", 2, 0, guide_options),
+            "xline": ("graphics_guide", 2, 1, guide_options),
+            "yline": ("graphics_guide", 2, 1, guide_options),
             "axis": ("graphics_axis_mode", 2, 0, ()),
             "labkit.app.plot.fitAxesToGraphics": ("graphics_fit_axes", 1, 1, ("Padding", "EqualDataUnits")),
             "labkit.app.plot.clearAxes": ("graphics_clear_axes", 1, 0, ("ResetScale", "ClearLegend")),
