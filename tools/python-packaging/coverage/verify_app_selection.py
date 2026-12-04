@@ -87,6 +87,16 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
             else:
                 raise AssertionError("Accepted an incomplete fixture runtime")
 
+    is_file = Path.is_file
+    with patch.object(Path, "is_file", lambda path: path != repository / "LICENSE" and is_file(path)):
+        for operation in (compile_selection, build_package):
+            try:
+                operation([public])
+            except ValueError as error:
+                assert str(error) == "Missing Python package files: LICENSE", error
+            else:
+                raise AssertionError("Accepted a package with missing LabKit license input")
+
     with patch("bundle_runtime.distribution", side_effect=AssertionError("Source checking inspected installed packages")):
         checked_manifest, modules, _, _ = compile_selection([public])
         assert "file_stream_runtime.py" not in modules

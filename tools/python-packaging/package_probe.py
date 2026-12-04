@@ -95,6 +95,19 @@ def source_commit():
     return commit
 
 
+def package_files(runtime, dependency_groups):
+    """Map archive members to the static inputs required by checks and builds."""
+    files = {name: folder / name for name in runtime}
+    files.update({name: folder / "target" / name for name in target_files})
+    files["LICENSES/LabKit.txt"] = root / "LICENSE"
+    if "turbo_colors.py" in runtime:
+        files["LICENSES/Turbo-Apache-2.0.txt"] = folder / "licenses" / "Turbo-Apache-2.0.txt"
+    if "mat-objects" in dependency_groups:
+        constraints = "mat-io-build-constraints.txt"
+        files[constraints] = folder / constraints
+    return files
+
+
 def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
     """Extract, translate and link using the same acceptance path for checks and builds."""
     from ast_probe import ParsedSources
@@ -147,10 +160,9 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False):
         compiled_entries[f"{module}.py"] = code.encode()
     if not compiled_entries:
         raise ValueError("Select one or more Apps to build")
-    required = runtime | {f"target/{name}" for name in target_files}
-    if "mat-objects" in dependency_groups:
-        required.add("mat-io-build-constraints.txt")
-    missing = sorted(name for name in required if not (folder / name).is_file())
+    files = package_files(runtime, dependency_groups)
+    missing = sorted(path.relative_to(folder if path.is_relative_to(folder) else root).as_posix()
+                     for path in files.values() if not path.is_file())
     if missing:
         raise ValueError(f"Missing Python package files: {', '.join(missing)}")
     if with_runtime:
@@ -188,9 +200,8 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
         source_roots, mat_objects=mat_objects, with_runtime=with_runtime)
     if release_version is not None:
         manifest["releaseVersion"] = release_version
-    entries = {name: (folder / name).read_bytes() for name in runtime}
+    entries = {name: path.read_bytes() for name, path in package_files(runtime, dependency_groups).items()}
     entries.update(compiled_entries)
-    entries.update({name: (folder / "target" / name).read_bytes() for name in target_files})
 
     object_reader = "mat-objects" in dependency_groups
     version = MAT_OBJECTS_PYTHON if object_reader else PYTHON
@@ -200,8 +211,6 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
         if sys.version_info[:2] != (3, 13):
             hint = builder_profile_hint(selected_groups)
             raise ValueError(f"MAT object packaging requires Python 3.13. {hint}")
-        constraints = "mat-io-build-constraints.txt"
-        entries[constraints] = (folder / constraints).read_bytes()
         entries[".python-version"] = f"{version}\n".encode()
         entries["launch.sh"] = entries["launch.sh"].replace(b"runtime/bin/python3.14", entrypoint.encode())
     try:
@@ -216,9 +225,6 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
                   + "".join(f" --group {group}" for group in selected_groups)).encode()
         for script in ("launch.sh", "launch.ps1"):
             entries[script] = entries[script].replace(b"uv run --locked", launch)
-    entries["LICENSES/LabKit.txt"] = (root / "LICENSE").read_bytes()
-    if "turbo_colors.py" in runtime:
-        entries["LICENSES/Turbo-Apache-2.0.txt"] = (folder / "licenses" / "Turbo-Apache-2.0.txt").read_bytes()
     for name, wheel in wheels.items():
         for file in wheel.files:
             parts = file.parts
