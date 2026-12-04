@@ -1,4 +1,4 @@
-"""Write editable legacy MATLAB FIG files from the staged line model."""
+"""Write editable legacy MATLAB FIG files from staged graphics."""
 from itertools import count
 from pathlib import Path
 
@@ -6,7 +6,7 @@ import numpy as np
 from scipy.io import savemat
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS
-from matlab_subset import GraphicsLine, StagedFigure, write_mat_file
+from matlab_subset import GraphicsLine, GraphicsSurface, StagedFigure, write_mat_file
 from matlab_values import Unsupported
 
 NODE_FIELDS = ("type", "handle", "properties", "children", "special")
@@ -51,12 +51,28 @@ def write_editable_figure(figure, filename):
         return (kind, float(next(handles)), properties, nodes(children), np.asarray(special, dtype=float))
 
     def plot_panel(axis):
-        if (axis.right_y is not None or axis.raster_handle is not None or axis.legend or axis.colorbar is not None
-                or any(not isinstance(line, GraphicsLine) or line.kind != "line" or line.cap_size is not None for line in axis.paint_order)):
-            raise Unsupported("savefig links axes with ordinary lines and without a legend or colorbar")
-        indices = {id(line): i for i, line in enumerate(axis.vectors)}
-        lines = [node("graph2d.lineseries", line_properties(line, indices[id(line)]))
-                 for line in reversed(axis.paint_order)]
+        if axis.right_y is not None or axis.raster_handle is not None or axis.legend or axis.colorbar is not None:
+            raise Unsupported("savefig requires staged axes without raster, dual rulers, legend or colorbar")
+        meshes = [item for item in axis.paint_order if isinstance(item, GraphicsSurface)]
+        if meshes:
+            if len(meshes) != 1 or len(axis.paint_order) != 1:
+                raise Unsupported("savefig links a surface without mixed plot objects")
+            mesh, = meshes
+            if mesh.colors.ndim == 2 and axis.colormap is None:
+                raise Unsupported("Editable scalar surfaces require an explicit axes colormap")
+            x, y, z = mesh.coordinates
+            primitives = [node("surface", {
+                "XData": x, "YData": y, "ZData": z, "CData": mesh.colors,
+                "CDataMapping": "scaled", "FaceColor": "flat", "EdgeColor": [0., 0., 0.],
+                "DisplayName": str(mesh.display_name),
+            })]
+        else:
+            if any(not isinstance(line, GraphicsLine) or line.kind != "line" or line.cap_size is not None
+                   for line in axis.paint_order):
+                raise Unsupported("savefig links axes with ordinary lines or a single surface")
+            indices = {id(line): i for i, line in enumerate(axis.vectors)}
+            primitives = [node("graph2d.lineseries", line_properties(line, indices[id(line)]))
+                          for line in reversed(axis.paint_order)]
         labels = []
         for name in ("title", "x_label", "y_label", "z_label"):
             text = getattr(axis, name)
@@ -87,10 +103,16 @@ def write_editable_figure(figure, filename):
         ):
             if value is not None:
                 properties[name] = value
+        if meshes:
+            properties["View"] = axis.view_angles or (0., 90.)
+            if axis.colormap is not None:
+                properties["Colormap"] = axis.colormap
+            if axis.surface_color_limits is not None:
+                properties["CLim"] = axis.surface_color_limits
         if axis.equal_data_units:
             properties["DataAspectRatio"] = [1., 1., 1.]
-        special = list(range(len(lines) + 1, len(lines) + 5))
-        return node("axes", properties, [*lines, *labels], special)
+        special = list(range(len(primitives) + 1, len(primitives) + 5))
+        return node("axes", properties, [*primitives, *labels], special)
 
     axes = [plot_panel(axis) for axis in reversed(figure.axes)]
     root = node("figure", {"Units": "pixels", "Position": np.asarray(figure.position, dtype=float),

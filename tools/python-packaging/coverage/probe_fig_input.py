@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from matio import load_from_mat
+from scipy.io import loadmat
 from link_matlab import link, runtime_requirements
 from matlab_subset import NumericalError, Unsupported, is_graphics
 from plot_runtime import staged_plot_spec
@@ -62,9 +63,14 @@ def verify_linked_reader(directory, reference):
             "delete(figureValue);\n"
             "value = isvalid(figureValue);\n"
             "end\n", encoding="utf-8")
+        (root / "saveProbe.m").write_text(
+            "function saveProbe(figureValue,path)\n"
+            "savefig(figureValue,path);\n"
+            "end\n", encoding="utf-8")
         targets = set()
-        generated, _ = link(["figureProbe", "closeProbe"], [root], target_references=targets)
-        assert runtime_requirements(targets) == ({"fig_runtime.py", "surface_geometry.py"}, ["mat-objects"])
+        generated, _ = link(["figureProbe", "closeProbe", "saveProbe"], [root], target_references=targets)
+        assert runtime_requirements(targets) == ({"fig_runtime.py", "fig_export.py", "surface_geometry.py"},
+                                                ["mat", "mat-objects"])
         scope = {}
         exec(generated, scope)
         load = scope["ENTRIES"]["figureProbe"]
@@ -88,6 +94,16 @@ def verify_linked_reader(directory, reference):
         np.testing.assert_array_equal(mesh["ZData"], [[0, 1, 0], [2, 3, 2]])
         np.testing.assert_array_equal(mesh["CData"], [[0, 1, 2], [1, 2, 3]])
         assert {patch.color for patch in staged_plot_spec(surface_axis).paint_order} == {(0, 0, 1), (0, 1, 0)}
+        destination = directory / "editable surface.fig"
+        scope["ENTRIES"]["saveProbe"](surface_figure, str(destination))
+        saved = loadmat(destination, simplify_cells=True)["hgS_070000"]["children"]
+        grid, *_ = saved["children"]
+        assert grid["type"] == "surface"
+        for property_name in ("XData", "YData", "ZData", "CData"):
+            np.testing.assert_array_equal(grid["properties"][property_name], mesh[property_name].squeeze())
+        np.testing.assert_array_equal(saved["properties"]["View"], [25, 40])
+        np.testing.assert_array_equal(saved["properties"]["CLim"], [-1, 1])
+        np.testing.assert_array_equal(saved["properties"]["Colormap"], surface_axis.colormap)
         assert not scope["ENTRIES"]["closeProbe"](surface_figure)
         assert not is_graphics(mesh)
         corrupt = root / "corrupt.fig"
@@ -99,7 +115,7 @@ def verify_linked_reader(directory, reference):
                 pass
             else:
                 raise AssertionError(f"Unexpectedly linked {path.name}")
-    print("PASS linked FIG lines and surfaces, explicit color limits, disposal and unsupported input")
+    print("PASS linked FIG lines and surfaces, editable surface export, disposal and unsupported input")
 
 
 if __name__ == "__main__":

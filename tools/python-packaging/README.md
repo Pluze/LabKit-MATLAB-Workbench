@@ -753,11 +753,29 @@ disp(folder);
 From `tools/python-packaging`, run
 `PYTHONPATH=. uv run --locked --python 3.13.18 --no-build --group mat-objects python coverage/probe_fig_input.py FOLDER`.
 
-The Python `savefig` adapter writes a legacy MATLAB FIG hierarchy for
-hidden figures with ordinary line panels. Base MATLAB R2025a can reopen
-and edit the resulting axes and lines. This route uses the `mat` group.
-Raster graphics, legends, colorbars, and dual Y rulers are rejected. The
-Python FIG reader currently handles the separate R2025a MCOS input format.
+After the Python probe, reopen `editable surface.fig` in hidden MATLAB
+to check the native surface object and axes metadata:
+
+```matlab
+f = openfig(fullfile(folder, "editable surface.fig"), "invisible");
+a = findobj(f, Type="axes");
+h = findobj(a, Type="surface");
+assert(isequal(h.ZData, [0 1 0; 2 3 2]));
+assert(isequal(h.CData, [0 1 2; 1 2 3]));
+[az, el] = view(a);
+assert(az == 25 && el == 40);
+assert(isequal(clim(a), [-1 1]));
+assert(isequal(colormap(a), [1 0 0; 0 0 1; 0 1 0]));
+close(f);
+```
+
+The Python `savefig` adapter writes an editable legacy FIG for hidden
+figures with line panels or a single mesh per surface axes. Surface
+output preserves coordinates, CData, view, palette and color limits.
+Base MATLAB R2025a can reopen and edit these files. Writing uses the
+`mat` group. The Python reader currently handles the separate R2025a
+MCOS input format. Raster graphics, legends, colorbars, and dual Y rulers
+require additional support for editable FIG output.
 
 The shared Qt renderer supports `yyaxis(ax, "left")` and
 `yyaxis(ax, "right")` for ordinary line plots, with independent Y bounds,
