@@ -6,7 +6,7 @@ import numpy as np
 
 from declaration_plan import source_plan
 from link_matlab import link
-from matlab_subset import AnonymousFunction, Text, cast_numeric, invoke_handle, struct
+from matlab_subset import AnonymousFunction, Text, cast_numeric, invoke_handle, scalar, struct
 
 root = Path(__file__).resolve().parents[3] / "apps" / "image_measurement" / "video_marker"
 nodes = source_plan(root, "fixture")["nodes"]
@@ -53,7 +53,10 @@ def decode(index):
     return np.full((2, 3), index)
 
 
-cache = create_cache(AnonymousFunction(decode, 1), 2)
+decoder = AnonymousFunction(decode, 1)
+assert scalar(decoder)
+cache = create_cache(decoder, 2)
+assert scalar(cache["readFrame"])
 for index in (1, 2, 1, 3, 2):
     np.testing.assert_array_equal(invoke_handle(cache["readFrame"], 1, index), np.full((2, 3), index))
 assert decoded == [1, 2, 3, 2]

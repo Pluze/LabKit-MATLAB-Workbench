@@ -4013,7 +4013,7 @@ def atan2d(y, x):
 
 
 def scalar(value):
-    if value is None or isinstance(value, (Real, np.bool_, Text, date)):
+    if value is None or isinstance(value, (Real, np.bool_, Text, date, AnonymousFunction, NestedFunction)):
         return True
     if type(value) is str:
         return strlength(value) == 1
