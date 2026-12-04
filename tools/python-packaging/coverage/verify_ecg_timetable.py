@@ -1,15 +1,17 @@
 """Exercise the source-linked ECG ROI MAT export with the locked object writer."""
 import argparse
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from matio import load_from_mat
 import numpy as np
 
 from link_matlab import link, runtime_requirements
 from matlab_datetime import DateTimeColumn
-from matlab_subset import CallbackContext, Choice, load_mat, save_mat
+from matlab_subset import CallbackContext, Choice, datetime_now, load_mat, not_a_time, save_mat
 from matlab_values import Text
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -74,3 +76,26 @@ with TemporaryDirectory(prefix="LabKit timestamp archive ") as folder:
     np.testing.assert_allclose((data[[0, 2], 0].real - epoch_ms) + data[[0, 2], 0].imag,
                                [125.123, 1375.901], rtol=0, atol=1e-9)
 print("PASS MAT recording struct preserves datetime class, UTC, NaT and submillisecond samples")
+
+with TemporaryDirectory(prefix="LabKit zoned timestamps ") as folder:
+    path = Path(folder) / "zoned.mat"
+    name = "America/New_York"
+    zone = ZoneInfo(name)
+    first = datetime(2025, 11, 2, 1, 30, tzinfo=zone)
+    second = first.replace(fold=1)
+    local_missing = not_a_time(TimeZone="local")
+    with patch("matlab_subset.local_timezone_name", return_value=name):
+        local_stamp = datetime_now("now", TimeZone="local")
+        assert not_a_time(TimeZone="local").zone == name
+    assert local_missing.zone and local_stamp.value.tzinfo.key == name
+    save_mat(str(path), {"stamps": DateTimeColumn((first, None, second), name, "yyyyMMdd_HHmmss"),
+                         "localStamp": local_stamp})
+    decoded = load_mat(str(path), "stamps", "localStamp")
+    stamps = decoded["stamps"]
+    assert stamps.zone == name and stamps.format == "yyyyMMdd_HHmmss"
+    start, missing, end = stamps.values
+    assert missing is None and start.fold == 0 and end.fold == 1
+    assert start.hour == end.hour == 1 and start.minute == end.minute == 30
+    assert end.astimezone(UTC) - start.astimezone(UTC) == timedelta(hours=1)
+    assert decoded["localStamp"] == local_stamp
+print("PASS MAT datetime preserves named zone, DST fold, format and NaT")

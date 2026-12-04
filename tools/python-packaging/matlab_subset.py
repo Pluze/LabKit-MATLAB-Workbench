@@ -19,13 +19,14 @@ from zlib import error as CompressionError
 from tempfile import NamedTemporaryFile, gettempdir
 from time import perf_counter
 from warnings import warn
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
 
 from callback_runtime import CallbackContext, Choice
 from graphics_colors import cool, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
 from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
-                             datetime_column, datetime_string, is_datetime, is_not_a_time)
+                             datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
 from matlab_values import (
     AnonymousFunction, Cell, CellRows, MISSING, NestedFunction, NumericalError, RendererFactory,
     RuntimeHandle, StructVector, Text, TimerHandle, Unsupported, VideoHandle, cell_literal_rows, invoke_anonymous,
@@ -3059,10 +3060,13 @@ def datetime_now(mode, *pairs, **options):
     if display not in (MISSING, "dd-MMM-uuuu HH:mm:ss", "yyyyMMdd_HHmmss"):
         raise Unsupported("datetime now links the default format and yyyyMMdd_HHmmss")
     value = datetime.now(UTC)
-    if zone != "UTC":
-        value = value.astimezone()
-        if zone in (MISSING, ""):
-            value = value.replace(tzinfo=None)
+    if zone == "local":
+        try:
+            value = value.astimezone(ZoneInfo(local_timezone_name()))
+        except (ValueError, ZoneInfoNotFoundError):
+            value = value.astimezone()
+    elif zone != "UTC":
+        value = value.astimezone().replace(tzinfo=None)
     return DateTimeValue(value, "dd-MMM-uuuu HH:mm:ss" if display is MISSING else display)
 
 
@@ -3075,6 +3079,8 @@ def not_a_time(*arguments, **options):
         raise Unsupported("NaT links UTC, local and unzoned values")
     if display not in (MISSING, "dd-MMM-uuuu HH:mm:ss", "yyyyMMdd_HHmmss"):
         raise Unsupported("NaT links the default format and yyyyMMdd_HHmmss")
+    if zone == "local":
+        zone = local_timezone_name()
     return MissingDateTimes(shape, "" if zone is MISSING else zone,
                             "dd-MMM-uuuu HH:mm:ss" if display is MISSING else display)
 

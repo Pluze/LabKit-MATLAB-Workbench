@@ -8,6 +8,12 @@ import numpy as np
 from matlab_values import Text, Unsupported
 
 
+def local_timezone_name():
+    from PySide6.QtCore import QTimeZone
+
+    return bytes(QTimeZone.systemTimeZoneId()).decode("ascii")
+
+
 @dataclass(frozen=True)
 class SecondsDuration:
     values: np.ndarray

@@ -1,6 +1,7 @@
 """Convert MAT object values using the optional, locked mat-io backend."""
 from datetime import UTC, datetime, timedelta
 import warnings
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from matio import load_from_mat, save_to_mat
 from matio.utils.matclass import EmptyMatStruct, MatlabOpaque, MatConvertWarning, MatReadError
@@ -18,6 +19,17 @@ class DatetimeMetadataRequired(Unsupported):
     """The default backend decoder discarded datetime zone and format."""
 
 
+def archive_timezone(zone):
+    if not zone:
+        return None
+    if zone == "UTC":
+        return UTC
+    try:
+        return ZoneInfo(zone)
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        raise Unsupported(f"MAT datetime uses an unavailable time zone: {zone}") from error
+
+
 def decode_datetime(value):
     props = value.properties
     if value.type_system != "MCOS" or not isinstance(props, dict):
@@ -25,8 +37,9 @@ def decode_datetime(value):
     data = props["data"]
     zone = props["tz"].item() if props["tz"].size else ""
     display = props["fmt"].item() if props["fmt"].size else "dd-MMM-uuuu HH:mm:ss"
-    if zone not in ("", "UTC") or data.ndim != 2 or data.shape[1] != 1:
-        raise Unsupported("MAT datetime import requires UTC or unzoned column data")
+    if data.ndim != 2 or data.shape[1] != 1:
+        raise Unsupported("MAT datetime import requires column data")
+    timezone = archive_timezone(zone)
     if data.dtype.kind not in "fc" or np.isinf(data).any():
         raise Unsupported("MAT datetime import requires finite times or NaT")
     epoch = datetime(1970, 1, 1, tzinfo=UTC if zone else None)
@@ -37,7 +50,8 @@ def decode_datetime(value):
             continue
         fraction, millis = np.modf(number.real)
         micros = int(millis) * 1000 + round((fraction + number.imag) * 1000)
-        stamps.append(epoch + timedelta(microseconds=micros))
+        stamp = epoch + timedelta(microseconds=micros)
+        stamps.append(stamp.astimezone(timezone) if timezone is not None else stamp)
     column = DateTimeColumn(tuple(stamps), zone, display)
     return column[0] if column.shape == (1, 1) else column
 
@@ -128,8 +142,7 @@ def encode_timetable(value, frame):
 
 def encode_datetime(value):
     column = datetime_column((value,))
-    if column.zone not in ("", "UTC"):
-        raise Unsupported("MAT datetime export currently supports UTC and unzoned values")
+    archive_timezone(column.zone)
     epoch = datetime(1970, 1, 1, tzinfo=UTC if column.zone else None)
     data = np.full(column.shape, complex(np.nan), dtype=np.complex128)
     for index, stamp in enumerate(column.values):
