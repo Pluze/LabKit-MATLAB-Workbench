@@ -50,7 +50,11 @@ def prepare_snapshot(workbench, operations, renderers):
             raise Unsupported(f"Duplicate Snapshot operation {key}")
         seen.add(key)
         if key[1] == "limits":
-            range_limits[key[0]] = operation["value"]
+            bounds = operation["value"]
+            if not isinstance(bounds, list) or len(bounds) != 2 or not all(
+                    type(bound) in (float, int) and isfinite(bound) for bound in bounds) or bounds[0] >= bounds[1]:
+                raise Unsupported(f"Expected finite ordered limits for {key[0]}")
+            range_limits[key[0]] = bounds
         if key[1] == "choices":
             choices[key[0]] = _list_of_text(operation["value"])
         if key[1] == "filePaths":
@@ -112,16 +116,16 @@ def prepare_snapshot(workbench, operations, renderers):
                     raise Unsupported(f"Expected a finite range value within limits: {target}")
                 apply = widget.set_value
             elif isinstance(widget, W.QDoubleSpinBox) and type(value) in (float, int) and isfinite(value):
-                if not widget.minimum() <= value <= widget.maximum():
+                lower, upper = range_limits.get(target, (widget.minimum(), widget.maximum()))
+                if not lower <= value <= upper:
                     raise Unsupported(f"Snapshot numeric value out of range: {target}")
                 apply = widget.setValue
             else:
                 raise Unsupported(f"Unsupported Snapshot value for {target}")
             planned.append((1, widget, lambda apply=apply, value=value: apply(value)))
+        elif kind == "limits" and isinstance(widget, W.QDoubleSpinBox):
+            planned.append((0, widget, lambda widget=widget, value=value: widget.setRange(*value)))
         elif kind == "limits" and (target in workbench.sliders or isinstance(widget, RangeInput)):
-            if not isinstance(value, list) or len(value) != 2 or not all(
-                    type(bound) in (float, int) and isfinite(bound) for bound in value) or value[0] >= value[1]:
-                raise Unsupported(f"Expected finite ordered limits for {target}")
             apply = widget.set_limits if isinstance(widget, RangeInput) else workbench.sliders[target][0]
             planned.append((0, widget, lambda apply=apply, value=value: apply(value)))
         elif kind == "text" and isinstance(value, str):

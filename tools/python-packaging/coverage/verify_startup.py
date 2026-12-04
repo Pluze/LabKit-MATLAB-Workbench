@@ -9,6 +9,8 @@ from declaration_plan import source_plan
 from declared_package import compile_declared
 from declared_runtime import declared_window
 from matlab_subset import NumericalError
+from snapshot_runtime import prepare_snapshot
+from workbench import Unsupported
 from translate_ast import TranslationError
 
 
@@ -19,7 +21,8 @@ app = labkit.app.Definition(AppId="startup_fixture", ...
     Updated="2026-12-03", CreateState=@create, OnStart=@start, ...
     PresentWorkbench=@present, ...
     Workbench=labkit.app.layout.workbench({labkit.app.layout.statusPanel("status"), ...
-        labkit.app.layout.field("target", Kind="choice")}));
+        labkit.app.layout.field("target", Kind="choice"), ...
+        labkit.app.layout.field("frame", Kind="numeric", Value=1, Limits=[0 2])}));
 end
 
 function state = create(~, ~)
@@ -51,7 +54,8 @@ end
 function view = present(state)
 view = labkit.app.view.Snapshot().text("status", string(state.project.count));
 if state.project.count > 0
-    view = view.choices("target", ["First","Second"]).value("target", "Second");
+    view = view.choices("target", ["First","Second"]).value("target", "Second") ...
+        .value("frame", 8).limits("frame", [3 12]);
 end
 end
 """
@@ -90,6 +94,17 @@ with TemporaryDirectory(prefix="LabKit startup ") as folder:
             assert window.findChild(W.QLabel, "status").text() == "1"
             assert window.controls["target"].count() == 2
             assert window.controls["target"].currentText() == "Second"
+            frame = window.controls["frame"]
+            assert (frame.minimum(), frame.maximum(), frame.value()) == (3, 12, 8)
+            operations = [{"target": "frame", "kind": "limits", "value": [4, 10]},
+                          {"target": "frame", "kind": "value", "value": 11}]
+            try:
+                prepare_snapshot(window, operations, {})
+            except Unsupported as error:
+                assert "out of range" in str(error)
+            else:
+                raise AssertionError("Accepted a value outside the proposed limits")
+            assert (frame.minimum(), frame.maximum(), frame.value()) == (3, 12, 8)
         finally:
             window.close()
         assert marker.read_text() == "cleaned"
