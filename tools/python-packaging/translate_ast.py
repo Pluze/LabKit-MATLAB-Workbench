@@ -415,7 +415,7 @@ class Emitter:
                         lines.append(f"{pad}else:")
                     else:
                         keyword = "elif" if kind == "elseif" else "if"
-                        lines.append(f"{pad}{keyword} _m_runtime.condition_truth({self.expression(action.n_expr)}):")
+                        lines.append(f"{pad}{keyword} {self.condition(action.n_expr)}:")
                     lines.extend(self.statements(action.n_body, depth + 1))
             elif isinstance(node, a.Switch_Statement):
                 self.switch_count += 1
@@ -435,7 +435,7 @@ class Emitter:
                 lines.append(f"{pad}for {var} in _m_runtime.for_columns({values}):")
                 lines.extend(self.statements(node.n_body, depth + 1))
             elif isinstance(node, a.While_Statement):
-                lines.append(f"{pad}while _m_runtime.condition_truth({self.expression(node.n_guard)}):")
+                lines.append(f"{pad}while {self.condition(node.n_guard)}:")
                 lines.extend(self.statements(node.n_body, depth + 1))
             elif isinstance(node, a.Break_Statement):
                 lines.append(pad + "break")
@@ -511,6 +511,12 @@ class Emitter:
         if self.is_cell_spread(item):
             return self.spread(item)
         return self.expression(item)
+
+    def condition(self, node):
+        if isinstance(node, a.Binary_Operation) and node.t_op.value in ("&", "|"):
+            join = "and" if node.t_op.value == "&" else "or"
+            return f"({self.condition(node.n_lhs)} {join} {self.condition(node.n_rhs)})"
+        return f"_m_runtime.condition_truth({self.expression(node)})"
 
     def expression(self, node, *, lambda_outputs=1):
         self.features.add(type(node).__name__)

@@ -11,8 +11,23 @@ while [true count < 2]
 end
 result = struct("loop",count,"empty",asCondition([]), ...
     "all",asCondition([1 2]),"some",asCondition([1 0]),"char",asCondition('a'));
-result.skipsAnd = false && error("Unexpected RHS");
-result.skipsOr = true || error("Unexpected RHS");
+result.skipsAnd = false && failOperand();
+result.skipsOr = true || failOperand();
+result.arrayAnd = false;
+if [true false] & failOperand()
+    result.arrayAnd = true;
+end
+result.arrayOr = false;
+if [true true] | failOperand()
+    result.arrayOr = true;
+end
+try
+    if ([false false] & failOperand()) == false
+        result.eager = "unexpected";
+    end
+catch caught
+    result.eager = caught.identifier;
+end
 try
     result.nonScalar = [1 2] && true;
 catch caught
@@ -31,6 +46,11 @@ if value
     result = true;
 end
 end
+
+function value = failOperand()
+value = false;
+error("Probe:Right", "RHS evaluated");
+end
 """
 
 with TemporaryDirectory(prefix="LabKit condition truth ") as directory:
@@ -41,7 +61,8 @@ with TemporaryDirectory(prefix="LabKit condition truth ") as directory:
     exec(code, scope)
     assert scope["ENTRIES"]["truthProbe"]() == {
         "loop": 2, "empty": False, "all": True, "some": False, "char": True,
-        "skipsAnd": False, "skipsOr": True, "nonScalar": "MATLAB:nonLogicalConditional",
+        "skipsAnd": False, "skipsOr": True, "arrayAnd": False, "arrayOr": True,
+        "eager": "Probe:Right", "nonScalar": "MATLAB:nonLogicalConditional",
         "nan": "MATLAB:nologicalnan",
     }
 print("PASS generated array guards, skipped operands, and catchable MATLAB diagnostics")
