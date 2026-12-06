@@ -64,7 +64,7 @@ def detect_pulses(time, current, metadata=None, mode=None):
         raise Unsupported("Pulse mode must be scalar text or an options struct")
     mode = {"metadata_first": "Metadata first, then auto", "metadata_only": "Metadata only",
             "current_only": "Auto from Im only"}.get(mode, mode)
-    trace = Chrono("", (), time, (), current, steps, metadata.get("area_cm2", nan))
+    trace = Chrono(time, current, steps)
     try:
         pulse, method, message = detect(trace, mode)
     except ValueError as error:
@@ -73,13 +73,6 @@ def detect_pulses(time, current, metadata=None, mode=None):
                  "post": timed_window(nan, nan)}
         method, message = "-", str(error)
     return {**pulse, "ok": method != "-", "method": method, "message": message}, message
-
-
-def input_item(trace):
-    return {"curve": {"name": "Curve", "columns": {
-        "Pt": trace.sample, "T": trace.time, "Vf": trace.voltage, "Im": trace.current}},
-            "meta": {"area_cm2": trace.area,
-                     "steps": {f"s{index}": values for index, values in trace.steps.items()}}}
 
 
 def _chrono_item(filepath, opts):

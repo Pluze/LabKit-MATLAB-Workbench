@@ -1,54 +1,15 @@
-"""Native Python reader and detector for the tabular chrono experiment."""
+"""Pulse detection for imported chronoamperometry data."""
 from dataclasses import dataclass
 from itertools import accumulate, groupby
 from math import isfinite, isnan, nan
-from pathlib import Path
-import re
 from statistics import median
-
-from dta_tables import positions, read_table, tokenize
 
 
 @dataclass(frozen=True)
 class Chrono:
-    name: str
-    sample: tuple
     time: tuple
-    voltage: tuple
     current: tuple
     steps: dict
-    area: float
-
-
-def read_chrono(path):
-    tokens = tokenize(path)
-    tables = positions(tokens)
-    if len(tables) != 1 or tokens[tables[0]][0].upper() != "CURVE":
-        raise ValueError("Expected exactly one chrono CURVE table")
-    table, = tables
-    if tokens[table + 1:table + 3] != [["Pt", "T", "Vf", "Im"], ["#", "s", "V", "A"]]:
-        raise ValueError("Expected chrono Pt/T/Vf/Im columns and units")
-    rows = read_table(tokens, table, len(tokens))["data"]
-    finite_rows = [row for row in rows if all(map(isfinite, row[1:]))]
-    if len(finite_rows) < 5:
-        raise ValueError("Not enough valid T/Vf/Im points.")
-    point, time, voltage, current = zip(*finite_rows)
-    if any(left >= right for left, right in zip(time, time[1:])):
-        raise ValueError("Experiment requires strictly increasing chrono times")
-    steps = {}
-    area = nan
-    for row in tokens[1:table]:
-        key = row[0]
-        step = re.fullmatch(r"([IVT])STEP([0-9]+)", key)
-        if step or key == "AREA":
-            value = float(row[2]) if len(row) > 2 else nan
-            if isfinite(value):
-                if step:
-                    kind, index = step.groups()
-                    steps.setdefault(int(index), {})[kind] = value
-                else:
-                    area = value
-    return Chrono(Path(path).name, point, time, voltage, current, steps, area)
 
 
 def phase(start, end, current):

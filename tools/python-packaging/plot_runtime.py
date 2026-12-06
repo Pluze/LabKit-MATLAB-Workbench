@@ -925,16 +925,6 @@ def prepare_axes(axes, specs, revision, *, toolbar_axes=()):
     return commit
 
 
-def renderer_for(build_axis):
-    """Make one Snapshot renderer from a pure per-axis model adapter."""
-    def prepare(wrapper, model, revision):
-        axes = {axis.objectName(): axis for axis in wrapper.findChildren(Axis)}
-        if set(axes) != set(model):
-            raise Unsupported("Plot model axes must match the declaration")
-        return prepare_axes(axes, {key: build_axis(model[key]) for key in axes}, revision)
-    return prepare
-
-
 def transformed_domain(bounds, logarithmic):
     if bounds is None or not logarithmic:
         return bounds

@@ -5912,14 +5912,6 @@ def mean(value, dim=None, mode=None):
         raise Unsupported(f"Unsupported mean mode: {mode}")
     return np.mean(values) if values.size else nan
 
-def vector_length(rows, columns):
-    if any(not isinstance(n, Real) or int(n) != n or n < 0 for n in (rows, columns)):
-        raise Unsupported("Expected nonnegative integer dimensions")
-    if rows != 1 and columns != 1:
-        raise Unsupported("Only vector dimensions are linked")
-    return int(rows * columns)
-
-
 def nan_array(*dimensions):
     return filled_numeric_array(nan, *dimensions)
 
