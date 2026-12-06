@@ -6,7 +6,7 @@ import numpy as np
 
 from link_matlab import link
 
-from matlab_subset import maximum, minimum
+from matlab_reductions import maximum, minimum
 
 matrix = np.array([[np.nan, 4], [3, 2]])
 np.testing.assert_equal(maximum(matrix), [[3, 4]])

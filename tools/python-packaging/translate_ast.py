@@ -14,7 +14,7 @@ from ast_probe import TranslationError, fail, literal_number, literal_text, pars
 BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
 LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_video": "video_runtime", "_m_graphics": "graphics_export",
-                  "_m_numeric": "matlab_numeric", "_m_timer": "timer_runtime",
+                  "_m_numeric": "matlab_numeric", "_m_reduce": "matlab_reductions", "_m_timer": "timer_runtime",
                   "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime",
                   "_m_background": "background_runtime", "_m_serial": "serial_runtime",
                   "_m_nidmm": "nidmm_runtime", "_m_mat": "mat_archive",
@@ -135,14 +135,14 @@ BUILTINS = {
     "fullfile": "_m_paths.fullfile", "exist": "_m_paths.exists",
     "table2array": "_m_runtime.table_to_array", "movevars": "_m_runtime.move_table_variables",
     "struct2cell": "_m_runtime.struct_to_cell",
-    "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_runtime.median", "trapz": "_m_runtime.trapz",
+    "struct": "_m_runtime.struct", "struct2table": "_m_runtime.struct_to_table", "median": "_m_reduce.median", "trapz": "_m_reduce.trapz",
     "eye": "_m_runtime.identity_matrix", "cov": "_m_runtime.sample_covariance",
     "sqrtm": "_m_runtime.symmetric_matrix_sqrt", "real": "_m_np.real",
     "timer": "_m_timer.fixed_spacing_timer", "start": "_m_timer.start_timer", "stop": "_m_timer.stop_timer",
     "polyfit": "_m_numeric.fit_polynomial", "polyval": "_m_numeric.evaluate_polynomial",
     "cummax": "_m_numeric.cumulative_max", "rank": "_m_numeric.matrix_rank",
-    "abs": "_m_np.abs", "sum": "_m_runtime.sum_values", "cumsum": "_m_runtime.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
-    "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_runtime.minimum", "max": "_m_runtime.maximum",
+    "abs": "_m_np.abs", "sum": "_m_reduce.sum_values", "cumsum": "_m_reduce.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
+    "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_reduce.minimum", "max": "_m_reduce.maximum",
     "sortrows": "_m_runtime.sort_rows",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
@@ -191,14 +191,14 @@ BUILTINS = {
     "find": "_m_runtime.find", "log10": "_m_np.log10", "floor": "_m_np.floor", "fix": "_m_np.trunc",
     "count": "_m_runtime.count_text", "contains": "_m_runtime.contains_text", "regexp": "_m_runtime.regex_match",
     "lower": "_m_runtime.lower_text", "upper": "_m_runtime.upper_text", "regexprep": "_m_runtime.regex_replace",
-    "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_runtime.mean",
+    "nnz": "_m_np.count_nonzero", "isnan": "_m_np.isnan", "mean": "_m_reduce.mean",
     "Inf": "_m_runtime.inf_array", "inf": "_m_runtime.inf_array",
     "NaN": "_m_runtime.nan_array", "nan": "_m_runtime.nan_array",
     "isdatetime": "_m_runtime.is_datetime",
     "readtable": "_m_runtime.read_csv_table",
-    "var": "_m_runtime.sample_variance",
+    "var": "_m_reduce.sample_variance",
     "length": "_m_runtime.array_length", "xcorr": "_m_runtime.cross_correlation", "discretize": "_m_runtime.discretize_values", "accumarray": "_m_runtime.accumulate_values",
-    "std": "_m_runtime.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table", "timetable": "_m_runtime.timetable", "seconds": "_m_runtime.seconds",
+    "std": "_m_reduce.sample_std", "cell": "_m_runtime.make_cell", "table": "_m_runtime.table", "timetable": "_m_runtime.timetable", "seconds": "_m_runtime.seconds",
     "cellstr": "_m_runtime.cellstr", "num2cell": "_m_runtime.num_to_cell", "cell2struct": "_m_runtime.cell2struct",
     "cell2mat": "_m_runtime.cell_to_matrix",
     "repmat": "_m_runtime.repeat_cell", "cat": "_m_runtime.concatenate_dimension", "vertcat": "_m_runtime.vertcat",
@@ -1156,11 +1156,11 @@ class Emitter:
                 outputs or len(node.l_args) not in (3, 4, 5)
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "validateattributes links classes, attributes and optional diagnostic names")
-        if target in ("_m_runtime.minimum", "_m_runtime.maximum") and outputs == 2:
+        if target in ("_m_reduce.minimum", "_m_reduce.maximum") and outputs == 2:
             if len(node.l_args) not in (1, 3) or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
                 fail(node, "semantic", "Indexed extrema link an input and optionally an empty value and dimension")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
-            return f"_m_runtime.indexed_extremum({args}, high={target.endswith('maximum')!r})"
+            return f"_m_reduce.indexed_extremum({args}, high={target.endswith('maximum')!r})"
         if target == "_m_runtime.find" and outputs in (2, 3):
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.find({args}, outputs={outputs})"

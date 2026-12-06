@@ -4,7 +4,7 @@ from numbers import Real
 
 import numpy as np
 
-from matlab_dimensions import matlab_shape
+from matlab_dimensions import first_nonsingleton_axis, matlab_shape
 from matlab_numeric_values import floating_spacing, real_double_matrix
 from matlab_subset import named_arguments
 from matlab_values import AnonymousFunction, MISSING, NumericalError, Unsupported, invoke_anonymous, vector
@@ -144,7 +144,7 @@ def cumulative_max(value, dimension=None, missing=None):
         dimension, missing = None, dimension
     shape = matlab_shape(value)
     if dimension is None:
-        axis = next((index for index, length in enumerate(shape) if length != 1), 0)
+        axis = first_nonsingleton_axis(shape)
     elif isinstance(dimension, Real) and np.isfinite(dimension) and dimension >= 1 and int(dimension) == dimension:
         axis = int(dimension) - 1
     else:

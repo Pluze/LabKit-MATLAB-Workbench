@@ -353,7 +353,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
             assert "Unexpected release payload" in str(error) and "uv.lock" in str(error)
         else:
             raise AssertionError("Release verification accepted the uv project in an embedded archive")
-        for omitted in ("chrono.py", "dta_link.py", decoded["apps"]["cic"]["declaration"]):
+        for omitted in ("chrono.py", "dta_link.py", "matlab_reductions.py", decoded["apps"]["cic"]["declaration"]):
             assert omitted in payload
             missing = {name: digest for name, digest in payload.items() if name != omitted}
             try:

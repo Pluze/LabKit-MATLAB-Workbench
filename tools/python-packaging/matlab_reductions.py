@@ -1,0 +1,182 @@
+"""Array and vector reductions with MATLAB result and dimension semantics."""
+from numbers import Real
+
+import numpy as np
+
+from matlab_dimensions import first_nonsingleton_axis, matlab_shape
+from matlab_values import Unsupported, vector
+
+
+def median(value, dimension=None, mode=None):
+    if isinstance(dimension, Real):
+        if mode not in (None, "omitnan", "includenan"):
+            raise Unsupported(f"Unsupported median mode: {mode}")
+        data = np.atleast_2d(value)
+        reduce = np.nanmedian if mode == "omitnan" else np.median
+        return reduce(data, axis=reduction_axis(data, dimension), keepdims=True)
+    if dimension is not None:
+        if mode is not None:
+            raise Unsupported("Explicit median mode requires a numeric dimension")
+        mode = dimension
+    values = vector(value)
+    if mode == "omitnan":
+        values = values[~np.isnan(values)]
+    elif mode not in (None, "includenan"):
+        raise Unsupported(f"Unsupported median mode: {mode}")
+    return np.median(values) if values.size else np.nan
+
+
+def sample_variance(value, normalization=0):
+    values = vector(value)
+    if normalization not in (0, 1):
+        raise Unsupported("Vector variance supports normalization 0 or 1")
+    if not len(values) or not np.all(np.isfinite(values)):
+        return np.nan
+    return np.var(values, ddof=int(normalization == 0 and len(values) > 1))
+
+
+def sample_std(value, normalization=0):
+    return np.sqrt(sample_variance(value, normalization))
+
+
+def trapz(x, y):
+    return np.trapezoid(vector(y), vector(x))
+
+
+def extremum(value, other, option, mode, omit, include):
+    data = np.asarray(value)
+    if data.dtype.kind not in "bifu":
+        raise Unsupported("Extrema require real numeric or logical arrays")
+    if isinstance(other, str) and option is None:
+        other, option = None, other
+    if other is not None and np.size(other):
+        if option is not None or mode is not None:
+            raise Unsupported("Unsupported elementwise extrema options")
+        return omit(data, other)
+    if option == "all" and mode in (None, "omitnan", "omitmissing", "includenan", "includemissing"):
+        reducer = include if mode in ("includenan", "includemissing") else omit
+        return reducer.reduce(data, axis=None).item() if data.size else data
+    axis = first_nonsingleton_axis(data.shape)
+    if isinstance(option, Real):
+        if data.ndim < 2:
+            data = np.atleast_2d(data)
+        axis, option = reduction_axis(data, option), mode
+    elif mode is not None:
+        raise Unsupported("Extrema mode requires an explicit dimension")
+    if option not in (None, "omitnan", "omitmissing", "includenan", "includemissing"):
+        raise Unsupported("Unsupported extrema reduction option")
+    if data.ndim == 0 or data.shape[axis] == 0:
+        return data.item() if data.ndim == 0 else data
+    reducer = include if option in ("includenan", "includemissing") else omit
+    result = reducer.reduce(data, axis=axis, keepdims=data.ndim >= 2)
+    return result.item() if result.size == 1 and data.ndim < 3 else result
+
+
+def minimum(value, other=None, option=None, mode=None):
+    return extremum(value, other, option, mode, np.fmin, np.minimum)
+
+
+def maximum(value, other=None, option=None, mode=None):
+    return extremum(value, other, option, mode, np.fmax, np.maximum)
+
+
+def indexed_extremum(value, placeholder=None, dimension=None, *, high=False):
+    data = np.asarray(value)
+    if data.dtype.kind not in "bifu" or (dimension is not None and (
+            np.size(placeholder) or dimension not in (1, 2))):
+        raise Unsupported("Indexed extrema link real numeric or logical arrays with an optional dimension")
+    shape = matlab_shape(data)
+    axis = first_nonsingleton_axis(shape) if dimension is None else int(dimension) - 1
+    if shape[axis] == 0:
+        empty = data if dimension is None else data.reshape(shape)
+        return empty.copy(), np.empty(empty.shape, dtype=np.intp)
+
+    shaped = data.reshape(shape)
+    reducer = np.fmax if high else np.fmin
+    extremum = reducer.reduce(shaped, axis=axis, keepdims=True)
+    # Equality locates the first tie, including signed zeros. For an all-NaN
+    # slice every comparison is false and argmax returns its first position.
+    positions = np.argmax(shaped == extremum, axis=axis, keepdims=True)
+    selected = np.take_along_axis(shaped, positions, axis=axis)
+    if dimension is None and selected.size == 1 and len(shape) == 2:
+        return selected[0, 0], int(positions[0, 0]) + 1
+    return selected, positions + 1
+
+
+def reduction_axis(value, dim):
+    if not isinstance(dim, Real) or not np.isfinite(dim) or not 1 <= dim <= np.ndim(value) or int(dim) != dim:
+        raise Unsupported("Reduction requires an existing positive integer dimension")
+    return int(dim) - 1
+
+
+def cumulative_sum(value, dim=None):
+    data = np.asarray(value)
+    if data.dtype.kind not in "biuf":
+        raise Unsupported("cumsum currently links real numeric and logical inputs")
+    shape = matlab_shape(value)
+    if dim is None:
+        axis = first_nonsingleton_axis(shape)
+    elif isinstance(dim, Real) and np.isfinite(dim) and dim >= 1 and int(dim) == dim:
+        axis = int(dim) - 1
+    else:
+        raise Unsupported("cumsum requires a positive integer dimension")
+    if data.dtype.kind in "biu":
+        data = data.astype(float)
+    if axis < len(shape):
+        data = np.cumsum(data.reshape(shape), axis=axis)
+    return data.reshape(np.shape(value))[()]
+
+
+def reduction_arguments(value, dim, mode):
+    if isinstance(dim, str) and dim != "all" and mode is None:
+        dim, mode = None, dim
+    if mode not in (None, "omitnan", "includenan"):
+        raise Unsupported("Unsupported reduction mode")
+    data = np.asarray(value)
+    if data.dtype.kind not in "biufc":
+        raise Unsupported("Sum and mean require numeric or logical arrays")
+    if data.dtype.kind in "biu":
+        data = data.astype(float)
+    shape = matlab_shape(value)
+    if dim is None:
+        # MATLAB reduces the literal [] to one scalar result.
+        shape = (0, 1) if shape == (0, 0) else shape
+        axis = first_nonsingleton_axis(shape)
+    elif isinstance(dim, str) and dim == "all":
+        axis = tuple(range(len(shape)))
+    else:
+        dimensions = tuple(vector(dim)) if isinstance(dim, np.ndarray) else (dim,)
+        if (not dimensions or any(not isinstance(member, Real) or not np.isfinite(member)
+                                  or member < 1 or int(member) != member for member in dimensions)
+                or len(set(dimensions)) != len(dimensions)):
+            raise Unsupported("Reduction dimensions must be unique positive integers")
+        axis = tuple(sorted(int(member) - 1 for member in dimensions if member <= len(shape)))
+    scalar_result = dim is None or isinstance(dim, str) and dim == "all"
+    return data.reshape(shape), axis, mode == "omitnan", scalar_result
+
+
+def scalar_reduction(result, scalar_result):
+    if scalar_result and result.size == 1:
+        return result.flat[0]
+    return result
+
+
+def sum_values(value, dim=None, mode=None):
+    if isinstance(dim, np.ndarray) and dim.shape == (0, 0):
+        dim = None
+    data, axis, omit, scalar_result = reduction_arguments(value, dim, mode)
+    reduce = np.nansum if omit else np.sum
+    return scalar_reduction(reduce(data, axis=axis, keepdims=True), scalar_result)
+
+
+def mean(value, dim=None, mode=None):
+    data, axis, omit, scalar_result = reduction_arguments(value, dim, mode)
+    if omit:
+        total = np.nansum(data, axis=axis, keepdims=True)
+        count = np.count_nonzero(~np.isnan(data), axis=axis, keepdims=True)
+        result = np.divide(total, count, out=np.full_like(total, np.nan), where=count != 0)
+    elif data.size == 0:
+        result = np.full_like(np.sum(data, axis=axis, keepdims=True), np.nan)
+    else:
+        result = np.mean(data, axis=axis, keepdims=True)
+    return scalar_reduction(result, scalar_result)

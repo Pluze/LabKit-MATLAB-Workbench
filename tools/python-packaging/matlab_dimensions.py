@@ -19,3 +19,7 @@ def matlab_shape(value):
     while len(shape) > 2 and shape[-1] == 1:
         shape = shape[:-1]
     return shape
+
+
+def first_nonsingleton_axis(shape):
+    return next((axis for axis, size in enumerate(shape) if size != 1), 0)
