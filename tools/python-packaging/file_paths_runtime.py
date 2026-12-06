@@ -53,10 +53,23 @@ def file_parts(path):
 def fullfile(*parts):
     if not parts or not all(isinstance(part, str) for part in parts):
         raise Unsupported("fullfile requires scalar text components")
-    if any(Path(part).is_absolute() for part in parts[1:]):
-        raise Unsupported("Absolute components after the first fullfile argument are not linked")
     convert = Text if any(isinstance(part, Text) for part in parts) else str
-    return convert(str(Path(*parts)) if any(parts) else "")
+    components = [part.replace(os.altsep, os.sep) if os.altsep else part for part in parts if part]
+    if not components:
+        return convert("")
+    first = components[0]
+    leading = min(2, len(first) - len(first.lstrip(os.sep)))
+    trailing = components[-1].endswith(os.sep)
+    segments = [segment for component in components for segment in component.split(os.sep) if segment]
+    # MATLAB retains a leading relative dot and a terminal dot, but removes
+    # intermediate dot segments. Later rooted components never reset the path.
+    names = [segment for index, segment in enumerate(segments)
+             if segment != "." or (index == 0 and not leading)
+             or (index == len(segments) - 1 and not trailing)]
+    result = os.sep * leading + os.sep.join(names)
+    if trailing and names:
+        result += os.sep
+    return convert(result)
 
 
 def directory_entries(pattern):

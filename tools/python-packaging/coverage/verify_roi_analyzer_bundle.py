@@ -25,12 +25,14 @@ with TemporaryDirectory(prefix="LabKit ROI ") as directory:
     notices = []
     archive = folder / "roi-analyzer-project.mat"
     restore_path = archive
+    save_path = archive
 
     def dialog(operation, *args):
         if operation == "chooseInputFile":
             return Choice(str(restore_path))
         assert operation == "chooseOutputFile"
-        return Choice(str(folder / Path(args[-1]).name))
+        name = Path(args[-1]).name
+        return Choice(str(save_path if name.endswith(".mat") else folder / name))
 
     window = declared_window(plan, ENTRIES, picker=lambda target: [str(source)],
                              dialog=dialog, notice=lambda *message: notices.append(message))
@@ -76,6 +78,14 @@ with TemporaryDirectory(prefix="LabKit ROI ") as directory:
             click("saveProject")
             assert archive.is_file()
             saved_size = archive.stat().st_size
+            save_path = folder / "separate project folder" / archive.name
+            save_path.parent.mkdir()
+            click("saveProject")
+            assert save_path.is_file()
+            restore_path = save_path
+            click("openProject")
+            assert window.state["project"]["inputs"]["sources"]["path"] == str(source)
+            restore_path = archive
             if len(sys.argv) > 1:
                 restore_path = folder / "native-project.mat"
                 copyfile(sys.argv[1], restore_path)
