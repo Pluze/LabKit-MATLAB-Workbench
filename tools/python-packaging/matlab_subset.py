@@ -4231,8 +4231,7 @@ def indexed_extremum(value, placeholder=None, dimension=None, *, high=False):
             np.size(placeholder) or dimension not in (1, 2))):
         raise Unsupported("Indexed extrema link real numeric or logical arrays with an optional dimension")
     shape = data_shape(data)
-    axis = (next((index for index, extent in enumerate(shape) if extent != 1), 0)
-            if dimension is None else int(dimension) - 1)
+    axis = first_nonsingleton_axis(shape) if dimension is None else int(dimension) - 1
     if shape[axis] == 0:
         empty = data if dimension is None else data.reshape(shape)
         return empty.copy(), np.empty(empty.shape, dtype=np.intp)
@@ -5831,6 +5830,10 @@ def logical_reduce(operation, value, dimension=None):
     return result.item() if result.size == 1 else result
 
 
+def first_nonsingleton_axis(shape):
+    return next((axis for axis, size in enumerate(shape) if size != 1), 0)
+
+
 def reduction_axis(value, dim):
     if not isinstance(dim, Real) or not np.isfinite(dim) or not 1 <= dim <= np.ndim(value) or int(dim) != dim:
         raise Unsupported("Reduction requires an existing positive integer dimension")
@@ -5843,7 +5846,7 @@ def cumulative_sum(value, dim=None):
         raise Unsupported("cumsum currently links real numeric and logical inputs")
     shape = matlab_shape(value)
     if dim is None:
-        axis = next((index for index, extent in enumerate(shape) if extent != 1), 0)
+        axis = first_nonsingleton_axis(shape)
     elif isinstance(dim, Real) and np.isfinite(dim) and dim >= 1 and int(dim) == dim:
         axis = int(dim) - 1
     else:
@@ -5855,49 +5858,54 @@ def cumulative_sum(value, dim=None):
     return data.reshape(np.shape(value))[()]
 
 
-def sum_values(value, dim=None, mode=None):
+def reduction_arguments(value, dim, mode, *, allow_dimension_vector=False):
     if isinstance(dim, str) and mode is None:
-        if dim not in ("omitnan", "includenan"):
-            raise Unsupported("Unsupported sum mode")
-        summation = np.nansum if dim == "omitnan" else np.sum
-        if np.ndim(value) <= 2 and (np.ndim(value) <= 1 or 1 in np.shape(value)):
-            return summation(value)
-        axis = next((i for i, extent in enumerate(np.shape(value)) if extent != 1), 0)
-        return summation(value, axis=axis, keepdims=True)
+        dim, mode = None, dim
+    if mode not in (None, "omitnan", "includenan"):
+        raise Unsupported("Unsupported reduction mode")
+    data = np.asarray(value)
+    if data.dtype.kind not in "biufc":
+        raise Unsupported("Sum and mean require numeric or logical arrays")
+    if data.dtype.kind in "biu":
+        data = data.astype(float)
+    shape = matlab_shape(value)
     if dim is None:
-        return np.sum(value)
-    axis = reduction_axis(value, dim)
-    if mode not in (None, "omitnan"):
-        raise Unsupported("Unsupported sum mode")
-    summation = np.nansum if mode == "omitnan" else np.sum
-    return summation(value, axis=axis, keepdims=True)
+        # MATLAB reduces the literal [] to one scalar result.
+        shape = (0, 1) if shape == (0, 0) else shape
+        axis = first_nonsingleton_axis(shape)
+    elif allow_dimension_vector and isinstance(dim, np.ndarray):
+        axis = tuple(reduction_axis(data.reshape(shape), member) for member in vector(dim))
+        if not axis or len(set(axis)) != len(axis):
+            raise Unsupported("Mean dimension vector must contain unique axes")
+    else:
+        axis = reduction_axis(data.reshape(shape), dim)
+    return data.reshape(shape), axis, mode == "omitnan", dim is None
+
+
+def scalar_default_reduction(result, default_dimension):
+    if default_dimension and result.ndim == 2 and result.size == 1:
+        return result[0, 0]
+    return result
+
+
+def sum_values(value, dim=None, mode=None):
+    data, axis, omit, default_dimension = reduction_arguments(value, dim, mode)
+    reduce = np.nansum if omit else np.sum
+    return scalar_default_reduction(reduce(data, axis=axis, keepdims=True), default_dimension)
 
 
 def mean(value, dim=None, mode=None):
-    if isinstance(dim, (Real, np.ndarray)):
-        data = np.atleast_2d(value)
-        if isinstance(dim, Real):
-            axis = reduction_axis(data, dim)
-        else:
-            axis = tuple(reduction_axis(data, d) for d in vector(dim))
-            if not axis or len(set(axis)) != len(axis):
-                raise Unsupported("Mean dimension vector must contain unique axes")
-        if mode is None:
-            return np.mean(data, axis=axis, keepdims=True)
-        if mode != "omitnan":
-            raise Unsupported("Unsupported matrix mean mode")
+    data, axis, omit, default_dimension = reduction_arguments(value, dim, mode, allow_dimension_vector=True)
+    if omit:
         total = np.nansum(data, axis=axis, keepdims=True)
         count = np.count_nonzero(~np.isnan(data), axis=axis, keepdims=True)
-        return np.divide(total, count, out=np.full_like(total, nan, dtype=float), where=count != 0)
-    if mode is not None:
-        raise Unsupported("Explicit mean mode requires a numeric dimension")
-    mode = dim
-    values = vector(value)
-    if mode == "omitnan":
-        values = values[~np.isnan(values)]
-    elif mode is not None:
-        raise Unsupported(f"Unsupported mean mode: {mode}")
-    return np.mean(values) if values.size else nan
+        result = np.divide(total, count, out=np.full_like(total, nan), where=count != 0)
+    elif data.size == 0:
+        result = np.full_like(np.sum(data, axis=axis, keepdims=True), nan)
+    else:
+        result = np.mean(data, axis=axis, keepdims=True)
+    return scalar_default_reduction(result, default_dimension)
+
 
 def nan_array(*dimensions):
     return filled_numeric_array(nan, *dimensions)
