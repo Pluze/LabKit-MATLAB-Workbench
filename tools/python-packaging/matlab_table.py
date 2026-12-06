@@ -1,4 +1,6 @@
 """Table value storage and column semantics shared by Python target adapters."""
+from copy import deepcopy
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from numbers import Real
 
 import numpy as np
@@ -39,6 +41,51 @@ class Table(dict):
         if self and len(column) != len(next(iter(self.values()))):
             raise Unsupported("Table column length must match existing rows")
         super().__setitem__(key, column)
+
+
+def propose_table_edit(table, row, col, value):
+    proposed = deepcopy(table)
+    name = tuple(proposed)[col]
+    column = proposed[name]
+    previous = table[name][row]
+    if isinstance(column, np.ndarray):
+        if column.dtype.kind == "U":
+            column = column.astype(np.promote_types(column.dtype, np.asarray(value).dtype))
+            previous, value = Text(previous), Text(value)
+        elif column.dtype == np.dtype("int64"):
+            # Uncast numeric literals currently use int64 storage in the target.
+            column = column.astype(float)
+            previous = float(previous)
+        if column.dtype.kind == "f":
+            value = parse_table_float(value)
+        elif column.dtype.kind in "iu":
+            try:
+                numeric = Decimal(value)
+            except InvalidOperation as error:
+                raise ValueError("Enter a numeric table value.") from error
+            bounds = np.iinfo(column.dtype)
+            bounded = min(max(numeric, int(bounds.min)), int(bounds.max)) if not numeric.is_nan() else Decimal(0)
+            value = int(bounded.to_integral_value(rounding=ROUND_HALF_UP))
+        column[row] = value
+        proposed[name] = column
+        if column.dtype.kind != "U":
+            value = column[row]
+            if column.dtype.kind == "b":
+                previous, value = bool(previous), bool(value)
+    else:
+        if isinstance(previous, Text):
+            value = Text(value)
+        elif isinstance(previous, Real) and not isinstance(previous, bool):
+            value = parse_table_float(value)
+        column[row] = value
+    return previous, value, proposed
+
+
+def parse_table_float(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError("Enter a numeric table value.") from error
 
 
 class Timetable(Table):

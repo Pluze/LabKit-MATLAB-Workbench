@@ -2,11 +2,13 @@
 from copy import deepcopy
 from pathlib import Path
 
+import numpy as np
 from PySide6 import QtCore as C, QtWidgets as W
 
 from declaration_plan import source_plan
 from link_matlab import link
 from matlab_subset import CallbackContext, CellRows
+from matlab_table import Table
 from snapshot_contract import Snapshot, snapshot_operation
 from snapshot_runtime import prepare_snapshot
 from workbench import Workbench
@@ -55,5 +57,62 @@ try:
     assert events[-1]["NewValue"] is False
     assert window.state["session"]["analysis"]["windows"][0][0] is False
     print("PASS Mark-10 compiled callback numeric/boolean edits and rollback")
+finally:
+    window.close()
+
+original = Table({
+    "Temperature": np.array([10, -20]),
+    "Factor": np.array([2, 3], dtype=np.float32),
+    "Label": np.array(["A", "B"]),
+    "Enabled": np.array([True, True]),
+    "Counter": np.array([1, 2], dtype=np.uint64),
+})
+named_events = []
+
+
+def edit_named(state, _, event):
+    named_events.append(event)
+    if event["NewValue"] == "reject":
+        raise ValueError("Rejected table label")
+    state["project"]["values"] = event["Data"]
+    return state
+
+
+def present_named(window, state):
+    view = snapshot_operation(Snapshot(), "tableData", table["Id"], state["project"]["values"],
+                              Columns=["Temperature (K)", "Factor", "Label", "Enabled", "Counter"],
+                              RowNames=["first", "second"], ColumnEditable=True)
+    return prepare_snapshot(window, view.operations, {})
+
+
+with_state = {"project": {"values": original}, "session": {}}
+window = Workbench(plan, {symbol: edit_named}, initial_state=with_state, prepare_view=present_named)
+try:
+    widget = window.findChild(W.QTableWidget, table["Id"])
+    widget.item(1, 0).setText("8.25")
+    event = named_events[-1]
+    assert event["PreviousValue"] == -20 and event["NewValue"] == 8.25
+    assert event["RowId"] == "second" and event["ColumnId"] == "Temperature (K)"
+    assert type(event["Data"]) is Table and list(event["Data"]) == list(original)
+    np.testing.assert_array_equal(event["Data"]["Temperature"], [10, 8.25])
+    np.testing.assert_array_equal(original["Temperature"], [10, -20])
+    widget.item(0, 1).setText("2.125")
+    assert named_events[-1]["Data"]["Factor"].dtype == np.float32
+    widget.item(1, 2).setText("Longer label")
+    assert named_events[-1]["Data"]["Label"].tolist() == ["A", "Longer label"]
+    widget.item(1, 2).setText("reject")
+    assert widget.item(1, 2).text() == "Longer label"
+    assert window.state["project"]["values"]["Label"].tolist() == ["A", "Longer label"]
+    widget.item(1, 3).setCheckState(C.Qt.CheckState.Unchecked)
+    assert named_events[-1]["NewValue"] is False
+    assert named_events[-1]["Data"]["Enabled"].tolist() == [True, False]
+    assert original["Enabled"].tolist() == [True, True]
+    widget.item(0, 4).setText("18446744073709551614")
+    assert int(named_events[-1]["NewValue"]) == 18446744073709551614
+    assert named_events[-1]["Data"]["Counter"].dtype == np.uint64
+    widget.item(0, 4).setText("invalid")
+    assert widget.item(0, 4).text() == "18446744073709551614"
+    assert window.status.text() == "Enter a numeric table value."
+    print("PASS editable named tables retain proposed data, types, labels and rollback")
 finally:
     window.close()

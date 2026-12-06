@@ -8,7 +8,7 @@ import logging
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
-from matlab_table import Table
+from matlab_table import Table, propose_table_edit
 from matlab_values import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
 from interaction_runtime import AnchorPath, Interval, PairedAnchors, PointSlots, Rectangle, RegionSelection, ScaleReference
@@ -645,14 +645,20 @@ class Workbench(W.QWidget):
             return
         role = C.Qt.ItemDataRole.UserRole
         row, col = item.row(), item.column()
-        previous = item.data(role)
+        edit_source = getattr(widget, "labkit_table_edit_source", None)
+        if isinstance(edit_source, Table):
+            previous = edit_source[tuple(edit_source)[col]][row]
+            if isinstance(previous, np.generic):
+                previous = previous.item()
+        else:
+            previous = item.data(role)
         new = item.checkState() == C.Qt.CheckState.Checked if is_checkbox else item.text()
         with C.QSignalBlocker(widget):
             if is_checkbox:
                 item.setCheckState(C.Qt.CheckState.Checked if previous else C.Qt.CheckState.Unchecked)
             else:
                 item.setText(str(previous))
-        if isinstance(previous, (int, float)) and not isinstance(previous, bool):
+        if edit_source is None and isinstance(previous, (int, float)) and not isinstance(previous, bool):
             try:
                 new = float(new)
             except ValueError:
@@ -660,12 +666,21 @@ class Workbench(W.QWidget):
                 return
         if previous == new:
             return
-        rows = [[widget.item(r, c).data(role) for c in range(widget.columnCount())]
-                for r in range(widget.rowCount())]
-        rows[row][col] = new
-        shape = (widget.rowCount(), widget.columnCount())
-        data = (Cell((values[0] for values in rows), shape=shape) if shape[1] == 1
-                else CellRows(rows, shape=shape))
+        if isinstance(edit_source, Table):
+            try:
+                previous, new, data = propose_table_edit(edit_source, row, col, new)
+            except ValueError as error:
+                self.status.setText(str(error))
+                return
+            if previous == new:
+                return
+        else:
+            rows = [[widget.item(r, c).data(role) for c in range(widget.columnCount())]
+                    for r in range(widget.rowCount())]
+            rows[row][col] = new
+            shape = (widget.rowCount(), widget.columnCount())
+            data = (Cell((values[0] for values in rows), shape=shape) if shape[1] == 1
+                    else CellRows(rows, shape=shape))
         horizontal, vertical = widget.horizontalHeaderItem(col), widget.verticalHeaderItem(row)
         self.commit(node, "cellEdited", {
             "type": "TableCellEdit", "RowIndex": row + 1, "ColumnIndex": col + 1,

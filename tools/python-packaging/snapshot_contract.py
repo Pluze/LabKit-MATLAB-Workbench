@@ -140,8 +140,8 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         flags = np.asarray(ColumnEditable)
         if flags.dtype.kind != "b" or flags.ndim > 2 or flags.ndim == 2 and 1 not in flags.shape:
             raise Unsupported("Snapshot ColumnEditable requires logical column flags")
-        if np.any(flags) and not isinstance(value, Cell):
-            raise Unsupported("Editable Snapshot data currently requires a cell array")
+        if np.any(flags) and not (isinstance(value, Cell) or type(value) is Table):
+            raise Unsupported("Editable Snapshot data requires a cell array or a table")
         columns = [Columns] if isinstance(Columns, str) else np.asarray(Columns).ravel(order="F").tolist()
         row_names = [RowNames] if isinstance(RowNames, str) else np.asarray(RowNames).ravel(order="F").tolist()
         if isinstance(value, Table):
@@ -158,7 +158,10 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         else:
             raise Unsupported("Snapshot table data requires a numeric matrix, cell array, or table")
         valid = all(isinstance(item, str) for item in (*columns, *row_names))
+        edit_source = clone(value) if type(value) is Table and np.any(flags) else None
         value = {"Columns": columns, "RowNames": row_names, "Data": rows, "ColumnEditable": flags.item() if flags.ndim == 0 else flags.ravel().tolist()}
+        if edit_source is not None:
+            value["EditSource"] = edit_source
     elif kind == "renderPlot":
         valid = (isinstance(ViewRevision, str) and strlength(ViewRevision) <= 4096
                  or isinstance(ViewRevision, Real) and not isinstance(ViewRevision, bool)

@@ -201,6 +201,7 @@ def prepare_snapshot(workbench, operations, renderers):
             columns = _list_of_text(value["Columns"])
             row_names = _list_of_text(value["RowNames"])
             rows = value["Data"]
+            edit_source = value.get("EditSource")
             if not columns:
                 width = len(rows[0]) if rows else widget.columnCount()
                 columns = [
@@ -220,15 +221,20 @@ def prepare_snapshot(workbench, operations, renderers):
                 raise Unsupported(f"Editable Snapshot table requires an edit callback: {target}")
             if row_names and len(row_names) != len(rows):
                 raise Unsupported(f"Snapshot row names do not match table: {target}")
+            if edit_source is not None:
+                for column, can_edit in zip(edit_source.values(), flags, strict=True):
+                    if can_edit and isinstance(column, np.ndarray) and column.dtype.kind not in "biufU":
+                        raise Unsupported(f"Editable table column requires real numeric, logical or string values: {target}")
             items = []
             for row in rows:
                 widgets = []
                 for cell, can_edit in zip(row, flags, strict=True):
                     if isinstance(cell, np.generic):
                         cell = cell.item()
-                    if has_edits and isinstance(cell, np.ndarray) and not cell.size:
+                    capture_edit = can_edit or has_edits and edit_source is None
+                    if capture_edit and isinstance(cell, np.ndarray) and not cell.size:
                         cell = ""
-                    if has_edits and cell is not None and not isinstance(cell, (str, bool, int, float)):
+                    if capture_edit and cell is not None and not isinstance(cell, (str, bool, int, float)):
                         raise Unsupported(f"Editable table requires scalar display cells: {target}")
                     if cell is None:
                         cell = ""
@@ -240,7 +246,7 @@ def prepare_snapshot(workbench, operations, renderers):
                     else:
                         text = str(cell)
                     item = W.QTableWidgetItem(text)
-                    if has_edits:
+                    if capture_edit and edit_source is None:
                         item.setData(C.Qt.ItemDataRole.UserRole, cell)
                     item.setFlags(item.flags() & ~(C.Qt.ItemFlag.ItemIsEditable | C.Qt.ItemFlag.ItemIsUserCheckable))
                     if can_edit and isinstance(cell, bool):
@@ -252,8 +258,9 @@ def prepare_snapshot(workbench, operations, renderers):
                     widgets.append(item)
                 items.append(widgets)
 
-            def populate(widget=widget, columns=columns, rows=items, row_names=row_names):
+            def populate(widget=widget, columns=columns, rows=items, row_names=row_names, edit_source=edit_source):
                 widget.clear()
+                widget.labkit_table_edit_source = edit_source
                 widget.setColumnCount(len(columns))
                 widget.setHorizontalHeaderLabels(columns)
                 widget.setRowCount(len(rows))
