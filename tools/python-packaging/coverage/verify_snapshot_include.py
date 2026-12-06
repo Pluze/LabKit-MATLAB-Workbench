@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 
 from PySide6 import QtWidgets as W
 
+from build_diagnostics import TranslationError
 from declared_runtime import presenter
 from link_matlab import link
 from matlab_subset import Cell, NumericalError, Text, join_text_vector
@@ -15,7 +16,7 @@ with TemporaryDirectory() as directory:
         """function view = includeProbe(mode)
 base = labkit.app.view.Snapshot().enabled("generate", true);
 fragment = labkit.app.view.Snapshot().text("status", strjoin(["one"; "two"], newline)) ...
-    .tableData("results", {'first', 1; 'second', 2}, Columns=["Metric", "Value"]);
+    .tableData("results", {'first', 1; 'second', 2}, "Columns", ["Metric", "Value"]);
 if mode == 1
     view = base.include(fragment.windowSubtitle("Synthetic run"));
 elseif mode == 2
@@ -112,3 +113,28 @@ apply()
 assert empty.text() == missing.text() == ""
 widget.close()
 print("PASS generated Snapshot inclusion, conflicts and staged subtitle")
+
+with TemporaryDirectory() as directory:
+    source = Path(directory)
+    (source / "invalidEditFlags.m").write_text(
+        'function view = invalidEditFlags()\n'
+        'view = labkit.app.view.Snapshot().tableData("results", {1}, ColumnEditable=1);\n'
+        'end\n'
+    )
+    try:
+        link(["invalidEditFlags"], [source])
+    except TranslationError as error:
+        assert error.phase == "semantic" and "invalidEditFlags.m:2" in error.location, str(error)
+        assert error.code == "invalid-snapshot-column-editable"
+    else:
+        raise AssertionError("Numeric edit flag passed compilation")
+
+for editable in ([[True], [False]], [True, False, True]):
+    try:
+        snapshot_operation(Snapshot(), "tableData", "results", Cell([1, 2]),
+                           Columns=["First", "Second"], ColumnEditable=editable)
+    except NumericalError as error:
+        assert error.identifier == "labkit:app:contract:InvalidValue"
+    else:
+        raise AssertionError(f"Invalid column flags were accepted: {editable}")
+print("PASS Snapshot positional options, source-located diagnostics and dynamic edit flags")

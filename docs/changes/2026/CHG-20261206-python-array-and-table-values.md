@@ -14,7 +14,7 @@ Portable Apps need to combine array and table operations with the public App SDK
 
 ## What changed
 
-Two-subscript tensor reads and existing-element assignments fold trailing dimensions in column-major order. The final subscript evaluates `end` with the folded extent. Editable named table snapshots retain their tabular form in the proposed `TableCellEdit.Data`, including variable names and column types. Display headings remain independent of variable names, and rejected edits preserve the previous data.
+Two-subscript tensor reads and existing-element assignments fold trailing dimensions in column-major order. The final subscript evaluates `end` with the folded extent. Editable named table snapshots retain their tabular form in the proposed `TableCellEdit.Data`, including variable names and column types. Display headings remain independent of variable names, and rejected edits preserve the previous data. Snapshot methods accept literal Name-Value pairs alongside MATLAB named argument syntax. Invalid edit flags have the MATLAB contract error, or a source-located Preflight diagnostic when a numeric literal makes the error statically evident.
 
 ## Impact
 

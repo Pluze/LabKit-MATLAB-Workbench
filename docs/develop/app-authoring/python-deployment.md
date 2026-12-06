@@ -34,6 +34,8 @@ These conventions apply across Apps. The executable boundary is the compiler for
 | UI and graphics | Express product structure with Definition and layout nodes. Keep render-time data in the prepared model and bind events through public SDK signatures. Graphics operations need a linked implementation for their specific axes, inputs, and options. |
 | Files and devices | Resolve assets within the App source root. Preflight checks the selected dependency profile, while package tests verify import and export formats, target initialization, and device diagnostics. Check device availability through its public facade. |
 
+Snapshot options accept `Name=Value` and literal name/value pairs. `ColumnEditable` takes a logical scalar or a logical row and must match the explicit headings when the row contains multiple flags. A numeric literal in this option fails Preflight at its source location.
+
 For editable table snapshots, use a cell array or a named table with scalar editable cells. Named table columns support real numerics, logicals, strings and scalar cell values. Declare an `OnCellEdited` callback. The proposed `TableCellEdit.Data` preserves the table's variable names and column storage, including when the displayed headings differ. The App owns whether to accept the edit and how to update state. Editable timetables and editable datetime columns remain outside this target contract.
 
 A supported operation can still reject a particular argument form. For example, a function name alone does not establish support for every option, result class, graphics object, or serialized data type. The [packaging manual](../../../tools/python-packaging/README.md) documents implemented cases and their verification commands.

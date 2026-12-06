@@ -822,19 +822,33 @@ class Emitter:
                 fail(node, "semantic", f"unlinked Snapshot operation {method}")
             count = 1 if method == "regionSelection" else 2
             fixed, options = node.l_args[:count], node.l_args[count:]
-            if (outputs != 1 or len(fixed) != count or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed)
-                    or any(not isinstance(arg, a.Name_Value_Pair)
-                           or str(arg.n_name) not in options_by_method.get(method, ()) for arg in options)):
+            if outputs != 1 or len(fixed) != count or any(isinstance(arg, a.Name_Value_Pair) for arg in fixed):
                 fail(node, "semantic", f"Unsupported Snapshot.{method} signature")
-            names = [str(option.n_name) for option in options]
-            if len(set(names)) != len(names):
-                fail(node, "semantic", f"Duplicate Snapshot.{method} option")
+            remaining = iter(options)
+            keyword_values = {}
+            for option in remaining:
+                if isinstance(option, a.Name_Value_Pair):
+                    name, value = str(option.n_name), option.n_value
+                elif isinstance(option, (a.String_Literal, a.Char_Array_Literal)):
+                    name, value = option.t_string.value, next(remaining, None)
+                    if value is None or isinstance(value, a.Name_Value_Pair):
+                        fail(option, "semantic", f"Snapshot.{method} requires paired Name-Value arguments")
+                else:
+                    fail(option, "semantic", f"Snapshot.{method} requires literal option names")
+                if name not in options_by_method.get(method, ()):
+                    fail(option, "semantic", f"Unknown Snapshot.{method} option {name}")
+                if name in keyword_values:
+                    fail(option, "semantic", f"Duplicate Snapshot.{method} option {name}")
+                keyword_values[name] = value
+            editable = keyword_values.get("ColumnEditable")
+            if isinstance(editable, a.Number_Literal):
+                fail(editable, "semantic", "Snapshot ColumnEditable must be a logical scalar or row",
+                     code="invalid-snapshot-column-editable")
             receiver = self.expression(callee.n_prefix)
             args = [receiver, repr(method), *(self.expression(arg) for arg in fixed)]
             if method == "regionSelection":
                 args.append("None")
-            args.extend(f"{name}={self.expression(option.n_value)}"
-                        for name, option in zip(names, options, strict=True))
+            args.extend(f"{name}={self.expression(value)}" for name, value in keyword_values.items())
             return f"_m_snapshot.snapshot_operation({', '.join(args)})"
         if (self.context and isinstance(callee, a.Selection)
                 and isinstance(callee.n_prefix, a.Identifier)

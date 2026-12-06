@@ -138,11 +138,15 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         value = {**geometry, "ImageSize": shape.ravel()[:2].tolist(), "Enabled": bool(Enabled)}
     elif kind == "tableData":
         flags = np.asarray(ColumnEditable)
-        if flags.dtype.kind != "b" or flags.ndim > 2 or flags.ndim == 2 and 1 not in flags.shape:
-            raise Unsupported("Snapshot ColumnEditable requires logical column flags")
+        if flags.dtype.kind != "b" or flags.ndim > 2 or flags.ndim == 2 and flags.shape[0] != 1:
+            raise NumericalError("Snapshot ColumnEditable must be a logical scalar or row",
+                                 identifier="labkit:app:contract:InvalidValue")
         if np.any(flags) and not (isinstance(value, Cell) or type(value) is Table):
             raise Unsupported("Editable Snapshot data requires a cell array or a table")
         columns = [Columns] if isinstance(Columns, str) else np.asarray(Columns).ravel(order="F").tolist()
+        if flags.size != 1 and columns and flags.size != len(columns):
+            raise NumericalError("Snapshot ColumnEditable must be scalar or match Columns",
+                                 identifier="labkit:app:contract:InvalidValue")
         row_names = [RowNames] if isinstance(RowNames, str) else np.asarray(RowNames).ravel(order="F").tolist()
         if isinstance(value, Table):
             rows = list(zip(*value.values(), strict=True))
