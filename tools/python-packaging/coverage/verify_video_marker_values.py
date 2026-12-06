@@ -134,6 +134,32 @@ np.testing.assert_array_equal(index_tensor(tensor, np.array([[2], [1]]), slice(N
                               tensor[[1, 0], :, 0])
 print("PASS column-shaped tensor indices preserve MATLAB ordering")
 
+with TemporaryDirectory(prefix="LabKit folded subscripts ") as folder:
+    source = Path(folder)
+    (source / "foldedSubscripts.m").write_text("""function [row, column, corner, updated] = foldedSubscripts(data)
+row = data(2, :);
+column = data([2 1], end);
+corner = data(end, end);
+data(1, end-1:end) = [70 90];
+updated = data;
+end
+""", encoding="utf-8")
+    code, _ = link(["foldedSubscripts"], [source])
+scope = {}
+exec(code, scope)
+data = np.arange(1, 13, dtype=float).reshape(2, 3, 2, order="F")
+original = data.copy()
+row, column, corner, updated = scope["ENTRIES"]["foldedSubscripts"](data)
+np.testing.assert_array_equal(row, [[2, 4, 6, 8, 10, 12]])
+np.testing.assert_array_equal(column, [[12], [11]])
+assert np.isscalar(corner) and corner == 12
+expected = original.copy(order="F")
+expected.reshape(2, 6, order="F")[0, -2:] = [70, 90]
+np.testing.assert_array_equal(updated, expected)
+np.testing.assert_array_equal(data, original)
+print("PASS compiled two-subscript tensor reads, folded end, and shape-preserving assignment")
+
+
 with TemporaryDirectory(prefix="LabKit typed map ") as folder:
     source = Path(folder)
     (source / "mapProbe.m").write_text("""function [before,after,found,last,typed,missing] = mapProbe()

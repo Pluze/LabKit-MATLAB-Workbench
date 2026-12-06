@@ -3490,7 +3490,7 @@ def end_index(value, axis=None, rank=None):
         return value.shape[axis - 1]
     if isinstance(value, StructVector):
         return matlab_shape(value)[axis - 1] if axis in (1, 2) else 1
-    if rank is not None and axis == rank and rank >= 3:
+    if axis == rank and (rank >= 3 or rank == 2 and isinstance(value, np.ndarray) and value.ndim > 2):
         return prod(matlab_shape(value)[axis - 1:])
     return size(value, axis)
 
@@ -4820,6 +4820,11 @@ def index2(value, row, column):
         return invoke_nested(value, 1, row, column)
     if isinstance(value, NearestScattered):
         return value.evaluate(row, column)
+    if isinstance(value, np.ndarray) and value.ndim > 2:
+        result = index_tensor(value, row, column)
+        if result.size == 1 and isinstance(row, Real) and isinstance(column, Real):
+            return result[0, 0]
+        return result
     if isinstance(value, np.ndarray) and value.ndim == 1:
         value = value[:, None] if isinstance(value, TableColumn) else value[None, :]
     rows, columns = matrix_indices(value, row, column)
@@ -4927,6 +4932,8 @@ def assign_index2(value, row, column, replacement):
         else:
             updated[index_value - 1] = clone(replacement)
         return updated
+    if isinstance(value, np.ndarray) and value.ndim > 2:
+        return assign_tensor(value, replacement, row, column)
     if isinstance(row, Real) and isinstance(column, Real) and column == 1:
         if isinstance(value, np.ndarray) and value.ndim == 2:
             if value.shape[1] == 1 and is_append(row, len(value)):

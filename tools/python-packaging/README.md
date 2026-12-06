@@ -1035,6 +1035,7 @@ The compiler also links normalized floating-point RGB/HSV conversion,
 numeric tensor reshape/repetition, floating-point page assignment and the
 observed scalar integer saturation behavior. The original DIC reference
 enhancement is checked by `coverage/verify_image_enhancement.py`.
+Two-subscript reads and existing-element assignments on real numeric or logical tensors fold trailing dimensions into the second subscript in column-major order. In this form, `end` in the final position uses the folded extent.
 
 The shared runtime links matching rectilinear bilinear query grids,
 same-size 2-D convolution with a row or column kernel, and indexed RGB
