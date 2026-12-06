@@ -55,6 +55,12 @@ Private entries appear in the app catalog with `Visibility` set to `private`. Th
 
 The launcher can also package selected private Apps as MATLAB source for offline deployment. The generated zip preserves each private App under `private_apps/apps/...` and includes the packaged Launcher plus the deployment/profiling tool folders it uses. Private Apps discovered through `LABKIT_PRIVATE_APP_ROOTS` are copied into that same `private_apps/apps/...` package shape so the zip does not depend on the source machine's environment variable or private workspace path.
 
+## Python Delivery
+
+Run Python preflight on the private App folder before choosing **Python** or **Python with Runtime** in the Launcher. In the [Python deployment procedure](app-authoring/python-deployment.md#check-the-intended-build), use `--app-root` with the folder containing the App entry point. For command-based selection, register the checkout in `LABKIT_PRIVATE_APP_ROOTS` or pass `--private-root` with `--app`. Use `--with-runtime` during preflight when you intend to deliver an embedded runtime.
+
+Keep the source, build request, diagnostics, and generated archive in the authorized workspace. Verify the extracted archive on the delivery platform with the private App’s own workflow and reference results. Public CI and release packages cover public Apps.
+
 ## Git Ownership
 
 Create or clone the private repository independently, then choose either the ignored mount point or the environment-variable registration:
