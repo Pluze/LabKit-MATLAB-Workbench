@@ -93,3 +93,34 @@ for input_type, output_type in ((np.uint8, np.float64), (np.float32, np.float32)
     for actual, expected in zip(values, ([[2, 2]], [[1, 1]]) * 2, strict=True):
         np.testing.assert_equal(actual, expected)
 print("PASS generated sum and mean default axes, empty shapes, NaN modes and result types")
+
+with TemporaryDirectory(prefix="LabKit explicit reductions ") as folder:
+    root = Path(folder)
+    (root / "selectedReductions.m").write_text(
+        "function [pageTotal, groupedTotal, overallMean, singletonMean, defaultTotal] = selectedReductions(value)\n"
+        'pageTotal = sum(value, 3, "omitnan");\n'
+        'groupedTotal = sum(value, [2 4], "omitnan");\n'
+        'overallMean = mean(value, "all", "omitnan");\n'
+        'singletonMean = mean(value, [3 4], "omitnan");\n'
+        'defaultTotal = sum(value, [], "omitnan");\nend\n',
+        encoding="utf-8",
+    )
+    source, _ = link(["selectedReductions"], [root])
+scope = {}
+exec(source, scope)
+selected = scope["ENTRIES"]["selectedReductions"]
+page, grouped, overall, singleton, default_total = selected(np.array([[1, np.nan], [3, 4]], dtype=np.float32))
+np.testing.assert_equal(page, [[1, 0], [3, 4]])
+np.testing.assert_equal(grouped, [[1], [7]])
+np.testing.assert_equal(singleton, [[1, np.nan], [3, 4]])
+np.testing.assert_equal(default_total, [[4, 4]])
+assert overall == np.float32(8 / 3)
+assert all(value.dtype == np.float32 for value in (page, grouped, overall, singleton, default_total))
+
+pages = np.arange(1, 25, dtype=float).reshape(2, 3, 4, order="F")
+page, grouped, overall, singleton, _ = selected(pages)
+np.testing.assert_equal(page, [[[40], [48], [56]], [[44], [52], [60]]])
+np.testing.assert_equal(grouped, [[[9, 27, 45, 63]], [[12, 30, 48, 66]]])
+np.testing.assert_equal(singleton, page / 4)
+assert overall == 12.5
+print("PASS generated sum and mean over explicit, virtual and all dimensions")

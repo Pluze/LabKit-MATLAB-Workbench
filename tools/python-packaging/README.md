@@ -740,7 +740,7 @@ directory to check the R2025a cases and iteration after transpose.
 
 The compiler links single-output `min` and `max` for numeric reductions and comparisons. With two outputs, the default reduction uses the first nonsingleton dimension and returns one-based indices for the first occurrence. The linked explicit-dimension form supports dimensions 1 and 2. Run `PYTHONPATH=. uv run --locked python coverage/verify_reductions.py` to check matrix, vector, empty, NaN and tie cases against Base MATLAB output.
 
-Default `sum` and `mean` use the first nonsingleton dimension. The `omitnan` option applies the same reduction dimension and retains MATLAB's empty and all-NaN results. Default reductions accumulate logical and integer inputs as double and preserve single-precision floating-point inputs.
+Default `sum` and `mean` use the first nonsingleton dimension. The `omitnan` option applies the same reduction dimension and retains MATLAB's empty and all-NaN results. Default reductions accumulate logical and integer inputs as double and preserve single-precision floating-point inputs. Both operations also accept a positive dimension, a vector of unique positive dimensions, or `"all"`. Dimensions beyond the array rank are singleton dimensions.
 
 The graphics adapter now accepts real scalar and logical inputs to `grid`
 and `hold`, as well as on/off text. The source-only

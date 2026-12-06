@@ -5858,8 +5858,8 @@ def cumulative_sum(value, dim=None):
     return data.reshape(np.shape(value))[()]
 
 
-def reduction_arguments(value, dim, mode, *, allow_dimension_vector=False):
-    if isinstance(dim, str) and mode is None:
+def reduction_arguments(value, dim, mode):
+    if isinstance(dim, str) and dim != "all" and mode is None:
         dim, mode = None, dim
     if mode not in (None, "omitnan", "includenan"):
         raise Unsupported("Unsupported reduction mode")
@@ -5873,29 +5873,35 @@ def reduction_arguments(value, dim, mode, *, allow_dimension_vector=False):
         # MATLAB reduces the literal [] to one scalar result.
         shape = (0, 1) if shape == (0, 0) else shape
         axis = first_nonsingleton_axis(shape)
-    elif allow_dimension_vector and isinstance(dim, np.ndarray):
-        axis = tuple(reduction_axis(data.reshape(shape), member) for member in vector(dim))
-        if not axis or len(set(axis)) != len(axis):
-            raise Unsupported("Mean dimension vector must contain unique axes")
+    elif isinstance(dim, str) and dim == "all":
+        axis = tuple(range(len(shape)))
     else:
-        axis = reduction_axis(data.reshape(shape), dim)
-    return data.reshape(shape), axis, mode == "omitnan", dim is None
+        dimensions = tuple(vector(dim)) if isinstance(dim, np.ndarray) else (dim,)
+        if (not dimensions or any(not isinstance(member, Real) or not np.isfinite(member)
+                                  or member < 1 or int(member) != member for member in dimensions)
+                or len(set(dimensions)) != len(dimensions)):
+            raise Unsupported("Reduction dimensions must be unique positive integers")
+        axis = tuple(sorted(int(member) - 1 for member in dimensions if member <= len(shape)))
+    scalar_result = dim is None or isinstance(dim, str) and dim == "all"
+    return data.reshape(shape), axis, mode == "omitnan", scalar_result
 
 
-def scalar_default_reduction(result, default_dimension):
-    if default_dimension and result.ndim == 2 and result.size == 1:
-        return result[0, 0]
+def scalar_reduction(result, scalar_result):
+    if scalar_result and result.size == 1:
+        return result.flat[0]
     return result
 
 
 def sum_values(value, dim=None, mode=None):
-    data, axis, omit, default_dimension = reduction_arguments(value, dim, mode)
+    if isinstance(dim, np.ndarray) and dim.shape == (0, 0):
+        dim = None
+    data, axis, omit, scalar_result = reduction_arguments(value, dim, mode)
     reduce = np.nansum if omit else np.sum
-    return scalar_default_reduction(reduce(data, axis=axis, keepdims=True), default_dimension)
+    return scalar_reduction(reduce(data, axis=axis, keepdims=True), scalar_result)
 
 
 def mean(value, dim=None, mode=None):
-    data, axis, omit, default_dimension = reduction_arguments(value, dim, mode, allow_dimension_vector=True)
+    data, axis, omit, scalar_result = reduction_arguments(value, dim, mode)
     if omit:
         total = np.nansum(data, axis=axis, keepdims=True)
         count = np.count_nonzero(~np.isnan(data), axis=axis, keepdims=True)
@@ -5904,7 +5910,7 @@ def mean(value, dim=None, mode=None):
         result = np.full_like(np.sum(data, axis=axis, keepdims=True), nan)
     else:
         result = np.mean(data, axis=axis, keepdims=True)
-    return scalar_default_reduction(result, default_dimension)
+    return scalar_reduction(result, scalar_result)
 
 
 def nan_array(*dimensions):
