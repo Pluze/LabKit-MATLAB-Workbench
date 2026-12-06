@@ -55,7 +55,7 @@ travel_profile, prepare_curve, compute = (prefix + name for name in ("travelProf
 app = Path(__file__).resolve().parents[3] / "apps/force_gauges/mark10_monitor"
 targets = set()
 source, _ = link([entry, travel_profile, prepare_curve, compute], [app], target_references=targets)
-assert runtime_requirements(targets) == ({"matlab_numeric.py"}, ["mat"])
+assert runtime_requirements(targets) == ({"matlab_numeric.py", "matlab_reductions.py"}, ["mat"])
 scope = {}
 exec(source, scope)
 estimate = scope["ENTRIES"][entry]
