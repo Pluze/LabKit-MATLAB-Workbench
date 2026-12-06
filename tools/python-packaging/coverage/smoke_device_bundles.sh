@@ -46,12 +46,18 @@ for profile in source embedded; do
         listed=$("${launch[@]}" --list | awk '{print $1}')
         test "$listed" = "$(printf '%s\n' mark10_monitor ni_dmm_recorder)"
         for check in mark10_serial_bundle nidmm_bundle; do
-            "${runtime[@]}" -s -B -c '
-import runpy, sys
+            echo "Running $check ($profile)"
+            "${runtime[@]}" -u -s -B -c '
+import faulthandler, runpy, sys
+
 script, bundle = sys.argv[1:]
 sys.path.insert(0, bundle)
 sys.argv = [script, bundle]
-runpy.run_path(script, run_name="__main__")
+faulthandler.dump_traceback_later(30, repeat=True)
+try:
+    runpy.run_path(script, run_name="__main__")
+finally:
+    faulthandler.cancel_dump_traceback_later()
 ' "$coverage/verify_$check.py" "$bundle"
         done
     )
