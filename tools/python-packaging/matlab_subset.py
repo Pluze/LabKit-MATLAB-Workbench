@@ -4225,41 +4225,28 @@ def maximum(value, other=None, option=None, mode=None):
     return extremum(value, other, option, mode, np.fmax, np.maximum)
 
 
-def dimension_extremum(value, placeholder, dimension, *, high=False):
+def indexed_extremum(value, placeholder=None, dimension=None, *, high=False):
     data = np.asarray(value)
-    if data.dtype.kind not in "bifu" or np.size(placeholder) or dimension not in (1, 2):
-        raise Unsupported("Indexed extrema require a real matrix and explicit dimension")
-    data = np.atleast_2d(data)
-    axis = int(dimension) - 1
-    if data.shape[axis] == 0:
-        return data.copy(), np.empty(data.shape)
-    reduction = np.fmax if high else np.fmin
-    result = reduction.reduce(data, axis=axis, keepdims=True)
-    positions = np.expand_dims((data == result).argmax(axis=axis) + 1, axis)
-    return result, positions
+    if data.dtype.kind not in "bifu" or (dimension is not None and (
+            np.size(placeholder) or dimension not in (1, 2))):
+        raise Unsupported("Indexed extrema link real numeric or logical arrays with an optional dimension")
+    shape = data_shape(data)
+    axis = (next((index for index, extent in enumerate(shape) if extent != 1), 0)
+            if dimension is None else int(dimension) - 1)
+    if shape[axis] == 0:
+        empty = data if dimension is None else data.reshape(shape)
+        return empty.copy(), np.empty(empty.shape, dtype=np.intp)
 
-
-def min2(x):
-    values = vector(np.atleast_1d(x))
-    if not values.size:
-        return np.asarray(x).copy(), np.empty(np.shape(x), dtype=int)
-    valid = ~np.isnan(values)
-    if not np.any(valid):
-        return nan, 1
-    indices = np.flatnonzero(valid)
-    index0 = int(indices[np.argmin(values[indices])])
-    return values[index0], index0 + 1
-
-
-def max2(x):
-    values = vector(np.atleast_1d(x))
-    if not values.size:
-        return np.asarray(x).copy(), np.empty(np.shape(x), dtype=int)
-    indices = np.flatnonzero(~np.isnan(values))
-    if not len(indices):
-        return nan, 1
-    index0 = int(indices[np.argmax(values[indices])])
-    return values[index0], index0 + 1
+    shaped = data.reshape(shape)
+    reducer = np.fmax if high else np.fmin
+    extremum = reducer.reduce(shaped, axis=axis, keepdims=True)
+    # Equality locates the first tie, including signed zeros. For an all-NaN
+    # slice every comparison is false and argmax returns its first position.
+    positions = np.argmax(shaped == extremum, axis=axis, keepdims=True)
+    selected = np.take_along_axis(shaped, positions, axis=axis)
+    if dimension is None and selected.size == 1 and len(shape) == 2:
+        return selected[0, 0], int(positions[0, 0]) + 1
+    return selected, positions + 1
 
 
 def sort_vector_with_indices(x, dimension_or_direction="ascend", direction=None):

@@ -738,8 +738,7 @@ including column-major indices and explicit row, column, and empty shapes.
 Run `PYTHONPATH=. uv run --locked python coverage/verify_find.py` from this
 directory to check the R2025a cases and iteration after transpose.
 
-The compiler links single-output `min` and `max` to MATLAB-compatible numeric reduction and comparison. Run `PYTHONPATH=. uv run --locked python coverage/verify_extrema.py`
-to check default dimensions, NaN options, and empty results.
+The compiler links single-output `min` and `max` for numeric reductions and comparisons. With two outputs, the default reduction uses the first nonsingleton dimension and returns one-based indices for the first occurrence. The linked explicit-dimension form supports dimensions 1 and 2. Run `PYTHONPATH=. uv run --locked python coverage/verify_extrema.py` to check matrix, vector, empty, NaN and tie cases against Base MATLAB output.
 
 The graphics adapter now accepts real scalar and logical inputs to `grid`
 and `hold`, as well as on/off text. The source-only

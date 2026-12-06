@@ -1066,9 +1066,7 @@ class Emitter:
             if len(node.l_args) != 1 or outputs > 3 or isinstance(node.l_args[0], a.Name_Value_Pair):
                 fail(node, "semantic", "svd links one matrix and up to three outputs")
             return f"_m_runtime.singular_values({self.expression(node.l_args[0])}, outputs={outputs})"
-        if name in ("min", "max") and outputs == 2 and len(node.l_args) == 1:
-            target, arity = f"_m_runtime.{name}2", 2
-        elif name == "ismember" and outputs == 2:
+        if name == "ismember" and outputs == 2:
             target, arity = "_m_runtime.member_locations", 2
         elif name == "unique" and outputs == 2:
             target, arity = "_m_runtime.unique_with_indices", 2
@@ -1158,9 +1156,11 @@ class Emitter:
                 outputs or len(node.l_args) not in (3, 4, 5)
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "validateattributes links classes, attributes and optional diagnostic names")
-        if target in ("_m_runtime.minimum", "_m_runtime.maximum") and outputs == 2 and len(node.l_args) == 3:
+        if target in ("_m_runtime.minimum", "_m_runtime.maximum") and outputs == 2:
+            if len(node.l_args) not in (1, 3) or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                fail(node, "semantic", "Indexed extrema link an input and optionally an empty value and dimension")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
-            return f"_m_runtime.dimension_extremum({args}, high={target.endswith('maximum')!r})"
+            return f"_m_runtime.indexed_extremum({args}, high={target.endswith('maximum')!r})"
         if target == "_m_runtime.find" and outputs in (2, 3):
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.find({args}, outputs={outputs})"
