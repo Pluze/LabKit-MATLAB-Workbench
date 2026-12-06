@@ -5,6 +5,8 @@ from tempfile import TemporaryDirectory
 from PySide6 import QtWidgets as W
 
 from build_diagnostics import TranslationError
+from declaration_plan import layout_nodes
+from declaration_source import DeclarationEvaluator
 from declared_runtime import presenter
 from link_matlab import link
 from matlab_subset import Cell, NumericalError, Text, join_text_vector
@@ -138,3 +140,28 @@ for editable in ([[True], [False]], [True, False, True]):
     else:
         raise AssertionError(f"Invalid column flags were accepted: {editable}")
 print("PASS Snapshot positional options, source-located diagnostics and dynamic edit flags")
+
+with TemporaryDirectory() as directory:
+    source = Path(directory)
+    for flags, message in (
+        ("1", "logical scalar or row"),
+        ("[true; false]", "logical scalar or row"),
+        ("[true false true]", "scalar or match Columns"),
+        ("[true false]", "must declare OnCellEdited"),
+        ("[false false]", None),
+    ):
+        probe_source = source / "tableProbe.m"
+        probe_source.write_text(
+            'function node = tableProbe()\n'
+            'node = labkit.app.layout.dataTable("results", Columns=["A", "B"], '
+            f'ColumnEditable={flags});\nend\n'
+        )
+        node = DeclarationEvaluator(source).function(probe_source, "tableProbe")
+        try:
+            plan = layout_nodes(node)
+        except TranslationError as error:
+            assert message is not None and message in str(error), str(error)
+            assert error.phase == "declaration" and "tableProbe.m:2" in error.location
+        else:
+            assert message is None and plan[0]["Configuration"]["ColumnEditable"] == [False, False]
+print("PASS declaration preflight rejects invalid editable table layouts")

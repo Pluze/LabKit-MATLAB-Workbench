@@ -164,6 +164,19 @@ def layout_nodes(layout):
             signals.append({"Id": f"{node_id}__{signal}", "Signal": signal,
                             "PayloadClass": payload, "AcceptsPayload": True, "Callback": handler})
     if kind == "dataTable":
+        editable = config["ColumnEditable"]
+        flags = [editable] if type(editable) is bool else editable
+        if type(flags) is not list or not all(type(flag) is bool for flag in flags):
+            reject_options(options, "Layout ColumnEditable must be a logical scalar or row",
+                           code="invalid-layout-options", symbol=symbol)
+        columns = config["Columns"]
+        column_count = 1 if isinstance(columns, str) else len(columns) if isinstance(columns, list) else 0
+        if len(flags) != 1 and column_count and len(flags) != column_count:
+            reject_options(options, "Layout ColumnEditable must be scalar or match Columns",
+                           code="invalid-layout-options", symbol=symbol)
+        if any(flags) and not config["OnCellEdited"]:
+            reject_options(options, f"Editable dataTable {node_id} must declare OnCellEdited",
+                           code="invalid-layout-options", symbol=symbol)
         for option, signal, payload in (("OnCellSelectionChanged", "cellSelectionChanged", "TableCellSelection"),
                                         ("OnCellEdited", "cellEdited", "TableCellEdit")):
             handler = config.pop(option)

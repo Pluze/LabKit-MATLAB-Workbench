@@ -494,7 +494,8 @@ class DeclarationEvaluator:
                 return DeclarationCell(item for value in rows[0] for item in value)
             if len(rows) <= 1:
                 values = rows[0] if rows else []
-            elif all(len(row) == 1 for row in rows):
+            elif all(len(row) == 1 for row in rows) and (
+                    isinstance(node, a.Cell_Expression) or not all(type(row[0]) is bool for row in rows)):
                 values = [row[0] for row in rows]
             else:
                 values = rows
