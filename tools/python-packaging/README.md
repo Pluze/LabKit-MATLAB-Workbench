@@ -556,15 +556,6 @@ checks selection, deduplication, removal, clearing, rejected inputs,
 canceled exports, export failure recovery, and close followed by a fresh
 window. Workflow evidence is scoped to the locked macOS ARM64 environment.
 Persistent-session reopen and native dialogs are outside this verification.
-Two builds from the same declaration and locked environment produced identical
-104,917-byte ZIPs. The two build commands took 0.27 s and 0.17 s with a
-prepared build environment. The first offline runtime installation used a
-populated uv cache and took 20.31 s. The subsequent validation command took
-2.80 s. These are observations from one machine and run.
-
-The previously measured hand-adapted App comparison paths remain separate
-from this compiler checkpoint.
-
 ## Character vector regression
 
 The shared compiler supports scalar case conversion and 1-based character
@@ -579,8 +570,6 @@ writelines(jsonencode({charCaseProbe('alpha'), charCaseProbe(char([233 99 104 11
 
 From this tool directory, run
 `PYTHONPATH=. uv run --locked python coverage/verify_char_case.py REFERENCE_JSON`.
-The CSC declaration now advances to an anonymous-function `arrayfun` call
-while building its export closure. The App still needs a full package check.
 
 ## Anonymous functions and private helpers
 
@@ -595,8 +584,7 @@ With `coverage` on the MATLAB R2025a path, generate the test reference with
 Evidence covers numeric, logical and cell results, column-major ordering,
 an empty array, and structure record evaluation. Nested anonymous
 functions, multiple arrayfun outputs, and general function handles remain
-outside this check. A fresh CSC declaration build now reaches `rmfield`
-in the voltage/current export path.
+outside this check.
 
 ## Structure field removal and cell assignment
 
@@ -609,8 +597,6 @@ cell, ordered field removal, unchanged input, and the missing-field error.
 With `coverage` on the MATLAB R2025a path, generate the reference using
 `writelines(jsonencode(removeFieldsProbe()), output)`, then run
 `PYTHONPATH=. uv run --locked python coverage/verify_remove_fields.py REFERENCE_JSON`.
-CSC's declaration build now reaches `fileparts` while linking the voltage
-and current CSV export. The complete CSC workflow still needs validation.
 
 ## Path parts and record keys
 
@@ -618,14 +604,14 @@ The shared compiler supports one, two or three `fileparts` outputs for
 scalar character and string paths, horizontal concatenation of structure
 field lists, and one-output `unique` for sorted or stable vectors. The
 macOS R2025a comparison covers ten path forms, repeated numeric record
-keys, distinct NaN entries, and column orientation. Windows drive and
-UNC behavior remain unverified.
+keys, distinct NaN entries, and column orientation.
+
+Scalar `fullfile` joins components with platform separators and collapses repeated internal separators and intermediate dot segments. It preserves parent-directory segments and does not resolve the path against the filesystem. A rooted component after the first is joined to the preceding path. The packaged ROI Analyzer check restores projects with both relative and absolute image references. The local native path oracle used MATLAB R2025a on macOS. Native MATLAB Windows drive and UNC edge cases remain unverified.
 
 The reference is a JSON object with `paths` containing the output of
 `pathPartsProbe` for each input in `coverage/verify_path_parts.py`, and
 `unique` containing the output of `uniqueFieldsProbe()`.
 Run `PYTHONPATH=. uv run --locked python coverage/verify_path_parts.py REFERENCE_JSON`.
-CSC now reaches the unlinked `labkit.dta.getCurveXY` plotting call.
 
 ## DTA curve extraction
 
@@ -635,7 +621,6 @@ case-sensitive lookup, paired NaN removal, retained infinity, and column
 shape. Generate the reference with `coverage` on the MATLAB path using
 `writelines(jsonencode(curveXYProbe()), output)`. Then run
 `PYTHONPATH=. uv run --locked python coverage/verify_curve_xy.py REFERENCE_JSON`.
-The full CSC declaration advances to its graphics `findobj` call.
 
 ## Tagged plot lines
 
@@ -662,8 +647,6 @@ With `coverage` on the MATLAB R2025a path, run `taggedLinesProbe(ax)`
 on a fresh hidden axes. Write the result as JSON field `out`, and include
 the remaining line's `Tag` and `LineWidth` as `tag` and `width`.
 Verify with `PYTHONPATH=. uv run --locked python coverage/verify_tagged_lines.py REFERENCE_JSON`.
-The CSC declaration advances past graphics tag lookup to `islogical`
-in cycle selection.
 
 ## CSC build and startup
 
@@ -755,11 +738,7 @@ including column-major indices and explicit row, column, and empty shapes.
 Run `PYTHONPATH=. uv run --locked python coverage/verify_find.py` from this
 directory to check the R2025a cases and iteration after transpose.
 
-With a MATLAB reference plan, the extracted CSC archive advances past
-curve selection and enters results-table construction. The import transaction
-now passes results-table cell slicing and summary extrema. The compiler links
-single-output `min` and `max` to MATLAB-compatible numeric reduction and
-comparison. Run `PYTHONPATH=. uv run --locked python coverage/verify_extrema.py`
+The compiler links single-output `min` and `max` to MATLAB-compatible numeric reduction and comparison. Run `PYTHONPATH=. uv run --locked python coverage/verify_extrema.py`
 to check default dimensions, NaN options, and empty results.
 
 The graphics adapter now accepts real scalar and logical inputs to `grid`
@@ -817,8 +796,7 @@ axis bounds. Explicit and tight bounds are checked against MATLAB.
 Automatic bounds follow the target Qt viewport padding.
 Run `PYTHONPATH=. uv run --locked python coverage/verify_axis_limits.py`
 to verify the getter. The DTA column verifier also checks `getMainCurve`
-selection priority. CIC and VT Resistance now produce source-only archives and open their
-workbenches. The shared renderer supports edge-free RGB polygons with alpha
+selection priority. The shared renderer supports edge-free RGB polygons with alpha
 and staged patch stacking. Run
 `PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python coverage/verify_graphics_patches.py`
 to verify the offscreen result. Both apps also pass a packaged synthetic
@@ -830,7 +808,7 @@ functions, using `initialData().parameters` and MATLAB string paths.
 Pass the CIC project `cicUnit` to its CSV writer. From the extracted
 two-App bundle run
 `PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python /path/to/coverage/verify_pulse_bundle.py /path/to/synthetic-pulse.DTA /path/to/references`.
-The Qt validation is hidden and uses the default parameter case.
+The hidden Qt verifier checks both default and edited parameters.
 
 A source-only archive assembled with both `--app-root apps/electrochem/csc`
 and `--app-root apps/electrochem/chrono_overlay` lists both Apps through
@@ -856,21 +834,18 @@ EIS declaration evaluation now handles its Unicode impedance unit catalog,
 the default choice derived from an empty named struct, and local anonymous
 layout helpers. Compare those values with
 `PYTHONPATH=. uv run --locked python coverage/verify_declaration_values.py EIS_SOURCE_ROOT REFERENCE_JSON`.
-The EIS source-only build currently reports the nested renderer closure in
-`styleAwareRenderer` as unsupported.
+The packaged `coverage/verify_eis_bundle.py` workflow checks DTA import, the four plots, grouping, and raw and grouped CSV exports.
 
 Declaration evaluation supports scalar indexing and concatenation of cell
 rows, dynamic scalar struct fields, string row operations, and the
-`eps` and `realmax` constants. DIC Postprocess now matches its complete
-MATLAB PlatformPlan under `verify_declaration_source.py --plan-only`.
-Its source-only bundle still needs additional runtime linking.
-The shared callback logger now accepts a caught MATLAB exception through
+`eps` and `realmax` constants. Compare the DIC Postprocess PlatformPlan with `verify_declaration_source.py --plan-only`. The packaged `coverage/verify_dic_bundle.py` workflow checks input controls, default and edited overlays, summary results, and exports.
+
+The shared callback logger accepts a caught MATLAB exception through
 `Exception=...`. The target retains its diagnostic identifier and safe
 message, and omits stack data. MATLAB R2025a and the compiled fixture in
 `coverage/verify_exception_log.py` agree on safe, path-bearing, and oversized
 messages. The compiler also links `join` for nonmissing string arrays
-with scalar delimiters and `newline` as a char scalar. The DIC Postprocess
-now builds from source and initializes from its standalone ZIP on macOS.
+with scalar delimiters and `newline` as a char scalar.
 The linker supports single-output `regexp` start offsets and token captures
 with optional `once` for scalar text in the tested regex subset. It also
 supports scalar brace reads from string arrays, which return char rows.
@@ -1204,8 +1179,7 @@ orientation, hidden axes decorations, and colorbar removal.
 The source evaluator supports named workspace pages, initial selection,
 and page heading contexts. Qt applies the heading context through the
 page's Snapshot text operation. EIS renderer factory calls retain the
-source file, returned nested symbol and arguments in the plan; the
-linker reports the unlinked nested closure explicitly.
+source file, returned nested symbol and arguments in the plan. The packaged EIS workflow exercises the linked factory.
 `coverage/verify_workspace_pages.py` compares workspace nodes with native
 EIS and ECG Print plans and exercises the Qt page behavior.
 
