@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 # Forward the native exit status even when the caller treats it as an exception.
 $PSNativeCommandUseErrorActionPreference = $false
-$runtime = Join-Path $PSScriptRoot "runtime"
+$runtime = Join-Path $PSScriptRoot "app/runtime"
 $python = Join-Path $runtime "python.exe"
 $embedded = Test-Path -LiteralPath $runtime -PathType Container
 if ($embedded -and (-not $IsWindows -or -not (Test-Path -LiteralPath $python -PathType Leaf))) {
@@ -17,7 +17,7 @@ try {
     if ($embedded) {
         & $python -E -s -B launcher.py --prepared @args
     } else {
-        $version = Get-Content -LiteralPath ".python-version" -TotalCount 1
+        $version = Get-Content -LiteralPath "app/.python-version" -TotalCount 1
         & uv run --no-project --python $version python -E -s -B launcher.py @args
     }
     $code = $LASTEXITCODE

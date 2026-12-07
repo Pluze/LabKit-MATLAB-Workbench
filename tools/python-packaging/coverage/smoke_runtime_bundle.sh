@@ -58,13 +58,14 @@ clean=(env -i PATH=/usr/bin:/bin HOME="$stage/empty home" QT_QPA_PLATFORM=offscr
 )
 entrypoint=$(python3 -c 'import json, pathlib, sys; print(json.loads(pathlib.Path(sys.argv[1]).read_text())["embeddedRuntime"]["entrypoint"])' \
     "$bundle/manifest.json")
-runtime=("${clean[@]}" "./$entrypoint" -E -s -B)
+runtime=("${clean[@]}" "$bundle/$entrypoint" -E -s -B)
 (
-    cd "$bundle"
+    cd "$bundle/app"
     "${runtime[@]}" - "${expected_apps[0]}" <<'PYTHON'
 import sys
 
 from PySide6.QtWidgets import QApplication
+sys.path.insert(0, "..")
 from launcher import ROOT, decode_manifest, open_app
 
 manifest = decode_manifest((ROOT / "manifest.json").read_bytes())
@@ -84,4 +85,4 @@ PYTHON
         verify_packaged_workflows "$suite" "$stage" "${runtime[@]}"
     fi
 )
-test ! -e "$bundle/.venv"
+test ! -e "$bundle/app/.venv"

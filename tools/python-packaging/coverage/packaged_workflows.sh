@@ -66,13 +66,14 @@ release_app_list() {
 }
 
 verify_release_workflows() {
-    local stage=$1 app
+    local stage=$1 app groups
     shift
     local apps=("${standalone_workflow_apps[@]}")
-    if bundle_dependency_groups manifest.json | grep -Fxq mat-objects; then
+    groups=$(bundle_dependency_groups ../manifest.json)
+    if grep -Fxq mat-objects <<< "$groups"; then
         apps+=("${object_workflow_apps[@]}")
     fi
-    if bundle_dependency_groups manifest.json | grep -Fxq video; then
+    if grep -Fxq video <<< "$groups"; then
         apps+=("${video_workflow_apps[@]}")
     fi
     verify_packaged_workflows all "$stage" "$@"

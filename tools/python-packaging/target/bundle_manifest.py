@@ -6,6 +6,7 @@ import re
 
 
 MANIFEST_NAME = "manifest.json"
+PAYLOAD_FOLDER = "app"
 
 
 def package_app_key(app):
@@ -34,15 +35,19 @@ def decode_manifest(contents):
     payload = manifest.get("payloadSha256")
     if not isinstance(payload, dict) or not payload:
         raise ValueError("Bundle manifest has no payload fingerprints")
+    folder = manifest.get("payloadFolder", "")
+    if folder not in ("", PAYLOAD_FOLDER):
+        raise ValueError("Invalid bundle payload folder")
+    prefix = f"{folder}/" if folder else ""
     for app, info in manifest["apps"].items():
         declaration, module = app_entrypoints(app)
-        if (not isinstance(info, dict) or info.get("declaration") != declaration
+        if (not isinstance(info, dict) or info.get("declaration") != prefix + declaration
                 or info.get("module") != module or not isinstance(info.get("version"), str)
                 or not info["version"]):
             raise ValueError(f"Invalid launch metadata for App {app}")
-        if declaration not in payload or f"{module}.py" not in payload:
+        if prefix + declaration not in payload or f"{prefix}{module}.py" not in payload:
             raise ValueError(f"Missing declaration or compiled module fingerprint for App {app}")
-    if any(name.startswith("runtime/") for name in payload):
+    if any(name.startswith(prefix + "runtime/") for name in payload):
         raise ValueError("Runtime fingerprints belong in embeddedRuntime")
     if "embeddedRuntime" in manifest:
         runtime = manifest["embeddedRuntime"]
@@ -51,7 +56,7 @@ def decode_manifest(contents):
         runtime_payload = runtime.get("payloadSha256")
         entrypoint = runtime.get("entrypoint")
         if (not isinstance(runtime_payload, dict) or not isinstance(entrypoint, str)
-                or entrypoint not in runtime_payload or not all(name.startswith("runtime/") for name in runtime_payload)):
+                or entrypoint not in runtime_payload or not all(name.startswith(prefix + "runtime/") for name in runtime_payload)):
             raise ValueError("Embedded runtime has no complete fingerprint index")
     return manifest
 

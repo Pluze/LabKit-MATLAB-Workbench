@@ -11,7 +11,7 @@ from zipfile import BadZipFile, ZipFile
 from bundle_runtime import (
     MAT_OBJECTS_PYTHON, PYTHON, RELEASE_ARCHIVE_LABELS, dependency_metadata_path, runtime_entrypoint,
 )
-from package_labkit_app import compile_payload, source_only_members
+from package_labkit_app import compile_payload, uv_project_files
 from target.bundle_manifest import MANIFEST_NAME, decode_manifest, payload_entries, verify_payload
 from workflow_catalog import release_app_paths
 
@@ -24,14 +24,19 @@ def verify_compiled_payload(manifest, expected_manifest, entries):
         raise ValueError("Archived App definitions or source fingerprints differ from the release checkout")
     if manifest.get("dependencies") != expected_manifest["dependencies"]:
         raise ValueError("Release dependencies differ from the source lock")
+    if manifest.get("payloadFolder") != expected_manifest.get("payloadFolder"):
+        raise ValueError("Archive payload folder differs from the release source")
+    folder = manifest.get("payloadFolder")
+    prefix = f"{folder}/" if folder else ""
     payload = manifest["payloadSha256"]
     if "embeddedRuntime" in manifest:
-        entries = {name: data for name, data in entries.items() if name not in source_only_members}
+        uv_members = {prefix + name for name in uv_project_files}
+        entries = {name: data for name, data in entries.items() if name not in uv_members}
     for name, data in entries.items():
         if payload.get(name) != sha256(data).hexdigest():
             raise ValueError(f"Archived {name} differs from the release source")
     # Wheel licenses and metadata are supplied by the locked wheels on each host.
-    wheel_licenses = tuple(f"LICENSES/{name}/" for name in expected_manifest["dependencies"])
+    wheel_licenses = tuple(f"{prefix}LICENSES/{name}/" for name in expected_manifest["dependencies"])
     extra = sorted(name for name in payload.keys() - entries.keys() if not name.startswith(wheel_licenses))
     if extra:
         raise ValueError(f"Unexpected release payload: {', '.join(extra)}")
@@ -40,7 +45,10 @@ def verify_compiled_payload(manifest, expected_manifest, entries):
 def verify_dependency_metadata(archive, prefix, manifest):
     parser = BytesHeaderParser()
     for name, version in manifest["dependencies"].items():
+        folder = manifest.get("payloadFolder")
         member = dependency_metadata_path(name)
+        if folder:
+            member = f"{folder}/{member}"
         if member not in manifest["payloadSha256"]:
             raise ValueError(f"Missing locked dependency metadata: {name}")
         metadata = parser.parsebytes(archive.read(prefix + member))
@@ -90,6 +98,8 @@ def verify_release(archives, tag, commit, *, mat_objects=False, portable_only=Fa
                     if runtime is None or runtime.get("target") != expected_target:
                         raise ValueError("Unexpected runtime target")
                     interpreter = runtime_entrypoint(expected_python, expected_target)
+                    if folder := manifest.get("payloadFolder"):
+                        interpreter = f"{folder}/{interpreter}"
                     if runtime.get("python") != expected_python or runtime["entrypoint"] != interpreter:
                         raise ValueError("Embedded interpreter differs from the selected Python profile")
                     info = archive.getinfo(prefix + interpreter)

@@ -12,6 +12,8 @@ from package_labkit_app import public_app_candidates
 
 TOOL = Path(__file__).resolve().parents[1]
 PROBE = """
+import sys
+sys.path.insert(0, "..")
 from PySide6.QtWidgets import QApplication
 from launcher import ROOT, decode_manifest, open_app
 
@@ -41,7 +43,7 @@ def verify():
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1")
         for key in ("PYTHONPATH", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_NO_SYNC"):
             env.pop(key, None)
-        runtime = bundle / ".venv"
+        runtime = bundle / "app" / ".venv"
         executable = runtime / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         if platform.system() == "Linux" and platform.machine() == "aarch64":
             # Exercise the launcher from a cold wheel cache, independently of the builder.
@@ -53,7 +55,7 @@ def verify():
         listed = subprocess.check_output([*launcher, "--list"], cwd=stage, env=env, text=True)
         assert [line.split()[0] for line in listed.splitlines()] == sorted(manifest["apps"])
         subprocess.run([*launcher, "--prepare"], cwd=stage, env=env, check=True)
-        subprocess.run([str(executable), "-E", "-s", "-B", "-c", PROBE], cwd=bundle, env=env, check=True)
+        subprocess.run([str(executable), "-E", "-s", "-B", "-c", PROBE], cwd=bundle / "app", env=env, check=True)
         print(f"PASS {expected_count} Apps in one isolated uv-managed source archive")
 
 

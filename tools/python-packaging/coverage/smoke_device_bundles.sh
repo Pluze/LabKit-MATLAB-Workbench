@@ -27,7 +27,7 @@ for profile in source embedded; do
     unzip -q "${archive[0]}" -d "$output"
     bundle="$output/LabKit Python DEVICES"
     launch=(sh "$bundle/launch.sh")
-    runtime=("$bundle/.venv/bin/python")
+    runtime=("$bundle/app/.venv/bin/python")
     if [ "$profile" = embedded ]; then
         entrypoint=$(python3 -B -c 'import json, sys; print(json.load(open(sys.argv[1]))["embeddedRuntime"]["entrypoint"])' \
             "$bundle/manifest.json")
@@ -49,10 +49,10 @@ for profile in source embedded; do
         for check in mark10_serial_bundle nidmm_bundle; do
             echo "Running $check ($profile)"
             "${runtime[@]}" -u -s -B -c '
-import faulthandler, runpy, sys
+import faulthandler, os, runpy, sys
 
 script, bundle = sys.argv[1:]
-sys.path.insert(0, bundle)
+sys.path.insert(0, os.path.join(bundle, "app"))
 sys.argv = [script, bundle]
 faulthandler.dump_traceback_later(30, repeat=True)
 try:
@@ -63,6 +63,6 @@ finally:
         done
     )
     if [ "$profile" = embedded ]; then
-        test ! -e "$bundle/.venv"
+        test ! -e "$bundle/app/.venv"
     fi
 done

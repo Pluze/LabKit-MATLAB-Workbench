@@ -127,21 +127,21 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
             "bundle_runtime.platform.machine", return_value="AMD64"):
         embedded_manifest, _, _, _ = compile_selection([public], with_runtime=True)
         assert embedded_manifest["embeddedRuntime"] == {
-            "target": "windows-x64", "python": PYTHON, "entrypoint": "runtime/python.exe",
+            "target": "windows-x64", "python": PYTHON, "entrypoint": "app/runtime/python.exe",
         }
 
     with patch("bundle_runtime.platform.system", return_value="Darwin"), patch(
             "bundle_runtime.platform.machine", return_value="arm64"):
         embedded_manifest, _, _, _ = compile_selection([public], with_runtime=True)
         assert embedded_manifest["embeddedRuntime"] == {
-            "target": "macos-arm64", "python": PYTHON, "entrypoint": "runtime/bin/python3.14",
+            "target": "macos-arm64", "python": PYTHON, "entrypoint": "app/runtime/bin/python3.14",
         }
 
     with patch("bundle_runtime.platform.system", return_value="Linux"), patch(
             "bundle_runtime.platform.machine", return_value="x86_64"):
         embedded_manifest, _, _, _ = compile_selection([public], with_runtime=True)
         assert embedded_manifest["embeddedRuntime"] == {
-            "target": "linux-x64", "python": PYTHON, "entrypoint": "runtime/bin/python3.14",
+            "target": "linux-x64", "python": PYTHON, "entrypoint": "app/runtime/bin/python3.14",
         }
 
     _, runtime, _, _ = compile_selection([repository / "apps/image_measurement/image_match"])
@@ -181,7 +181,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         '"session", chrono_overlay.createSession(project, context));\n'
         'state.session.fixtureCalibration = fileread(fullfile(fileparts(mfilename("fullpath")), '
         '"assets", "calibration.txt"));'), encoding="utf-8")
-    asset_member = f"assets/selection_fixture/{asset.relative_to(app).as_posix()}"
+    asset_member = f"app/assets/selection_fixture/{asset.relative_to(app).as_posix()}"
     private_helpers = definition.parent / "private"
     private_helpers.mkdir()
     label_helper = private_helpers / "fixtureLabel.m"
@@ -338,11 +338,13 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         manifest = bundle.read(manifest_name)
         decoded = json.loads(manifest)
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
+        root_entries = {name.split("/")[1] for name in bundle.namelist()}
+        assert root_entries == {"app", "manifest.json", "launcher.py", "launch.sh", "launch.ps1", "README.md"}
         assert any(name.endswith("/file_paths_runtime.py") for name in bundle.namelist())
         expected, entries, _ = compile_payload([repository / "apps" / "electrochem" / "cic", app])
         verify_compiled_payload(decoded, expected, entries)
         payload = decoded["payloadSha256"]
-        uv_files = {".python-version", "pyproject.toml", "uv.lock"}
+        uv_files = {"app/.python-version", "app/pyproject.toml", "app/uv.lock"}
         assert uv_files <= payload.keys()
         embedded = dict(decoded, embeddedRuntime={}, payloadSha256={
             name: digest for name, digest in payload.items() if name not in uv_files})
@@ -353,7 +355,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
             assert "Unexpected release payload" in str(error) and "uv.lock" in str(error)
         else:
             raise AssertionError("Release verification accepted the uv project in an embedded archive")
-        for omitted in ("chrono.py", "dta_link.py", "matlab_reductions.py", decoded["apps"]["cic"]["declaration"]):
+        for omitted in ("app/chrono.py", "app/dta_link.py", "app/matlab_reductions.py", decoded["apps"]["cic"]["declaration"]):
             assert omitted in payload
             missing = {name: digest for name, digest in payload.items() if name != omitted}
             try:
@@ -432,7 +434,7 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
         assert displayed == expected_version
     altered = json.loads(manifest)
     module = altered["apps"]["cic"]["module"]
-    del altered["payloadSha256"][f"{module}.py"]
+    del altered["payloadSha256"][f"app/{module}.py"]
     manifest_file.write_text(json.dumps(altered), encoding="utf-8")
     missing_module = subprocess.run(check, cwd=root, capture_output=True, text=True)
     assert missing_module.returncode == 2
@@ -449,25 +451,25 @@ import json
 from pathlib import Path
 import sys
 bundle = Path(sys.argv[1])
-sys.path.insert(0, str(bundle))
+sys.path.insert(0, str(bundle / "app"))
 app_id = sys.argv[3] if len(sys.argv) > 3 else "selection_fixture"
 manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
 module = importlib.import_module(manifest["apps"][app_id]["module"])
 assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCalibration"] == sys.argv[2]
 """
     subprocess.run([sys.executable, "-c", asset_probe, str(bundle_path), asset.read_text()], cwd=root, check=True)
-    compiled = bundle_path / "compiled_selection_fixture.py"
+    compiled = bundle_path / "app" / "compiled_selection_fixture.py"
     content = bytearray(compiled.read_bytes())
     content[-1] ^= 1
     compiled.write_bytes(content)
     failed = subprocess.run(check, cwd=root, capture_output=True, text=True)
-    assert failed.returncode == 2 and "Invalid payload fingerprint: compiled_selection_fixture.py" in failed.stderr
+    assert failed.returncode == 2 and "Invalid payload fingerprint: app/compiled_selection_fixture.py" in failed.stderr
     launch_damaged = subprocess.run(
         [sys.executable, "-S", str(bundle_path / "launcher.py"), "--prepared", "selection_fixture"],
         cwd=root, capture_output=True, text=True,
     )
     assert launch_damaged.returncode == 2
-    assert "Invalid payload fingerprint: compiled_selection_fixture.py" in launch_damaged.stderr
+    assert "Invalid payload fingerprint: app/compiled_selection_fixture.py" in launch_damaged.stderr
     second = root / "second"
     env = {**environment, "LABKIT_PRIVATE_APP_ROOTS": str(independent / "apps")}
     build("--app", public_command, "--app", command, output=second, env=env)
@@ -741,8 +743,8 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         mat_manifest = json.loads(bundle.read(prefix + "manifest.json"))
         assert mat_manifest["dependencies"]["scipy"] == "1.17.1"
         assert mat_manifest["apps"]["selection_fixture"]["dependencyGroups"] == ["mat"]
-        assert prefix + "LICENSES/scipy/LICENSE.txt" in bundle.namelist()
-        assert prefix + "mat_archive.py" in bundle.namelist()
+        assert prefix + "app/LICENSES/scipy/LICENSE.txt" in bundle.namelist()
+        assert prefix + "app/mat_archive.py" in bundle.namelist()
     nested_definition = original.replace("project = initialInput;", "project = readProject(initialInput);")
     nested_definition = nested_definition.replace(
         '\nend\n\nfunction state = refreshState',
@@ -798,7 +800,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         facade_files = (facade, "+labkit/+app/version.m", "+labkit/+dta/version.m", "+labkit/+image/version.m")
         assert app_manifest["sdkSourceSha256"] == {
             name: sha256((repository / name).read_bytes()).hexdigest() for name in facade_files}
-        declaration = json.loads(bundle.read(prefix + "selection_fixture.json"))
+        declaration = json.loads(bundle.read(prefix + "app/selection_fixture.json"))
         panel, = (node for node in declaration["nodes"] if node["Kind"] == "fileList")
         assert panel["Configuration"]["Filters"][1] == ["*.*", "All files (*.*)"]
     filter_layout = layout.read_text()
@@ -822,7 +824,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     signal_zip, = signal_output.glob("*.zip")
     with ZipFile(signal_zip) as bundle:
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
-        assert prefix + "biosignal_link.py" in bundle.namelist()
+        assert prefix + "app/biosignal_link.py" in bundle.namelist()
         assert json.loads(bundle.read(prefix + "manifest.json"))["dependencies"]["scipy"] == "1.17.1"
     collision_directory = root / "archive naming"
     definition.write_text(original, encoding="utf-8")

@@ -14,7 +14,7 @@ try {
     Move-Item -LiteralPath $folders[0].FullName -Destination "$stage/Relocated LabKit"
     $bundle = Join-Path $stage "Relocated LabKit"
     $manifest = Get-Content -LiteralPath "$bundle/manifest.json" -Raw | ConvertFrom-Json
-    if ($manifest.embeddedRuntime.target -ne "windows-x64" -or $manifest.embeddedRuntime.entrypoint -ne "runtime/python.exe") {
+    if ($manifest.embeddedRuntime.target -ne "windows-x64" -or $manifest.embeddedRuntime.entrypoint -ne "app/runtime/python.exe") {
         throw "Expected embedded Windows x64 Python"
     }
     $python = Join-Path $bundle $manifest.embeddedRuntime.entrypoint
@@ -45,10 +45,10 @@ try {
     } finally {
         Pop-Location
     }
-    if ((Test-Path -LiteralPath "$bundle/.venv") -or (Test-Path -LiteralPath "$stage/foreign environment")) {
+    if ((Test-Path -LiteralPath "$bundle/app/.venv") -or (Test-Path -LiteralPath "$stage/foreign environment")) {
         throw "The embedded launcher tried to create an environment"
     }
-    Push-Location -LiteralPath $bundle
+    Push-Location -LiteralPath "$bundle/app"
     try {
         & $python -E -s -B -c @'
 import platform
@@ -58,9 +58,10 @@ from pathlib import Path
 import numpy
 from PySide6.QtWidgets import QApplication
 
+sys.path.insert(0, "..")
 from launcher import ROOT, decode_manifest, open_app
 
-runtime = ROOT / "runtime"
+runtime = ROOT / "app" / "runtime"
 assert platform.machine() == "AMD64"
 assert Path(sys.base_prefix).resolve() == runtime.resolve()
 assert Path(numpy.__file__).resolve().is_relative_to(runtime)

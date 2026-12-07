@@ -217,11 +217,10 @@ def verify_checklist(root):
         probe = """
 import sys
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
-from bundle_manifest import MANIFEST_NAME, decode_manifest
-from launcher import ROOT, open_app
+from launcher import ROOT, decode_manifest, open_app
 
 qt = QApplication([])
-entry = decode_manifest((ROOT / MANIFEST_NAME).read_bytes())["apps"]["alignment_checklist"]
+entry = decode_manifest((ROOT / "manifest.json").read_bytes())["apps"]["alignment_checklist"]
 assert entry["displayName"] == "Alignment Checklist"
 assert entry["functions"] == (1 if sys.argv[1] == "interactive" else 0)
 for _ in range(2):

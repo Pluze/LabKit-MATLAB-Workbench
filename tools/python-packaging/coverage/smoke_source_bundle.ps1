@@ -71,7 +71,7 @@ try {
         & "$bundle/launch.ps1" --prepare
         if ($LASTEXITCODE -ne 0) { throw "Packaged launcher environment setup failed" }
         if ($env:UV_PROJECT_ENVIRONMENT -ne $foreignEnvironment -or
-            -not (Test-Path -LiteralPath "$bundle/.venv/pyvenv.cfg") -or
+            -not (Test-Path -LiteralPath "$bundle/app/.venv/pyvenv.cfg") -or
             (Test-Path -LiteralPath "$bundle/ambient-imported")) {
             throw "Packaged launcher did not isolate its environment or restore the caller's environment"
         }
@@ -81,7 +81,7 @@ try {
 
     Remove-Item Env:UV_PROJECT_ENVIRONMENT
     Remove-Item Env:PYTHONPATH
-    Push-Location -LiteralPath $bundle
+    Push-Location -LiteralPath "$bundle/app"
     try {
         uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
             "$PSScriptRoot/probe_chrono_import.py" "$PSScriptRoot/synthetic-pulse.DTA"
@@ -122,8 +122,8 @@ try {
         $standaloneBundle = Join-Path $stage "LabKit Python $slug"
         & "$standaloneBundle/launch.ps1" --check
         if ($LASTEXITCODE -ne 0) { throw "$slug launcher integrity check failed" }
-        $env:UV_PROJECT_ENVIRONMENT = Join-Path $standaloneBundle ".venv"
-        Push-Location -LiteralPath $standaloneBundle
+        $env:UV_PROJECT_ENVIRONMENT = Join-Path $standaloneBundle "app/.venv"
+        Push-Location -LiteralPath "$standaloneBundle/app"
         try {
             uv run --locked @profileOptions @runtimeGroups `
                 python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `

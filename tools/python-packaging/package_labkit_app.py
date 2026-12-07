@@ -18,7 +18,7 @@ from bundle_runtime import (
     MAT_OBJECTS_PYTHON, PYTHON, dependency_license_files, license_files, locked_distributions,
     locked_versions, prepare_runtime, runtime_entrypoint, runtime_target,
 )
-from target.bundle_manifest import MANIFEST_NAME, app_entrypoints, package_app_key
+from target.bundle_manifest import MANIFEST_NAME, PAYLOAD_FOLDER, app_entrypoints, package_app_key
 from workflow_catalog import release_app_paths
 
 folder = Path(__file__).resolve().parent
@@ -26,7 +26,6 @@ root = folder.parents[1]
 runtime_root = "declared_runtime.py"
 target_files = ("README.md", "bundle_manifest.py", "launch.ps1", "launch.sh")
 uv_project_files = (".python-version", "pyproject.toml", "uv.lock")
-source_only_members = frozenset(uv_project_files)
 
 
 def app_candidates(repository, private_roots, *, public_only=False):
@@ -145,14 +144,16 @@ def package_files(runtime, dependency_groups, *, with_runtime=False):
         files["LICENSES/pyserial/BSD-3-Clause.txt"] = folder / "licenses" / "pyserial-BSD-3-Clause.txt"
     if not with_runtime:
         files.update({name: folder / "target" / name for name in uv_project_files})
-    return files
+    root_members = {"launcher.py", "launch.sh", "launch.ps1", "README.md"}
+    return {name if name in root_members else f"{PAYLOAD_FOLDER}/{name}": path
+            for name, path in files.items()}
 
 
 def package_file_bytes(name, source, groups):
     """Read a static input and apply the selected Python launch profile."""
     data = source.read_bytes()
     object_reader = "mat-objects" in groups
-    if name == ".python-version" and object_reader:
+    if name == f"{PAYLOAD_FOLDER}/.python-version" and object_reader:
         return f"{MAT_OBJECTS_PYTHON}\n".encode()
     if name == "launch.sh" and object_reader:
         data = data.replace(runtime_entrypoint(PYTHON).encode(),
@@ -169,7 +170,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
     from link_matlab import runtime_requirements
 
     source = source_commit()
-    manifest = {"schema": 1, "sourceCommit": source, "apps": {},
+    manifest = {"schema": 1, "sourceCommit": source, "apps": {}, "payloadFolder": PAYLOAD_FOLDER,
                 "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
     runtime = {runtime_root}
     compiled_entries = {}
@@ -193,7 +194,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
         name, module = app_entrypoints(app)
         plan_bytes = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
         manifest["apps"][app] = {"displayName": declaration["definition"]["DisplayName"],
-                                "version": declaration["definition"]["AppVersion"], "declaration": name,
+                                "version": declaration["definition"]["AppVersion"], "declaration": f"{PAYLOAD_FOLDER}/{name}",
                                 "module": module, "mode": "declared", "functions": len(closure),
                                 "planSha256": sha256(plan_bytes).hexdigest(),
                                 "sourceSha256": {path.relative_to(source_root).as_posix():
@@ -225,9 +226,10 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
         target, _ = runtime_target()
         version = MAT_OBJECTS_PYTHON if "mat-objects" in dependency_groups else PYTHON
         manifest["embeddedRuntime"] = {"target": target, "python": version,
-                                       "entrypoint": runtime_entrypoint(version, target)}
+                                       "entrypoint": f"{PAYLOAD_FOLDER}/{runtime_entrypoint(version, target)}"}
     manifest["dependencies"] = locked_versions(folder / "target", sorted(dependency_groups))
-    return manifest, runtime, compiled_entries, dependency_groups
+    entries = {f"{PAYLOAD_FOLDER}/{name}": data for name, data in compiled_entries.items()}
+    return manifest, runtime, entries, dependency_groups
 
 
 def compile_payload(source_roots, *, mat_objects=False, with_runtime=False):
@@ -298,10 +300,10 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
             runtime_stage = Path(cleanup.enter_context(TemporaryDirectory(prefix="LabKit runtime "))).resolve()
             embedded, site_packages = prepare_runtime(folder / "target", runtime_stage, groups=selected_groups,
                                                       version=version, locked_names=manifest["dependencies"])
-            entries.update(license_files(locked_distributions(manifest["dependencies"], site_packages)))
+            licenses = license_files(locked_distributions(manifest["dependencies"], site_packages))
         else:
-            entries.update(dependency_license_files(folder / "target", manifest["dependencies"],
-                                                    selected_groups, version))
+            licenses = dependency_license_files(folder / "target", manifest["dependencies"], selected_groups, version)
+        entries.update({f"{PAYLOAD_FOLDER}/{name}": data for name, data in licenses.items()})
         manifest["payloadSha256"] = {name: sha256(contents).hexdigest()
                                      for name, contents in entries.items()}
         if embedded is None:
@@ -326,7 +328,7 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
                     if not resolved.is_relative_to(embedded):
                         raise ValueError(f"Bundled runtime file points outside its root: {path.name}")
                     mode = 0o755 if resolved.stat().st_mode & stat.S_IXUSR else 0o644
-                    name = path.relative_to(runtime_stage).as_posix()
+                    name = f"{PAYLOAD_FOLDER}/{path.relative_to(runtime_stage).as_posix()}"
                     digest = sha256()
                     with resolved.open("rb") as infile, archive.open(member(name, mode), "w") as outfile:
                         while chunk := infile.read(256 * 1024):

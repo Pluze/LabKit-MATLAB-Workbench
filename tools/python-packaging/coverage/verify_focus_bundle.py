@@ -10,11 +10,14 @@ import numpy as np
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
 
+import sys
+sys.path.insert(0, "..")
+
 from launcher import open_app
 
 
 app = QApplication([])
-manifest = json.loads(Path("manifest.json").read_text(encoding="utf-8"))
+manifest = json.loads(Path("../manifest.json").read_text(encoding="utf-8"))
 window = open_app(manifest["apps"]["focus_stack"])
 
 
