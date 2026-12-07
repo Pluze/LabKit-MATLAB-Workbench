@@ -78,13 +78,19 @@ def directory_entries(pattern):
     fields = ("name", "folder", "isdir")
     target = Path(pattern)
     suffix = None
+    wildcard = None
     if target.parent.name == "**" and re.fullmatch(r"\*\.[A-Za-z0-9]+", target.name):
         suffix = target.name[1:]
         root = target.parent.parent.resolve()
+    elif ("*" in target.name and "**" not in target.name
+          and not any(char in target.name for char in "?[]")
+          and not any(char in str(target.parent) for char in "*?[]")):
+        wildcard = target.name
+        root = target.parent.resolve()
     elif not any(char in pattern for char in "*?[]"):
         root = target.resolve()
     else:
-        raise Unsupported("dir links a directory path or a recursive single-extension pattern")
+        raise Unsupported("dir links a directory, a filename wildcard, or a recursive single-extension pattern")
     if not root.is_dir():
         return StructVector(fields=fields, column=True)
 
@@ -102,7 +108,9 @@ def directory_entries(pattern):
         return {"name": entry.name, "folder": str(entry.parent), "isdir": entry.is_dir()}
 
     try:
-        if suffix is None:
+        if wildcard is not None:
+            records = [record(entry) for entry in sorted(root.glob(wildcard))]
+        elif suffix is None:
             records = [{"name": name, "folder": str(root), "isdir": True} for name in (".", "..")]
             records.extend(record(entry) for entry in sorted(root.iterdir()))
         else:

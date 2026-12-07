@@ -51,6 +51,23 @@ graphics_clear(axis)
 assert not axis.paint_order
 print("PASS linked polygon, hidden handles, bottom stacking and offscreen alpha")
 
+with TemporaryDirectory() as folder:
+    source = Path(folder) / "barProbe.m"
+    source.write_text("""function bars = barProbe(ax)
+bars = barh(ax, [1 2], [3 -4], 0.5, 'FaceColor', 'flat', 'EdgeColor', 'none');
+bars.CData = uint8([255 0 0; 0 0 255]);
+yticks(ax, [1 2]);
+yticklabels(ax, ["A" "B"]);
+end
+""", encoding="utf-8")
+    code, _ = link(["barProbe"], [Path(folder)])
+scope = {}
+exec(code, scope)
+axis = GraphicsAxis()
+bars = scope["ENTRIES"]["barProbe"](axis)
+assert list(bars.rectangles()) == [(0, 3, .75, 1.25, (1, 0, 0)), (0, -4, 1.75, 2.25, (0, 0, 1))]
+assert axis.y_ticks == (1, 2) and axis.y_tick_labels == ("A", "B")
+
 with TemporaryDirectory(prefix="LabKit mixed legend ") as folder:
     root = Path(folder)
     (root / "mixedLegendProbe.m").write_text("""function result = mixedLegendProbe(ax)

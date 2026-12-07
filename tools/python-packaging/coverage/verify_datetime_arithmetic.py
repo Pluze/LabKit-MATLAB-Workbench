@@ -1,6 +1,7 @@
 """Exercise compiled midpoint timestamps and duration conversions."""
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 
 import numpy as np
@@ -13,7 +14,8 @@ SOURCE = """function result = timestampProbe(before, after)
 elapsed = after - before;
 midpoint = midpointOf(before, elapsed);
 result = struct("midpoint", midpoint, "elapsed", seconds(elapsed), ...
-    "midpointOffset", seconds(midpoint - before), "uncertainty", seconds(elapsed / 2));
+    "midpointOffset", seconds(midpoint - before), "uncertainty", seconds(elapsed / 2), ...
+    "stamp", string(datetime("now", "Format", "yyyy-MM-dd HH:mm:ss")));
 end
 
 function midpoint = midpointOf(before, elapsed)
@@ -34,6 +36,7 @@ with TemporaryDirectory(prefix="LabKit timestamp ") as directory:
     assert result["midpoint"] == DateTimeValue(datetime(2025, 1, 1, 0, 0, 1, tzinfo=UTC), before.format)
     np.testing.assert_array_equal([result["elapsed"], result["midpointOffset"], result["uncertainty"]],
                                   [.25, .125, .125])
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", result["stamp"])
     unzoned = DateTimeValue(before.value.replace(tzinfo=None), before.format)
     try:
         probe(before, unzoned)

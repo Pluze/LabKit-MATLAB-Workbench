@@ -42,8 +42,9 @@ for name, phrase in (("missing.mat", "must contain data_dic_save.strains"),
     else:
         raise AssertionError(f"Invalid input succeeded: {name}")
 source = fixtures / "inventoryProbe.m"
-source.write_text("""function names = inventoryProbe(path)
+source.write_text("""function [names, details] = inventoryProbe(path)
 names = string(who('-file', path));
+details = whos('-file', path, 'unselected');
 end
 """, encoding="utf-8")
 code, _ = link(["inventoryProbe"], [fixtures],
@@ -51,8 +52,9 @@ code, _ = link(["inventoryProbe"], [fixtures],
 scope = {}
 exec(code, scope)
 inventory = scope["ENTRIES"]["inventoryProbe"]
-np.testing.assert_array_equal(inventory(str(fixtures / "strain")),
-                              [["data_dic_save"], ["unselected"]])
+names, details = inventory(str(fixtures / "strain"), _m_nargout=2)
+np.testing.assert_array_equal(names, [["data_dic_save"], ["unselected"]])
+assert details["name"] == "unselected" and details["class"] == "int64"
 for file in ("absent.mat", "broken.mat"):
     if file == "broken.mat":
         (fixtures / file).write_bytes(b"not a MAT file")

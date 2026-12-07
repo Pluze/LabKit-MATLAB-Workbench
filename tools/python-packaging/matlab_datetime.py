@@ -8,6 +8,12 @@ import numpy as np
 from matlab_values import Text, Unsupported
 
 
+FIXED_DATETIME_FORMATS = {
+    "yyyyMMdd_HHmmss": "%Y%m%d_%H%M%S",
+    "yyyy-MM-dd HH:mm:ss": "%Y-%m-%d %H:%M:%S",
+}
+
+
 def local_timezone_name():
     from PySide6.QtCore import QTimeZone
 
@@ -148,7 +154,7 @@ def datetime_string(value):
         return None if value.shape == (1, 1) else np.full(value.shape, None, dtype=object)
     if isinstance(value, DateTimeValue):
         stamp = value.value
-        if value.format == "yyyyMMdd_HHmmss":
-            return Text(stamp.strftime("%Y%m%d_%H%M%S"))
+        if value.format in FIXED_DATETIME_FORMATS:
+            return Text(stamp.strftime(FIXED_DATETIME_FORMATS[value.format]))
         return Text(f"{calendar_date_text(stamp)} {stamp:%H:%M:%S}")
     return Text(workbook_date_text(value))

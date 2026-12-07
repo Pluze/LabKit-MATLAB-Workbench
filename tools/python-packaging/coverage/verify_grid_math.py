@@ -20,9 +20,20 @@ nanSamples = interp2([1 2], [1 2], [1 NaN; 3 4], [1 1.5 2], [1 1.5 2], "linear",
 rgb = ind2rgb([0 1 6; 2 3 -1], jet(4));
 empty = ones([0 2]);
 end
+function [horizontal, vertical, palette, filtered] = differenceProbe(values)
+[horizontal, vertical] = gradient(values);
+palette = [bone(1); copper(2)];
+filtered = transform(fft2(values));
+end
+
+function values = transform(spectrum)
+values = real(ifft2(spectrum));
+end
 """
     )
     code, _ = link([resize, smooth, "gridProbe"], [root, probe])
+    differences, _ = link(["differenceProbe"], [probe],
+                          declared_sources={"differenceProbe": (probe / "gridProbe.m", "differenceProbe")})
 scope = {}
 exec(code, scope)
 entries = scope["ENTRIES"]
@@ -37,4 +48,11 @@ np.testing.assert_array_equal(filtered, reference["conv"])
 np.testing.assert_array_equal(samples, np.asarray(reference["nans"], dtype=float))
 np.testing.assert_array_equal(rgb, reference["rgb"])
 assert empty.shape == (0, 2)
+scope = {}
+exec(differences, scope)
+dx, dy, palette, restored = scope["ENTRIES"]["differenceProbe"](z)
+np.testing.assert_allclose(dx, [[2, 3, 4], [2, 3, 4]], rtol=0, atol=0)
+np.testing.assert_allclose(dy, [[1, 1, 1], [1, 1, 1]], rtol=0, atol=0)
+np.testing.assert_array_equal(palette, [[.125, .125, .125], [0, 0, 0], [1, .7812, .4975]])
+np.testing.assert_allclose(restored, z, atol=tolerance, rtol=0)
 print("PASS compiled linear resizing, Gaussian smoothing, indexed RGB and empty shape")

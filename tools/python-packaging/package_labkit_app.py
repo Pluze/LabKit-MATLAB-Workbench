@@ -348,7 +348,8 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     return destination, members
 
 
-def check_sources_independently(commands, candidates, source_roots=(), *, mat_objects=False, with_runtime=False):
+def check_sources_independently(commands, candidates, source_roots=(), *, mat_objects=False,
+                                with_runtime=False, report=None):
     """Report each selected App using the normal single-App compiler path."""
     from ast_probe import ParsedSources, TranslationError
 
@@ -381,7 +382,10 @@ def check_sources_independently(commands, candidates, source_roots=(), *, mat_ob
             parsed_sources.retain_under(root / "+labkit")
         if explicit_root is not None:
             result["sourceRoot"] = str(explicit_root)
-        print(json.dumps(result, sort_keys=True), flush=True)
+        if report is None:
+            print(json.dumps(result, sort_keys=True), flush=True)
+        else:
+            report(result)
     return int(failed)
 
 
@@ -426,10 +430,13 @@ def main(argv=None):
                         help="archive destination directory (defaults to a new system temporary directory)")
     parser.add_argument("--no-clobber", action="store_true", help="fail if the destination archive already exists")
     parser.add_argument("--auto-profile", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--preflight", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--progress", action="store_true", help="print build stages as they start")
     parser.add_argument("--result-file", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
+        if args.preflight and (not args.request or args.check_source):
+            parser.error("--preflight requires a Launcher package request")
         if args.each and (not args.check_source or args.all_public):
             parser.error("--each requires --check-source and an explicit selection")
         if args.list_apps and (args.check_source or args.request or args.verified or args.app or args.app_root
@@ -486,6 +493,22 @@ def main(argv=None):
             print(json.dumps({app: details["functions"] for app, details in manifest["apps"].items()},
                              sort_keys=True))
             return
+        if args.preflight:
+            total = len(args.app_root)
+            print(f"Checking Python source compatibility for {total} App(s) before packaging.", flush=True)
+
+            def report_compatibility(result):
+                if result["status"] == "pass":
+                    print(f"Compatibility: {result['app']} — passed", flush=True)
+                else:
+                    print(f"Compatibility: {result['app']} — failed: {result['diagnostic']}", flush=True)
+
+            status = check_sources_independently([], {}, args.app_root, mat_objects=args.mat_objects,
+                                                 with_runtime=args.with_runtime, report=report_compatibility)
+            if status:
+                print("No archive was created. Correct the reported issues or change the selection.",
+                      file=sys.stderr, flush=True)
+                return status
         destination, members = build_package(args.app_root, output_dir=args.output_dir,
                                              mat_objects=args.mat_objects, with_runtime=args.with_runtime,
                                              bundle_label=args.bundle_label, release_version=args.release_version,

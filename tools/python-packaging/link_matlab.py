@@ -69,7 +69,11 @@ def runtime_requirements(target_references, *, mat_objects=False):
     needs_timetable_writer = {BUILTINS["timetable"], BUILTINS["save"]} <= target_references
     needs_dmm_archive = {"_m_nidmm.open_backend", BUILTINS["save"]} <= target_references
     uses_mat_files = bool({BUILTINS["load"], BUILTINS["save"]} & target_references)
-    if needs_timetable_writer or needs_dmm_archive or (mat_objects and uses_mat_files):
+    if "_m_mat.save_mat_fields" in target_references:
+        # Field types are determined by the scalar struct at runtime.
+        groups.update(("mat", "mat-objects"))
+        modules.add("mat_objects.py")
+    elif needs_timetable_writer or needs_dmm_archive or (mat_objects and uses_mat_files):
         groups.add("mat-objects")
         modules.add("mat_objects.py")
     return modules, sorted(groups)
@@ -129,7 +133,8 @@ def linked_runtime_references(tree, source_functions):
 
 
 def link(entries, roots, facade_links=None, *, declared_sources=None, context_roles=None, source_files=None, renderer_factories=None,
-         target_references=None, parsed_sources=None, runtime_entries=(), app_assets=None, required_facades=None):
+         target_references=None, parsed_sources=None, runtime_entries=(), app_assets=None, required_facades=None,
+         definition_metadata=None):
     roots = tuple(Path(root).resolve() for root in roots)
     find_source = cache(resolve_source)
     find_private_source = cache(resolve_private_source)
@@ -147,6 +152,8 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     variadic_targets = set()
     owners = {}
     asset_members = {}
+    definition_source, metadata = definition_metadata or (None, {})
+    needs_metadata = False
 
     def load(source):
         used_sources.add(source)
@@ -215,6 +222,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         node = functions[function]
 
         def resolve(name, slot, location=None):
+            nonlocal needs_metadata
             try:
                 if name in functions:
                     return schedule(owner, source, name, slot)
@@ -238,6 +246,9 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                 dependency = find_source(name, roots)
                 if dependency is None:
                     return None
+                if dependency == definition_source:
+                    needs_metadata = True
+                    return "_linked_app_definition_metadata", 1
                 return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)
             except SourceResolutionError as error:
                 fail(location if location is not None else node, "link", str(error),
@@ -289,6 +300,10 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
     imports = [f"import {module} as {alias}" for alias, module in BASE_IMPORTS.items()]
     lines = []
     lines.extend(emitted.values())
+    if needs_metadata:
+        fields = ", ".join(f"{key!r}: _m_runtime.text({value!r})" for key, value in metadata.items())
+        lines.append("def _linked_app_definition_metadata(*, _m_nargout=1):\n"
+                     f"    return {{{fields}}}")
     for role, arguments in (renderer_factories or {}).items():
         handles = [f"_m_runtime.NestedFunction({public.pop(key)}, {public_arities[key]})"
                    for key in arguments]
@@ -309,7 +324,8 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
 
 
 def link_declaration(references, repository, roots, facade_links=None, *, source_files=None, target_references=None,
-                     parsed_sources=None, runtime_entries=(), app_assets=None, required_facades=None):
+                     parsed_sources=None, runtime_entries=(), app_assets=None, required_facades=None,
+                     definition_metadata=None):
     """Compile extracted roles using the exact source identified by MATLAB."""
     sources = {}
     renderer_factories = {}
@@ -353,7 +369,8 @@ def link_declaration(references, repository, roots, facade_links=None, *, source
     return link(sources, roots, facade_links, declared_sources=sources, context_roles=roles,
                 source_files=source_files, renderer_factories=renderer_factories,
                 target_references=target_references, parsed_sources=parsed_sources,
-                runtime_entries=runtime_entries, app_assets=app_assets, required_facades=required_facades)
+                runtime_entries=runtime_entries, app_assets=app_assets, required_facades=required_facades,
+                definition_metadata=definition_metadata)
 
 
 if __name__ == "__main__":

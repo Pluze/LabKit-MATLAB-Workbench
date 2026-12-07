@@ -1,6 +1,7 @@
 """Compile an App declaration for the generic, capability-checked workbench target."""
 from copy import deepcopy
 from math import isfinite
+from pathlib import Path
 import re
 
 from ast_probe import TranslationError
@@ -100,12 +101,18 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
                 raise TranslationError(f"{app}: unsupported event contract {role}")
             references.append({**signal["Callback"], "owner": role})
             signal["Callback"] = {"symbol": role, "file": "compiled declaration"}
+    # The declaration evaluator already validated the owning definition. A
+    # callback can read its metadata without constructing MATLAB SDK objects.
+    definitions = list(Path(source_root).glob("+*/definition.m"))
+    metadata = {key: definition[key] for key in (
+        "AppId", "AppVersion", "Entrypoint", "Title", "DisplayName", "Family", "Updated") if key in definition}
     generated, closure = link_declaration(
         references, source_root, [source_root], source_files=source_files,
         target_references=target_references, parsed_sources=parsed_sources,
         runtime_entries=ANCHOR_RUNTIME_ENTRIES if use_anchor_runtime else (),
         required_facades=required_facades,
-        app_assets=(asset_key, source_root, assets) if assets is not None else None)
+        app_assets=(asset_key, source_root, assets) if assets is not None else None,
+        definition_metadata=(definitions[0].resolve(), metadata) if len(definitions) == 1 else None)
     runtime.pop("initialProject", None)
     runtime.pop("initialSession", None)
     return app, runtime, generated, closure

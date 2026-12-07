@@ -60,6 +60,14 @@ when checking the MAT object profile. Use the packaged workflow tests for
 installed dependency, runtime, and deployment verification. The build also
 checks declared facade version ranges against the checkout's MATLAB version
 metadata. Target support for the reachable calls is checked by the linker.
+
+Add `--each` for one independent compatibility report per explicitly selected
+App. The MATLAB Launcher performs this check before building its combined ZIP.
+After extracting a successful archive, use the root Launcher with `--check`
+and open the App from that same root to verify startup and workflow behavior.
+If uv reports it cannot find the exact Python download while assembling
+an embedded Runtime, update uv so its interpreter catalog contains the
+version selected by the target profile.
 An unconditional `assignin` call fails target preflight. For a MATLAB-only
 workspace export, use `exist("assignin", "builtin") == 5` to guard both the
 layout action and its Snapshot entries. Python evaluates this probe as absent.
@@ -1030,7 +1038,9 @@ The compiler also links normalized floating-point RGB/HSV conversion,
 numeric tensor reshape/repetition, floating-point page assignment and the
 observed scalar integer saturation behavior. The original DIC reference
 enhancement is checked by `coverage/verify_image_enhancement.py`.
-Two-subscript reads and existing-element assignments on real numeric or logical tensors fold trailing dimensions into the second subscript in column-major order. In this form, `end` in the final position uses the folded extent.
+Two-subscript reads and existing-element assignments on real numeric or logical tensors fold trailing dimensions into the second subscript in column-major order. In this form, `end` in the final position uses the folded extent. Complex arrays can pass through translated function arguments, including FFT spectra stored in a scalar struct.
+
+MAT export with the literal `save(destination, "-struct", "localStruct")` form writes fields as top-level variables. The packager includes the locked MAT object profile for this form so runtime field values such as MATLAB strings retain their class. File-based `whos` accepts explicit variable names.
 
 The shared runtime links matching rectilinear bilinear query grids,
 same-size 2-D convolution with a row or column kernel, and indexed RGB

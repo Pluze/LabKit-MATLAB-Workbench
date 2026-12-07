@@ -43,8 +43,9 @@ with TemporaryDirectory() as directory:
     fixture.write_text(
         """function layout = workspaceProbe(mode)
 panel = labkit.app.layout.statusPanel("one", Text="Synthetic content");
+wide = labkit.app.layout.slider("wide", Limits=[0 1e12], Step=1e-4, Bind="state.value");
 workspace = labkit.app.layout.workspace(Title="Synthetic workspace");
-workspace = workspace.page("first", "First", panel);
+workspace = workspace.page("first", "First", {panel, wide});
 workspace = workspace.page("second", "Second", ...
     labkit.app.layout.statusPanel("two"), Heading="Heading", Subtitle="Subtitle", Note="Note");
 if mode
@@ -68,18 +69,24 @@ end
 application = W.QApplication([])
 document = {"schema": 1, "definition": {"Title": "Fixture"}, "nodes": nodes}
 snapshot = snapshot_operation(Snapshot(), "text", "second", "Current context")
-prepare = presenter({"lifecycle.PresentWorkbench": lambda state: snapshot if state else Snapshot()},
+prepare = presenter({"lifecycle.PresentWorkbench": lambda state: snapshot if state.get("show") else Snapshot()},
                     None, {}, "Fixture")
-window = Workbench(document, {}, initial_state={"show": True}, prepare_view=prepare)
+window = Workbench(document, {}, initial_state={"show": True, "state": {"value": 0.0}}, prepare_view=prepare)
 workspace = window.findChild(W.QTabWidget, "workspace")
 assert [workspace.tabText(i) for i in range(workspace.count())] == ["First", "Second"]
 assert workspace.currentIndex() == 1
 assert window.controls["second"].text() == "Current context"
 workspace.setCurrentIndex(0)
 assert workspace.currentWidget().objectName() == "first"
-apply = prepare(window, {})
+apply = prepare(window, {"state": {"value": 0.0}})
 assert window.controls["second"].text() == "Current context"
 apply()
 assert window.controls["second"].text() == ""
+slider = window.controls["wide"]
+assert 0 < slider.maximum() <= 2**31 - 1
+slider.setValue(slider.maximum())
+assert window.state["state"]["value"] == 1e12
+slider.setValue(0)
+assert window.state["state"]["value"] == 0
 window.close()
 print("PASS native EIS/ECG workspace plans, renderer capture provenance and Qt page context")

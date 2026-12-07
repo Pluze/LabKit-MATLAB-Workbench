@@ -179,6 +179,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     definition.write_text(definition.read_text().replace(
         '"session", chrono_overlay.createSession(project, context));',
         '"session", chrono_overlay.createSession(project, context));\n'
+        'metadata = chrono_overlay.definition();\n'
+        'state.session.fixtureVersion = metadata.AppVersion;\n'
         'state.session.fixtureCalibration = fileread(fullfile(fileparts(mfilename("fullpath")), '
         '"assets", "calibration.txt"));'), encoding="utf-8")
     asset_member = f"app/assets/selection_fixture/{asset.relative_to(app).as_posix()}"
@@ -455,7 +457,9 @@ sys.path.insert(0, str(bundle / "app"))
 app_id = sys.argv[3] if len(sys.argv) > 3 else "selection_fixture"
 manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
 module = importlib.import_module(manifest["apps"][app_id]["module"])
-assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCalibration"] == sys.argv[2]
+session = module.ENTRIES["lifecycle.CreateState"](None, [])["session"]
+assert session["fixtureCalibration"] == sys.argv[2]
+assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
 """
     subprocess.run([sys.executable, "-c", asset_probe, str(bundle_path), asset.read_text()], cwd=root, check=True)
     compiled = bundle_path / "app" / "compiled_selection_fixture.py"
@@ -552,10 +556,26 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     assert failure.stderr == unsupported_target.stderr
     assert "Video packages require the uv-managed source form" in failure.stderr
     assert set(root.rglob("*")) == files_before
+    request.write_text(json.dumps({"schema": 1, "target": "python-runtime", "apps": [
+        {"command": "labkit_VideoMarker_app", "root": str(video_root)},
+        request_data["apps"][0],
+    ]}), encoding="utf-8")
+    preflight = subprocess.run([sys.executable, str(tool / "package_labkit_app.py"),
+                                "--request", str(request), "--preflight", "--progress", "--auto-profile",
+                                "--output-dir", str(root / "failed preflight")],
+                               cwd=root, env=environment, capture_output=True, text=True)
+    assert preflight.returncode == 1, preflight
+    assert "Compatibility: video_marker — failed:" in preflight.stdout, preflight
+    assert "Compatibility: cic — passed" in preflight.stdout, preflight
+    assert "No archive was created" in preflight.stderr, preflight
+    assert "Translating and linking selected" not in preflight.stdout
+    assert set(root.rglob("*")) == files_before
 
     request.write_text(json.dumps(request_data), encoding="utf-8")
     third = root / "third"
-    build("--request", str(request), output=third)
+    preflight = build("--request", str(request), "--preflight", "--progress", output=third)
+    assert preflight.stdout.count(" — passed") == 2
+    assert preflight.stdout.rindex(" — passed") < preflight.stdout.index("Translating and linking selected")
     requested_zip, = third.glob("*.zip")
     assert first_zip.read_bytes() == requested_zip.read_bytes()
     direct_zip, _ = build_package([repository / "apps/electrochem/cic", app],

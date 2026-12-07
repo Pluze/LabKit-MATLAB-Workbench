@@ -645,15 +645,18 @@ class PlotView:
 
         for item in self.spec.paint_order or range(len(self.spec.lines)):
             if isinstance(item, GraphicsBar):
-                for lo, hi, height, color in item.rectangles():
-                    bounds = C.QRectF(position(lo, 0), position(hi, height)).normalized()
+                for x0, x1, y0, y1, color in item.rectangles():
+                    bounds = C.QRectF(position(x0, y0), position(x1, y1)).normalized()
                     painter.fillRect(bounds, G.QColor.fromRgbF(*color, item.alpha))
                     if item.edge is not None:
                         painter.setPen(G.QPen(G.QColor.fromRgbF(*item.edge), item.edge_width))
                         painter.drawRect(bounds)
                 if item.baseline["LineStyle"] == "-":
                     painter.setPen(G.QColor("#555555"))
-                    painter.drawLine(position(left, 0), position(right, 0))
+                    if item.horizontal:
+                        painter.drawLine(position(0, bottom), position(0, top))
+                    else:
+                        painter.drawLine(position(left, 0), position(right, 0))
                 continue
             if isinstance(item, GraphicsArea):
                 if item.x:
@@ -895,7 +898,8 @@ def fit(spec):
             points.extend((point, False) for point in zip(item.x, item.y, strict=True))
             points.append(((item.x[0], item.base), False))
         if isinstance(item, GraphicsBar):
-            points.extend((point, False) for lo, hi, height, _ in item.rectangles() for point in ((lo, 0), (hi, height)))
+            points.extend((point, False) for x0, x1, y0, y1, _ in item.rectangles()
+                          for point in ((x0, y0), (x1, y1)))
     if not points:
         return (*(spec.x_domain or (0, 1)), *(spec.y_domain or (0, 1)))
 
