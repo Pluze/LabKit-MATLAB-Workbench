@@ -1,0 +1,2 @@
+File,Ic_A,Ia_A,Vc_ss_V,Va_ss_V,Vc_baseline_V,Va_baseline_V,dVc_V,dVa_V,Rc_bc_ohm,Ra_bc_ohm,Ravg_bc_ohm,WindowMode,Detection,Status
+"synthetic-pulse.DTA",-0.01,0.01,-1,1,0,0,-1,1,100,100,100,"Center 60% median","auto-from-Im","OK"

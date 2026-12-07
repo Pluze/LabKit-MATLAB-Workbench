@@ -38,6 +38,8 @@ report = runCodecheckReport(repoRoot, "OpenReport", false);
 
 The scan includes MATLAB files beneath `root`. It excludes `.git`, `.github`, `.vscode`, `.codes`, `artifacts`, `node_modules`, `photos`, nested `private_apps`, and generated `site`. Analyze a private repository by calling `runCodecheckReport` with that repository as `root`; public reports never add ambient private roots.
 
+For App entrypoints under `apps/<family>/<app>/` or directly under the scanned root, the `app-source-root` finding reports how many entrypoints and immediate package `definition.m` files it found. Each App folder needs one of each. For Python deployment, also run the [target preflight](../app-authoring/python-deployment.md) to check declaration contents, reachable calls, and target dependencies.
+
 ## Output
 
 The returned struct contains:

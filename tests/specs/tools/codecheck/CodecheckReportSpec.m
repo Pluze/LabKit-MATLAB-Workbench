@@ -129,6 +129,41 @@ classdef CodecheckReportSpec < matlab.unittest.TestCase
                 "RequireClean", true), "LabKit:Codecheck:Findings");
         end
 
+        function hygieneGateReportsAmbiguousAppSourceRoots(testCase)
+            % Oracle: an App root owns one entrypoint and one package definition.
+            repositoryRoot = labkittest.setup();
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
+                fullfile(repositoryRoot, "tools", "codecheck")));
+            root = testCase.applyFixture( ...
+                matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            canonical = fullfile(root, "apps", "synthetic", "canonical");
+            mkdir(fullfile(canonical, "+canonical"));
+            writeText(fullfile(canonical, "labkit_Canonical_app.m"), ...
+                ["function labkit_Canonical_app()", "end"]);
+            writeText(fullfile(canonical, "+canonical", "definition.m"), ...
+                ["function value = definition()", "value = 1;", "end"]);
+            mkdir(fullfile(root, "+independent"));
+            writeText(fullfile(root, "labkit_Independent_app.m"), ...
+                ["function labkit_Independent_app()", "end"]);
+            writeText(fullfile(root, "+independent", "definition.m"), ...
+                ["function value = definition()", "value = 1;", "end"]);
+            missing = fullfile(root, "apps", "synthetic", "missing");
+            mkdir(missing);
+            writeText(fullfile(missing, "labkit_Missing_app.m"), ...
+                ["function labkit_Missing_app()", "end"]);
+            mkdir(fullfile(canonical, "+extra"));
+            writeText(fullfile(canonical, "+extra", "definition.m"), ...
+                ["function value = definition()", "value = 1;", "end"]);
+
+            report = runCodecheckReport(root, "OpenReport", false, "WriteArtifacts", false);
+            findings = report.hygieneViolations(contains(report.hygieneViolations, "[app-source-root]"));
+            testCase.verifyEqual(sort(findings), sort([ ...
+                "apps/synthetic/canonical/labkit_Canonical_app.m:1 [app-source-root] " + ...
+                    "Expected one entrypoint and one package definition.m, found 1 and 2."
+                "apps/synthetic/missing/labkit_Missing_app.m:1 [app-source-root] " + ...
+                    "Expected one entrypoint and one package definition.m, found 1 and 0."]));
+        end
+
         function lightweightGateRejectsAnyFinding(testCase)
             repositoryRoot = labkittest.setup();
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...

@@ -35,7 +35,7 @@ function classification = classifyPath(file)
             "agent guidance or metadata; Python governance validation owns this evidence");
         return;
     end
-    if startsWith(file, ".agents/") || file == ".gitignore"
+    if startsWith(file, ".agents/") || ismember(file, [".gitignore", ".gitattributes"])
         classification = mapped(file, "repository-policy", "repository", ...
             "repository policy behavior");
         return;
@@ -64,6 +64,11 @@ function classification = classifyPath(file)
     if startsWith(file, "tools/codecheck/")
         classification = mapped(file, "codecheck-tool", "tools/codecheck", ...
             "independently callable static-analysis and report behavior");
+        return;
+    end
+    if startsWith(file, "tools/python-packaging/")
+        classification = ignored(file, "python-packaging", ...
+            "the Python packaging CI job owns build and workflow evidence");
         return;
     end
     if startsWith(file, "tools/deployment/")

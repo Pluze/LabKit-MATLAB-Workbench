@@ -714,6 +714,24 @@ classdef TestCatalogSpec < matlab.unittest.TestCase
                 "LabKit:TestPlan:UnknownOwnership");
         end
 
+        function gitAttributesHaveRepositoryPolicyOwnership(testCase)
+            result = labkittest.plan(Profile="changed", ChangedPaths=".gitattributes");
+            testCase.verifyEqual(result.Classifications.Role, "repository-policy");
+            testCase.verifyEqual(unique([result.Descriptors.Owner]), "repository");
+        end
+
+        function pythonPackagingPathsBelongToPythonCI(testCase)
+            paths = ["tools/python-packaging/README.md", ...
+                "tools/python-packaging/matlab_subset.py", ...
+                "tools/python-packaging/coverage/ecgPreparationReference.m"];
+            result = labkittest.plan(Profile="changed", ChangedPaths=paths);
+            testCase.verifyEmpty(result.Descriptors);
+            testCase.verifyEqual(string({result.Classifications.Kind}), ...
+                repmat("ignored", 1, numel(paths)));
+            testCase.verifyEqual(string({result.Classifications.Role}), ...
+                repmat("python-packaging", 1, numel(paths)));
+        end
+
         function ignoredDocumentationPathDoesNotInventAutomatedEvidence(testCase)
             result = labkittest.plan("Profile", "changed", ...
                 "ChangedPaths", "docs/develop/testing.md");
@@ -769,13 +787,13 @@ classdef TestCatalogSpec < matlab.unittest.TestCase
                 root, ".github", "RELEASE_NOTES_TEMPLATE.md")));
 
             testCase.verifySubstring(workflow, ...
-                "Remote launcher digest does not match the tag blob.");
+                "tag-blob.sha256");
             testCase.verifySubstring(workflow, ...
-                "Remote launcher byte count does not match the tag blob.");
+                "Remote asset digest or byte count does not match:");
             testCase.verifySubstring(workflow, ...
-                ".digest')");
+                "[.digest, .size] | @tsv");
             testCase.verifySubstring(workflow, ...
-                ".size')");
+                'for asset in "${assets[@]}"');
             testCase.verifyFalse(contains(workflow, ...
                 "gh release verify-asset"));
             testCase.verifySubstring(workflow, ...

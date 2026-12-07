@@ -5,17 +5,49 @@ on:
     branches-ignore:
       - main
   workflow_dispatch:
+    inputs:
+      python_packaging:
+        description: Run the Python packaging matrix instead of MATLAB feedback
+        type: boolean
+        default: false
+      python_release_profile:
+        description: Build and test a release asset profile instead of regular feedback
+        type: choice
+        default: none
+        options:
+          - none
+          - standard
+          - mat-objects
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: development-feedback-${{ github.ref }}
+  group: >-
+    development-feedback-${{ github.ref }}-${{
+    github.event_name == 'workflow_dispatch' && (
+    inputs.python_release_profile != 'none' && format('python-release-{0}', inputs.python_release_profile)
+    || inputs.python_packaging && 'python-packaging'
+    ) || 'matlab' }}
   cancel-in-progress: true
 
 jobs:
+  python-release-assets:
+    if: github.event_name == 'workflow_dispatch' && inputs.python_release_profile != 'none'
+    uses: ./.github/workflows/python-release-assets.yml
+    with:
+      version: v0.0.0
+      python_profile: ${{ inputs.python_release_profile }}
+      retention_days: 1
+      verify_assembly: true
+
+  python-packaging:
+    if: github.event_name == 'workflow_dispatch' && inputs.python_release_profile == 'none' && inputs.python_packaging
+    uses: ./.github/workflows/python-packaging.yml
+
   focused-feedback:
+    if: github.event_name != 'workflow_dispatch' || (inputs.python_release_profile == 'none' && !inputs.python_packaging)
     name: Latest Linux / MATLAB / changed paths
     runs-on: ubuntu-latest
     timeout-minutes: 40

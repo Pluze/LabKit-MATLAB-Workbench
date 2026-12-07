@@ -19,7 +19,7 @@ Select DC/AC voltage, DC/AC current, two-wire resistance, four-wire resistance, 
 
 Confirm leads and mode before **Read Once** or **Start Recording**. Starting replaces the preceding in-memory run. **Stop Recording** ends hardware acquisition, restores immediate trigger state, and keeps the DMM connected so another read or recording can start without reconnecting. The status shows actual retained rate rather than assuming the requested rate.
 
-The live reading, recent plot, and recent-data table choose one readable engineering unit from the current reading and displayed sample window. Supported voltage, current, and resistance readings may appear with n, u, m, k, M, or G prefixes; zero keeps the base unit. When that choice changes, the plot refits to the new scale. **Automatic** under Range selection controls the instrument's full-scale range independently of this display formatting.
+The live reading, recent plot, and recent-data table choose one readable engineering unit from the current reading and displayed sample window. Once recording stops, the recent-data table lists the retained window in acquisition order, with one row per reading. Supported voltage, current, and resistance readings may appear with n, u, m, k, M, or G prefixes; zero keeps the base unit. When that choice changes, the plot refits to the new scale. **Automatic** under Range selection controls the instrument's full-scale range independently of this display formatting.
 
 ## Export And Synchronize
 

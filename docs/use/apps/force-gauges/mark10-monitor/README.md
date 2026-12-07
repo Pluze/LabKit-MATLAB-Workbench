@@ -142,6 +142,7 @@ Use `labkit.mark10.connect`, `readSample`, `readSettings`, `writeSetting`, `zero
 
 ## Limitations
 
+- The Python package with MATLAB-object support can record to CSV, MESUR LOG, and MAT, and reopen its MAT recordings for replay. The packaged serial workflow has been verified with a simulated device on macOS ARM64.
 - Real serial-port exclusivity, cabling, fixture safety, and zero load must be checked by the operator.
 - Identity and stand-status commands can be mode-dependent; readable force or travel remains the primary connection evidence.
 - Reported modulus is an engineering estimate based on the selected initial cross-sectional area. It does not correct grip compliance, machine compliance, changing area, extensometer offset, viscoelastic rate effects, or specimen slip. Review branch segmentation and the fitted region before reporting material data.

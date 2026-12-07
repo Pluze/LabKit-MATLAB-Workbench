@@ -5,7 +5,7 @@ function rgb = focusIndexRgb(focusIndex, imageCount)
 %FOCUSINDEXRGB Convert focus-index map to an RGB preview image.
 
     imageCount = max(1, double(imageCount));
-    cmap = parula(max(imageCount, 2));
+    cmap = turbo(max(imageCount, 2));
     idx = double(focusIndex);
     idx(~isfinite(idx) | idx < 1) = 1;
     idx(idx > imageCount) = imageCount;

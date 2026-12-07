@@ -1,0 +1,181 @@
+"""Compare staged guide properties and verify an offscreen paint."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+
+from link_matlab import link
+from matlab_subset import GraphicsAxis, graphics_clear, graphics_delete, graphics_find, graphics_find_all, graphics_guide, graphics_plot, is_graphics
+from plot_runtime import PlotSpec, PlotView, staged_plot_spec
+from workbench import Axis
+
+axis = GraphicsAxis()
+graphics_guide(axis, "y", 0.5, "--", "Guide", "Color", [1, 0, 0],
+               "LineWidth", 2, "LabelHorizontalAlignment", "left",
+               "LabelVerticalAlignment", "bottom")
+with TemporaryDirectory(prefix="LabKit guides ") as folder:
+    root = Path(folder)
+    (root / "guideProbe.m").write_text(
+        "function [h, name, valid] = guideProbe(ax)\n"
+        "h = xline(ax,.25,':',DisplayName=\"Anchor\",LabelOrientation=\"horizontal\");\n"
+        "h.Label = 'Vertical';\n"
+        "h.HandleVisibility = 'off';\n"
+        "name = h.DisplayName;\n"
+        "setappdata(h,'GuideRole',name);\n"
+        "valid = isgraphics(h,'constantline');\n"
+        "end\n", encoding="utf-8")
+    (root / "rectangleProbe.m").write_text(
+        "function h = rectangleProbe(ax)\n"
+        "h = rectangle(ax, Position=[1 2 8 6], Curvature=[.5 .25], "
+        "EdgeColor=[1 0 0], Tag='outline', HitTest='off', PickableParts='none');\n"
+        "h.LineWidth = 2;\n"
+        "end\n", encoding="utf-8")
+    code, _ = link(["guideProbe", "rectangleProbe"], [root])
+namespace = {}
+exec(code, namespace)
+handle, name, valid = namespace["ENTRIES"]["guideProbe"](axis, _m_nargout=3)
+assert valid and name == "Anchor" and handle.appdata["GuideRole"] == "Anchor"
+horizontal, vertical = axis.guides
+assert (horizontal.dimension, horizontal.value, horizontal.style, horizontal.label) == ("y", .5, "--", "Guide")
+assert (horizontal.color, horizontal.width, horizontal.horizontal, horizontal.vertical) == ((1, 0, 0), 2, "left", "bottom")
+assert (vertical.dimension, vertical.value, vertical.style, vertical.label) == ("x", .25, ":", "Vertical")
+assert handle is vertical and not vertical.handle_visible
+assert list(graphics_find(axis, "Type", "constantline")) == [horizontal]
+assert list(graphics_find_all(axis, "Type", "constantline")) == [vertical, horizontal]
+
+application = W.QApplication([])
+spec = PlotSpec("", guides=tuple(axis.guides))
+view = PlotView(spec, None, (0, 1, 0, 1))
+image = G.QImage(320, 240, G.QImage.Format.Format_RGB32)
+image.fill(G.QColor("white"))
+painter = G.QPainter(image)
+try:
+    view.paint(painter, image.rect())
+finally:
+    painter.end()
+area = view.plot_area(image.rect())
+samples = [image.pixelColor(x, round(area.center().y())) for x in range(100, 260)]
+assert any(color.red() > 200 and color.green() < 30 for color in samples)
+assert any(color == G.QColor("white") for color in samples)
+assert vertical["LabelOrientation"] == "horizontal"
+assert horizontal["LabelOrientation"] == "aligned"
+
+
+def paint_guides():
+    rendered = G.QImage(320, 240, G.QImage.Format.Format_RGB32)
+    rendered.fill(G.QColor("white"))
+    brush = G.QPainter(rendered)
+    try:
+        view.paint(brush, rendered.rect())
+    finally:
+        brush.end()
+    return np.frombuffer(rendered.constBits(), dtype=np.uint32).copy().reshape(240, 320)
+
+
+horizontal_label = paint_guides()
+vertical["LabelOrientation"] = "aligned"
+vertical_label = paint_guides()
+vertical["Label"] = ""
+baseline = paint_guides()
+horizontal_rows, horizontal_columns = np.nonzero(horizontal_label != baseline)
+vertical_rows, vertical_columns = np.nonzero(vertical_label != baseline)
+assert np.ptp(horizontal_columns) > np.ptp(horizontal_rows)
+assert np.ptp(vertical_rows) > np.ptp(vertical_columns)
+
+graphics_delete(vertical)
+assert not is_graphics(vertical) and vertical not in axis.paint_order
+graphics_clear(axis)
+assert not axis.guides and not is_graphics(horizontal)
+print("PASS MATLAB guide properties, dashed Qt paint and axes clear")
+
+rectangle = namespace["ENTRIES"]["rectangleProbe"](axis)
+assert is_graphics(rectangle, "rectangle") and rectangle.width == 2
+assert list(graphics_find(axis, "Type", "rectangle", "Tag", "outline")) == [rectangle]
+np.testing.assert_allclose([min(rectangle.x), min(rectangle.y), max(rectangle.x), max(rectangle.y)], [1, 2, 9, 8])
+np.testing.assert_allclose((rectangle.x[0], rectangle.y[0]), (9, 7.25))
+assert (rectangle.x[0], rectangle.y[0]) == (rectangle.x[-1], rectangle.y[-1])
+rectangle_spec = staged_plot_spec(axis)
+assert len(rectangle_spec.lines) == 1
+graphics_delete(rectangle)
+assert not is_graphics(rectangle) and not axis.paint_order
+print("PASS compiled rounded rectangle geometry, style and handle lifecycle")
+
+root = Path(__file__).resolve().parents[3] / "apps" / "force_gauges" / "mark10_monitor"
+entry = "mark10_monitor.analysis.drawDiagnostics"
+code, _ = link([entry], [root])
+scope = {}
+exec(code, scope)
+axes = {"contactTime": GraphicsAxis(), "contact": GraphicsAxis()}
+scope["ENTRIES"][entry](axes, {
+    "estimate": np.empty((0, 0)),
+    "contactReview": {"time_s": np.asarray([0, .4, .8]), "force_N": np.asarray([0, 1, 3])},
+    "contactTime_s": .4,
+    "lengthFailure": "",
+})
+guide, = staged_plot_spec(axes["contactTime"]).guides
+assert (guide.orientation, guide.value, guide.label) == ("horizontal", .4, "Your approximate contact")
+note, = staged_plot_spec(axes["contact"]).annotations
+assert note.message.splitlines() == [
+    "Enter one approximate contact time, then",
+    "estimate. The recording must contain an unloaded",
+    "approach and clear initial loading.",
+]
+print("PASS linked Mark-10 diagnostic guide and multiline contact instructions")
+
+entry = "mark10_monitor.livePlots.draw"
+code, _ = link([entry], [root])
+scope = {}
+exec(code, scope)
+axes = {"timeSeries": GraphicsAxis(), "forceTravel": GraphicsAxis()}
+scope["ENTRIES"][entry](axes, {
+    "time_s": np.asarray([[0.], [1.], [2.]]),
+    "force_N": np.asarray([[0.], [1.], [3.]]),
+    "travel_mm": np.asarray([[0.], [.5], [.5]]),
+})
+axis_widget = Axis("")
+axis_widget.resize(560, 400)
+spec = staged_plot_spec(axes["timeSeries"])
+axis_widget.plot_view = view = PlotView.prepare(None, spec, revision=1)
+area = view.plot_area(axis_widget.rect(), axis_widget.fontMetrics())
+point = view.point_position(area, spec.lines[0].x[1], spec.lines[0].y[1])
+assert "X: 1" in view.data_tip(axis_widget.rect(), axis_widget.fontMetrics(), point)
+start = area.center()
+end = start + C.QPointF(area.width() / 10, area.height() / 5)
+left_button = C.Qt.MouseButton.LeftButton
+no_button = C.Qt.MouseButton.NoButton
+for kind, point, button, held in (
+    (C.QEvent.Type.MouseButtonPress, start, left_button, left_button),
+    (C.QEvent.Type.MouseMove, end, no_button, left_button),
+    (C.QEvent.Type.MouseButtonRelease, end, left_button, no_button),
+):
+    W.QApplication.sendEvent(axis_widget, G.QMouseEvent(
+        kind, point, point, button, held, C.Qt.KeyboardModifier.NoModifier))
+assert axis_widget.pan_origin is None
+initial = PlotView.prepare(None, spec, revision=1)
+x0, x1, y0, y1 = initial.viewport
+np.testing.assert_allclose(view.viewport, [x0 - .1 * (x1 - x0), x1 - .1 * (x1 - x0),
+                                          y0 + .2 * (y1 - y0), y1 + .2 * (y1 - y0)])
+r0, r1 = initial.right_viewport
+np.testing.assert_allclose(view.right_viewport, [r0 + .2 * (r1 - r0), r1 + .2 * (r1 - r0)])
+axis_widget.toolbar_zoom(1)
+assert view.viewport[1] - view.viewport[0] < x1 - x0
+axis_widget.restore_plot_limits()
+np.testing.assert_allclose(view.viewport, initial.viewport)
+print("PASS linked Mark-10 live plot navigation, dual rulers, data tips and reset")
+
+axis = GraphicsAxis()
+line = graphics_plot(axis, [.25, .75], [.5, .5], "rx", "MarkerSize", 12)
+assert line.appearance.marker == "x" and line.appearance.style == "none"
+spec = staged_plot_spec(axis)
+view = PlotView(spec, None, (0, 1, 0, 1))
+pixels = paint_guides()
+area = view.plot_area(image.rect())
+point = view.point_position(area, .25, .5)
+x, y = round(point.x()), round(point.y())
+for dx, dy in ((-3, -3), (-3, 3), (3, -3), (3, 3)):
+    patch = pixels[y+dy-1:y+dy+2, x+dx-1:x+dx+2]
+    assert np.any(patch == G.QColor("red").rgb())
+assert pixels[y, round(area.center().x())] != G.QColor("red").rgb()
+print("PASS red cross markers without connecting line")

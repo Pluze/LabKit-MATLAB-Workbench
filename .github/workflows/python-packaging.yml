@@ -1,0 +1,108 @@
+name: Python packaging validation
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  python-packaging:
+    name: Python packaging / ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS ARM64
+            runner: macos-15
+            target: macos-arm64
+          - platform: Ubuntu ARM64
+            runner: ubuntu-24.04-arm
+            target: linux-arm64
+          - platform: Ubuntu x64
+            runner: ubuntu-26.04
+            target: linux-x64
+          - platform: Windows x64
+            runner: windows-2025
+            target: windows-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Linux Qt system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core build-essential
+      - name: Install the verified uv version
+        shell: bash
+        env:
+          PIPX_HOME: ${{ runner.temp }}/labkit-pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/labkit-uv-bin
+        run: |
+          pipx install uv==0.13.10
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+      - name: Preflight all public Apps for Python
+        shell: bash
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/labkit-python-preflight
+        run: |
+          tool=tools/python-packaging
+          uv run --project "$tool" --locked python "$tool/package_labkit_app.py" \
+            --check-source --all-public --mat-objects
+      - name: Verify source builds and packaged App workflows
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          LABKIT_TEST_MAT_OBJECTS: "1"
+        run: bash tools/python-packaging/coverage/smoke_source_bundle.sh
+
+      - name: Verify relocated embedded release package
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          LABKIT_RUNTIME_TARGET: ${{ matrix.target }}
+        run: |
+          stage=$(mktemp -d "${RUNNER_TEMP}/labkit-python-runtime.XXXXXX")
+          trap 'rm -rf "$stage"' EXIT
+          export UV_PROJECT_ENVIRONMENT="$stage/build-env"
+          tool=tools/python-packaging
+          uv run --project "$tool" --locked python "$tool/package_labkit_app.py" \
+            --verified --with-runtime --bundle-label RELEASE --output-dir "$stage"
+          bash "$tool/coverage/smoke_runtime_bundle.sh" \
+            "$stage/LabKit-Python-RELEASE-$LABKIT_RUNTIME_TARGET.zip"
+
+      - name: Verify explicitly selected device packages
+        if: matrix.target == 'macos-arm64' || matrix.target == 'linux-x64'
+        shell: bash
+        run: bash tools/python-packaging/coverage/smoke_device_bundles.sh
+
+      - name: Verify Windows source package through PowerShell
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/python-packaging/coverage/smoke_source_bundle.ps1
+
+      - name: Verify relocated Windows x64 embedded runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          $stage = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "LabKit Windows $([guid]::NewGuid())")).FullName
+          try {
+              $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "build-env"
+              uv run --project tools/python-packaging --locked python tools/python-packaging/package_labkit_app.py `
+                  --verified --with-runtime --bundle-label RELEASE --output-dir $stage
+              if ($LASTEXITCODE -ne 0) { throw "Windows runtime package build failed" }
+              ./tools/python-packaging/coverage/smoke_runtime_bundle.ps1 "$stage/LabKit-Python-RELEASE-windows-x64.zip"
+              Write-Host "Building the Windows x64 device bundle"
+              $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "device-build-env"
+              uv run --project tools/python-packaging --locked --python 3.13.18 --no-build `
+                  --group mat-objects --group serial --group nidmm python tools/python-packaging/package_labkit_app.py `
+                  --app labkit_Mark10Monitor_app --app labkit_NIDMMRecorder_app `
+                  --mat-objects --with-runtime --bundle-label DEVICES --output-dir $stage
+              if ($LASTEXITCODE -ne 0) { throw "Windows device package build failed" }
+              ./tools/python-packaging/coverage/smoke_runtime_bundle.ps1 "$stage/LabKit-Python-DEVICES-mat-objects-windows-x64.zip" -Devices
+          } finally {
+              Remove-Item -LiteralPath $stage -Recurse -Force
+          }

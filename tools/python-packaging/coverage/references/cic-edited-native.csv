@@ -1,0 +1,2 @@
+File,Amp_A,Emc_V,Ema_V,Qc_C,Qa_C,Qt_C,CICc_mCcm2,CICa_mCcm2,CICt_mCcm2,Safe,Detection,Area_cm2,Delay_us
+"synthetic-pulse.DTA",0.01,-1,1,0.0075,0.0075,0.015,3.75,3.75,7.5,0,"metadata-current",2,20

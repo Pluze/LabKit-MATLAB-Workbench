@@ -24,6 +24,10 @@ def validation_scope(paths):
     return scope
 
 
+def needs_python_packaging(scope):
+    return scope in {"full", "apps"}
+
+
 def merge_paths():
     raw = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"])
     return [p.decode("utf-8") for p in raw.split(b"\0") if p]
@@ -36,6 +40,8 @@ if __name__ == "__main__":
     scope = validation_scope(paths)
     if len(sys.argv) == 1:
         print(scope)
+    elif sys.argv[1:] == ["--python-packaging"]:
+        print("true" if needs_python_packaging(scope) else "false")
     elif sys.argv[1:] == ["--app-paths"] and scope == "apps":
         for path in paths:
             if APP.fullmatch(path):

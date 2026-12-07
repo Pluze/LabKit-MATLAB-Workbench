@@ -37,6 +37,14 @@ When Base MATLAB cannot satisfy a proposed contract, that proposal stops at an a
 
 MATLAB's namespace names do not by themselves identify a Toolbox dependency. Base MATLAB includes one `backgroundPool` worker when Parallel Computing Toolbox is absent, together with explicit `parfeval(backgroundPool,...)` and `parallel.pool.PollableDataQueue` messaging. Production may use that explicit single-worker background path, but it must not open parallel pools, use parallel language constructs, or rely on Toolbox multi-worker acceleration.
 
+## Optional Python Deployment
+
+MATLAB App source remains the authority for product state, scientific behavior, and workflows. The optional Python builder reads the App entry point and Definition, resolves callbacks and renderers, and translates reachable App code. Target implementations serve the public SDK and supported scientific operations. The built App runs separately from the MATLAB checkout.
+
+App code owns units, formulas, domain state, and workflow decisions. The public SDK owns layout, bindings, typed events, and the transition from state to presentation. A target implements those contracts using its own controls, graphics, and platform services. Choose a runtime when building the package. Python is the implemented alternative and can build and run without MATLAB, MATLAB Runtime, or Octave. A future backend would need its own implementations of the reachable calls and SDK behavior, plus tests for scientific outputs, failure behavior, and deployment on each supported platform.
+
+Follow the [Python deployment source contract](python-deployment.md) to check declarations, reachable calls, facade requirements, assets, and the chosen dependency profile before building. Validate the delivered package with the App workflow and scientific reference inputs.
+
 ## Version Ownership
 
 Facade and App compatibility is expressed by the existing version metadata and dependency-requirement components. Saved-data schemas keep explicit numeric versions only inside their persistence and migration contracts. Change records preserve direct component transitions, and GitHub Releases summarize published LabKit versions.

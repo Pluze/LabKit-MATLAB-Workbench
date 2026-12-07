@@ -1,0 +1,4 @@
+Potential_V,cvct_normal_DTA_Cycle1_Current_A,cvct_normal_DTA_Cycle1_ScanRate_V_s,cvct_normal_DTA_Cycle2_Current_A,cvct_normal_DTA_Cycle2_ScanRate_V_s,cvct_normal_DTA_Cycle3_Current_A,cvct_normal_DTA_Cycle3_ScanRate_V_s,cvct_normal_DTA_Cycle4_Current_A,cvct_normal_DTA_Cycle4_ScanRate_V_s
+-0.5,-0.001,0.1,-0.0011,0.1,-0.0012,0.1,-0.0013,0.1
+0,0.001,0.1,0.0011,0.1,0.0012,0.1,0.0013,0.1
+0.5,0.001,0.1,0.0011,0.1,0.0012,0.1,0.0013,0.1

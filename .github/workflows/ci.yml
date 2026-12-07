@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       scope: ${{ steps.selection.outputs.scope }}
+      python-packaging: ${{ steps.selection.outputs.python-packaging }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -60,6 +61,7 @@ jobs:
         run: |
           scope="$(python .github/scripts/pr_scope.py)"
           echo "scope=${scope}" >> "${GITHUB_OUTPUT}"
+          echo "python-packaging=$(python .github/scripts/pr_scope.py --python-packaging)" >> "${GITHUB_OUTPUT}"
           echo "PR validation scope: ${scope}" >> "${GITHUB_STEP_SUMMARY}"
 
   affected-apps:
@@ -324,6 +326,11 @@ jobs:
         with:
           tasks: docsCheck
 
+  python-packaging:
+    needs: policy
+    if: github.event_name == 'push' || needs.policy.outputs.python-packaging == 'true'
+    uses: ./.github/workflows/python-packaging.yml
+
   ci-gate:
     name: CI Gate
     if: always()
@@ -332,6 +339,7 @@ jobs:
       - affected-apps
       - platform-matrix
       - docs-check
+      - python-packaging
     runs-on: ubuntu-latest
     steps:
       - name: Require all validation profiles
@@ -339,6 +347,9 @@ jobs:
         run: |
           test '${{ needs.policy.result }}' = 'success'
           scope='${{ needs.policy.outputs.scope }}'
+          if [ '${{ github.event_name }}' = push ] || [ '${{ needs.policy.outputs.python-packaging }}' = true ]; then
+            test '${{ needs.python-packaging.result }}' = success
+          fi
           case '${{ github.event_name }}'/"${scope}" in
             push/|pull_request/policy) ;;
             pull_request/docs|pull_request/apps|pull_request/full)

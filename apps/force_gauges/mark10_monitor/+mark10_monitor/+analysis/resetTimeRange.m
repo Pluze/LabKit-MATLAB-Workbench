@@ -3,5 +3,5 @@ function applicationState = resetTimeRange(applicationState, context)
 a=applicationState.session.analysis;
 a.timeStart_s=a.sourceRange_s(1); a.timeEnd_s=a.sourceRange_s(2);
 applicationState.session.analysis=a;
-applicationState=mark10_monitor.analysis.invalidate(applicationState,context,[]);
+applicationState=mark10_monitor.analysis.invalidate(applicationState,[],context);
 end

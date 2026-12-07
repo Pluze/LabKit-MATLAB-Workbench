@@ -1,0 +1,1425 @@
+"""Verify linked MATLAB marker and line styles through the Qt paint path."""
+from math import log10
+from pathlib import Path
+from sys import float_info
+from tempfile import TemporaryDirectory
+from unittest import mock
+from weakref import ref
+
+import numpy as np
+
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+
+from ast_probe import TranslationError
+from declaration_plan import PALETTE
+from interaction_runtime import Interval
+from link_matlab import link, runtime_requirements
+from graphics_colors import GRAPHICS_PALETTE
+from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find
+from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
+from workbench import Axis, Unsupported, add_layout_column
+
+with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
+    Path(folder, "markerProbe.m").write_text(
+        "function [found,combined,allLines,hidden] = markerProbe(ax)\n"
+        "hold(ax,'on');\n"
+        "plot(ax,.5,.5,'o',MarkerFaceColor=[1 0 0],MarkerEdgeColor='k',"
+        " MarkerSize=6,HandleVisibility='off');\n"
+        "dashed = plot(ax,[0 1],[.25 .25],'--','Color',[0 0 1]);\n"
+        "black = plot(ax,[0 1],[.75 .75],'k-');\n"
+        "set(dashed,XData=[0 .8],YData=[.3 .3],Color=[0 1 0],Marker='none');\n"
+        "handles = gobjects(1,2);\n"
+        "handles(1) = dashed; handles(2) = black;\n"
+        "set(handles,'LineWidth',2,'MarkerSize',4);\n"
+        "targets = struct2cell(struct('first',ax,'second',black));\n"
+        "found = findobj(targets{1}.Children,'-depth',0,'Type','line','-or','Type','errorbar');\n"
+        "combined = vertcat(found(:),targets{2});\n"
+        "allLines = findall(ax,'Type','line');\n"
+        "hidden = findall(ax,'Type','line','HandleVisibility','off');\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    Path(folder, "scaleProbe.m").write_text(
+        "function limits = scaleProbe(axes, reset)\n"
+        "ax = axes.main;\n"
+        "ax.XScale = 'log';\n"
+        "ax.YScale = 'log';\n"
+        "labkit.app.plot.clearAxes(ax,ResetScale=reset);\n"
+        "plot(ax,[1 10 0 100 1000],[10 100 1 1000 10000]);\n"
+        "limits = labkit.app.plot.fitAxesToGraphics(ax,Padding=.1);\n"
+        "limits.xScale = ax.XScale;\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    Path(folder, "flipRowsProbe.m").write_text(
+        "function [children,row,column,matrix,linear] = flipRowsProbe(ax,values)\n"
+        "children = flipud(ax.Children(:));\n"
+        "handles = gobjects(1,2);\n"
+        "handles(1) = children(1); handles(2) = children(2);\n"
+        "row = flipud(handles); column = flipud(handles(:));\n"
+        "matrix = flipud(values); linear = flipud(values(:));\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    Path(folder, "errorProbe.m").write_text(
+        "function errorProbe(axes,~)\n"
+        "ax = axes.main; hold(ax,'on');\n"
+        "h = errorbar(ax,[1 10],[2 20],[NaN 2],[.5 3],[2 4],[1 5], ...\n"
+        "    CapSize=8, LineStyle='none', Color=[1 0 0]);\n"
+        "if ~isgraphics(h,'errorbar'), error('probe:Type','Expected an errorbar'); end\n"
+        "plot(ax,[1 20],[1 30],'Visible','off','HandleVisibility','off');\n"
+        "ax.XScale = 'log';\n"
+        "labkit.app.plot.fitAxesToGraphics(ax,Padding=0);\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    Path(folder, "legendProbe.m").write_text(
+        "function legendProbe(axes,reverseOrder)\n"
+        "ax = axes.main; hold(ax,'on');\n"
+        "first = plot(ax,[0 1],[1 0],Color=[0 0 1]);\n"
+        "second = plot(ax,[0 1],[0 1],Color=[1 0 0]);\n"
+        "assertLabels = [\"Series\", \"Blue\"];\n"
+        "i = 0;\n"
+        "while i < numel(assertLabels)\n"
+        "    i = i + 1;\n"
+        "    if i == 2, continue; end\n"
+        "    assertLabels(i) = \"Red\" + newline + assertLabels(i);\n"
+        "end\n"
+        "lgd = legend(ax,[second first],assertLabels,Interpreter=\"none\",Location=\"eastoutside\",Box=\"off\",AutoUpdate=\"off\");\n"
+        "assert(isgraphics(lgd,'legend') && isprop(lgd,'Direction'));\n"
+        "lgd.Direction = 'reverse';\n"
+        "lgd.Visible = 'off';\n"
+        "legend(ax,'show');\n"
+        "assert(isequal(lgd.Visible, string('on')));\n"
+        "if ~reverseOrder, lgd.Direction = 'normal'; end\n"
+        "if isempty(ax.Legend) || ~isequal(ax.Legend.String,assertLabels)\n"
+        "    error('probe:Legend','Legend labels not preserved');\n"
+        "end\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    Path(folder, "cleanupProbe.m").write_text(
+        "function busy = cleanupProbe(ax, mode)\n"
+        "key = 'syntheticBusy';\n"
+        "busy = false;\n"
+        "if isappdata(ax,key) && getappdata(ax,key), return; end\n"
+        "setappdata(ax,key,true);\n"
+        "guard = onCleanup(@() setappdata(ax,key,false));\n"
+        "if mode == 1, busy = getappdata(ax,key); return; end\n"
+        "if mode == 2, error('probe:ResizeFailure','Synthetic resize failure'); end\n"
+        "clear guard\n"
+        "busy = getappdata(ax,key);\n"
+        "setappdata(ax,key,true);\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe", "errorProbe", "legendProbe", "cleanupProbe"],
+                   [Path(folder)])
+scope = {}
+exec(code, scope)
+scale_probe = scope["ENTRIES"]["scaleProbe"]
+error_probe = scope["ENTRIES"]["errorProbe"]
+legend_probe = scope["ENTRIES"]["legendProbe"]
+cleanup_probe = scope["ENTRIES"]["cleanupProbe"]
+axis = GraphicsAxis()
+key = "syntheticBusy"
+assert cleanup_probe(axis, 1) and not get_graphics_appdata(axis, key)
+try:
+    cleanup_probe(axis, 2)
+except NumericalError as error:
+    assert error.identifier == "probe:ResizeFailure"
+else:
+    raise AssertionError("Expected the synthetic resize failure")
+assert not get_graphics_appdata(axis, key)
+assert not cleanup_probe(axis, 0) and get_graphics_appdata(axis, key)
+assert not cleanup_probe(axis, 1) and get_graphics_appdata(axis, key)
+axis = GraphicsAxis()
+found, combined, all_lines, hidden = scope["ENTRIES"]["markerProbe"](axis, _m_nargout=4)
+marker, dashed, black = axis.vectors
+assert marker.appearance.style == "none" and marker.appearance.marker == "o"
+assert marker.appearance.marker_size == 6
+assert marker.appearance.marker_face == (1, 0, 0) and marker.appearance.marker_edge == (0, 0, 0)
+assert dashed.appearance.style == "--" and black.color == (0, 0, 0)
+assert found == graphics_find(axis, "Type", "line") == [black, dashed]
+assert combined == [black, dashed, black]
+assert all_lines == [black, dashed, marker] and hidden == [marker]
+assert graphics_find(axis, "Type", "line", "Tag", "missing") == []
+assert dashed.x == [0, .8] and dashed.y == [.3, .3] and dashed.color == (0, 1, 0)
+assert all(line.width == 2 and line.appearance.marker_size == 4 for line in (dashed, black))
+
+with TemporaryDirectory(prefix="LabKit property query ") as folder:
+    root = Path(folder)
+    (root / "propertyProbe.m").write_text("""function [allMatches, visible, rootOnly, kind, width] = propertyProbe(ax)
+allMatches = findall(ax, '-property', 'LineWidth');
+visible = findobj(ax, '-property', 'linewidth');
+rootOnly = findall(ax, '-depth', 0, '-property', 'LineWidth');
+kind = allMatches(2).Type;
+width = allMatches(2).LineWidth;
+end
+""", encoding="utf-8")
+    code, _ = link(["propertyProbe"], [root])
+property_scope = {}
+exec(code, property_scope)
+all_matches, visible_matches, root_only, kind, width = property_scope["ENTRIES"]["propertyProbe"](axis, _m_nargout=5)
+assert all_matches == [axis, black, dashed, marker] and all_matches.shape == (4, 1)
+assert visible_matches == [axis, black, dashed] and root_only == [axis]
+assert kind == "line" and width == 2
+
+with TemporaryDirectory(prefix="LabKit graphics classes ") as folder:
+    root = Path(folder)
+    (root / "classProbe.m").write_text("""function out = classProbe(ax)
+hold(ax,"on");
+a = plot(ax,[0 1],[2 3]);
+b = line(ax,[0 1],[2 3]);
+c = scatter(ax,[0 1],[2 3]);
+d = errorbar(ax,[0 1],[2 3],[1 1]);
+assert(isa(ax,"matlab.graphics.axis.Axes") && isa(ax,"handle") && isa(a,"matlab.graphics.Graphics"));
+assert(~isa(ax,"double") && ~isa(1,"matlab.ui.control.UIAxes"));
+out = [string(class(a)), string(class(b)), string(class(c)), string(class(d)), ...
+       string(class(ax.YAxis)), string(class(1))];
+assert(a.Parent == ax && b.Parent == ax);
+end
+""", encoding="utf-8")
+    code, _ = link(["classProbe"], [root])
+class_scope = {}
+exec(code, class_scope)
+assert class_scope["ENTRIES"]["classProbe"](GraphicsAxis()).ravel().tolist() == [
+    "matlab.graphics.chart.primitive.Line", "matlab.graphics.primitive.Line",
+    "matlab.graphics.chart.primitive.Scatter", "matlab.graphics.chart.primitive.ErrorBar",
+    "matlab.graphics.axis.decorator.NumericRuler", "double",
+]
+print("PASS compiled graphics class names distinguish plotting and primitive lines")
+
+with TemporaryDirectory(prefix="LabKit graphics membership ") as folder:
+    root = Path(folder)
+    (root / "memberProbe.m").write_text("""function [match, loc, keep, first] = memberProbe(ax)
+a = plot(ax,[0 1],[2 3]);
+labels = [ax.Title; ax.XLabel; ax.YLabel; ax.ZLabel];
+[match, loc] = ismember([a; ax.Title; a], labels);
+keep = allchild(ax);
+keep = keep(:);
+keep(ismember(keep,labels)) = [];
+[~, first] = ismember(a,[a;a]);
+end
+""", encoding="utf-8")
+    code, _ = link(["memberProbe"], [root])
+member_scope = {}
+exec(code, member_scope)
+member_axis = GraphicsAxis()
+match, loc, kept, first = member_scope["ENTRIES"]["memberProbe"](member_axis, _m_nargout=4)
+np.testing.assert_array_equal(match, [[False], [True], [False]])
+np.testing.assert_array_equal(loc, [[0], [1], [0]])
+assert first == 1 and kept == member_axis.vectors and kept.shape == (1, 1)
+print("PASS graphics membership preserves orientation and matches the first identical handle")
+
+row_handles = GraphicsHandles((member_axis, GraphicsAxis()), column=False)
+column_handles = GraphicsHandles(row_handles, column=True)
+assert tuple(for_columns(row_handles)) == tuple(row_handles)
+column_iteration, = for_columns(column_handles)
+assert column_iteration is not column_handles and column_iteration.shape == (2, 1)
+assert tuple(column_iteration) == tuple(row_handles)
+assert not tuple(for_columns(GraphicsHandles(column=False)))
+assert not tuple(for_columns(GraphicsHandles(empty_square=True)))
+empty_iteration, = for_columns(GraphicsHandles())
+assert empty_iteration.shape == (0, 1)
+print("PASS row, column and empty graphics handle iteration preserves shape and identity")
+
+application = W.QApplication([])
+
+
+def verify_stacked_axes_layout():
+    with TemporaryDirectory(prefix="LabKit axes layout ") as folder:
+        Path(folder, "rowProbe.m").write_text(
+            """function rowProbe(axes,mode)
+    axes.first.Layout.Row = 1;
+    if mode > 0
+        axes.first.Layout.Row = [1 2];
+    end
+    if mode == 1
+        axes.second.Visible = 'off';
+        axes.first.Toolbar.Visible = 'on';
+        linkaxes([axes.first axes.third],'x');
+    end
+    end
+    """, encoding="utf-8",
+        )
+        code, _ = link(["rowProbe"], [Path(folder)])
+        scope = {}
+        exec(code, scope)
+        wrapper = W.QWidget()
+        stack = W.QVBoxLayout(wrapper)
+        for name in ("first", "second", "third"):
+            axis = Axis("")
+            axis.setObjectName(name)
+            stack.addWidget(axis)
+        render = renderer_for_callback(scope["ENTRIES"]["rowProbe"], {
+            "Configuration": {"Layout": "stack"}, "AxisIds": ["first", "second", "third"],
+        })
+        first, second, third = wrapper.findChildren(Axis)
+        commit = render(wrapper, 1, 1)
+        assert not second.isHidden()
+        commit()
+        assert second.isHidden() and not third.isHidden() and stack.stretch(0) == 2
+        stack.setGeometry(C.QRect(0, 0, 300, 720))
+        assert first.height() > third.height()
+        assert not first.toolbar.isHidden() and first.toolbar.parent() is first
+        initial_bounds = first.plot_view.viewport
+        zoom_in, zoom_out, reset = first.toolbar.actions()
+        zoom_in.trigger()
+        assert first.plot_view.viewport != initial_bounds
+        assert first.plot_view.viewport[:2] == third.plot_view.viewport[:2]
+        zoom_out.trigger()
+        np.testing.assert_allclose(first.plot_view.viewport, initial_bounds)
+        zoom_in.trigger()
+        reset.trigger()
+        np.testing.assert_allclose(first.plot_view.viewport, initial_bounds)
+        np.testing.assert_allclose(third.plot_view.viewport[:2], initial_bounds[:2])
+        try:
+            render(wrapper, 2, 2)
+        except Unsupported as error:
+            assert "covered axis" in str(error)
+        else:
+            raise AssertionError("Overlapping visible axes were accepted")
+        assert second.isHidden() and stack.stretch(0) == 2
+        render(wrapper, 0, 3)()
+        assert not second.isHidden() and stack.stretch(0) == 0
+        assert first.toolbar.isHidden()
+        stack.setGeometry(C.QRect(0, 0, 300, 720))
+        assert abs(first.height() - third.height()) <= 1
+        wrapper.close()
+    print("PASS compiled stacked axes row span, linked toolbar zoom and reset, invalid overlap and layout restoration")
+
+
+verify_stacked_axes_layout()
+
+
+panel = W.QWidget()
+horizontal = W.QHBoxLayout(panel)
+flexible, scale = Axis(""), Axis("")
+add_layout_column(horizontal, flexible, "1x")
+add_layout_column(horizontal, scale, 70)
+horizontal.setGeometry(C.QRect(0, 0, 800, 400))
+assert scale.width() == 70 and flexible.width() > 600
+scale_spec = PlotSpec("", y_label="deg C", y_ticks=(27, 30, 32),
+                     y_tick_labels=("27.0", "30.0", "32.0"))
+scale_view = PlotView.prepare(None, scale_spec, None)
+assert scale_view.plot_area(scale.rect(), scale.fontMetrics()).width() >= 12
+panel.close()
+print("PASS Qt flexible and fixed plot columns preserve room for a narrow temperature scale")
+with TemporaryDirectory(prefix="LabKit nested axis geometry ") as folder:
+    root = Path(folder)
+    (root / "pixelProbe.m").write_text("""function [local, recursive] = pixelProbe(ax)
+assert(isa(ax,"matlab.ui.control.UIAxes") && isa(ax,"matlab.graphics.axis.Axes"));
+local = getpixelposition(ax,false);
+recursive = getpixelposition(ax,true);
+end
+""", encoding="utf-8")
+    code, _ = link(["pixelProbe"], [root])
+geometry_scope = {}
+exec(code, geometry_scope)
+window = W.QWidget()
+window.resize(500, 400)
+panel = W.QWidget(window)
+panel.setGeometry(30, 40, 420, 310)
+axis_widget = Axis("")
+axis_widget.setParent(panel)
+axis_widget.setMinimumSize(0, 0)
+axis_widget.setGeometry(16, 187, 200, 100)
+staged_axis = GraphicsAxis(geometry=plot_geometry(ref(axis_widget)))
+local, recursive = geometry_scope["ENTRIES"]["pixelProbe"](staged_axis, _m_nargout=2)
+np.testing.assert_array_equal(local, [17, 24, 200, 100])
+np.testing.assert_array_equal(recursive, [47, 74, 200, 100])
+panel.move(42, 57)
+next_local, next_recursive = geometry_scope["ENTRIES"]["pixelProbe"](staged_axis, _m_nargout=2)
+np.testing.assert_array_equal(next_local, local)
+np.testing.assert_array_equal(next_recursive, [59, 57, 200, 100])
+window.close()
+print("PASS nested graphics pixel positions use live parent and window coordinates")
+
+
+with TemporaryDirectory(prefix="LabKit graphics root ") as folder:
+    root = Path(folder)
+    probe = root / "rootProbe.m"
+    probe.write_text(
+        "function [visibility,dpi,fonts,fontsWithParens] = rootProbe()\n"
+        "visibility = get(groot,'defaultFigureVisible');\n"
+        'dpi = get(groot,"ScreenPixelsPerInch");\n'
+        'fonts = listfonts;\nfontsWithParens = listfonts();\nend\n',
+        encoding="utf-8",
+    )
+    code, _ = link(["rootProbe"], [root])
+    root_scope = {}
+    exec(code, root_scope)
+    visibility, dpi, fonts, explicit_fonts = root_scope["ENTRIES"]["rootProbe"](_m_nargout=4)
+    assert visibility == ("off" if application.platformName() in ("offscreen", "minimal") else "on")
+    assert np.isfinite(dpi) and dpi > 0 and dpi == application.primaryScreen().logicalDotsPerInch()
+    assert fonts == explicit_fonts and fonts.shape == (len(fonts), 1)
+    assert fonts and set(fonts) == set(G.QFontDatabase.families())
+    probe.write_text(
+        "function out = rootProbe()\nout = listfonts;\nend\n"
+        "function out = listfonts()\nout = 7;\nend\n", encoding="utf-8")
+    code, _ = link(["rootProbe"], [root])
+    root_scope = {}
+    exec(code, root_scope)
+    assert root_scope["ENTRIES"]["rootProbe"]() == 7
+    probe.write_text("function value = rootProbe(name)\nvalue = get(groot,name);\nend\n", encoding="utf-8")
+    try:
+        link(["rootProbe"], [root])
+    except TranslationError as error:
+        assert "rootProbe.m:2: semantic:" in str(error)
+    else:
+        raise AssertionError("Accepted a dynamic graphics root property")
+print("PASS compiled graphics root properties, Qt font discovery and local function precedence")
+lines = tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
+                                appearance=line.appearance) for line in axis.vectors)
+view = PlotView(PlotSpec("", lines=lines), None, (0, 1, 0, 1))
+image = G.QImage(320, 240, G.QImage.Format.Format_RGB32)
+image.fill(G.QColor("white"))
+painter = G.QPainter(image)
+try:
+    view.paint(painter, image.rect())
+finally:
+    painter.end()
+center = view.plot_area(image.rect()).center()
+assert image.pixelColor(round(center.x()), round(center.y())) == G.QColor("red")
+assert image.pixelColor(round(center.x()) + 10, round(center.y())) == G.QColor("white")
+repository = Path(__file__).resolve().parents[3]
+entry = "emg_review.analysisRun.drawSpectrum"
+spectrogram = "emg_review.analysisRun.drawTimeFrequency"
+code, _ = link([entry, spectrogram], [repository / "apps/wearable/emg_review"])
+exec(code, scope)
+wrapper = W.QWidget()
+spectrum = Axis("")
+spectrum.setObjectName("main")
+spectrum.setParent(wrapper)
+prepare = renderer_for_callback(scope["ENTRIES"][entry], {"Configuration": {}, "AxisIds": ["main"]})
+model = {"unit": "mV", "frequencyLimits": [10, 75],
+         "result": {"frequency": [[0], [25], [50], [100]],
+                    "density": [[9, 9], [0, 1], [.01, 100], [9, 9]]}}
+prepare(wrapper, model, 1)()
+spec = spectrum.plot_view.spec
+assert spec.legend == ("Baseline", "Activity") and spec.legend_order == (0, 1)
+assert spec.x_domain == (10, 75) and spec.y_label == "PSD (dB re 1 mV²/Hz)"
+assert [line.x for line in spec.lines] == [(25, 50), (25, 50)]
+np.testing.assert_allclose([line.y for line in spec.lines], [[10 * log10(float_info.min), -20], [0, 20]],
+                           rtol=4 * np.finfo(float).eps, atol=0)
+prepare = renderer_for_callback(scope["ENTRIES"][spectrogram], {"Configuration": {}, "AxisIds": ["main"]})
+model["frequencyLimits"] = [0, 30]
+for times, density, bounds in (
+        ([2, 4], [[1, 2], [0, 100], [1e8, .001]], (1, 5)),
+        (4, [[1], [100], [1e8]], (2, 6))):
+    model["result"] = {"spectrogram": {"density": density, "time": times,
+                                       "frequency": [[0], [25], [50]], "windowSeconds": 2}}
+    prepare(wrapper, model, 2)()
+    spec = spectrum.plot_view.spec
+    assert spec.x_domain == bounds and spec.y_domain == (0, 30)
+    assert spec.raster_domain == (*bounds, -12.5, 62.5) and not spec.reverse_y
+    assert spec.colorbar[1] == (-40, 20) and (spec.raster.width(), spec.raster.height()) == (2, 3)
+    assert spec.title.splitlines() == ["EMG spectrogram · 2 s Hann window", "Color shows PSD (dB re 1 mV²/Hz)"]
+    assert spec.raster.pixelColor(1, 1) == G.QColor("white")
+    if isinstance(times, int):
+        assert all(spec.raster.pixelColor(0, row) == spec.raster.pixelColor(1, row) for row in range(3))
+limits = scale_probe({"main": GraphicsAxis()}, False)
+assert limits["xScale"] == "log"
+np.testing.assert_allclose(limits["x"], [10**-.3, 10**3.3], rtol=1e-14, atol=0)
+np.testing.assert_allclose(limits["y"], [10**-.4, 10**4.4], rtol=1e-14, atol=0)
+assert scale_probe({"main": GraphicsAxis()}, True)["xScale"] == "linear"
+prepare = renderer_for_callback(scale_probe, {"Configuration": {}, "AxisIds": ["main"]})
+prepare(wrapper, False, 3)()
+view = spectrum.plot_view
+assert view.spec.log_x and view.spec.log_y
+np.testing.assert_allclose(view.viewport, [-.3, 3.3, -.4, 4.4], rtol=0, atol=1e-14)
+assert list(view.spec.segments(view.spec.lines[0])) == [[(0, 1), (1, 2)], [(2, 3), (3, 4)]]
+prepare = renderer_for_callback(error_probe, {"Configuration": {}, "AxisIds": ["main"]})
+prepare(wrapper, False, 4)()
+view = spectrum.plot_view
+errors, hidden = view.spec.lines
+assert errors.cap_size == 8 and errors.appearance.style == "none"
+assert not hidden.visible and len(errors.bars) == 7 and len(list(view.spec.bars(errors))) == 6
+assert view.viewport == (0, log10(20), 1, 30)
+image.fill(G.QColor("white"))
+painter = G.QPainter(image)
+try:
+    view.paint(painter, image.rect())
+finally:
+    painter.end()
+area = view.plot_area(image.rect())
+x = round(area.left() + area.width() / log10(20))
+y = round(area.bottom() - area.height() * 22 / 29)
+assert any(image.pixelColor(x + 2, row) == G.QColor("red") for row in range(y - 1, y + 2))
+prepare = renderer_for_callback(legend_probe, {"Configuration": {}, "AxisIds": ["main"]})
+prepare(wrapper, False, 5)()
+view = spectrum.plot_view
+assert view.spec.legend == ("Red\nSeries", "Blue") and view.spec.legend_order == (1, 0)
+assert view.spec.legend_location == "eastoutside" and not view.spec.legend_box
+image.fill(G.QColor("white"))
+painter = G.QPainter(image)
+try:
+    area = view.plot_area(image.rect(), painter.fontMetrics())
+    view.paint(painter, image.rect())
+finally:
+    painter.end()
+column = round(area.right() + 20)
+pixels = [image.pixelColor(column, row) for row in range(round(area.top()), round(area.bottom()))]
+assert G.QColor("red") in pixels and G.QColor("blue") in pixels
+assert pixels.index(G.QColor("red")) < pixels.index(G.QColor("blue"))
+legend_axis = GraphicsAxis()
+legend_probe({"main": legend_axis}, True)
+reversed_legend = staged_plot_spec(legend_axis)
+assert reversed_legend.legend == ("Blue", "Red\nSeries") and reversed_legend.legend_order == (0, 1)
+handle = legend_axis["Legend"]
+handle["Visible"] = "off"
+assert not staged_plot_spec(legend_axis).legend
+graphics_delete(handle)
+assert not legend_axis.legend and not legend_axis["Legend"].size
+
+entry = "eis.overlayPlot.plotOverlay"
+nyquist_fit = "eis.overlayPlot.fitNyquistViewport"
+code, _ = link([entry, nyquist_fit], [repository / "apps/electrochem/eis"])
+exec(code, scope)
+axis = GraphicsAxis()
+item = dict(name=Text("Synthetic dual axis impedance trace"), freq_Hz=np.array([[10.], [100.]]),
+            Zreal_ohm=np.array([[1.], [10.]]), negZimag_ohm=np.array([[2.], [5.]]))
+token = GRAPHICS_PALETTE.set(np.array([[1., 0., 0.]]))
+try:
+    scope["ENTRIES"][entry](axis, item, dict(overviewTitle=Text("Nyquist")))
+finally:
+    GRAPHICS_PALETTE.reset(token)
+assert axis.legend == ("Synthetic dual axis \nimpedance trace",)
+assert axis.legend_handles == tuple(axis.vectors) and axis.legend_location == "eastoutside" and not axis.legend_box
+def nyquist_renderer(axes, model):
+    axis = axes["main"]
+    scope["ENTRIES"][entry](axis, model, dict(overviewTitle=Text("Nyquist"), impedanceUnit=Text("Ω")))
+    scope["ENTRIES"][nyquist_fit](axis, _m_nargout=0)
+
+
+prepare = renderer_for_callback(nyquist_renderer, {"Configuration": {}, "AxisIds": ["main"]}, [[1, 0, 0]])
+spectrum.resize(600, 250)
+prepare(wrapper, item, 6)()
+view = spectrum.plot_view
+assert view.size_changed is not None
+for width, height in ((600, 250), (360, 500), (680, 300)):
+    old_size = spectrum.size()
+    spectrum.resize(width, height)
+    C.QCoreApplication.sendEvent(spectrum, G.QResizeEvent(spectrum.size(), old_size))
+    area = view.available_area(spectrum.rect(), spectrum.fontMetrics())
+    left, right, bottom, top = view.viewport
+    assert left <= 1 < 10 <= right and bottom <= 2 < 5 <= top, (view.viewport, view.spec.lines)
+    np.testing.assert_allclose((right-left)/(top-bottom), area.width()/area.height(), rtol=.002, atol=0)
+print("PASS compiled plot styles, logarithmic limits, capped error bars, outside legend, scoped graphics cleanup, Nyquist resize, marker paint, EMG spectrum and EMG spectrogram")
+
+
+with TemporaryDirectory(prefix="LabKit axis resize callback ") as folder:
+    root = Path(folder)
+    (root / "resizeProbe.m").write_text("""function resizeProbe(axesById, enabled)
+a = axesById.main;
+plot(a,[0 1],[1 2]);
+if enabled
+    a.SizeChangedFcn = @(src, ~) resizeTitle(src);
+else
+    a.SizeChangedFcn = [];
+end
+end
+
+function resizeTitle(a)
+p = getpixelposition(a,true);
+assert(a.XLimMode == "manual");
+a.Title.String = string(p(3));
+end
+""", encoding="utf-8")
+    code, _ = link(["resizeProbe"], [root])
+resize_scope = {}
+exec(code, resize_scope)
+prepare = renderer_for_callback(resize_scope["ENTRIES"]["resizeProbe"],
+                                {"Configuration": {}, "AxisIds": ["main"]})
+prepare(wrapper, True, 7)()
+view = spectrum.plot_view
+view.viewport = (.2, .8, 1.1, 1.9)
+old_size = spectrum.size()
+spectrum.resize(510, 360)
+C.QCoreApplication.sendEvent(spectrum, G.QResizeEvent(spectrum.size(), old_size))
+assert view.spec.title == "510" and view.viewport == (.2, .8, 1.1, 1.9)
+prepare(wrapper, False, 8)()
+assert spectrum.plot_view.size_changed is None
+print("PASS axis resize callback receives its live source, retains zoom and clears on replacement")
+
+
+entry = "nerve_response_analysis.analysisRun.drawPreview"
+code, _ = link([entry], [repository / "apps/neurophysiology/nerve_response_analysis"])
+exec(code, scope)
+prepare = renderer_for_callback(scope["ENTRIES"][entry], {"Configuration": {}, "AxisIds": ["main"]})
+analysis = {"events": Table(sampleIndex=np.array([1, 2])),
+            "issues": Table(severity=np.array(["warning", "error", "warning"]))}
+for mode, labels, counts in (("Counts", ("Events", "Trains", "Metrics", "Issues"), (2, 0, 0, 3)),
+                              ("Issues", ("warning", "error"), (2, 1))):
+    prepare(wrapper, {"analysis": analysis, "previewMode": Text(mode)}, mode)()
+    view = spectrum.plot_view
+    bars, = view.spec.paint_order
+    assert view.spec.x_tick_labels == labels and bars.y == counts
+    assert [(lo, hi) for lo, hi, _, _ in bars.rectangles()] == [
+        (index - .4, index + .4) for index in range(1, len(counts) + 1)
+    ]
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    try:
+        view.paint(painter, image.rect())
+    finally:
+        painter.end()
+    area = view.plot_area(image.rect())
+    left, right, bottom, top = view.viewport
+    x = round(area.left() + area.width() * (1 - left) / (right - left))
+    y = round(area.bottom() - area.height() * (1 - bottom) / (top - bottom))
+    assert image.pixelColor(x, y).rgba() == G.QColor.fromRgbF(*next(bars.rectangles())[3]).rgba()
+wrapper.close()
+print("PASS actual compiled Nerve Response Analysis counts and issues bars")
+
+with TemporaryDirectory(prefix="LabKit staged children ") as folder:
+    source = Path(folder, "childProbe.m")
+    source.write_text("""function found = childProbe(ax)
+hold(ax,'on');
+plot(ax,[0 1],[0 1],'HandleVisibility','off');
+text(ax,.5,.5,'synthetic');
+children = allchild(ax);
+plot(ax,[0 1],[1 0],'.-','DisplayName','visible');
+legend(ax,'Location','best');
+found = numel(children);
+for k=1:found
+    if isprop(children(k),'HitTest')
+        children(k).HitTest = 'off';
+        children(k).PickableParts = 'none';
+    end
+end
+end
+""", encoding="utf-8")
+    code, _ = link(["childProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    assert scope["ENTRIES"]["childProbe"](axis) == 2
+    assert len(axis.vectors) == 2 and len(axis.annotations) == 1
+    assert axis.vectors[-1].appearance.marker == "." and axis.vectors[-1].appearance.style == "-"
+    assert axis.legend == ("visible",) and axis.legend_handles == (axis.vectors[-1],)
+
+with TemporaryDirectory(prefix="LabKit scatter ") as folder:
+    source = Path(folder, "scatterProbe.m")
+    source.write_text("""function h = scatterProbe(ax)
+hold(ax,'on');
+bar(ax,[.25 .75],[.75 .75],.5,FaceColor=[1 1 1]);
+scatter(ax,[.25 .75],[.5 .5],36,[1 0 0],'filled', ...
+    MarkerFaceAlpha=.5,MarkerEdgeColor=[0 0 0],MarkerEdgeAlpha=.75,LineWidth=.6,HitTest='off');
+h = scatter(ax,[.25 .75],[.25 .25],DisplayName='Reference');
+end
+""", encoding="utf-8")
+    code, _ = link(["scatterProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    outline = scope["ENTRIES"]["scatterProbe"](axis)
+    scatter, = axis.vectors[:-1]
+    assert axis.paint_order[-2] is scatter and outline is axis.vectors[-1]
+    assert outline.kind == "scatter" and outline.display_name == "Reference"
+    assert outline.appearance.marker_face is None and outline.appearance.marker_size == 6
+    assert outline.appearance.marker_edge == (*outline.color, 1)
+    assert graphics_find(axis, "Type", "scatter") == [outline, scatter]
+    assert scatter.x == [.25, .75] and scatter.y == [.5, .5]
+    assert scatter.width == .6 and scatter.appearance.marker_size == 6
+    assert scatter.appearance.marker_face == (1, 0, 0, .5)
+    assert scatter.appearance.marker_edge == (0, 0, 0, .75)
+    assert scatter.appearance.style == "none"
+    line = Line.from_vectors(scatter.x, scatter.y, color=scatter.color,
+                             width=scatter.width, appearance=scatter.appearance)
+    view = PlotView(PlotSpec("", lines=(line,)), None, (0, 1, 0, 1))
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    try:
+        view.paint(painter, image.rect())
+    finally:
+        painter.end()
+    area = view.plot_area(image.rect())
+    center = image.pixelColor(round(area.left() + .25 * area.width()), round(area.center().y()))
+    assert center.red() == 255 and 126 <= center.green() == center.blue() <= 129
+print("PASS compiled scatter coordinates, marker alpha, paint and draw order")
+
+with TemporaryDirectory(prefix="LabKit axis labels ") as folder:
+    source = Path(folder, "labelProbe.m")
+    source.write_text("""function labelProbe(ax, size)
+ylabel(ax,'Response','FontSize',size);
+xlabel(ax,'Time',Interpreter='none',FontSize=size);
+title(ax,'Measurement',FontSize=size);
+end
+""", encoding="utf-8")
+    code, _ = link(["labelProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    axes = [GraphicsAxis(), GraphicsAxis()]
+    for axis, size in zip(axes, (12, 24), strict=True):
+        scope["ENTRIES"]["labelProbe"](axis, size)
+    ink_counts = []
+    areas = []
+    for axis in axes:
+        spec = staged_plot_spec(axis)
+        view = PlotView(spec, None, (0, 1, 0, 1))
+        image.fill(G.QColor("white"))
+        with G.QPainter(image) as painter:
+            areas.append(view.plot_area(image.rect(), painter.fontMetrics()))
+            view.paint(painter, image.rect())
+        ink_counts.append(sum(image.pixelColor(x, y) != G.QColor("white")
+                              for x in range(5, 45) for y in range(60, 180)))
+    assert areas[1].left() > areas[0].left() and areas[1].bottom() < areas[0].bottom()
+    assert areas[1].top() > areas[0].top()
+    assert ink_counts[1] > ink_counts[0] > 0
+print("PASS compiled axes label FontSize changes rendered label ink and plot margins")
+
+with TemporaryDirectory(prefix="LabKit boxchart ") as folder:
+    source = Path(folder, "boxProbe.m")
+    source.write_text("""function h = boxProbe(ax, marker)
+h = boxchart(ax,ones(1,11),[0:8 50 NaN],BoxWidth=.4,BoxFaceColor=[0 0 1], ...
+    BoxFaceAlpha=.6,BoxMedianLineColor=[1 0 0],MarkerStyle=marker,HitTest='off',DisplayName='Samples');
+end
+""", encoding="utf-8")
+    code, _ = link(["boxProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    draw_box = scope["ENTRIES"]["boxProbe"]
+    chart = draw_box(axis, "o")
+    assert axis["Children"] == [chart] and chart["DisplayName"] == "Samples"
+    assert graphics_find(axis, "Type", "boxchart") == [chart]
+    patch, border, median, whiskers, outlier = chart.parts
+    assert patch.alpha == .6 and patch.color == (0, 0, 1)
+    assert border.y == [2, 2, 7, 7, 2] and median.y == [4.5, 4.5]
+    assert min(whiskers.y) == 0 and max(whiskers.y) == 8
+    assert outlier.y == [50] and outlier.appearance.marker == "o"
+    chart = draw_box(axis, "none")
+    assert len(chart.parts) == 4
+    view = PlotView(staged_plot_spec(axis), None, (.5, 1.5, 0, 9))
+    image.fill(G.QColor("white"))
+    with G.QPainter(image) as painter:
+        view.paint(painter, image.rect())
+    area = view.plot_area(image.rect())
+    pixel = image.pixelColor(round(area.center().x()), round(area.bottom() - 3 * area.height() / 9))
+    assert pixel.blue() == 255 and pixel.red() == pixel.green() < 200
+    destination = GraphicsAxis()
+    replica = copy_graphics_object(chart, destination)
+    assert destination["Children"] == [replica] and len(destination.vectors) == 3
+    graphics_delete(chart)
+    assert not axis["Children"] and not axis.vectors and destination["Children"] == [replica]
+print("PASS boxchart quartiles, median, whiskers, optional outliers and painted fill")
+
+with TemporaryDirectory(prefix="LabKit axes listeners ") as folder:
+    source = Path(folder, "listenerProbe.m")
+    source.write_text("""function listenerProbe(axesById, enabled)
+ax = axesById.main;
+ax.YLim = [0 10];
+listener = addlistener(ax,"YLim","PostSet",@(~,event) enforce(event.AffectedObject));
+setappdata(ax,"fixtureListener",listener);
+if ~enabled
+    delete(getappdata(ax,"fixtureListener"));
+    rmappdata(ax,"fixtureListener");
+    assert(~isvalid(listener) && ~isappdata(ax,"fixtureListener"));
+end
+ax.YLim = [-2 10];
+end
+
+function enforce(ax)
+bounds = ax.YLim;
+if bounds(1) ~= 0
+    ax.YLim = [0 max(bounds(2), eps)];
+end
+end
+""", encoding="utf-8")
+    code, _ = link(["listenerProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    prepare = renderer_for_callback(scope["ENTRIES"]["listenerProbe"], {"Configuration": {}, "AxisIds": ["main"]})
+    wrapper = W.QWidget()
+    axis = Axis("")
+    axis.setObjectName("main")
+    axis.setParent(wrapper)
+    prepare(wrapper, True, 1)()
+    assert axis.plot_view.viewport[2:] == (0, 10)
+    axis.plot_view.zoom(.5, .5, 2)
+    assert axis.plot_view.viewport[2] == 0 and axis.plot_view.viewport[3] < 10
+    prepare(wrapper, False, 2)()
+    assert axis.plot_view.viewport[2:] == (-2, 10)
+    axis.plot_view.zoom(.5, .5, 2)
+    assert axis.plot_view.viewport[2] > -2 and axis.plot_view.viewport[2] != 0
+    wrapper.close()
+print("PASS axis limit PostSet, Qt zoom, listener deletion and app data cleanup")
+
+with TemporaryDirectory(prefix="LabKit bracket ") as folder:
+    source = Path(folder, "bracketProbe.m")
+    source.write_text("""function bracketProbe(ax)
+plot(ax,[1 2],[1 2]);
+line(ax,[1 1 2 2],[3 4 4 3],'Color','black','LineWidth',1.2, ...
+    'HandleVisibility','off','HitTest','off');
+text(ax,1.5,4.1,'*',HorizontalAlignment='center',VerticalAlignment='bottom',FontSize=16,FontWeight='bold');
+end
+""", encoding="utf-8")
+    code, _ = link(["bracketProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    scope["ENTRIES"]["bracketProbe"](axis)
+    original, bracket, label = axis.paint_order
+    assert original.y == [1, 2] and bracket.x == [1, 1, 2, 2] and bracket.y == [3, 4, 4, 3]
+    assert not axis.held and axis.line_width == original.width and not bracket.handle_visible
+    assert label.message == "*" and label.font_size == 16 and label.bold
+    view = PlotView(staged_plot_spec(axis), None, (0, 3, 0, 5))
+    image.fill(G.QColor("white"))
+    with G.QPainter(image) as painter:
+        view.paint(painter, image.rect())
+    area = view.plot_area(image.rect())
+    center = round(area.center().x())
+    bracket_y = round(area.bottom() - .8 * area.height())
+    assert any(image.pixelColor(center, row) == G.QColor("black")
+               for row in range(bracket_y - 1, bracket_y + 2))
+    assert any(image.pixelColor(x, y) != G.QColor("white")
+               for x in range(center - 5, center + 6) for y in range(bracket_y - 25, bracket_y - 6))
+    axis["Visible"] = "off"
+    assert not staged_plot_spec(axis).axes_visible
+    axis["Visible"] = "on"
+    assert staged_plot_spec(axis).axes_visible
+print("PASS line overlays preserve existing plots and paint bold sized bracket labels")
+with TemporaryDirectory(prefix="LabKit annotation ") as folder:
+    root = Path(folder)
+    (root / "annotationProbe.m").write_text("""function annotationProbe(ax, family)
+    ax.FontName = family;
+    ax.FontSize = 17;
+    text(ax,.5,.5,'Rotated',Units="normalized",HorizontalAlignment="center", ...
+        Rotation=90,FontName=ax.FontName,FontSize=ax.FontSize,Color=[1 0 0]);
+    text(ax,-.02,.5,'Visible',Units="normalized",HorizontalAlignment="right", ...
+        Clipping="off",Color=[1 0 1]);
+    text(ax,-.02,.5,'Clipped',Units="normalized",HorizontalAlignment="right", ...
+        Clipping="on",Color=[0 1 0]);
+end
+""", encoding="utf-8")
+    code, _ = link(["annotationProbe"], [root])
+scope = {}
+exec(code, scope)
+axis = GraphicsAxis()
+scope["ENTRIES"]["annotationProbe"](axis, fonts[0])
+note = axis.annotations[0]
+assert (note.font_name, note.font_size, note.rotation) == (fonts[0], 17, 90)
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+image = G.QImage(360, 240, G.QImage.Format.Format_RGB32)
+image.fill(G.QColor("white"))
+painter = G.QPainter(image)
+try:
+    view.paint(painter, image.rect())
+finally:
+    painter.end()
+area = view.plot_area(image.rect())
+red = []
+magenta = []
+green = []
+for y in range(round(area.center().y()) - 45, round(area.center().y()) + 46):
+    for x in range(round(area.center().x()) + 20):
+        color = image.pixelColor(x, y)
+        if color.red() > 220 and color.green() < 40:
+            (magenta if color.blue() > 200 else red).append((x, y))
+        elif color.green() > 220 and color.red() < 40 and color.blue() < 40:
+            green.append((x, y))
+xs, ys = zip(*red, strict=True)
+assert max(ys) - min(ys) > 2 * (max(xs) - min(xs))
+assert magenta and all(x < area.left() for x, _ in magenta) and not green
+print("PASS compiled rotated text, axes font properties and per-label clipping")
+
+axis["Title"]["FontName"] = fonts[0]
+axis["Title"]["FontWeight"] = "bold"
+axis["Title"]["FontSize"] = 19
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+painter = G.QPainter(image)
+try:
+    view.label_font(painter, "title")
+    assert painter.font().family() == fonts[0]
+    assert painter.font().bold() and painter.font().pointSizeF() == 19
+finally:
+    painter.end()
+print("PASS staged title font family and weight reach the Qt painter")
+
+
+def verify_named_title_style():
+    with TemporaryDirectory(prefix="LabKit title style ") as folder:
+        source = Path(folder, "titleProbe.m")
+        source.write_text(
+            """function titleProbe(ax,alignment,position)
+    title(ax,"Signal chain",FontWeight="bold",FontSize=16,HorizontalAlignment=alignment);
+    if nargin == 3
+        ax.Title.Units = "normalized";
+        ax.Title.Position = position;
+    end
+    end
+    """, encoding="utf-8",
+        )
+        code, _ = link(["titleProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    target = GraphicsAxis()
+    def ink_bounds():
+        view = PlotView(staged_plot_spec(target), None, (0, 1, 0, 1))
+        image = G.QImage(420, 240, G.QImage.Format.Format_RGB32)
+        image.fill(G.QColor("white"))
+        painter = G.QPainter(image)
+        try:
+            view.paint(painter, image.rect())
+        finally:
+            painter.end()
+        ink = [(x, y) for y in range(30) for x in range(image.width())
+               if image.pixelColor(x, y).red() < 128]
+        assert ink
+        return min(x for x, _ in ink), max(y for _, y in ink)
+
+    coordinates = []
+    for alignment in ("left", "center", "right"):
+        scope["ENTRIES"]["titleProbe"](target, alignment)
+        label = target["Title"]
+        assert label["HorizontalAlignment"] == alignment
+        assert label["FontWeight"] == "bold" and label["FontSize"] == 16
+        coordinates.append(ink_bounds()[0])
+    assert coordinates[0] < coordinates[1] < coordinates[2]
+
+    position = np.array([.25, 1.02, 0])
+    scope["ENTRIES"]["titleProbe"](target, "left", position)
+    assert target["Title"]["Units"] == "normalized"
+    np.testing.assert_array_equal(target["Title"]["Position"], position)
+    shifted_x, shifted_y = ink_bounds()
+    assert shifted_x > coordinates[0]
+    target["Title"]["Position"] = [.25, 1.08, 0]
+    assert ink_bounds()[1] < shifted_y
+    try:
+        target["Title"]["Position"] = [0, 1, 1]
+    except NumericalError as error:
+        assert "2-D label position" in str(error)
+    else:
+        raise AssertionError("Accepted a 3-D normalized title position")
+    print("PASS compiled title style, horizontal alignment and normalized placement in Qt")
+
+
+verify_named_title_style()
+
+
+with TemporaryDirectory(prefix="LabKit tick label mode ") as folder:
+    source = Path(folder, "ticksProbe.m")
+    source.write_text(
+        """function ticksProbe(ax,automatic)
+    xlim(ax,[0 2]);
+    ax.XTick = [0 1 2];
+    ax.XTickLabel = [];
+    if automatic
+        ax.XTickLabelMode = "auto";
+    end
+    end
+    """, encoding="utf-8",
+    )
+    tick_code, _ = link(["ticksProbe"], [source.parent])
+tick_scope = {}
+exec(tick_code, tick_scope)
+tick_axis = GraphicsAxis()
+tick_scope["ENTRIES"]["ticksProbe"](tick_axis, False)
+assert tick_axis["XTickLabelMode"] == "manual"
+assert staged_plot_spec(tick_axis).x_ticks == (0, 1, 2)
+assert not staged_plot_spec(tick_axis).x_tick_labels
+tick_scope["ENTRIES"]["ticksProbe"](tick_axis, True)
+assert tick_axis["XTickLabelMode"] == "auto"
+assert staged_plot_spec(tick_axis).x_ticks == (0, 1, 2)
+assert staged_plot_spec(tick_axis).x_tick_labels == ("0", "1", "2")
+print("PASS compiled tick labels clear and restore independently of tick positions")
+
+
+
+root = Path(__file__).resolve().parents[3] / "apps" / "wearable" / "ecg_print"
+entry = "ecg_print.analysisRun.drawResults"
+link_entry = "ecg_print.analysisRun.linkTimeAxes"
+code, _ = link([entry, link_entry], [root])
+scope = {}
+exec(code, scope)
+first, second = GraphicsAxis(x_bounds=(1, 3)), GraphicsAxis(x_bounds=(2, 4))
+group = GraphicsHandles([first, second], column=False)
+link_time = scope["ENTRIES"][link_entry]
+link_time(group, True)
+assert first.x_bounds == second.x_bounds == (1, 4)
+first["XLim"] = [2, 3]
+assert second.x_bounds == (2, 3)
+link_time(group, False)
+first["XLim"] = [1, 2]
+assert second.x_bounds == (2, 3)
+names = ("wave", "noise", "peak", "ratio")
+wrapper = W.QWidget()
+axes = {name: Axis("") for name in names}
+for name, axis in axes.items():
+    axis.setObjectName(name)
+    axis.setParent(wrapper)
+prepare = renderer_for_callback(scope["ENTRIES"][entry], {"Configuration": {}, "AxisIds": names})
+time = np.array([1., 2., 3.])
+amplitude = np.array([-1., 2., -.5])
+model = {"showRecording": False, "time": time, "ecg": amplitude, "peakTime": time[1:2],
+         "peakValues": amplitude[1:2], "unit": "mV", "beats": np.empty(0)}
+prepare(wrapper, model, 1)()
+views = {name: axis.plot_view for name, axis in axes.items()}
+assert {view.viewport[:2] for view in views.values()} == {(1, 3)}
+assert views["wave"].viewport[2:] == (-1.15, 2.15)
+original_y = {name: view.viewport[2:] for name, view in views.items()}
+views["wave"].zoom(.5, .5, 1)
+assert views["wave"].viewport[:2] != (1, 3)
+assert len({view.viewport[:2] for view in views.values()}) == 1
+assert all(view.viewport[2:] == original_y[name] for name, view in views.items() if name != "wave")
+prepare(wrapper, model, 1)()
+assert all(axis.plot_view.viewport[:2] == views["wave"].viewport[:2] for axis in axes.values())
+model["showRecording"] = True
+model["recording"] = {"time": time, "values": amplitude, "range": np.array([1, 3]), "unit": "mV"}
+prepare(wrapper, model, 2)()
+noise_bounds = axes["noise"].plot_view.viewport
+axes["wave"].plot_view.zoom(.5, .5, 1)
+assert axes["noise"].plot_view.viewport == noise_bounds
+wrapper.close()
+print("PASS compiled ECG time axes link, zoom together, keep independent y bounds and unlink on recording view")
+
+
+with TemporaryDirectory(prefix="LabKit linked plot dimensions ") as folder:
+    source = Path(folder, "linkedDimensionsProbe.m")
+    source.write_text(
+        """function linkedDimensionsProbe(axes, mode)
+a = axes.first; b = axes.second;
+plot(a,[0 2],[-2 2]); plot(b,[1 4],[-4 3]);
+a.XLim = [0 2]; b.XLim = [1 4];
+a.YLim = [-2 2]; b.YLim = [-4 3];
+linkaxes([a b],mode);
+end
+""", encoding="utf-8")
+    code, _ = link(["linkedDimensionsProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    callback = scope["ENTRIES"]["linkedDimensionsProbe"]
+    wrapper = W.QWidget()
+    first, second = (Axis("") for _ in range(2))
+    first.setParent(wrapper)
+    second.setParent(wrapper)
+    first.setObjectName("first")
+    second.setObjectName("second")
+    prepare = renderer_for_callback(callback, {"Configuration": {}, "AxisIds": ["first", "second"]})
+    try:
+        for revision, mode in enumerate(("y", "xy", "off"), 1):
+            prepare(wrapper, mode, revision)()
+            first_view, second_view = first.plot_view, second.plot_view
+            assert (first_view.viewport[:2] == second_view.viewport[:2]) == (mode == "xy")
+            assert (first_view.viewport[2:] == second_view.viewport[2:]) == (mode != "off")
+            first_view.zoom(.5, .5, 1)
+            assert (first_view.viewport[:2] == second_view.viewport[:2]) == (mode == "xy")
+            assert (first_view.viewport[2:] == second_view.viewport[2:]) == (mode != "off")
+    finally:
+        wrapper.close()
+print("PASS compiled Y and XY linking, independent X zoom and unlinking")
+
+
+entry = "ecg_print.analysisRun.drawMorphology"
+code, _ = link([entry], [root])
+scope = {}
+exec(code, scope)
+names = ("selected", "noise", "all")
+wrapper = W.QWidget()
+axes = {name: Axis("") for name in names}
+for name, axis in axes.items():
+    axis.setObjectName(name)
+    axis.setParent(wrapper)
+    axis.resize(500, 300)
+prepare = renderer_for_callback(scope["ENTRIES"][entry], {"Configuration": {}, "AxisIds": names}, PALETTE)
+time = np.array([-.1, 0, .1])
+beat = np.array([-1., 2., 1.])
+model = {"unit": "mV", "time": time, "beats": beat.reshape(1, 3), "beatNumbers": np.array([7]),
+         "template": beat * .75, "window": 2, "windowCount": 2,
+         "noiseBeats": StructVector([{"time": time, "values": beat, "beat": 7, "sourceWindow": 5}]),
+         "templates": StructVector([{"time": time, "values": beat, "window": 2}])}
+prepare(wrapper, model, 1)()
+for name, labels in {"selected": ["Beat: 7"], "noise": ["Beat: 7", "SNR window: 5"],
+                     "all": ["Window: 2"]}.items():
+    axis = axes[name]
+    view = axis.plot_view
+    area = view.plot_area(axis.rect(), axis.fontMetrics())
+    pixel = view.point_position(area, 0, 2).toPoint()
+    event = G.QHelpEvent(C.QEvent.Type.ToolTip, pixel, pixel)
+    with mock.patch.object(W.QToolTip, "showText") as tooltip:
+        application.sendEvent(axis, event)
+        tooltip.assert_called_once_with(pixel, "<qt>" + "<br>".join(["X: 0", "Y: 2", *labels]) + "</qt>", axis)
+    assert not view.data_tip(axis.rect(), axis.fontMetrics(), C.QPointF(1, 1))
+
+with TemporaryDirectory(prefix="LabKit axes interactions ") as folder:
+    probe_root = Path(folder)
+    (probe_root / "disableProbe.m").write_text(
+        "function disableProbe(ax)\n"
+        "ax.Toolbar.Visible = 'off';\n"
+        "disableDefaultInteractivity(ax);\nend\n",
+        encoding="utf-8",
+    )
+    code, _ = link(["disableProbe"], [probe_root])
+    disabled_scope = {}
+    exec(code, disabled_scope)
+    disable = disabled_scope["ENTRIES"]["disableProbe"]
+
+    def render_and_disable(staging, data):
+        scope["ENTRIES"][entry](staging, data)
+        disable(staging["selected"])
+
+    prepare = renderer_for_callback(render_and_disable, {"Configuration": {}, "AxisIds": names}, PALETTE)
+    prepare(wrapper, model, 2)()
+    axis = axes["selected"]
+    view = axis.plot_view
+    assert not view.spec.default_interactivity and axes["noise"].plot_view.spec.default_interactivity
+    area = view.plot_area(axis.rect(), axis.fontMetrics())
+    pixel = view.point_position(area, 0, 2).toPoint()
+    with mock.patch.object(W.QToolTip, "showText") as tooltip:
+        application.sendEvent(axis, G.QHelpEvent(C.QEvent.Type.ToolTip, pixel, pixel))
+        tooltip.assert_not_called()
+    point = area.center()
+
+    def wheel_event():
+        return G.QWheelEvent(point, point, C.QPoint(), C.QPoint(0, 120), C.Qt.MouseButton.NoButton,
+                             C.Qt.KeyboardModifier.NoModifier, C.Qt.ScrollPhase.NoScrollPhase, False)
+
+    bounds = view.viewport
+    application.sendEvent(axis, wheel_event())
+    assert view.viewport == bounds
+    editor = mock.Mock(spec=Interval)
+    editor.scroll.return_value = True
+    with mock.patch.object(axis, "active_editor", return_value=editor):
+        wheel = wheel_event()
+        application.sendEvent(axis, wheel)
+    editor.scroll.assert_called_once_with(point, -1)
+    assert wheel.isAccepted() and view.viewport == bounds
+    print("PASS compiled axes interactivity disables default wheel and tooltip while retaining declared scrolling")
+wrapper.close()
+print("PASS compiled ECG morphology tooltips retain beat, window and sample coordinates")
+
+with TemporaryDirectory(prefix="LabKit numeric ruler ") as directory:
+    root = Path(directory)
+    (root / "rulerProbe.m").write_text("""function [scale, dir, limits, ticks, labels, color, identity] = rulerProbe(ax)
+r = ax.YAxis;
+v = r(1);
+scale = v.Scale;
+dir = v.Direction;
+limits = v.Limits;
+ticks = v.TickValues;
+labels = string(v.TickLabels);
+color = v.Color;
+identity = v == r && v.Label == ax.YLabel;
+end
+""", encoding="utf-8")
+    code, _ = link(["rulerProbe"], [root])
+ruler_scope = {}
+exec(code, ruler_scope)
+ruler_axis = GraphicsAxis()
+ruler_axis["YLim"] = [2, 4]
+ruler_axis["YTick"] = [2, 3, 4]
+ruler_axis["YTickLabel"] = np.array(["two", "three", "four"])
+scale, direction, limits, ticks, labels, color, identity = ruler_scope["ENTRIES"]["rulerProbe"](ruler_axis, _m_nargout=7)
+assert (scale, direction, identity) == ("linear", "normal", True)
+np.testing.assert_array_equal(limits, [2, 4])
+np.testing.assert_array_equal(ticks, [2, 3, 4])
+assert labels.ravel().tolist() == ["two", "three", "four"]
+np.testing.assert_array_equal(color, [33 / 255] * 3)
+print("PASS scalar numeric ruler indexing, live display metadata and handle identity")
+
+with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
+    root = Path(directory)
+    (root / "dualProbe.m").write_text(
+        'function dualProbe(ax,~)\n'
+        'yyaxis(ax,"left");\nplot(ax,[0 1],[0 10],Color=[1 0 0]);\n'
+        'ylim(ax,[0 10]); ylabel(ax,"Voltage"); ax.YTickLabelRotation = -35;\n'
+        'yyaxis(ax,"right");\nplot(ax,[0 1],[1000 100],Color=[0 0 1]);\n'
+        'ax.YScale = "log"; ax.YAxis(2).Color = [0 0 1];\n'
+        'ylim(ax,[100 1000]); ylabel(ax,"Counts"); ax.YTickLabelRotation = 70;\n'
+        'xlim(ax,[0 1]); yyaxis(ax,"left");\nend\n',
+        encoding="utf-8",
+    )
+    code, _ = link(["dualProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    stage = GraphicsAxis()
+    scope["ENTRIES"]["dualProbe"](stage, None)
+    assert [line.y_side for line in stage.vectors] == ["left", "right"]
+    assert len(stage["Children"]) == 1 and len(stage["YAxis"]) == 2
+    left_ruler, right_ruler = stage["YAxis"]
+    assert left_ruler["Scale"] == "linear" and right_ruler["Scale"] == "log"
+    np.testing.assert_array_equal(right_ruler["Limits"], [100, 1000])
+    assert right_ruler["Label"]["String"] == "Counts"
+    np.testing.assert_array_equal(stage["YLim"], [0, 10])
+    assert stage["YTickLabelRotation"] == -35 and staged_plot_spec(stage).right_y.tick_rotation == 70
+    stage["YTickLabelRotation"] = 0
+    stage.right_y.y_tick_rotation = 0
+    view = PlotView.prepare(None, staged_plot_spec(stage), 1)
+    assert view.viewport == (0, 1, 0, 10)
+    assert view.spec.right_y.limits == (2, 3) and view.spec.right_y.title == "Counts"
+    assert view.spec.right_y.color == (0, 0, 1)
+    canvas = G.QImage(520, 340, G.QImage.Format.Format_RGB32)
+    canvas.fill(G.QColor("white"))
+    painter = G.QPainter(canvas)
+    try:
+        area = view.plot_area(canvas.rect(), painter.fontMetrics())
+        view.paint(painter, canvas.rect())
+    finally:
+        painter.end()
+    for position, color in ((view.point_position(area, .25, 2.5), "red"),
+                            (view.point_position(area, .25, 2.75, True), "blue")):
+        point = position.toPoint()
+        assert G.QColor(color) in [canvas.pixelColor(point.x() + dx, point.y() + dy)
+                                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+    view.zoom(.5, .5, 1)
+    assert 0 < view.viewport[2] < view.viewport[3] < 10
+    assert 2 < view.right_viewport[0] < view.right_viewport[1] < 3
+    assert PlotView.prepare(view, view.spec, 1).right_viewport == view.right_viewport
+    assert PlotView.prepare(view, view.spec, 2).right_viewport == (2, 3)
+print("PASS compiled dual Y line plot retains separate limits, labels, rulers and scales")
+
+axis = GraphicsAxis()
+axis["YTick"] = [.5]
+axis["YTickLabel"] = Text("Rotated label")
+axis["YTickLabelRotation"] = 90
+axis.y_color = (1., 0., 0.)
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+canvas = G.QImage(300, 240, G.QImage.Format.Format_RGB32)
+canvas.fill(G.QColor("white"))
+painter = G.QPainter(canvas)
+try:
+    view.paint(painter, canvas.rect())
+finally:
+    painter.end()
+ink = [(x, y) for x in range(45) for y in range(240)
+       if (color := canvas.pixelColor(x, y)).red() > 220 and color.green() < 40 and color.blue() < 40]
+xs, ys = zip(*ink, strict=True)
+assert max(ys) - min(ys) > 2 * (max(xs) - min(xs))
+print("PASS rotated Y tick label Qt pixels")
+
+axis = GraphicsAxis()
+axis["XAxisLocation"] = "top"
+axis["YAxisLocation"] = "right"
+axis["XTick"] = [.5]
+axis["XTickLabel"] = Text("Top label")
+axis["XColor"] = [0., 0., 1.]
+axis["YTick"] = [.5]
+axis["YTickLabel"] = Text("Right label")
+axis.y_color = (1., 0., 0.)
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+canvas.fill(G.QColor("white"))
+painter = G.QPainter(canvas)
+try:
+    area = view.plot_area(canvas.rect(), painter.fontMetrics())
+    view.paint(painter, canvas.rect())
+finally:
+    painter.end()
+assert any((color := canvas.pixelColor(x, y)).blue() > 220 and color.red() < 40 and color.green() < 40
+           for x in range(round(area.center().x()) - 30, round(area.center().x()) + 30)
+           for y in range(round(area.top()) - 22, round(area.top()) - 4))
+assert any((color := canvas.pixelColor(x, y)).red() > 220 and color.green() < 40 and color.blue() < 40
+           for x in range(round(area.right()) + 6, canvas.width())
+           for y in range(round(area.center().y()) - 10, round(area.center().y()) + 10))
+print("PASS top and right axis labels painted outside their plot edges")
+
+axis["TickLength"] = [.035, .07]
+axis["TickDir"] = "both"
+spec = staged_plot_spec(axis)
+view = PlotView(spec, None, (0, 1, 0, 1))
+canvas.fill(G.QColor("white"))
+painter = G.QPainter(canvas)
+try:
+    area = view.plot_area(canvas.rect(), painter.fontMetrics())
+    view.paint_axis_marks(painter, area)
+finally:
+    painter.end()
+x, y = round(area.center().x()), round(area.top())
+assert all(canvas.pixelColor(x, y + offset) == G.QColor("blue") for offset in (-4, 4))
+assert spec.tick_length == .035
+print("PASS bidirectional ticks use the 2-D length fraction")
+
+axis = GraphicsAxis()
+axis["XGrid"] = "on"
+axis["YMinorGrid"] = "on"
+axis["GridAlpha"] = .6
+axis["MinorGridAlpha"] = .35
+axis["XTick"] = [.25]
+axis.y_minor_ticks = (.75,)
+axis["YDir"] = "reverse"
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+canvas.fill(G.QColor("white"))
+painter = G.QPainter(canvas)
+try:
+    area = view.plot_area(canvas.rect(), painter.fontMetrics())
+    view.paint_grid(painter, area)
+finally:
+    painter.end()
+x = round(area.left() + area.width() * .25)
+y = round(area.top() + area.height() * .75)
+assert min(canvas.pixelColor(x, k).lightness() for k in range(round(area.top()) + 3, y - 3)) < 160
+samples = [min(canvas.pixelColor(k, row).lightness() for row in range(y - 1, y + 2))
+           for k in range(x + 4, round(area.right()) - 4)]
+assert 160 < min(samples) < 230 and max(samples) == 255
+print("PASS major and minor grids follow stored coordinates, direction, and independent alpha")
+
+aspect_axis = GraphicsAxis()
+aspect_axis["DataAspectRatio"] = [2, 1, 1]
+view = PlotView(staged_plot_spec(aspect_axis), None, (0, 8, 0, 2))
+rect = C.QRect(0, 0, 400, 300)
+area = view.plot_area(rect)
+assert np.isclose(area.width() / area.height(), 2)
+view.viewport = (0, 4, 0, 2)
+area = view.plot_area(rect)
+assert np.isclose(area.width() / area.height(), 1)
+aspect_axis["DataAspectRatioMode"] = "auto"
+aspect_axis["PlotBoxAspectRatio"] = [3, 2, 1]
+view = PlotView(staged_plot_spec(aspect_axis), None, (0, 8, 0, 2))
+area = view.plot_area(rect)
+assert np.isclose(area.width() / area.height(), 1.5)
+print("PASS manual data aspect follows viewport while a fixed plot-box aspect stays constant")
+
+
+
+
+
+
+with TemporaryDirectory(prefix="LabKit area fill ") as directory:
+    root = Path(directory)
+    (root / "areaProbe.m").write_text(
+        'function h = areaProbe(ax)\n'
+        'h = area(ax,[4 2 3],[5 5 7],2,FaceColor=[1 0 0],EdgeColor="none");\n'
+        'end\n', encoding="utf-8")
+    code, _ = link(["areaProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    handle = scope["ENTRIES"]["areaProbe"](axis)
+    np.testing.assert_array_equal(handle["XData"], [4, 2, 3])
+    np.testing.assert_array_equal(handle["YData"], [5, 5, 7])
+    assert handle["BaseValue"] == 2
+    view = PlotView.prepare(None, staged_plot_spec(axis), 1)
+    image = G.QImage(350, 240, G.QImage.Format.Format_RGB32)
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    try:
+        plot = view.plot_area(image.rect(), painter.fontMetrics())
+        view.paint(painter, image.rect())
+    finally:
+        painter.end()
+    assert image.pixelColor(view.point_position(plot, 2.5, 3).toPoint()) == G.QColor("red")
+    assert image.pixelColor(view.point_position(plot, 3, 1.9).toPoint()) != G.QColor("red")
+print("PASS compiled single-series area fill uses sorted coordinates and the explicit baseline")
+
+with TemporaryDirectory(prefix="LabKit projected surface ") as folder:
+    source = Path(folder, "surfaceProbe.m")
+    source.write_text(
+        """function mesh = surfaceProbe(ax)
+mesh = surface(ax, [0 2 4], [0 3], [0 1 0; 2 3 2], [0 1 2; 1 2 3], ...
+    DisplayName="Calibrated surface");
+colormap(ax, [1 0 0; 0 0 1; 0 1 0]);
+end
+
+function setProfileView(ax)
+view(ax, 0, 0);
+end
+""",
+        encoding="utf-8",
+    )
+    references = set()
+    code, _ = link(["surfaceProbe", "setProfileView"], [source.parent],
+                   declared_sources={"setProfileView": (source, "setProfileView")},
+                   target_references=references)
+    assert "surface_geometry.py" in runtime_requirements(references)[0]
+    assert "surface_geometry.py" not in runtime_requirements(set())[0]
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    mesh = scope["ENTRIES"]["surfaceProbe"](axis)
+    np.testing.assert_array_equal(mesh["XData"].ravel(), [0, 2, 4])
+    np.testing.assert_array_equal(mesh["ZData"], [[0, 1, 0], [2, 3, 2]])
+    np.testing.assert_array_equal(mesh["CData"], [[0, 1, 2], [1, 2, 3]])
+    top = staged_plot_spec(axis)
+    assert len(top.paint_order) == 2
+    np.testing.assert_allclose(top.paint_order[0].y, [0, 0, 3, 3], atol=1e-14)
+    scope["ENTRIES"]["setProfileView"](axis, _m_nargout=0)
+    profile = staged_plot_spec(axis)
+    np.testing.assert_allclose(profile.paint_order[0].y, [0, 1, 3, 2], atol=1e-14)
+    assert profile.paint_order[0].color == (1, 0, 0)
+    assert profile.paint_order[1].color == (0, 0, 1)
+    image = G.QImage(320, 240, G.QImage.Format.Format_RGB32)
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    try:
+        PlotView.prepare(None, profile, 0).paint(painter, image.rect())
+    finally:
+        painter.end()
+    for expected in ("#ff0000", "#0000ff"):
+        assert any(image.pixelColor(x, y).name() == expected
+                   for x in range(0, image.width(), 4) for y in range(0, image.height(), 4))
+    graphics_delete(mesh)
+    assert not axis.paint_order
+print("PASS compiled orthographic surface, original coordinates, camera projection and RGB paint")
+
+
+with TemporaryDirectory(prefix="LabKit floating spacing ") as folder:
+    source = Path(folder, "spacingProbe.m")
+    source.write_text(
+        """function [value, defaults, singleValue] = spacingProbe(x)
+value = eps(x);
+defaults = eps();
+singleValue = eps("single");
+end
+""",
+        encoding="utf-8",
+    )
+    code, _ = link(["spacingProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    spacing = scope["ENTRIES"]["spacingProbe"]
+    for dtype in (np.float32, np.float64):
+        info = np.finfo(dtype)
+        subnormal = np.nextafter(dtype(0), dtype(1))
+        inputs = np.array([[0, -1, 2, info.max, info.tiny, subnormal, np.inf, np.nan]], dtype=dtype)
+        values, defaults, single_value = spacing(inputs, _m_nargout=3)
+        expected = np.array([[subnormal, info.eps, 2 * info.eps, np.ldexp(dtype(1), info.maxexp - 1 - info.nmant),
+                              subnormal, subnormal, np.nan, np.nan]], dtype=dtype)
+        assert values.dtype == dtype and isinstance(single_value, np.float32)
+        np.testing.assert_array_equal(values, expected)
+        assert defaults == 2. ** -52 and single_value == 2. ** -23
+print("PASS compiled floating-point spacing at scalar, array and precision boundaries")
+
+
+with TemporaryDirectory(prefix="LabKit graphics properties ") as folder:
+    source = Path(folder, "propertyProbe.m")
+    source.write_text(
+        """function [capabilities, flags, label, selected, many, empty, palette] = propertyProbe(ax)
+h = plot(ax,[1 2],[3 4],DisplayName="Trace");
+group = gobjects(2,1);
+group(1) = ax; group(2) = h;
+flags = isprop(group,"DisplayName");
+label = ax.XLabel;
+capabilities = [isprop(ax,"Legend"), isprop(ax,"Box"), isprop(h,"XData"), ...
+    isprop(h,"UnspecifiedProperty"), isprop(h,"xdata"), ...
+    isprop(struct("XData",1),"XData"), isprop(label,"String")];
+label.String = "Elapsed time";
+h.XData = [2 4];
+h.LineWidth = 2;
+hold(ax,"on");
+second = plot(ax,[5 6],[7 8]);
+hold(ax,"off");
+selected = get(h,"xdata");
+many = get([h second],"XData");
+empty = get(gobjects(0,1),"XData");
+palette = cool(4);
+end
+""", encoding="utf-8")
+    code, _ = link(["propertyProbe"], [source.parent])
+    scope = {}
+    exec(code, scope)
+    axis = GraphicsAxis()
+    capabilities, flags, label, selected, many, empty, palette = scope["ENTRIES"]["propertyProbe"](axis, _m_nargout=7)
+    np.testing.assert_array_equal(capabilities, [True, True, True, False, True, False, True])
+    np.testing.assert_array_equal(flags, [[False], [True]])
+    line = axis.vectors[0]
+    assert axis["XLabel"] is label and axis.x_label == "Elapsed time"
+    assert tuple(line.x) == (2, 4) and line.width == 2 and line["DisplayName"] == "Trace"
+    np.testing.assert_array_equal(selected, [2, 4])
+    assert many.shape == (2, 1)
+    np.testing.assert_array_equal(many[0], [2, 4])
+    np.testing.assert_array_equal(many[1], [5, 6])
+    assert empty.shape == (0, 0) and empty.dtype == float
+    np.testing.assert_allclose(palette, [[0, 1, 1], [1/3, 2/3, 1], [2/3, 1/3, 1], [1, 0, 1]],
+                               atol=np.finfo(float).eps, rtol=0)
+print("PASS compiled property queries, handle collection reads and staged label/line edits")

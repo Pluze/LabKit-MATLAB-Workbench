@@ -31,7 +31,7 @@ function rgb = renderImage(values, opts)
 %
 % Errors:
 %   Throws labkit:thermal:InvalidOptions when Limits, Palette, or Levels is
-%   invalid.
+%   invalid or Parula is requested on a target without that palette.
 %
 % Example:
 %   temperatureC = [20 24 28; 32 36 40];
@@ -95,7 +95,11 @@ end
 function cmap = paletteMap(name, levels)
     switch string(name)
         case "parula"
-            cmap = parula(levels);
+            if exist("parula", "file") == 2
+                cmap = parula(levels);
+            else
+                error("labkit:thermal:InvalidOptions", "Parula is unavailable on this target.");
+            end
         case "hot"
             cmap = hot(levels);
         case "gray"

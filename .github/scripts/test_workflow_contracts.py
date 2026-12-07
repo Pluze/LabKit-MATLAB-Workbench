@@ -1,10 +1,16 @@
 """Protect executable CI obligations without copying workflow prose or layout."""
+from copy import deepcopy
 from pathlib import Path
+from hashlib import sha256
+import json
+import stat
+from zipfile import ZipFile, ZipInfo
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -16,7 +22,7 @@ def workflow(name):
 
 
 def action_steps(job, action):
-    return [s for s in job["steps"] if s.get("uses", "").split("@")[0] == action]
+    return [s for s in job.get("steps", []) if s.get("uses", "").split("@")[0] == action]
 
 
 class WorkflowContracts(unittest.TestCase):
@@ -27,22 +33,27 @@ class WorkflowContracts(unittest.TestCase):
         gate = jobs["ci-gate"]
         self.assertEqual(gate["name"], "CI Gate")
         self.assertEqual(gate["if"], "always()")
-        self.assertEqual(set(gate["needs"]), {"policy", "platform-matrix", "docs-check", "affected-apps"})
-        for event, scope, required in (
-            ("push", "", []),
-            ("pull_request", "policy", []),
-            ("pull_request", "docs", ["docs-check"]),
-            ("pull_request", "apps", ["docs-check", "affected-apps"]),
-            ("pull_request", "full", ["docs-check", "platform-matrix"]),
-            ("pull_request", "", []),
+        self.assertEqual(set(gate["needs"]), {"policy", "platform-matrix", "docs-check", "affected-apps", "python-packaging"})
+        for event, scope, required, python_packaging in (
+            ("push", "", [], False),
+            ("pull_request", "policy", [], False),
+            ("pull_request", "docs", ["docs-check"], False),
+            ("pull_request", "apps", ["docs-check", "affected-apps"], False),
+            ("pull_request", "apps", ["docs-check", "affected-apps"], True),
+            ("pull_request", "full", ["docs-check", "platform-matrix"], True),
+            ("pull_request", "", [], False),
         ):
             required = {"policy", *required}
+            if event == "push" or python_packaging:
+                required.add("python-packaging")
             cases = [(None, "success")] + [(job, outcome) for job in required
                                            for outcome in ("failure", "skipped", "cancelled")]
             for failed_job, outcome in cases:
                 with self.subTest(event=event, scope=scope, job=failed_job, outcome=outcome):
                     script = gate["steps"][0]["run"].replace("${{ github.event_name }}", event)
                     script = script.replace("${{ needs.policy.outputs.scope }}", scope)
+                    script = script.replace("${{ needs.policy.outputs.python-packaging }}",
+                                            "true" if python_packaging else "false")
                     for job in gate["needs"]:
                         value = "success" if job in required else "skipped"
                         if job == failed_job:
@@ -51,6 +62,222 @@ class WorkflowContracts(unittest.TestCase):
                     result = subprocess.run(["bash", "-e", "-c", script], capture_output=True)
                     valid_scope = event == "push" or bool(scope)
                     self.assertEqual(result.returncode == 0, failed_job is None and valid_scope)
+
+    def test_release_checks_python_provenance_before_tagging(self):
+        spec = workflow("release")
+        self.assertFalse(spec[True]["workflow_dispatch"]["inputs"]["include_python"]["default"])
+        profile = spec[True]["workflow_dispatch"]["inputs"]["python_profile"]
+        self.assertEqual(profile["default"], "standard")
+        self.assertEqual(profile["options"], ["standard", "mat-objects"])
+        jobs = spec["jobs"]
+        self.assertEqual(jobs["python-assets"]["needs"], "validate-request")
+        self.assertEqual(jobs["python-assets"]["if"], "inputs.include_python")
+        assets = jobs["python-assets"]
+        reusable = "./.github/workflows/python-release-assets.yml"
+        self.assertEqual(assets["uses"], reusable)
+        self.assertEqual(assets["with"], {"version": "${{ needs.validate-request.outputs.version }}",
+                                          "python_profile": "${{ inputs.python_profile }}"})
+        builder_spec = workflow("python-release-assets")
+        self.assertEqual(builder_spec["permissions"], {"contents": "read"})
+        builder = builder_spec["jobs"]["python-assets"]
+        build = next(step for step in builder["steps"]
+                     if "build_python_release_assets.sh" in step.get("run", ""))
+        self.assertEqual(build["env"]["PYTHON_PROFILE"], "${{ inputs.python_profile }}")
+        self.assertIn('"$PYTHON_PROFILE"', build["run"])
+        self.assertEqual({row["platform"] for row in builder["strategy"]["matrix"]["include"]},
+                         {"macos-arm64", "linux-arm64", "linux-x64", "windows-x64"})
+        draft = jobs["create-draft"]
+        self.assertIn("python-assets", draft["needs"])
+        self.assertIn("needs.python-assets.result == 'success'", draft["if"])
+        steps = draft["steps"]
+        verify_index, verify = next((i, step) for i, step in enumerate(steps)
+                                    if step["name"].startswith("Verify Python archive"))
+        tag_index = next(i for i, step in enumerate(steps) if step["name"] == "Push validated tag")
+        self.assertLess(verify_index, tag_index)
+        self.assertEqual(verify["if"], "inputs.include_python")
+        verifier_action = "./.github/actions/verify-python-release"
+        self.assertEqual(verify["uses"], verifier_action)
+        self.assertEqual(verify["with"], {"version": assets["with"]["version"],
+                                          "profile": assets["with"]["python_profile"],
+                                          "archives": "artifacts/python-release"})
+        self.assertFalse(builder_spec[True]["workflow_call"]["inputs"]["verify_assembly"]["default"])
+        assembly = builder_spec["jobs"]["verify-assembly"]
+        self.assertEqual(assembly["needs"], "python-assets")
+        self.assertEqual(assembly["if"], "inputs.verify_assembly")
+        download, = action_steps(assembly, "actions/download-artifact")
+        self.assertTrue(download["with"]["merge-multiple"])
+        rehearsal_verify, = action_steps(assembly, verifier_action)
+        self.assertEqual(rehearsal_verify["with"], {"version": "${{ inputs.version }}",
+                                                     "profile": "${{ inputs.python_profile }}",
+                                                     "archives": download["with"]["path"]})
+        verifier = yaml.safe_load((ROOT / verifier_action / "action.yml").read_text())
+        verifier_steps = verifier["runs"]["steps"]
+        system_dependencies = next(step for step in verifier_steps if "libegl1" in step["run"])
+        self.assertEqual(system_dependencies["if"], "runner.os == 'Linux'")
+        self.assertLess(verifier_steps.index(system_dependencies), len(verifier_steps) - 1)
+        run = verifier_steps[-1]["run"]
+        self.assertIn('verify+=(--mat-objects)', run)
+        self.assertIn("uv run --project tools/python-packaging --locked python -B", run)
+        self.assertNotIn("--group", run)
+        self.assertIn('verify_release.py "$PYTHON_ARCHIVES" "$RELEASE_TAG" "$GITHUB_SHA" --print-paths', run)
+        self.assertIn("labkit-python-release-assets.txt", run)
+
+    def test_release_verifier_rejects_divergence_from_compiled_source(self):
+        with patch.object(sys, "path", [str(ROOT / "tools/python-packaging"), *sys.path]):
+            from bundle_runtime import MAT_OBJECTS_PYTHON, PYTHON, runtime_entrypoint
+            import verify_release as verifier
+
+        tag = "v1.2.3"
+        commit = "1" * 40
+        targets = {
+            "": None, "-macOS-arm64": "macos-arm64", "-Linux-arm64": "linux-arm64",
+            "-Linux-x64": "linux-x64", "-Windows-x64": "windows-x64",
+        }
+        app = {"declaration": "fixture.json", "module": "compiled_fixture", "version": "1.0.0",
+               "sourceSha256": {"definition.m": "2" * 64}, "dependencyGroups": []}
+        entries = {"fixture.json": b"{}", "compiled_fixture.py": b"ENTRIES = {}",
+                   "optional_runtime.py": b"pass", "launch.sh": b"#!/bin/sh", "uv.lock": b"locked",
+                   ".python-version": f"{PYTHON}\n".encode(), "assets/fixture/data.txt": b"synthetic"}
+        expected = {"schema": 1, "sourceCommit": commit, "apps": {"fixture": app},
+                    "dependencies": {"numpy": "pinned"}}
+
+        def fingerprints(files):
+            return {name: sha256(content).hexdigest() for name, content in files.items()}
+
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+
+            def archive(suffix, *, updates=None, replace=None, omit=None, unhashed=None, extra=False,
+                        executable=True, version=PYTHON, wrong_target=False, altered_interpreter=False):
+                target = "linux-x64" if wrong_target else targets[suffix]
+                path = output / f"LabKit-Python-{tag}{suffix}.zip"
+                manifest = {**deepcopy(expected), "releaseVersion": tag}
+                files = dict(entries)
+                if target:
+                    for name in ("uv.lock", ".python-version"):
+                        del files[name]
+                dependency_versions = (updates or {}).get("dependencies", manifest["dependencies"])
+                for dependency, dependency_version in dependency_versions.items():
+                    files[f"LICENSES/{dependency}/METADATA.txt"] = (
+                        f"Metadata-Version: 2.4\nName: {dependency}\nVersion: {dependency_version}\n".encode())
+                files.update(replace or {})
+                if omit:
+                    del files[omit]
+                manifest["payloadSha256"] = fingerprints(files)
+                files.update(unhashed or {})
+                interpreter = runtime_entrypoint(version, target) if target else None
+                if interpreter:
+                    manifest["embeddedRuntime"] = {
+                        "target": target, "python": version, "entrypoint": interpreter,
+                        "payloadSha256": fingerprints({interpreter: b"interpreter"}),
+                    }
+                manifest.update(updates or {})
+                with ZipFile(path, "w") as bundle:
+                    prefix = "LabKit Python/"
+                    bundle.writestr(prefix + "manifest.json", json.dumps(manifest))
+                    for name, data in files.items():
+                        bundle.writestr(prefix + name, data)
+                    if interpreter:
+                        info = ZipInfo(prefix + interpreter)
+                        info.create_system = 3
+                        info.external_attr = (stat.S_IFREG | (0o755 if executable else 0o644)) << 16
+                        bundle.writestr(info, b"wrong" if altered_interpreter else b"interpreter")
+                    if extra:
+                        bundle.writestr(prefix + "unexpected.txt", b"unlisted")
+                return path
+
+            with patch.object(verifier, "compile_payload", return_value=(expected, entries, set())) as compile_once:
+                paths = tuple(archive(suffix) for suffix in targets)
+                self.assertEqual(verifier.verify_release(output, tag, commit), paths)
+                compile_once.assert_called_once()
+                with self.assertRaisesRegex(ValueError, "checkout does not match"):
+                    verifier.verify_release(output, tag, "0" * 40)
+                for changes, diagnostic in (
+                    ({"updates": {"sourceCommit": "different"}}, "Invalid release provenance"),
+                    ({"updates": {"sourceModified": True}}, "modified LabKit checkout"),
+                    ({"updates": {"releaseVersion": "v1.2.4"}}, "does not match the release tag"),
+                    ({"updates": {"dependencies": {}}}, "Release dependencies differ"),
+                    ({"updates": {"apps": {"fixture": {**app, "sourceSha256": {}}}}}, "source fingerprints differ"),
+                    ({"wrong_target": True}, "Unexpected runtime target"),
+                    ({"version": MAT_OBJECTS_PYTHON}, "Embedded interpreter differs"),
+                    ({"executable": False}, "Embedded interpreter is not executable"),
+                    ({"altered_interpreter": True}, "Invalid payload fingerprint: runtime/bin/python"),
+                    ({"unhashed": {"launch.sh": b"unverified launcher"}}, "Invalid payload fingerprint: launch.sh"),
+                    ({"extra": True}, "Archive members do not match"),
+                    ({"replace": {"uv.lock": b"foreign lock"}}, "Unexpected release payload: uv.lock"),
+                    ({"replace": {"compiled_fixture.py": b"tampered"}}, "Archived compiled_fixture.py differs"),
+                    ({"omit": "optional_runtime.py"}, "Archived optional_runtime.py differs"),
+                    ({"omit": "LICENSES/numpy/METADATA.txt"}, "Missing locked dependency metadata: numpy"),
+                    ({"replace": {"LICENSES/numpy/METADATA.txt": b"Name: numpy\nVersion: other\n"}},
+                     "Dependency metadata differs from the target lock: numpy"),
+                    ({"replace": {"LICENSES/numpy/METADATA.txt": b"Name: numpy\nName: scipy\nVersion: pinned\n"}},
+                     "Invalid dependency metadata: numpy"),
+                    ({"replace": {"assets/unexpected.txt": b"foreign"}}, "Unexpected release payload"),
+                ):
+                    with self.subTest(changes=changes):
+                        archive("-Linux-arm64", **changes)
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            verifier.verify_release(output, tag, commit)
+
+                archive("-Linux-arm64")
+                for name, content in (("uv.lock", b"foreign lock"), (".python-version", b"3.12")):
+                    with self.subTest(source_input=name):
+                        archive("", replace={name: content})
+                        with self.assertRaisesRegex(ValueError, f"Archived {name} differs"):
+                            verifier.verify_release(output, tag, commit)
+                archive("")
+                paths[-1].unlink()
+                with self.assertRaisesRegex(ValueError, "Windows-x64.zip"):
+                    verifier.verify_release(output, tag, commit)
+                with self.assertRaisesRegex(ValueError, "Unexpected MAT object dependency profile"):
+                    verifier.verify_release(output, tag, commit, mat_objects=True)
+
+            expected["dependencies"]["mat-io"] = "pinned"
+            entries[".python-version"] = f"{MAT_OBJECTS_PYTHON}\n".encode()
+            video = {"declaration": "video_fixture.json", "module": "compiled_video_fixture", "version": "1.0.0"}
+            video_files = {"video_fixture.json": b"{}", "compiled_video_fixture.py": b"ENTRIES = {}"}
+            source_expected = {**expected, "apps": {**expected["apps"], "video_fixture": video},
+                               "dependencies": {**expected["dependencies"], "av": "pinned"}}
+
+            def compile_profile(roots, *, mat_objects):
+                self.assertTrue(mat_objects)
+                if any(root.name == "video_marker" for root in roots):
+                    return source_expected, entries | video_files, {"mat-objects", "video"}
+                return expected, entries, {"mat-objects"}
+
+            with patch.object(verifier, "compile_payload", side_effect=compile_profile) as compile_profiles:
+                source = archive("", updates=source_expected, replace=video_files)
+                paths = (source, *(archive(suffix, version=MAT_OBJECTS_PYTHON) for suffix in targets if suffix))
+                self.assertEqual(verifier.verify_release(output, tag, commit, mat_objects=True), paths)
+                self.assertEqual(compile_profiles.call_count, 2)
+                archive("")
+                with self.assertRaisesRegex(ValueError, "source fingerprints differ"):
+                    verifier.verify_release(output, tag, commit, mat_objects=True)
+
+    def test_release_builder_rejects_dirty_checkout_before_staging(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = Path(folder) / "source checkout"
+            script = Path(".github/scripts/build_python_release_assets.sh")
+            builder = checkout / script
+            builder.parent.mkdir(parents=True)
+            builder.write_bytes((ROOT / script).read_bytes())
+            tracked = checkout / "product.m"
+            tracked.write_text("% source\n")
+            for command in (["init", "-q"], ["add", "."],
+                            ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                             "commit", "-qm", "source"]):
+                subprocess.run(["git", *command], cwd=checkout, check=True, capture_output=True)
+            output = Path(folder) / "archives"
+            for dirty in (tracked, checkout / "untracked.m"):
+                with self.subTest(dirty=dirty.name):
+                    dirty.write_text("% local change\n")
+                    result = subprocess.run(["bash", str(builder), "v0.0.0", str(output)],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("require a clean source checkout", result.stderr)
+                    self.assertFalse(output.exists())
+                if dirty == tracked:
+                    tracked.write_text("% source\n")
 
     def test_pr_scope_combines_all_changed_paths(self):
         from pr_scope import validation_scope
@@ -67,6 +294,101 @@ class WorkflowContracts(unittest.TestCase):
         ):
             with self.subTest(paths=paths):
                 self.assertEqual(validation_scope(paths), expected)
+
+    def test_python_packaging_selection(self):
+        from pr_scope import needs_python_packaging, validation_scope
+
+        for path, expected in (
+            ("apps/electrochem/chrono_overlay/+chrono_overlay/definition.m", True),
+            ("apps/electrochem/csc/+csc/definition.m", True),
+            ("apps/labkit_core/figure_studio/+figure_studio/definition.m", True),
+            ("apps/electrochem/cic/+cic/definition.m", True),
+            ("apps/electrochem/vt_resistance/+vt_resistance/definition.m", True),
+            ("apps/dic/dic_postprocess/+dic_postprocess/definition.m", True),
+            ("apps/wearable/emg_review/+emg_review/+analysisRun/drawSpectrum.m", True),
+            ("apps/dic/dic_preprocess/+dic_preprocess/definition.m", True),
+            ("apps/image_measurement/roi_analyzer/+roi_analyzer/definition.m", True),
+            ("apps/image_measurement/video_marker/+video_marker/definition.m", True),
+            ("apps/gait/gait_analysis/+gait_analysis/definition.m", True),
+            ("apps/electrochem/eis/+eis/definition.m", True),
+            ("apps/neurophysiology/rhs_preview/+rhs_preview/definition.m", True),
+            ("apps/neurophysiology/response_review_stats/+response_review_stats/definition.m", True),
+            ("tools/python-packaging/declaration_plan.py", True),
+            ("+labkit/+app/Definition.m", True),
+            ("docs/develop/testing.md", False),
+        ):
+            with self.subTest(path=path):
+                paths = [path]
+                self.assertEqual(needs_python_packaging(validation_scope(paths)), expected)
+
+    def test_python_packaging_checks_source_and_embedded_targets(self):
+        reusable = "./.github/workflows/python-packaging.yml"
+        required_job = workflow("ci")["jobs"]["python-packaging"]
+        self.assertEqual(required_job["uses"], reusable)
+        self.assertEqual(required_job["needs"], "policy")
+        self.assertIn("needs.policy.outputs.python-packaging", required_job["if"])
+        feedback = workflow("development-feedback")
+        self.assertFalse(feedback[True]["workflow_dispatch"]["inputs"]["python_packaging"]["default"])
+        self.assertEqual(feedback["jobs"]["python-packaging"]["uses"], reusable)
+        self.assertEqual(feedback[True]["workflow_dispatch"]["inputs"]["python_release_profile"]["default"], "none")
+        release_assets = feedback["jobs"]["python-release-assets"]
+        self.assertEqual(release_assets["uses"], "./.github/workflows/python-release-assets.yml")
+        self.assertEqual(release_assets["with"], {"version": "v0.0.0",
+                                                 "python_profile": "${{ inputs.python_release_profile }}",
+                                                 "retention_days": 1, "verify_assembly": True})
+        self.assertEqual(release_assets["if"],
+                         "github.event_name == 'workflow_dispatch' && inputs.python_release_profile != 'none'")
+        self.assertEqual(feedback["jobs"]["python-packaging"]["if"],
+                         "github.event_name == 'workflow_dispatch' && inputs.python_release_profile == 'none' && inputs.python_packaging")
+        self.assertEqual(feedback["jobs"]["focused-feedback"]["if"],
+                         "github.event_name != 'workflow_dispatch' || (inputs.python_release_profile == 'none' && !inputs.python_packaging)")
+        spec = workflow("python-packaging")
+        self.assertIn("workflow_call", spec[True])
+        job = spec["jobs"]["python-packaging"]
+        self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
+        self.assertEqual({item["runner"]: item.get("target") for item in job["strategy"]["matrix"]["include"]},
+                         {"macos-15": "macos-arm64", "ubuntu-24.04-arm": "linux-arm64",
+                          "ubuntu-26.04": "linux-x64", "windows-2025": "windows-x64"})
+        steps = job["steps"]
+        linux = next(step for step in steps if step.get("name") == "Install Linux Qt system libraries")
+        smoke = next(step for step in steps if "coverage/smoke_source_bundle.sh" in step.get("run", ""))
+        self.assertEqual(linux["if"], "runner.os == 'Linux'")
+        self.assertLess(steps.index(linux), steps.index(smoke))
+        self.assertIn("build-essential", linux["run"])
+        self.assertEqual(smoke["env"]["LABKIT_TEST_MAT_OBJECTS"], "1")
+        preflight = next(step for step in steps if "--check-source" in step.get("run", ""))
+        self.assertIn("--all-public --mat-objects", preflight["run"])
+        self.assertNotIn("if", preflight)
+        self.assertLess(steps.index(preflight), steps.index(smoke))
+        embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.sh" in step.get("run", ""))
+        self.assertIn("--verified --with-runtime", embedded["run"])
+        self.assertEqual(embedded["env"]["LABKIT_RUNTIME_TARGET"], "${{ matrix.target }}")
+        self.assertLess(steps.index(smoke), steps.index(embedded))
+        self.assertEqual(smoke["if"], "runner.os != 'Windows'")
+        self.assertEqual(embedded["if"], "runner.os != 'Windows'")
+        devices = next(step for step in steps if "coverage/smoke_device_bundles.sh" in step.get("run", ""))
+        self.assertEqual(devices["if"], "matrix.target == 'macos-arm64' || matrix.target == 'linux-x64'")
+        windows = next(step for step in steps if step.get("shell") == "pwsh")
+        self.assertEqual(windows["if"], "runner.os == 'Windows'")
+        windows_embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.ps1" in step.get("run", ""))
+        self.assertIn("--verified --with-runtime", windows_embedded["run"])
+        self.assertEqual(windows_embedded["if"], "runner.os == 'Windows'")
+        for check in ("--app labkit_Mark10Monitor_app --app labkit_NIDMMRecorder_app",
+                      "--mat-objects --with-runtime --bundle-label DEVICES", '-Devices'):
+            self.assertIn(check, windows_embedded["run"])
+        runtime_smoke = (ROOT / "tools/python-packaging/coverage/smoke_runtime_bundle.ps1").read_text()
+        self.assertIn("--expect-windows-no-driver", runtime_smoke)
+        self.assertLess(steps.index(windows), steps.index(windows_embedded))
+        windows_smoke = "./tools/python-packaging/coverage/smoke_source_bundle.ps1"
+        self.assertEqual(windows["run"], windows_smoke)
+        source_smoke = (ROOT / "tools/python-packaging/coverage/smoke_source_bundle.sh").read_text()
+        self.assertIn('$exported_tool/coverage/verify_independent_app.py', source_smoke)
+        self.assertIn('$coverage/verify_public_bundle.py', source_smoke)
+        smoke_script = (ROOT / windows_smoke).read_text(encoding="utf-8")
+        for check in ("launch.ps1", "--check", "--list", "unknown_app", "probe_chrono_import.py",
+                      "verify_pulse_bundle.py", "$sourceTool/coverage/verify_independent_app.py",
+                      "workflow_apps.tsv", "mat-objects", "video-source", "$sourceTool/coverage/verify_public_bundle.py"):
+            self.assertIn(check, smoke_script)
 
     def test_scope_includes_earlier_pr_commits_and_excludes_base_only_changes(self):
         selector = ROOT / ".github/scripts/pr_scope.py"
@@ -94,7 +416,8 @@ class WorkflowContracts(unittest.TestCase):
             git("switch", "main")
             commit("+labkit/shared.m")
             git("merge", "--no-ff", "topic", "-m", "merge fixture")
-            for options, expected in (([], "apps"), (["--app-paths"], app)):
+            for options, expected in (([], "apps"), (["--app-paths"], app),
+                                      (["--python-packaging"], "true")):
                 actual = subprocess.check_output([sys.executable, selector, *options], cwd=root, text=True)
                 self.assertEqual(actual.strip(), expected)
 
@@ -149,8 +472,15 @@ class WorkflowContracts(unittest.TestCase):
         # PyYAML's YAML 1.1 resolver reads the GitHub key `on` as True.
         self.assertIn("main", spec[True]["push"]["branches-ignore"])
         self.assertTrue(spec["concurrency"]["cancel-in-progress"])
+        group = spec["concurrency"]["group"]
+        self.assertIn("development-feedback-${{ github.ref }}", group)
+        self.assertIn("github.event_name == 'workflow_dispatch' && (", group)
+        release = group.index("inputs.python_release_profile != 'none' && format('python-release-{0}', inputs.python_release_profile)")
+        packaging = group.index("inputs.python_packaging && 'python-packaging'")
+        self.assertLess(release, packaging)
+        self.assertTrue(group.endswith(") || 'matlab' }}"))
         for job in spec["jobs"].values():
-            for step in job["steps"]:
+            for step in job.get("steps", []):
                 if step.get("uses", "").startswith("matlab-actions/"):
                     self.assertEqual(step["if"], "steps.handoff.outputs.should_run == 'true'")
 

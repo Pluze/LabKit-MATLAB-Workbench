@@ -1,0 +1,5 @@
+File,CurveIndex,CurveName,Rows,ScanRate_V_s,Area_cm2,QctCath_C,QctAnod_C,QctFull_C,QcvCath_C,QcvAnod_C,QcvFull_C,DiffCath_C,DiffAnod_C,DiffFull_C,RelativeDiffCath_pct,RelativeDiffAnod_pct,RelativeDiffFull_pct,DtError_s,CSCctCath_mCcm2,CSCctAnod_mCcm2,CSCctFull_mCcm2,CSCcvCath_mCcm2,CSCcvAnod_mCcm2,CSCcvFull_mCcm2,Status
+cvct normal.DTA,1,CURVE1,3,0.1,NaN,0.00025,0.00125,0.0015,0.00125,0.00625,0.0075,-0.001,-0.005,-0.006,80,80,80,4,NaN,NaN,NaN,NaN,NaN,NaN,OK
+cvct normal.DTA,2,CURVE2,3,0.1,NaN,0.000275,0.001375,0.00165,0.001375,0.006875,0.00825,-0.0011,-0.0055,-0.0066,80,80,80,4,NaN,NaN,NaN,NaN,NaN,NaN,OK
+cvct normal.DTA,3,CURVE3,3,0.1,NaN,0.0003,0.0015,0.0018,0.0015,0.0075,0.009,-0.0012,-0.006,-0.0072,80,80,80,4,NaN,NaN,NaN,NaN,NaN,NaN,OK
+cvct normal.DTA,4,CURVE4,3,0.1,NaN,0.000325,0.001625,0.00195,0.001625,0.008125,0.00975,-0.0013,-0.0065,-0.0078,80,80,80,4,NaN,NaN,NaN,NaN,NaN,NaN,OK

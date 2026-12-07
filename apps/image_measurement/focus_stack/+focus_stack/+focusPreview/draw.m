@@ -17,7 +17,7 @@ if model.result.ok
     imagesc(confidence, model.result.confidence, [0 1]);
     axis(confidence, "image");
     axis(confidence, "off");
-    colormap(confidence, parula(256));
+    colormap(confidence, turbo(256));
     scale = colorbar(confidence);
     scale.Label.String = "Relative detail-score separation";
     title(confidence, "Focus confidence (0–1)");

@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")/packaged_workflows.sh"
+archive=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+stage=$(mktemp -d "${TMPDIR:-/tmp}/LabKit runtime smoke.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+
+case "$(uname -s)" in
+    Darwin) ditto -x -k "$archive" "$stage/extracted" ;;
+    Linux) unzip -q "$archive" -d "$stage/extracted" ;;
+    *) echo "Runtime smoke requires macOS or Linux" >&2; exit 2 ;;
+esac
+mkdir "$stage/moved" "$stage/empty home"
+suite=all
+expected_apps=("${workflow_apps[@]}")
+extracted="$stage/extracted/LabKit Python $workflow_slug"
+if [ -d "$stage/extracted/LabKit Python $release_slug" ]; then
+    suite=release
+    extracted="$stage/extracted/LabKit Python $release_slug"
+    expected_apps=()
+    while IFS= read -r app; do expected_apps+=("$app"); done <<< "$(release_app_list "$extracted/manifest.json" --with-runtime)"
+elif [ -d "$stage/extracted/LabKit Python CHRONO-OVERLAY" ]; then
+    suite=chrono
+    expected_apps=(chrono_overlay)
+    extracted="$stage/extracted/LabKit Python CHRONO-OVERLAY"
+elif [ -d "$stage/extracted/LabKit Python DIC-POSTPROCESS" ]; then
+    suite=dic
+    expected_apps=(dic_postprocess)
+    extracted="$stage/extracted/LabKit Python DIC-POSTPROCESS"
+    fixtures=$(cd "${2:-$coverage/references/dic}" && pwd)
+else
+    for app in "${standalone_workflow_apps[@]}" "${object_workflow_apps[@]}"; do
+        candidate="$stage/extracted/LabKit Python $(standalone_slug "$app")"
+        if [ -d "$candidate" ]; then
+            suite=standalone
+            expected_apps=("$app")
+            extracted="$candidate"
+            break
+        fi
+    done
+fi
+bundle="$stage/moved/Relocated LabKit"
+mv "$extracted" "$bundle"
+
+# Use the bundled Python with only system paths available.
+clean=(env -i PATH=/usr/bin:/bin HOME="$stage/empty home" QT_QPA_PLATFORM=offscreen UV_OFFLINE=1)
+(
+    cd "$stage"
+    "${clean[@]}" sh -c '
+        for command in uv matlab octave; do
+            if command -v "$command" >/dev/null 2>&1; then exit 1; fi
+        done
+    '
+    "${clean[@]}" sh "$bundle/launch.sh" --check
+    listed=$("${clean[@]}" sh "$bundle/launch.sh" --list)
+    verify_packaged_list "$listed" "${expected_apps[@]}"
+)
+entrypoint=$(python3 -c 'import json, pathlib, sys; print(json.loads(pathlib.Path(sys.argv[1]).read_text())["embeddedRuntime"]["entrypoint"])' \
+    "$bundle/manifest.json")
+runtime=("${clean[@]}" "./$entrypoint" -E -s -B)
+(
+    cd "$bundle"
+    "${runtime[@]}" - "${expected_apps[0]}" <<'PYTHON'
+import sys
+
+from PySide6.QtWidgets import QApplication
+from launcher import ROOT, decode_manifest, open_app
+
+manifest = decode_manifest((ROOT / "manifest.json").read_bytes())
+app = QApplication([])
+window = open_app(manifest["apps"][sys.argv[1]])
+assert not window.isVisible()
+window.close()
+print(f"PASS hidden Launcher startup and close: {sys.argv[1]}")
+PYTHON
+    if [ "$suite" = dic ]; then
+        verify_dic_workflow "$fixtures" "${runtime[@]}"
+    elif [ "$suite" = standalone ]; then
+        verify_standalone_workflow "${expected_apps[0]}" "${runtime[@]}"
+    elif [ "$suite" = release ]; then
+        verify_release_workflows "$stage" "${runtime[@]}"
+    else
+        verify_packaged_workflows "$suite" "$stage" "${runtime[@]}"
+    fi
+)
+test ! -e "$bundle/.venv"

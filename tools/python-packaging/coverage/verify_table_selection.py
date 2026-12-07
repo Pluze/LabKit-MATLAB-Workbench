@@ -1,0 +1,72 @@
+"""Verify typed table selection against a real source-derived layout."""
+from copy import deepcopy
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+from PySide6 import QtWidgets as W
+
+from declaration_plan import source_plan
+from matlab_datetime import DateTimeValue
+from matlab_subset import NumericalError, not_a_time
+from snapshot_contract import Snapshot, snapshot_operation
+from matlab_values import CellRows
+from workbench import Workbench
+from snapshot_runtime import prepare_snapshot
+from sdk_links import table_cell_selection
+
+root_path = Path(__file__).resolve().parents[3]
+plan = source_plan(root_path / "apps/gait/gait_analysis", "synthetic")
+root = deepcopy(plan['nodes'][0])
+table = next(node for node in plan['nodes'] if node['Id'] == 'stepTable')
+file_panel = next(node for node in plan['nodes'] if node['Id'] == 'poseFile')
+root['ChildIds'] = ['stepTable', 'poseFile']
+root['Configuration']['HeaderAction'] = ''
+plan.update(nodes=[root, table, file_panel])
+callback = table['Signals'][0]['Callback']['symbol']
+assert table['Signals'][0]['PayloadClass'] == 'labkit.app.event.TableCellSelection'
+app = W.QApplication([])
+observed = []
+
+def handler(state, node, event):
+    assert event['type'] == 'TableCellSelection'
+    assert event['CellIndices'].shape[1] == 2
+    observed.append(event['CellIndices'].tolist())
+    state['session']['cells'] = observed[-1]
+    return state
+
+instant = datetime(2025, 2, 3, 4, 5, 6, tzinfo=UTC)
+
+def present(window, state):
+    data = CellRows([[DateTimeValue(instant, "yyyyMMdd_HHmmss"),
+                      not_a_time(1, TimeZone="UTC"), 2, 3],
+                     [4, 5, 6, 7]], shape=(2, 4))
+    view = snapshot_operation(Snapshot(), 'tableData', 'stepTable', data)
+    view = snapshot_operation(view, 'tableCellSelection', 'stepTable',
+        table_cell_selection(np.array(state['session']['cells']).reshape(-1, 2)))
+    view = snapshot_operation(view, "text", "poseFile", "No pose file loaded")
+    return prepare_snapshot(window, view.operations, {})
+
+window = Workbench(plan, {callback: handler}, initial_state={"project": {}, "session": {"cells": []}}, prepare_view=present)
+try:
+    widget = window.findChild(W.QTableWidget, 'stepTable')
+    assert widget.rowCount() == 2 and not observed
+    assert widget.item(0, 0).text() == instant.strftime("%Y%m%d_%H%M%S")
+    assert widget.item(0, 1).text() == "NaT"
+    assert window.findChild(W.QLabel, 'poseFile_status').text() == 'No pose file loaded'
+    widget.item(1, 2).setSelected(True)
+    assert observed == [[[2.0, 3.0]]]
+    assert window.state['session']['cells'] == [[2.0, 3.0]]
+    assert [(i.row(), i.column()) for i in widget.selectedIndexes()] == [(1, 2)]
+    widget.clearSelection()
+    assert observed[-1] == []
+    assert len(observed) == 2
+    for invalid in ([[0, 2]], [[1, 2], [1, 2]], [[1, 1.5]]):
+        try:
+            table_cell_selection(invalid)
+        except NumericalError:
+            continue
+        raise AssertionError(invalid)
+finally:
+    window.close()
+print("PASS actual Gait dataTable declaration, typed Qt event, snapshot restoration and empty selection")

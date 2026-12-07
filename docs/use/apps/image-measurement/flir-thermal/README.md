@@ -49,7 +49,7 @@ Absolute temperature accuracy depends on camera calibration and environmental as
 
 ## Display Controls
 
-Palettes are Turbo, Iron, Hot, Parula, and Gray. Mapping modes are Linear, Log, and Gamma; gamma defaults to 2.2 and is limited to 0.1-5. Display ranges are stored per image. Actions can set each image independently, apply one shared group range, fit the current image, or round configured bounds.
+Palettes are Turbo, Iron, Hot, and Gray. MATLAB also offers Parula. Select an available palette in MATLAB before passing existing project state with a named Parula selection to Python. Mapping modes are Linear, Log, and Gamma; gamma defaults to 2.2 and is limited to 0.1-5. Display ranges are stored per image. Actions can set each image independently, apply one shared group range, fit the current image, or round configured bounds.
 
 Palette, mapping, gamma, and color limits affect only mapping into display colors. They do not transform the Celsius matrix or exported temperature values.
 

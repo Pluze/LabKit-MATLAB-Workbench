@@ -45,3 +45,5 @@
 *.tif binary
 *.tiff binary
 *.xlsx binary
+
+/tools/python-packaging/source-commit.txt export-subst

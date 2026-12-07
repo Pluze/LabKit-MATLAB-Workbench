@@ -45,7 +45,7 @@ High-confidence regions use the winning plane. Low-confidence regions blend norm
 
 The confidence view displays the existing full-resolution score on a fixed 0–1 color scale. It measures relative separation between the best and second-best detail scores; it is not a calibrated probability, valid-registration mask, or physical depth measurement. Changing fusion parameters clears old quality views until the next run. Grayscale fused data is displayed as true grayscale independently of the quality color maps.
 
-The focus index is the winning input plane at full resolution. Focus coverage is the fraction of pixels assigned to each plane. The algorithm does not correct parallax, deformation, moving objects, illumination changes, or severe registration error.
+The focus-index preview and PNG use the Turbo color scale to identify the winning input plane at full resolution. The confidence preview uses the same scale over its fixed 0–1 range. Focus coverage is the fraction of pixels assigned to each plane. The algorithm does not correct parallax, deformation, moving objects, illumination changes, or severe registration error.
 
 ## Fusion Parameters
 

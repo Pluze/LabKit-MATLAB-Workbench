@@ -1,5 +1,10 @@
 %LAYOUTSECTION Declare color scale and per-tick colorbar editing.
 function section = layoutSection()
+if exist("parula", "file") == 2
+    choices = ["Source", "parula", "turbo", "gray", "hot", "cool"];
+else
+    choices = ["Source", "turbo", "gray", "hot", "cool"];
+end
 section = labkit.app.layout.section("colorEditor", "Color Scale", { ...
     labkit.app.layout.field("colorbarVisible", Label="Colorbar", Kind="choice", ...
         Choices=["Off", "On"], OnValueChanged=@changeVisible), ...
@@ -17,7 +22,7 @@ section = labkit.app.layout.section("colorEditor", "Color Scale", { ...
     labkit.app.layout.field("colorbarTickLabels", Label="Tick labels", Kind="text", ...
         OnValueChanged=@changeTickLabels), ...
     labkit.app.layout.field("colormapName", Label="Colormap", Kind="choice", ...
-        Choices=["Source", "parula", "turbo", "gray", "hot", "cool"], ...
+        Choices=choices, ...
         OnValueChanged=@changeColormap)});
 end
 
@@ -103,7 +108,12 @@ end
 
 function values = map(name)
 switch name
-    case "parula", values = parula(256);
+    case "parula"
+        if exist("parula", "file") == 2
+            values = parula(256);
+        else
+            error("figure_studio:colorEditing:UnknownColormap", "Parula is unavailable on this target.");
+        end
     case "turbo", values = turbo(256);
     case "gray", values = gray(256);
     case "hot", values = hot(256);

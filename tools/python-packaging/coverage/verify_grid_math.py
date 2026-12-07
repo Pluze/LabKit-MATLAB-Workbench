@@ -1,0 +1,40 @@
+"""Compare generated resizing, smoothing and indexed colors with MATLAB."""
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from link_matlab import link
+
+root = Path(__file__).resolve().parents[3] / "apps" / "dic" / "dic_postprocess"
+resize = "dic_postprocess.analysisRun.resizeLinear"
+smooth = "dic_postprocess.analysisRun.gaussianSmooth"
+with TemporaryDirectory() as directory:
+    probe = Path(directory)
+    (probe / "gridProbe.m").write_text(
+        """function [filtered, nanSamples, rgb, empty] = gridProbe(z)
+filtered = conv2(z, [1 2], "same");
+nanSamples = interp2([1 2], [1 2], [1 NaN; 3 4], [1 1.5 2], [1 1.5 2], "linear", NaN);
+rgb = ind2rgb([0 1 6; 2 3 -1], jet(4));
+empty = ones([0 2]);
+end
+"""
+    )
+    code, _ = link([resize, smooth, "gridProbe"], [root, probe])
+scope = {}
+exec(code, scope)
+entries = scope["ENTRIES"]
+
+reference = json.loads(Path(sys.argv[1]).read_text())
+z = np.array([[1., 3., 7.], [2., 4., 8.]])
+tolerance = 8 * np.spacing(8.)
+np.testing.assert_allclose(entries[resize](z, [4, 5]), reference["resized"], atol=tolerance, rtol=0)
+np.testing.assert_allclose(entries[smooth](z, 0.6), reference["smooth"], atol=tolerance, rtol=0)
+filtered, samples, rgb, empty = entries["gridProbe"](z)
+np.testing.assert_array_equal(filtered, reference["conv"])
+np.testing.assert_array_equal(samples, np.asarray(reference["nans"], dtype=float))
+np.testing.assert_array_equal(rgb, reference["rgb"])
+assert empty.shape == (0, 2)
+print("PASS compiled linear resizing, Gaussian smoothing, indexed RGB and empty shape")
