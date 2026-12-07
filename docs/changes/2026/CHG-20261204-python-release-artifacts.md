@@ -12,6 +12,8 @@ component: repository
 
 Python delivery needs the App selection, scientific code, dependency lock, and packaged artifacts to come from the same LabKit revision. A uv-managed source ZIP serves users who can initialize an environment. A host-matched embedded ZIP serves users who need to start with the interpreter and dependencies already present.
 
+Codec and device probes informed the release boundary. A platform encoder probe demonstrated a workflow but still loaded the locked FFmpeg binaries. A relinked codec prototype established that a staged payload could relocate on a tested platform, while it left cross-platform distribution unresolved. Release admission therefore follows the verified combination of App, archive form, dependencies, and platform.
+
 ## What changed
 
 The same build core handles direct CLI selection, MATLAB Launcher requests, CI, and release construction. Verified release selections come from the workflow catalog. Four native jobs build and exercise the macOS ARM64, Linux ARM64, Linux x86-64, and Windows x64 runtime ZIPs. The release path also checks the source ZIP, relinks the expected release code, and checks source provenance, payload fingerprints, and dependency metadata before publication.

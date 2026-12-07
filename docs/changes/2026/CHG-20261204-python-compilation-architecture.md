@@ -12,6 +12,8 @@ component: repository
 
 LabKit needed a delivery target for users without a MATLAB installation. A native port demonstrated that the target could reproduce CIC, but keeping a second copy of each App would require synchronizing scientific decisions, callbacks, and UI behavior. Executing MATLAB to export a declaration proved useful for comparison, while a source evaluator made the build independent of MATLAB. The accepted design limits compatibility to the language and public capabilities used by LabKit Apps.
 
+The native CIC port served as a comparison for scientific and interaction parity. App-specific runtime routes and a broad fixed runtime payload were useful for early probes but duplicated behavior or pulled in capabilities outside the selected closure. The delivered path uses the same declarative SDK and linker for each App and derives payload membership from actual references. Extending this design calls for a target implementation of the public contract and workflow evidence for that target.
+
 ## What changed
 
 The compiler parses MATLAB source, evaluates the product declaration, and links the reachable functions, callbacks, renderers, and assets. Generated Python uses shared SDK implementations for layout, state, events, snapshots, and graphics. Public scientific facades either link shared MATLAB implementations or use target adapters tested against the published behavior. Shared runtime modules own numerical operations, data types, filesystem, and platform services according to their behavior. A package includes the optional capabilities its App code reaches.

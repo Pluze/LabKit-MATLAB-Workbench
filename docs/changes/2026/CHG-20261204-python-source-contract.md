@@ -12,6 +12,8 @@ component: repository
 
 An App can satisfy MATLAB's general language rules while depending on behavior unavailable in a Python package. The MATLAB source guard needs to remain usable in Base MATLAB. The Python compiler needs to communicate unsupported App constructs before delivery, with enough information for an independent developer to make the repair.
 
+An independent App passed Preflight and archive verification, then failed at runtime when updating a named table variable. The source was valid in MATLAB. That failure established the need to test actual callback and data compositions from the delivered package in addition to source admission. Unknown combinations are a reason to add a shared regression at the failing boundary.
+
 ## What changed
 
 Codecheck checks App source ownership, including the entrypoint and Definition layout. Python preflight uses the production parser, declaration evaluator and linker to check the selected Apps and target. It resolves fixed symbols and private helpers, checks facade requirements and asset ownership, and reports unsupported source with source locations where available. Source path lookup reports case mismatches on both case-sensitive and case-insensitive filesystems.
