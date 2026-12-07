@@ -18,15 +18,18 @@ catalog.Layout.Column = 2;
 titleGroup = uigridlayout(catalog,[1 5],ColumnWidth={'fit','fit','1x','fit','fit'}, ...
     Padding=[0 0 0 0],ColumnSpacing=6);
 count = uilabel(titleGroup,Text="",FontSize=12);
+count.Layout.Row = 1;
 count.Layout.Column = 2;
 catalogTitle = uilabel(titleGroup,Text="Applications",FontSize=18,FontWeight="bold");
 catalogTitle.Layout.Row = 1;
 catalogTitle.Layout.Column = 1;
 packageButton = uibutton(titleGroup,Text="Package Checked",Visible="off");
+packageButton.Layout.Row = 1;
 packageButton.Layout.Column = 5;
 packageTarget = uidropdown(titleGroup, Items=["MATLAB", "Python", "Python with Runtime"], ...
     ItemsData=["matlab", "python", "python-runtime"], Value="matlab", ...
     Visible="off", Tooltip="Choose the packaging target");
+packageTarget.Layout.Row = 1;
 packageTarget.Layout.Column = 4;
 catalogBar = uigridlayout(catalog,[1 4],ColumnWidth={'1x',132,82,106}, ...
     Padding=[0 0 0 0],ColumnSpacing=6);
@@ -140,7 +143,7 @@ end
 
     function resizeLauncher()
         width = fig.Position(3);
-        sideWidth = min(340, max(268, round(width * .27)));
+        sideWidth = min(340, max(288, round(width * .27)));
         body.ColumnWidth = {sideWidth, '1x'};
 
     end

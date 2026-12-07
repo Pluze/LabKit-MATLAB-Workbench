@@ -180,11 +180,15 @@ hidden from the outset (`LABKIT_GUI_TEST_MODE=hidden` and
 Use hidden rendering and exported artifacts for visual inspection.
 
 Before an App edit that risks unintended visual differences, capture the
-baseline unless the task deliberately changes the design. All App screenshots
-use MATLAB `exportapp` and a stable target figure from a bounded noninteractive
-process, never desktop screenshot automation. Hidden GUI does not establish
-native dialogs, pointer feel, visual quality, scientific validity, or real-data
-suitability; preserve these distinctions in the evidence report.
+baseline unless the task deliberately changes the design. For any change
+that could affect a GUI, finish hidden iteration and behavioral tests, then
+visually inspect the final rendered interface before delivery. Cover the
+affected states and sizes, check readability, clipping, alignment, and visible
+interaction feedback, and record what was inspected. Use MATLAB `exportapp`
+for MATLAB App screenshots and a stable target figure in a bounded
+noninteractive process. A hidden screenshot and callback tests cannot
+establish native dialogs, pointer feel, scientific validity, or real-data
+suitability. Report evidence and any limits that remain.
 
 Do not add Code Analyzer suppression pragmas. Keep scratch artifacts under
 ignored `artifacts/`. Validation lasting over 30 seconds exposes named stages,

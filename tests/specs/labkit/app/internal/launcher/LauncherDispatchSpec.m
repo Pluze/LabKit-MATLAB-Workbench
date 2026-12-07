@@ -393,6 +393,10 @@ classdef LauncherDispatchSpec < matlab.unittest.TestCase
             invokePackageEdit(view.appTable, 2, true);
             testCase.verifyEqual(string(view.packageTarget.Value), "matlab");
             testCase.verifyEqual(string(view.packageTarget.Visible), "on");
+            testCase.verifyEqual(view.packageTarget.Layout.Row, 1);
+            testCase.verifyEqual(view.packageButton.Layout.Row, 1);
+            testCase.verifyLessThan(view.packageTarget.Layout.Column, ...
+                view.packageButton.Layout.Column);
             for target = ["python", "python-runtime"]
                 view.packageTarget.Value = target;
                 view.packageTarget.ValueChangedFcn(view.packageTarget, []);
