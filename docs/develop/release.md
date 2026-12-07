@@ -78,6 +78,8 @@ To rehearse Python asset construction on a task branch, dispatch **Development F
 
 A formal release provides the two standalone Launchers, GitHub's native **Source code (zip)**, and one portable prebuilt `LabKit-Python-vX.Y.Z.zip`. The workflow builds and exercises the Python archive, verifies its manifest and locked payload against the exact accepted source, and stages both Launchers from the annotated tag. The GitHub-generated source archive already includes both root Launchers and the README, so the workflow uses that source download. Draft creation depends on successful Python build and verification. The workflow checks each uploaded asset's SHA-256 and byte count.
 
+The workflow describes releases made from current source. Older tags retain their original asset lists. Check the selected tag's assets before linking to a Python download.
+
 The default portable build includes the verified MAT object, FIG, and video workflows. Run `python3 tools/python-packaging/workflow_catalog.py --mat-objects` for its App list. Use the source Launcher or the existing CI rehearsal to produce an embedded Runtime ZIP on a supported target. The embedded selection is shown by adding `--with-runtime` to the catalog command. It excludes Video Marker because the locked video dependency carries separate codec binaries.
 
 Automation stops at a draft. Before publishing, rewrite the notes for the actual release and confirm the tag, the source archive, both standalone Launcher downloads, and the prebuilt archive. Record the manual and CI evidence in the review record. Publication remains a separate developer decision.
@@ -111,7 +113,9 @@ Before upload, compare the staged launcher against the tag blob:
 ```bash
 git show vX.Y.Z:labkit_launcher.m | shasum -a 256
 shasum -a 256 artifacts/release/vX.Y.Z/labkit_launcher.m
-wc -c artifacts/release/vX.Y.Z/labkit_launcher.m
+git show vX.Y.Z:launcher.py | shasum -a 256
+shasum -a 256 artifacts/release/vX.Y.Z/launcher.py
+wc -c artifacts/release/vX.Y.Z/labkit_launcher.m artifacts/release/vX.Y.Z/launcher.py
 ```
 
 After creating the GitHub release, verify that the uploaded asset reports the same byte count and SHA-256 digest:
@@ -120,4 +124,4 @@ After creating the GitHub release, verify that the uploaded asset reports the sa
 gh release view vX.Y.Z --json assets
 ```
 
-If the asset digest or size differs from the tag-exported file, delete only the incorrect asset and re-upload the tag-exported `labkit_launcher.m`. Do not move or recreate an already-published release tag to fix an asset upload mistake.
+If a Launcher asset digest or size differs from its tag-exported file, replace only the affected asset with that file. An asset replacement keeps the published tag unchanged.

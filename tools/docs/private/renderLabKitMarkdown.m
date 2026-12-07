@@ -277,7 +277,7 @@ function [text, replacements] = protectTokens( ...
             case "code"
                 replacement = "<code>" + escapeLabKitHtml(tokens{1}) + "</code>";
             case "image"
-                replacement = renderImage(tokens);
+                replacement = renderImage(model, page, tokens);
             case "link"
                 replacement = renderLink(model, page, tokens);
             otherwise
@@ -295,10 +295,16 @@ function marker = tokenMarker(index)
     marker = "@@LABKITDOC" + string(index) + "@@";
 end
 
-function html = renderImage(token)
-    alt = escapeLabKitHtml(string(token{1}));
-    source = escapeLabKitHtml(string(token{2}));
-    html = "<img src=""" + source + """ alt=""" + alt + """>";
+function html = renderImage(model, page, token)
+    source = normalizeDocPath(fullfile("docs", fileparts(page.source), string(token{2})));
+    if isempty(regexp(char(source), '^tools/docs/assets/[a-z0-9-]+[.]webp$', 'once')) || ...
+            ~isfile(fullfile(model.repoRoot, source)) || strlength(strtrim(string(token{1}))) == 0
+        error("LabKit:Docs:InvalidImage", ...
+            "Page %s must link to a local WebP asset with alternative text: %s", page.source, token{2});
+    end
+    target = relativeWebPath(page.output, extractAfter(source, "tools/docs/"));
+    html = "<img src=""" + escapeLabKitHtml(target) + """ alt=""" + ...
+        escapeLabKitHtml(string(token{1})) + """>";
 end
 
 function html = renderLink(model, page, token)

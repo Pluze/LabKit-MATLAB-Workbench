@@ -37,6 +37,11 @@ function result = renderLabKitDocs(sourceRoot, outputRoot)
         readDocumentationAsset(repoRoot, "style.css"));
     writeDocText(fullfile(stagingRoot, "assets", "app.js"), ...
         readDocumentationAsset(repoRoot, "app.js"));
+    illustrations = dir(fullfile(repoRoot, "tools", "docs", "assets", "*.webp"));
+    for illustration = illustrations.'
+        copyfile(fullfile(illustration.folder, illustration.name), ...
+            fullfile(stagingRoot, "assets", illustration.name));
+    end
     searchEntries = [renderedPages.searchEntries; apiPages.searchEntries];
     searchJson = string(jsonencode(searchEntries));
     writeDocText(fullfile(stagingRoot, "assets", "search-index.json"), searchJson);

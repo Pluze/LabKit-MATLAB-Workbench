@@ -11,6 +11,10 @@ function html = renderLabKitPage(model, title, outputPath, kind, body)
     localNavigation = renderLocalNavigation(model, outputPath, title);
     pageOutline = renderPageOutline(body);
     mobileOutline = renderMobileOutline(body);
+    if outputPath == "index.html"
+        pageOutline = "";
+        mobileOutline = "";
+    end
     breadcrumbs = renderBreadcrumbs(model, outputPath, title);
     shellClass = "shell";
     if strlength(localNavigation) == 0
@@ -36,19 +40,23 @@ function html = renderLabKitPage(model, title, outputPath, kind, body)
         "<link rel=""icon"" type=""image/svg+xml"" href=""" + logoUrl + """>"
         "<link rel=""stylesheet"" href=""" + styleUrl + """>"
         "</head>"
-        "<body data-site-root=""" + rootPrefix + """>"
+        "<body data-site-root=""" + rootPrefix + """ data-section=""" + ...
+            navigationSection(model, outputPath) + """>"
+        "<a class=""skip-link"" href=""#main-content"">Skip to content</a>"
         "<header class=""topbar"">"
         "<div class=""topbar-inner"">"
         navigationButton
         "<a class=""brand"" href=""" + homeUrl + """>" + ...
             "<img src=""" + logoUrl + """ alt="""" width=""30"" height=""30"">" + escapeLabKitHtml(model.title) + "</a>"
         "<div class=""search""><label class=""sr-only"" for=""doc-search-section"">Search section</label>" + ...
-            "<select id=""doc-search-section""><option value=""all"">All documentation</option>" + ...
+            "<select id=""doc-search-section""><option value=""all"">All sections</option>" + ...
             "<option value=""use"">Use</option><option value=""develop"">Develop</option>" + ...
             "<option value=""reference"">Reference</option><option value=""changes"">Changes</option>" + ...
             "</select>" + ...
             "<label class=""sr-only"" for=""doc-search"">Search documentation</label>" + ...
-            "<input id=""doc-search"" type=""search"" placeholder=""Search documentation"" autocomplete=""off"">" + ...
+            "<input id=""doc-search"" type=""search"" placeholder=""Search documentation"" " + ...
+            "autocomplete=""off"" aria-controls=""search-results"">" + ...
+            "<span id=""search-status"" class=""sr-only"" role=""status""></span>" + ...
             "<div id=""search-results"" class=""search-results"" hidden></div></div>"
         "</div>"
         "</header>"
@@ -56,7 +64,7 @@ function html = renderLabKitPage(model, title, outputPath, kind, body)
             topNavigation + "</div></nav>"
         "<div class=""" + shellClass + """>"
         conditionalAside(localNavigation, "local-navigation", "sidebar")
-        "<main class=""content"" data-page-type=""" + escapeLabKitHtml(kind) + """>"
+        "<main id=""main-content"" class=""content"" data-page-type=""" + escapeLabKitHtml(kind) + """>"
         breadcrumbs
         mobileOutline
         body
@@ -91,10 +99,14 @@ function html = navigationLinks(outputPath, labels, targets, sections, current)
     links = strings(numel(labels), 1);
     for k = 1:numel(labels)
         className = "product-nav-link";
+        currentPage = "";
         if sections(k) == current
             className = className + " active";
+            if targets(k) == outputPath
+                currentPage = " aria-current=""page""";
+            end
         end
-        links(k) = "<a class=""" + className + """ href=""" + ...
+        links(k) = "<a class=""" + className + """" + currentPage + " href=""" + ...
             relativeWebPath(outputPath, targets(k)) + """>" + ...
             escapeLabKitHtml(labels(k)) + "</a>";
     end

@@ -48,7 +48,7 @@ Every rendered page uses the same discovery layers:
 4. The page outline links only the current page's major headings and moves into a compact disclosure on narrower screens.
 5. The footer links the generated documentation map, Changes, GitHub, and Support.
 
-The documentation home is a goal router, not a repository diagram or author manual. Section landings explain who the section serves, which path to choose, and the shortest next action. The generated **All documentation** map exposes the whole current structure without requiring authors to maintain another list.
+The GitHub README introduces the workbench, SDK, scientific libraries and distribution model, then gives the shortest startup commands. The documentation home routes readers to setup, scientific workflows, API lookup, authoring, and accepted changes. Section landings help readers choose a path. The generated **All documentation** map exposes the whole current structure without a second authored list.
 
 ## Fact Lifecycle
 
@@ -93,6 +93,8 @@ docs/
 ```
 
 Executable renderer code and synthetic fixtures live under `tools/docs/`. Generated HTML and assets live only in the ignored `site/` tree or a deployment artifact. No executable MATLAB file belongs under `docs/`. The renderer additionally creates `map/`, `changes/components/`, and `changes/years/` index routes; these views have no handwritten Markdown mirrors.
+
+Store public illustrations as WebP files under `tools/docs/assets/` and link to them with relative Markdown paths and descriptive alternative text. Use synthetic inputs for App screenshots. The renderer copies the asset into the site and validates that the generated image path resolves. Reuse a screenshot across README and the site when it illustrates the same task.
 
 Moving a source changes its public route. Update current internal links and launcher destinations in the same change. LabKit does not generate redirects, legacy aliases, archived routes, or parallel retired navigation.
 
