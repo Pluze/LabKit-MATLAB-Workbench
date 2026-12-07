@@ -8,14 +8,14 @@ import numpy as np
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from callback_runtime import Choice
-from compiled_figure_studio import ENTRIES
+from apps.figure_studio.compiled import ENTRIES
 from declared_runtime import declared_window
 from fig_runtime import read_hidden_figure
 
 source = Path(__file__).resolve().parent / "references/color/synthetic_rgb.fig"
 palette = [[.125, .25, .5], [.375, .5, .625], [.75, .875, 1.]]
 app = QApplication([])
-document = json.loads(Path("figure_studio.json").read_text(encoding="utf-8"))
+document = json.loads(Path("apps/figure_studio/declaration.json").read_text(encoding="utf-8"))
 with TemporaryDirectory(prefix="LabKit Figure Studio export ") as directory:
     output = Path(directory)
     notices = []

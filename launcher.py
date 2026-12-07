@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parent
 PAYLOAD = ROOT / "app" if (ROOT / "manifest.json").is_file() and (ROOT / "app").is_dir() else ROOT
 if PAYLOAD != ROOT:
     sys.path.insert(0, str(PAYLOAD))
+    if (PAYLOAD / "labkit").is_dir():
+        sys.path.insert(0, str(PAYLOAD / "labkit"))
 BUILDER = ROOT / "tools" / "python-packaging"
 LABKIT_HOME = Path(os.environ.get("LABKIT_LAUNCHER_HOME", Path.home() / ".labkit")).resolve()
 RELEASE_API = "https://api.github.com/repos/Pluze/LabKit-MATLAB-Workbench/releases"

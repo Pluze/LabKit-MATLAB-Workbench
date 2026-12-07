@@ -22,8 +22,8 @@ from declared_runtime import declared_window
 application = QApplication([])
 
 def run_worker(device, root, output):
-    document = json.loads((root / "mark10_monitor.json").read_text())
-    app_entries = runpy.run_path(str(root / "compiled_mark10_monitor.py"))["ENTRIES"]
+    document = json.loads((root / "apps/mark10_monitor/declaration.json").read_text())
+    app_entries = runpy.run_path(str(root / "apps/mark10_monitor/compiled.py"))["ENTRIES"]
     notices = []
     window = declared_window(document, app_entries, dialog=lambda *_: Choice(str(output)),
                              notice=lambda *args: notices.append(args))

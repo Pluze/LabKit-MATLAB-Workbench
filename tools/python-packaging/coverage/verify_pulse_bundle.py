@@ -38,8 +38,8 @@ def edit_parameters(window, name):
 fixture, reference = (Path(path).resolve() for path in sys.argv[1:])
 application = W.QApplication([])
 for name in ("cic", "vt_resistance"):
-    document = json.loads(Path(f"{name}.json").read_text())
-    entries = importlib.import_module(f"compiled_{name}").ENTRIES
+    document = json.loads(Path(f"apps/{name}/declaration.json").read_text())
+    entries = importlib.import_module(f"apps.{name}.compiled").ENTRIES
     with TemporaryDirectory(prefix="LabKit pulse workflow ") as folder:
         target = Path(folder) / "export.csv"
         notices = []

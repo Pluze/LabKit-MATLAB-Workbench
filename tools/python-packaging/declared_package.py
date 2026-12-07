@@ -6,7 +6,7 @@ import re
 
 from ast_probe import TranslationError
 from link_matlab import ANCHOR_RUNTIME_ENTRIES, link_declaration
-from target.bundle_manifest import package_app_key
+from target.bundle_manifest import app_entrypoints
 
 NODE_KINDS = {"workbench", "tab", "workspace", "workspacePage", "group", "section",
               "statusPanel", "button", "field", "rangeField", "slider", "fileList", "plotArea", "dataTable"}
@@ -26,7 +26,7 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
     runtime = deepcopy(document)
     definition = runtime["definition"]
     app = definition["AppId"]
-    asset_key = package_app_key(app)
+    app_folder = app_entrypoints(app)[0].removesuffix("/declaration.json")
     references = []
     for role in ("CreateState", "RefreshState", "PresentWorkbench", "OnStart"):
         ref = definition.pop(role, None)
@@ -111,7 +111,7 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
         target_references=target_references, parsed_sources=parsed_sources,
         runtime_entries=ANCHOR_RUNTIME_ENTRIES if use_anchor_runtime else (),
         required_facades=required_facades,
-        app_assets=(asset_key, source_root, assets) if assets is not None else None,
+        app_assets=(app_folder, source_root, assets) if assets is not None else None,
         definition_metadata=(definitions[0].resolve(), metadata) if len(definitions) == 1 else None)
     runtime.pop("initialProject", None)
     runtime.pop("initialSession", None)

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtCore as C, QtWidgets as W
 
-from compiled_ttest_wizard import ENTRIES
+from apps.ttest_wizard.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice, GraphicsBar, GraphicsPatch
 from workbench import Axis
@@ -30,7 +30,7 @@ with TemporaryDirectory(prefix="LabKit T-Test workflow ") as directory:
         destination = root / ("groups.csv" if "group_data" in default else "comparisons.csv")
         return Choice(str(destination), False)
 
-    window = declared_window(json.loads(Path("ttest_wizard.json").read_text(encoding="utf-8")), ENTRIES,
+    window = declared_window(json.loads(Path("apps/ttest_wizard/declaration.json").read_text(encoding="utf-8")), ENTRIES,
                              notice=lambda *message: notices.append(message),
                              picker=lambda _: [str(fixture)], dialog=output)
 

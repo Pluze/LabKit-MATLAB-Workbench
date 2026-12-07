@@ -255,7 +255,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                      code=error.code, symbol=error.symbol)
 
         def asset_path(location, parts):
-            app, source_root, assets = app_assets
+            app_folder, source_root, assets = app_assets
             if (not source.is_relative_to(source_root)
                     or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]*", part) or part.endswith((" ", "."))
                            for part in parts)):
@@ -264,7 +264,8 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
             relative = candidate.relative_to(source_root)
             if any(isreserved(part) for part in relative.parts):
                 fail(location, "link", f"nonportable App asset path: {relative.as_posix()}")
-            name = f"assets/{app}/{relative.as_posix()}"
+            name = f"assets/{relative.as_posix()}"
+            archive_name = f"{app_folder}/{name}"
             # A ZIP can contain paths that collapse to one file or directory on
             # Windows and on default macOS volumes.
             for member in (*relative.parents, relative):
@@ -278,7 +279,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                                           f"{previous[0]} and {spelling}")
             if not candidate.is_file():
                 fail(location, "link", f"missing or linked App asset {'/'.join(parts)}")
-            if name not in assets:
+            if archive_name not in assets:
                 directory = source_root
                 for part in relative.parts:
                     if not any(entry.name == part for entry in directory.iterdir()):
@@ -287,7 +288,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                     directory /= part
                 if candidate.resolve() != candidate:
                     fail(location, "link", f"missing or linked App asset {'/'.join(parts)}")
-                assets[name] = candidate.read_bytes()
+                assets[archive_name] = candidate.read_bytes()
             return name
 
         encoder = Emitter({}, resolve=resolve, named_targets=named_targets, variadic_targets=variadic_targets,

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtWidgets as W
 
-from compiled_image_match import ENTRIES
+from apps.image_match.compiled import ENTRIES
 from declared_runtime import declared_window
 from image_files import read_image, write_image
 from matlab_subset import Choice
@@ -31,7 +31,7 @@ with TemporaryDirectory(prefix="LabKit Image Match workflow ") as directory:
         assert operation == "chooseOutputFolder"
         return Choice(str(folder))
 
-    plan = json.loads(Path("image_match.json").read_text(encoding="utf-8"))
+    plan = json.loads(Path("apps/image_match/declaration.json").read_text(encoding="utf-8"))
     window = declared_window(plan, ENTRIES, picker=lambda target: [str(paths[target])], dialog=dialog,
                              notice=lambda *message: notices.append(message))
 

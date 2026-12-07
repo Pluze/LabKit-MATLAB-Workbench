@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtTest, QtWidgets as W
 
-from compiled_rhs_preview import ENTRIES
+from apps.rhs_preview.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 from rhs_fixture import synthetic_waveforms
@@ -19,7 +19,7 @@ with TemporaryDirectory(prefix="LabKit RHS deployment ") as directory:
     recording.write_bytes(synthetic_waveforms())
     destinations = iter((folder / "protocol.json", folder / "filters.json"))
     notices = []
-    document = json.loads(Path("rhs_preview.json").read_text(encoding="utf-8"))
+    document = json.loads(Path("apps/rhs_preview/declaration.json").read_text(encoding="utf-8"))
     window = declared_window(
         document, ENTRIES, picker=lambda _: [str(recording)],
         dialog=lambda *_: Choice(str(next(destinations))), notice=lambda *args: notices.append(args),

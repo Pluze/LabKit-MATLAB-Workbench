@@ -183,7 +183,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         'state.session.fixtureVersion = metadata.AppVersion;\n'
         'state.session.fixtureCalibration = fileread(fullfile(fileparts(mfilename("fullpath")), '
         '"assets", "calibration.txt"));'), encoding="utf-8")
-    asset_member = f"app/assets/selection_fixture/{asset.relative_to(app).as_posix()}"
+    asset_member = f"app/apps/selection_fixture/assets/{asset.relative_to(app).as_posix()}"
     private_helpers = definition.parent / "private"
     private_helpers.mkdir()
     label_helper = private_helpers / "fixtureLabel.m"
@@ -348,6 +348,12 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         payload = decoded["payloadSha256"]
         uv_files = {"app/.python-version", "app/pyproject.toml", "app/uv.lock"}
         assert uv_files <= payload.keys()
+        assert decoded["schema"] == 2
+        assert {"app/apps/cic/compiled.py", "app/apps/cic/declaration.json",
+                "app/apps/selection_fixture/compiled.py", asset_member,
+                "app/labkit/declared_runtime.py"} <= payload.keys()
+        assert not any(name.startswith("app/") and name.endswith(".py") and name.count("/") == 1
+                       for name in payload)
         embedded = dict(decoded, embeddedRuntime={}, payloadSha256={
             name: digest for name, digest in payload.items() if name not in uv_files})
         verify_compiled_payload(embedded, expected, entries)
@@ -357,7 +363,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
             assert "Unexpected release payload" in str(error) and "uv.lock" in str(error)
         else:
             raise AssertionError("Release verification accepted the uv project in an embedded archive")
-        for omitted in ("app/chrono.py", "app/dta_link.py", "app/matlab_reductions.py", decoded["apps"]["cic"]["declaration"]):
+        for omitted in ("app/labkit/chrono.py", "app/labkit/dta_link.py", "app/labkit/matlab_reductions.py", decoded["apps"]["cic"]["declaration"]):
             assert omitted in payload
             missing = {name: digest for name, digest in payload.items() if name != omitted}
             try:
@@ -436,7 +442,7 @@ with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
         assert displayed == expected_version
     altered = json.loads(manifest)
     module = altered["apps"]["cic"]["module"]
-    del altered["payloadSha256"][f"app/{module}.py"]
+    del altered["payloadSha256"][f"app/{module.replace('.', '/')}.py"]
     manifest_file.write_text(json.dumps(altered), encoding="utf-8")
     missing_module = subprocess.run(check, cwd=root, capture_output=True, text=True)
     assert missing_module.returncode == 2
@@ -453,7 +459,7 @@ import json
 from pathlib import Path
 import sys
 bundle = Path(sys.argv[1])
-sys.path.insert(0, str(bundle / "app"))
+sys.path[:0] = [str(bundle / "app"), str(bundle / "app" / "labkit")]
 app_id = sys.argv[3] if len(sys.argv) > 3 else "selection_fixture"
 manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
 module = importlib.import_module(manifest["apps"][app_id]["module"])
@@ -462,18 +468,18 @@ assert session["fixtureCalibration"] == sys.argv[2]
 assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
 """
     subprocess.run([sys.executable, "-c", asset_probe, str(bundle_path), asset.read_text()], cwd=root, check=True)
-    compiled = bundle_path / "app" / "compiled_selection_fixture.py"
+    compiled = bundle_path / "app" / "apps" / "selection_fixture" / "compiled.py"
     content = bytearray(compiled.read_bytes())
     content[-1] ^= 1
     compiled.write_bytes(content)
     failed = subprocess.run(check, cwd=root, capture_output=True, text=True)
-    assert failed.returncode == 2 and "Invalid payload fingerprint: app/compiled_selection_fixture.py" in failed.stderr
+    assert failed.returncode == 2 and "Invalid payload fingerprint: app/apps/selection_fixture/compiled.py" in failed.stderr
     launch_damaged = subprocess.run(
         [sys.executable, "-S", str(bundle_path / "launcher.py"), "--prepared", "selection_fixture"],
         cwd=root, capture_output=True, text=True,
     )
     assert launch_damaged.returncode == 2
-    assert "Invalid payload fingerprint: app/compiled_selection_fixture.py" in launch_damaged.stderr
+    assert "Invalid payload fingerprint: app/apps/selection_fixture/compiled.py" in launch_damaged.stderr
     second = root / "second"
     env = {**environment, "LABKIT_PRIVATE_APP_ROOTS": str(independent / "apps")}
     build("--app", public_command, "--app", command, output=second, env=env)
@@ -748,7 +754,7 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
     literal_zip, _ = build_package([app], output_dir=literal_output)
     with ZipFile(literal_zip) as bundle:
         manifest_name, = (name for name in bundle.namelist() if name.endswith("/manifest.json"))
-        compiled_name, = (name for name in bundle.namelist() if name.endswith("/compiled_selection_fixture.py"))
+        compiled_name, = (name for name in bundle.namelist() if name.endswith("/apps/selection_fixture/compiled.py"))
         assert b"_m_mat.load_mat(" in bundle.read(compiled_name)
         assert json.loads(bundle.read(manifest_name))["apps"]["selection_fixture"]["dependencyGroups"] == []
     definition.write_text(original, encoding="utf-8")
@@ -764,7 +770,7 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
         assert mat_manifest["dependencies"]["scipy"] == "1.17.1"
         assert mat_manifest["apps"]["selection_fixture"]["dependencyGroups"] == ["mat"]
         assert prefix + "app/LICENSES/scipy/LICENSE.txt" in bundle.namelist()
-        assert prefix + "app/mat_archive.py" in bundle.namelist()
+        assert prefix + "app/labkit/mat_archive.py" in bundle.namelist()
     nested_definition = original.replace("project = initialInput;", "project = readProject(initialInput);")
     nested_definition = nested_definition.replace(
         '\nend\n\nfunction state = refreshState',
@@ -820,7 +826,7 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
         facade_files = (facade, "+labkit/+app/version.m", "+labkit/+dta/version.m", "+labkit/+image/version.m")
         assert app_manifest["sdkSourceSha256"] == {
             name: sha256((repository / name).read_bytes()).hexdigest() for name in facade_files}
-        declaration = json.loads(bundle.read(prefix + "app/selection_fixture.json"))
+        declaration = json.loads(bundle.read(prefix + "app/apps/selection_fixture/declaration.json"))
         panel, = (node for node in declaration["nodes"] if node["Kind"] == "fileList")
         assert panel["Configuration"]["Filters"][1] == ["*.*", "All files (*.*)"]
     filter_layout = layout.read_text()
@@ -844,7 +850,7 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
     signal_zip, = signal_output.glob("*.zip")
     with ZipFile(signal_zip) as bundle:
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
-        assert prefix + "app/biosignal_link.py" in bundle.namelist()
+        assert prefix + "app/labkit/biosignal_link.py" in bundle.namelist()
         assert json.loads(bundle.read(prefix + "manifest.json"))["dependencies"]["scipy"] == "1.17.1"
     collision_directory = root / "archive naming"
     definition.write_text(original, encoding="utf-8")
@@ -908,7 +914,7 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
         assert set(manifest["apps"]) == set(ids)
         for app_id in ids:
             item = manifest["apps"][app_id]
-            assert item["module"].isidentifier()
+            assert all(part.isidentifier() for part in item["module"].split("."))
             declaration = json.loads(bundle.read(f"{prefix}/{item['declaration']}"))
             assert declaration["definition"]["AppId"] == app_id
         bundle.extractall(unpacked)

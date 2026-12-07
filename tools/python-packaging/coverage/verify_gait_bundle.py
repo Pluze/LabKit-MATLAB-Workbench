@@ -5,11 +5,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtCore as C, QtWidgets as W
-from compiled_gait_analysis import ENTRIES
+from apps.gait_analysis.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 app = W.QApplication([])
-doc = json.loads(Path("gait_analysis.json").read_text())
+doc = json.loads(Path("apps/gait_analysis/declaration.json").read_text())
 fixture = Path(__file__).resolve().parent / "references" / "gait"
 archive = fixture / "video_marker_project.mat"
 oracle = json.loads((fixture / "oracle.json").read_text(encoding="utf-8"))

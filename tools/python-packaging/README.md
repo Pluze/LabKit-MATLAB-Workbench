@@ -10,6 +10,8 @@ synthetic external App.
 
 ## Build a generic package
 
+The archive root provides the launchers, README and manifest. The Python project under `app/` holds the shared runtime in `labkit/` and one folder per App under `apps/`. Each App folder owns its generated module, declaration and referenced assets. A portable archive carries its dependency project and lock at that Python project root. A Runtime archive puts its interpreter and installed dependencies in `app/runtime/`. Use the archive's root launcher to open either form.
+
 Before running the build or validation commands in this manual, initialize
 a temporary build environment once per shell session. This keeps uv's
 environment and Python bytecode out of the source tree.

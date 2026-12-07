@@ -7,13 +7,13 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtWidgets as W
 
-from compiled_response_review_stats import ENTRIES
+from apps.response_review_stats.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 from workbench import Axis
 
 application = W.QApplication([])
-plan = json.loads(Path("response_review_stats.json").read_text())
+plan = json.loads(Path("apps/response_review_stats/declaration.json").read_text())
 with TemporaryDirectory(prefix="LabKit Response Review ") as directory:
     folder = Path(directory)
     source = folder / "segments.csv"

@@ -7,7 +7,7 @@ import sys
 
 from PySide6 import QtWidgets as W
 
-from compiled_nerve_response_analysis import ENTRIES
+from apps.nerve_response_analysis.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 from rhs_fixture import synthetic_response_record
@@ -64,7 +64,7 @@ with TemporaryDirectory(prefix="LabKit nerve export ") as folder:
     files = {"sessionFile": fixtures / "filter_record.json", "protocolFile": fixtures / "protocol.json"}
     notices = []
     window = declared_window(
-        json.loads(Path("nerve_response_analysis.json").read_text()), ENTRIES,
+        json.loads(Path("apps/nerve_response_analysis/declaration.json").read_text()), ENTRIES,
         picker=lambda kind: [str(files[kind])], notice=lambda *args: notices.append(args),
         dialog=lambda *_: Choice(folder),
     )

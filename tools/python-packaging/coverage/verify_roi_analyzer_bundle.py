@@ -10,12 +10,12 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
-from compiled_roi_analyzer import ENTRIES
+from apps.roi_analyzer.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 
 application = W.QApplication([])
-plan = json.loads(Path("roi_analyzer.json").read_text())
+plan = json.loads(Path("apps/roi_analyzer/declaration.json").read_text())
 with TemporaryDirectory(prefix="LabKit ROI ") as directory:
     folder = Path(directory)
     source = folder / "synthetic.png"
