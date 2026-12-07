@@ -184,7 +184,7 @@ function [queries, reasons, manualChecks, classifications] = planQueries(opts)
         return;
     end
     if strlength(opts.File) > 0
-        [queries, reasons, manualChecks, classifications] = queriesForChangedPath(opts.File);
+        [queries, reasons, manualChecks, classifications] = changedQueries(opts.File);
         return;
     end
     if strlength(opts.Id) > 0
@@ -216,10 +216,12 @@ function [queries, reasons, manualChecks, classifications] = changedQueries(path
         reasons = [reasonChunks{:}];
         manualChecks = [manualCheckChunks{:}];
     end
-    if isempty(queries)
-        if isempty(paths)
-            reasons = "no changed paths were found";
-        end
+    if isempty(paths)
+        reasons = "no changed paths were found";
+    else
+        [consumerQueries, consumerReasons] = facadeConsumerQueries(classifications);
+        queries = [queries, consumerQueries];
+        reasons = [reasons, consumerReasons];
     end
     manualChecks = unique(manualChecks(strlength(manualChecks) > 0), "stable");
 end
@@ -250,6 +252,35 @@ function [queries, reasons, manualChecks, classification] = queriesForChangedPat
     reasons = string({targets.Reason});
     manualChecks = unique(string({targets.ManualCheck}), "stable");
     manualChecks = manualChecks(strlength(manualChecks) > 0);
+end
+
+function [queries, reasons] = facadeConsumerQueries(classifications)
+    queries = repmat(emptyQuery(), 1, 0);
+    reasons = strings(1, 0);
+    facades = unique(string({classifications( ...
+        [classifications.Role] == "framework-facade").Owner}));
+    facades = extractAfter(setdiff(facades, ["labkit/app", "labkit/contract"]), "labkit/");
+    if isempty(facades)
+        return;
+    end
+    apps = struct2cell(labkittest.publicApps());
+    queries = repmat(emptyQuery(), 1, 2 * numel(apps));
+    reasons = strings(1, numel(apps));
+    selected = 0;
+    for k = 1:numel(apps)
+        app = apps{k};
+        entry = struct("command", app.Entrypoint, "folder", app.Folder);
+        requirements = labkit.app.internal.discovery.invokeDiscoveredApp(entry, "requirements");
+        if isempty(requirements) || ~any(ismember(string({requirements.facades.facade}), facades))
+            continue;
+        end
+        selected = selected + 1;
+        queries(2 * selected - 1) = query("apps/conformance", "definition", "headless", app.Package);
+        queries(2 * selected) = query(app.RelativeFolder, "workflow", "hidden-gui");
+        reasons(selected) = "App declares a changed facade: " + app.RelativeFolder;
+    end
+    queries = queries(1:2 * selected);
+    reasons = reasons(1:selected);
 end
 
 function descriptors = descriptorsForQueries(opts, queries)

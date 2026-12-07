@@ -1,64 +1,123 @@
-"""Choose the PR jobs from the complete diff of the tested merge result."""
+"""Route the complete tested Git diff to the owners of its validation."""
 import argparse
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
 import re
 import subprocess
-from pathlib import Path
 
 GOVERNANCE = re.compile(Path(__file__).with_name("agent_governance_text.pattern").read_text().strip())
-APP = re.compile(r"(?:apps|tests/specs/apps)/[^/]+/[^/]+/.+\.m")
-PYTHON_TOOL = re.compile(
-    r"tools/python-packaging/(?:[^/]+\.py|(?:target|coverage)/[^/]+\.py|pyproject\.toml|uv\.lock)"
-)
+PYTHON_TOOL = "tools/python-packaging/"
+NATIVE_LAUNCHER = "+labkit/+app/+internal/+launcher/"
+COMPILER = frozenset({
+    "ast_probe.py", "build_diagnostics.py", "declaration_plan.py", "declaration_source.py",
+    "declared_package.py", "extract_plan.m", "facade_requirements.py",
+    "link_matlab.py", "translate_ast.py",
+})
 
 
-def validation_scope(paths):
-    """Return the MATLAB/documentation scope and whether Python validation is needed."""
-    scope = "policy"
-    python = False
+@dataclass
+class Scope:
+    matlab: str = "none"
+    python: str = "none"
+    docs: bool = False
+
+
+def validation_scope(paths, exists=Path.is_file):
+    """Route known boundaries; MATLAB resolves focused evidence with its catalog."""
+    scope = Scope()
+    matlab_lanes = ("none", "focused", "full")
+    python_lanes = ("none", "linked", "source", "full")
     if not paths:
-        return "full", True
+        return Scope("full", "full", True)
     for path in paths:
-        if "\n" in path or "\r" in path:
-            return "full", True
-        if path == "README.md" or (path.startswith("docs/") and path.endswith(".md")):
-            if scope == "policy":
-                scope = "docs"
-        elif GOVERNANCE.fullmatch(path):
-            continue
-        elif PYTHON_TOOL.fullmatch(path):
-            python = True
-        elif APP.fullmatch(path) and Path(path).is_file():
-            scope = "apps"
-            python |= path.startswith("apps/")
-        else:
-            return "full", True
-    return scope, python
+        if (any(c in path for c in "\n\r\\:") or path != path.strip() or ".." in path or
+                any(0xD800 <= ord(c) <= 0xDFFF for c in path)):
+            return Scope("full", "full", True)
+        matlab, python, docs = path_scope(path)
+        if matlab is None or ((matlab == "focused" or python == "linked") and not exists(Path(path))):
+            return Scope("full", "full", True)
+        scope.matlab = max(matlab, scope.matlab, key=matlab_lanes.index)
+        scope.python = max(python, scope.python, key=python_lanes.index)
+        scope.docs |= docs
+    return scope
+
+
+def path_scope(path):
+    if GOVERNANCE.fullmatch(path):
+        return "none", "none", False
+    if path.startswith(PYTHON_TOOL):
+        relative = path.removeprefix(PYTHON_TOOL)
+        if relative == "README.md":
+            return "none", "none", True
+        if relative in COMPILER or relative.startswith("coverage/") and not relative.endswith((".sh", ".ps1")):
+            return "none", "source", False
+        # Runtime modules, distribution, lockfiles, bundle targets and launch scripts.
+        return "none", "full", False
+    if path == "README.md" or path.startswith("docs/"):
+        return "none", "none", True
+    if path in (".github/workflows/ci.yml", ".github/scripts/pr_scope.py", ".gitattributes",
+                ".github/scripts/runDevelopmentFeedback.m", ".github/scripts/python_impact.py"):
+        return "full", "full", True
+    if path.startswith((".github/actions/", ".github/workflows/python")) or path in (
+            ".github/workflows/release.yml", ".github/scripts/build_python_release_assets.sh"):
+        return "none", "full", False
+    if path == ".github/workflows/docs-pages.yml":
+        return "none", "none", True
+    if path.startswith(".agents/"):
+        return "focused", "none", False
+    if path.startswith((".github/scripts/", ".github/ISSUE_TEMPLATE/")) or path in (
+            ".github/requirements.txt", ".github/PULL_REQUEST_TEMPLATE.md",
+            ".github/RELEASE_NOTES_TEMPLATE.md", ".github/SUPPORT.md", ".gitignore", ".mailmap"):
+        return ("focused" if path.endswith(".m") else "none"), "none", False
+    if path.startswith(("tests/+labkittest/", "tests/+testfixtures/")) or path in (
+            "buildfile.m", ".github/app-test-costs.json", ".github/workflows/development-feedback.yml"):
+        return "full", "none", False
+    if path.startswith("tests/specs/"):
+        return "focused", "none", False
+    if path.startswith("tools/"):
+        if path.split("/")[1] in ("codecheck", "deployment", "docs", "maintenance", "profiling"):
+            return "focused", "none", path.startswith("tools/docs/")
+        return None, None, False
+    if path == NATIVE_LAUNCHER + "writePythonPackageRequest.m":
+        return "focused", "source", True
+    if path == "labkit_launcher.m" or path.startswith(NATIVE_LAUNCHER):
+        return "focused", "none", True
+    if path.startswith(("+labkit/+app/", "+labkit/+contract/")):
+        return "full", "linked", True
+    if re.fullmatch(r"\+labkit/\+[^/]+/.+\.m", path) or re.fullmatch(r"apps/[^/]+/[^/]+/.+", path):
+        return "focused", "linked", True
+    return None, None, False
 
 
 def changed_paths(base, head):
     raw = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"])
-    return [p.decode("utf-8") for p in raw.split(b"\0") if p]
+    return [os.fsdecode(path) for path in raw.split(b"\0") if path]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--range", nargs=2, metavar=("BASE", "HEAD"), default=("HEAD^1", "HEAD"))
+    parser.add_argument("--feedback", action="store_true")
+    parser.add_argument("--paths-file", type=Path)
+    parser.add_argument("--github-output", type=Path)
+    args = parser.parse_args()
+    paths = changed_paths(*args.range)
+    scope = validation_scope(paths)
+    if args.paths_file and (scope.matlab == "focused" or scope.python == "linked"):
+        args.paths_file.write_text("".join(path + "\n" for path in paths), encoding="utf-8")
+    if args.feedback:
+        print("matlab=" + ("true" if scope.matlab != "none" or scope.docs else "false"))
+        print("python=" + ("true" if scope.python in ("source", "full") else "false"))
+    elif args.github_output:
+        with args.github_output.open("a") as output:
+            for name, value in vars(scope).items():
+                print(f"{name}={json.dumps(value) if isinstance(value, bool) else value}", file=output)
+        print(f"MATLAB: {scope.matlab} · Python: {scope.python} · Documentation: {scope.docs}")
+    else:
+        print(json.dumps(vars(scope), sort_keys=True))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--range", nargs=2, metavar=("BASE", "HEAD"), default=("HEAD^1", "HEAD"))
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--python-packaging", action="store_true")
-    mode.add_argument("--app-paths", action="store_true")
-    mode.add_argument("--python-only", action="store_true")
-    args = parser.parse_args()
-    paths = changed_paths(*args.range)
-    scope, python = validation_scope(paths)
-    if args.python_packaging:
-        print("true" if python else "false")
-    elif args.python_only:
-        print("true" if python and scope == "policy" else "false")
-    elif args.app_paths:
-        if scope != "apps":
-            parser.error("Expected a focused App diff for --app-paths")
-        for path in paths:
-            if APP.fullmatch(path):
-                print(path)
-    else:
-        print(scope)
+    main()

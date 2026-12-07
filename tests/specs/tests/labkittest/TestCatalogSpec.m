@@ -967,6 +967,20 @@ classdef TestCatalogSpec < matlab.unittest.TestCase
                 string({descriptors.Id}));
         end
 
+        function facadeChangeSelectsDeclaringAppConsumers(testCase)
+            % A direct-facade-only planner would omit ECG's requirement and
+            % workflow. An App-wide fallback would also run unrelated EIS tests.
+            plan = labkittest.plan(File="+labkit/+biosignal/readRecording.m");
+            ids = string({plan.Descriptors.Id});
+            owners = string({plan.Descriptors.Owner});
+
+            testCase.verifyTrue(any(owners == "labkit/biosignal"));
+            testCase.verifyTrue(any(contains(ids, "(App=ecg_print)")));
+            testCase.verifyTrue(any(owners == "apps/wearable/ecg_print/workbench" & ...
+                string({plan.Descriptors.Contracts}) == "workflow"));
+            testCase.verifyFalse(any(startsWith(owners, "apps/electrochem/")));
+        end
+
         function definitionFileSelectsItsCompleteConformanceEvidence(testCase)
             % Oracle: MATLAB discovers the conformance cases independently.
             % Omitting a case or selecting another App violates this closure.

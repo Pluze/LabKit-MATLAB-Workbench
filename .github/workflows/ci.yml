@@ -25,8 +25,10 @@ jobs:
       pull-requests: read
     outputs:
       reuse-python: ${{ steps.reuse.outputs.reuse }}
-      scope: ${{ steps.selection.outputs.scope }}
-      python-packaging: ${{ steps.selection.outputs.python-packaging }}
+      matlab: ${{ steps.selection.outputs.matlab }}
+      docs: ${{ steps.selection.outputs.docs }}
+      python: ${{ steps.python-route.outputs.mode }}
+      python-apps: ${{ steps.python-route.outputs.apps }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -38,6 +40,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
         run: |
           if [ -z "${BASE_SHA}" ]; then
             git fetch origin main
@@ -51,23 +57,51 @@ jobs:
           python -m unittest discover -s .agents/skills/labkit-pr-integrator/scripts -p 'test_*.py'
           python .github/scripts/validate_agent_skills.py
           python .github/scripts/check_integration_policy.py \
-            --event-name "${{ github.event_name }}" \
-            --base-ref "${{ github.base_ref }}" \
-            --head-ref "${{ github.head_ref }}" \
-            --head-repository \
-              "${{ github.event.pull_request.head.repo.full_name || github.repository }}" \
-            --repository "${{ github.repository }}" \
+            --event-name "$EVENT_NAME" \
+            --base-ref "$BASE_REF" \
+            --head-ref "$HEAD_REF" \
+            --head-repository "$HEAD_REPOSITORY" \
+            --repository "$GITHUB_REPOSITORY" \
             --base-sha "${BASE_SHA}" \
             --head-sha "${HEAD_SHA}"
 
       - name: Select required PR validation
         id: selection
+        shell: bash
         if: github.event_name == 'pull_request'
         run: |
-          scope="$(python .github/scripts/pr_scope.py)"
-          echo "scope=${scope}" >> "${GITHUB_OUTPUT}"
-          echo "python-packaging=$(python .github/scripts/pr_scope.py --python-packaging)" >> "${GITHUB_OUTPUT}"
-          echo "PR validation scope: ${scope}" >> "${GITHUB_STEP_SUMMARY}"
+          mkdir -p artifacts
+          python .github/scripts/pr_scope.py --github-output "$GITHUB_OUTPUT" \
+            --paths-file artifacts/changed-paths.txt | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install uv for linked-source selection
+        if: steps.selection.outputs.python == 'linked'
+        env:
+          PIPX_HOME: ${{ runner.temp }}/labkit-routing-pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/labkit-routing-bin
+        run: |
+          pipx install uv==0.13.10
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+
+      - name: Select Python validation
+        id: python-route
+        if: github.event_name == 'pull_request'
+        env:
+          MODE: ${{ steps.selection.outputs.python }}
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/labkit-routing-venv
+        run: |
+          mode="$MODE"
+          if [ "$mode" = linked ]; then
+            if summary=$(uv run --project tools/python-packaging --locked \
+                python .github/scripts/python_impact.py artifacts/changed-paths.txt \
+                --github-output "$GITHUB_OUTPUT"); then
+              printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            mode=full
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Python validation: $mode" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check protected PR evidence for this main tree
         if: github.event_name == 'push'
@@ -76,38 +110,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python .github/scripts/main_python_evidence.py
 
-  affected-apps:
-    name: Affected App tests / ${{ matrix.os }} / ${{ matrix.release }}
+  affected-linux:
+    name: Affected MATLAB tests / Linux / R2022b
     needs: policy
-    if: needs.policy.outputs.scope == 'apps'
-    runs-on: ${{ matrix.os }}
+    if: needs.policy.outputs.matlab == 'focused'
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            release: R2022b
-          - os: windows-latest
-            release: latest
-          - os: macos-15
-            release: latest
+    outputs:
+      route: ${{ steps.route.outputs.route }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 2
-      - name: Collect affected App paths
+      - name: Collect tested merge paths
         shell: bash
         env:
           PYTHONUTF8: "1"
         run: |
-          mkdir -p artifacts/logs/affected-apps
-          python .github/scripts/pr_scope.py --app-paths > artifacts/app-paths.txt
+          mkdir -p artifacts/logs/affected-matlab
+          python .github/scripts/pr_scope.py --paths-file artifacts/changed-paths.txt
       - uses: matlab-actions/setup-matlab@v3
         with:
-          release: ${{ matrix.release }}
+          release: R2022b
       - name: Start Linux virtual display
-        if: runner.os == 'Linux'
         shell: bash
         run: |
           Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp > "${RUNNER_TEMP}/xvfb.log" 2>&1 &
@@ -116,31 +141,96 @@ jobs:
         id: affected
         uses: matlab-actions/run-command@v3
         with:
-          command: addpath(fullfile(pwd,'.github','scripts')); runDevelopmentFeedback(fullfile(pwd,'artifacts','app-paths.txt'),"affected-apps")
-          startup-options: -logfile artifacts/logs/affected-apps/matlab.log
+          command: addpath(fullfile(pwd,'.github','scripts')); runDevelopmentFeedback(fullfile(pwd,'artifacts','changed-paths.txt'),"affected-matlab",fullfile(pwd,'artifacts','matlab-route.txt'))
+          startup-options: -logfile artifacts/logs/affected-matlab/matlab.log
+      - name: Read resolved MATLAB route
+        id: route
+        shell: bash
+        run: |
+          route=$(cat artifacts/matlab-route.txt)
+          case "$route" in linux|desktop|full) ;; *) exit 1 ;; esac
+          echo "route=$route" >> "$GITHUB_OUTPUT"
+          echo "MATLAB catalog route: $route" >> "$GITHUB_STEP_SUMMARY"
+      - name: Summarize affected tests
+        if: always() && steps.route.outputs.route != 'full'
+        shell: bash
+        run: |
+          python .github/scripts/summarize_junit.py \
+            --platform "${{ runner.os }}" --release "R2022b" --runner "ubuntu-22.04" \
+            --shard "Affected MATLAB tests" --profiles affected-matlab \
+            --claim "Changed paths and their catalog dependencies" \
+            --artifact-name "affected-matlab-ubuntu-22.04" --affected-outcome "${{ steps.affected.outcome }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: affected-matlab-ubuntu-22.04
+          path: |
+            artifacts/changed-paths.txt
+            artifacts/logs/**
+            artifacts/test-results/affected-matlab/**
+          retention-days: 14
+
+  affected-desktop:
+    name: Affected MATLAB tests / ${{ matrix.os }} / ${{ matrix.release }}
+    needs: [policy, affected-linux]
+    if: needs.affected-linux.outputs.route == 'desktop'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            release: latest
+          - os: macos-15
+            release: latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Collect tested merge paths
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          mkdir -p artifacts/logs/affected-matlab
+          python .github/scripts/pr_scope.py --paths-file artifacts/changed-paths.txt
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: ${{ matrix.release }}
+      - name: Run affected tests
+        id: affected
+        uses: matlab-actions/run-command@v3
+        with:
+          command: addpath(fullfile(pwd,'.github','scripts')); runDevelopmentFeedback(fullfile(pwd,'artifacts','changed-paths.txt'),"affected-matlab","",true)
+          startup-options: -logfile artifacts/logs/affected-matlab/matlab.log
+      - name: Confirm bounded route on desktop
+        shell: bash
+        run: |
+          test -f artifacts/test-results/affected-matlab/junit.xml
       - name: Summarize affected tests
         if: always()
         shell: bash
         run: |
           python .github/scripts/summarize_junit.py \
             --platform "${{ runner.os }}" --release "${{ matrix.release }}" --runner "${{ matrix.os }}" \
-            --shard "Affected App tests" --profiles affected-apps \
-            --claim "Changed App paths and their catalog dependencies" \
-            --artifact-name "affected-apps-${{ matrix.os }}" --affected-outcome "${{ steps.affected.outcome }}"
+            --shard "Affected MATLAB tests" --profiles affected-matlab \
+            --claim "Changed paths and their catalog dependencies" \
+            --artifact-name "affected-matlab-${{ matrix.os }}" --affected-outcome "${{ steps.affected.outcome }}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: affected-apps-${{ matrix.os }}
+          name: affected-matlab-${{ matrix.os }}
           path: |
-            artifacts/app-paths.txt
+            artifacts/changed-paths.txt
             artifacts/logs/**
-            artifacts/test-results/affected-apps/**
+            artifacts/test-results/affected-matlab/**
           retention-days: 14
 
   platform-matrix:
     name: MATLAB / ${{ matrix.label }} / ${{ matrix.release }} / ${{ matrix.shard }}
-    needs: policy
-    if: needs.policy.outputs.scope == 'full'
+    needs: [policy, affected-linux]
+    if: always() && needs.policy.result == 'success' && (needs.policy.outputs.matlab == 'full' || needs.affected-linux.outputs.route == 'full')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     strategy:
@@ -333,7 +423,7 @@ jobs:
   docs-check:
     name: Documentation check
     needs: policy
-    if: contains(fromJSON('["docs","apps","full"]'), needs.policy.outputs.scope)
+    if: needs.policy.outputs.docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -352,16 +442,23 @@ jobs:
           tasks: docsCheck
 
   python-packaging:
-    needs: policy
-    if: (github.event_name == 'push' && needs.policy.outputs.reuse-python != 'true') || needs.policy.outputs.python-packaging == 'true'
+    needs: [policy, affected-linux]
+    if: >-
+      always() && needs.policy.result == 'success' &&
+      ((github.event_name == 'push' && needs.policy.outputs.reuse-python != 'true') ||
+       (github.event_name == 'pull_request' && (needs.policy.outputs.python != 'none' || needs.affected-linux.outputs.route == 'full')))
     uses: ./.github/workflows/python-packaging.yml
+    with:
+      mode: ${{ (github.event_name == 'push' || needs.affected-linux.outputs.route == 'full') && 'full' || needs.policy.outputs.python }}
+      apps: ${{ needs.policy.outputs.python-apps }}
 
   ci-gate:
     name: CI Gate
     if: always()
     needs:
       - policy
-      - affected-apps
+      - affected-linux
+      - affected-desktop
       - platform-matrix
       - docs-check
       - python-packaging
@@ -371,20 +468,38 @@ jobs:
         shell: bash
         run: |
           test '${{ needs.policy.result }}' = 'success'
-          scope='${{ needs.policy.outputs.scope }}'
-          if { [ '${{ github.event_name }}' = push ] && [ '${{ needs.policy.outputs.reuse-python }}' != true ]; } || \
-             [ '${{ needs.policy.outputs.python-packaging }}' = true ]; then
-            test '${{ needs.python-packaging.result }}' = success
+          if [ '${{ github.event_name }}' = push ]; then
+            if [ '${{ needs.policy.outputs.reuse-python }}' != true ]; then
+              test '${{ needs.python-packaging.result }}' = success
+            fi
+            exit 0
           fi
-          case '${{ github.event_name }}'/"${scope}" in
-            push/|pull_request/policy) ;;
-            pull_request/docs|pull_request/apps|pull_request/full)
-              test '${{ needs.docs-check.result }}' = 'success'
-              if [ "${scope}" = apps ]; then test '${{ needs.affected-apps.result }}' = success; fi
-              if [ "${scope}" = full ]; then test '${{ needs.platform-matrix.result }}' = success; fi ;;
+          case '${{ needs.policy.outputs.docs }}' in
+            true) test '${{ needs.docs-check.result }}' = success ;;
+            false) ;;
             *) exit 1 ;;
           esac
-
+          matlab='${{ needs.policy.outputs.matlab }}'
+          if [ "$matlab" = focused ]; then
+            test '${{ needs.affected-linux.result }}' = success
+            matlab='${{ needs.affected-linux.outputs.route }}'
+          fi
+          python='${{ needs.policy.outputs.python }}'
+          case "$matlab" in
+            none|linux) ;;
+            desktop) test '${{ needs.affected-desktop.result }}' = success ;;
+            full)
+              test '${{ needs.platform-matrix.result }}' = success
+              if [ '${{ needs.affected-linux.outputs.route }}' = full ]; then
+                python=full
+              fi ;;
+            *) exit 1 ;;
+          esac
+          case "$python" in
+            none) ;;
+            linked|source|full) test '${{ needs.python-packaging.result }}' = success ;;
+            *) exit 1 ;;
+          esac
 
       - name: Check out verified PR merge tree
         if: github.event_name == 'pull_request'

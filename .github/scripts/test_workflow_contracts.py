@@ -33,39 +33,43 @@ class WorkflowContracts(unittest.TestCase):
         gate = jobs["ci-gate"]
         self.assertEqual(gate["name"], "CI Gate")
         self.assertEqual(gate["if"], "always()")
-        self.assertEqual(set(gate["needs"]), {"policy", "platform-matrix", "docs-check", "affected-apps", "python-packaging"})
-        for event, scope, required, python_packaging, reuse in (
-            ("push", "", [], False, False),
-            ("push", "", [], False, True),
-            ("pull_request", "policy", [], False, False),
-            ("pull_request", "policy", [], True, False),
-            ("pull_request", "docs", ["docs-check"], True, False),
-            ("pull_request", "docs", ["docs-check"], False, False),
-            ("pull_request", "apps", ["docs-check", "affected-apps"], False, False),
-            ("pull_request", "apps", ["docs-check", "affected-apps"], True, False),
-            ("pull_request", "full", ["docs-check", "platform-matrix"], True, False),
-            ("pull_request", "", [], False, False),
+        for event, matlab, route, docs, python, reuse, expected in (
+            ("push", "", "", "", "", False, {"python-packaging"}),
+            ("push", "", "", "", "", True, set()),
+            ("pull_request", "none", "", "false", "none", False, set()),
+            ("pull_request", "none", "", "true", "source", False, {"docs-check", "python-packaging"}),
+            ("pull_request", "focused", "linux", "false", "none", False, {"affected-linux"}),
+            ("pull_request", "focused", "desktop", "true", "linked", False,
+             {"affected-linux", "affected-desktop", "docs-check", "python-packaging"}),
+            ("pull_request", "focused", "full", "true", "none", False,
+             {"affected-linux", "platform-matrix", "docs-check", "python-packaging"}),
+            ("pull_request", "full", "", "false", "none", False, {"platform-matrix"}),
+            ("pull_request", "focused", "", "false", "none", False, {"affected-linux"}),
         ):
-            required = {"policy", *required}
-            if (event == "push" and not reuse) or python_packaging:
-                required.add("python-packaging")
+            required = {"policy", *expected}
+            values = {
+                "github.event_name": event,
+                "needs.policy.outputs.matlab": matlab,
+                "needs.affected-linux.outputs.route": route,
+                "needs.policy.outputs.docs": docs,
+                "needs.policy.outputs.python": python,
+                "needs.policy.outputs.reuse-python": str(reuse).lower(),
+            }
             cases = [(None, "success")] + [(job, outcome) for job in required
                                            for outcome in ("failure", "skipped", "cancelled")]
             for failed_job, outcome in cases:
-                with self.subTest(event=event, scope=scope, job=failed_job, outcome=outcome):
-                    script = gate["steps"][0]["run"].replace("${{ github.event_name }}", event)
-                    script = script.replace("${{ needs.policy.outputs.scope }}", scope)
-                    script = script.replace("${{ needs.policy.outputs.reuse-python }}", "true" if reuse else "false")
-                    script = script.replace("${{ needs.policy.outputs.python-packaging }}",
-                                            "true" if python_packaging else "false")
+                with self.subTest(event=event, matlab=matlab, route=route, job=failed_job, outcome=outcome):
+                    script = gate["steps"][0]["run"]
+                    for expression, value in values.items():
+                        script = script.replace("${{ " + expression + " }}", value)
                     for job in gate["needs"]:
                         value = "success" if job in required else "skipped"
                         if job == failed_job:
                             value = outcome
                         script = script.replace("${{ needs." + job + ".result }}", value)
                     result = subprocess.run(["bash", "-e", "-c", script], capture_output=True)
-                    valid_scope = event == "push" or bool(scope)
-                    self.assertEqual(result.returncode == 0, failed_job is None and valid_scope)
+                    valid = matlab != "focused" or bool(route)
+                    self.assertEqual(result.returncode == 0, failed_job is None and valid)
 
     def test_release_checks_python_provenance_before_tagging(self):
         spec = workflow("release")
@@ -283,72 +287,56 @@ class WorkflowContracts(unittest.TestCase):
                 if dirty == tracked:
                     tracked.write_text("% source\n")
 
-    def test_pr_scope_combines_all_changed_paths(self):
-        from pr_scope import validation_scope
+    def test_pr_routes_owners_independently(self):
+        from pr_scope import Scope, validation_scope
 
-        source = "apps/electrochem/csc/+csc/definition.m"
-        guide = "docs/use/apps/electrochemistry/csc/README.md"
+        launcher = "+labkit/+app/+internal/+launcher/createLauncherView.m"
+        app = "apps/electrochem/csc/+csc/definition.m"
         for paths, expected in (
-            ([], "full"), (["AGENTS.md"], "policy"), ([guide, "AGENTS.md"], "docs"),
-            (["README.md"], "docs"), (["docs/AGENTS.md"], "docs"),
-            ([guide, source], "apps"), ([source, guide], "apps"),
-            ([source, "+labkit/shared.m"], "full"),
-            (["apps/electrochem/csc/deleted.m", source], "full"),
-            ([".github/workflows/ci.yml"], "full"),
+            ([], Scope("full", "full", True)),
+            (["AGENTS.md", "docs/AGENTS.md"], Scope()),
+            (["docs/develop/testing.md"], Scope(docs=True)),
+            ([launcher, "AGENTS.md"], Scope("focused", "none", True)),
+            (["+labkit/+app/Definition.m"], Scope("full", "linked", True)),
+            (["+labkit/+rhs/indexFile.m", app], Scope("focused", "linked", True)),
+            (["tools/docs/renderLabKitDocs.m"], Scope("focused", "none", True)),
+            (["tools/codecheck/runCodecheckReport.m"], Scope("focused")),
+            (["tests/specs/labkit/rhs/RhsFacadeSpec.m"], Scope("focused")),
+            (["tests/+testfixtures/example.m"], Scope("full")),
+            (["tools/python-packaging/translate_ast.py"], Scope("none", "source")),
+            (["tools/python-packaging/target/launch.ps1"], Scope("none", "full")),
+            ([app, "tools/python-packaging/uv.lock"], Scope("focused", "full", True)),
+            ([".github/workflows/docs-pages.yml"], Scope(docs=True)),
+            ([".github/workflows/ci.yml"], Scope("full", "full", True)),
+            (["unknown/owner.m"], Scope("full", "full", True)),
+            (["docs/name\nnext.md"], Scope("full", "full", True)),
         ):
             with self.subTest(paths=paths):
-                self.assertEqual(validation_scope(paths)[0], expected)
+                self.assertEqual(validation_scope(paths, exists=lambda _: True), expected)
+                self.assertEqual(validation_scope(paths[::-1], exists=lambda _: True), expected)
+        for deleted in (launcher, app, "tests/specs/apps/example/RemovedSpec.m"):
+            self.assertEqual(validation_scope([deleted], exists=lambda _: False), Scope("full", "full", True))
 
-    def test_python_and_matlab_scope_are_independent(self):
-        from pr_scope import validation_scope
+    def test_linked_python_retains_the_device_platform_matrix(self):
+        from python_impact import select_python
 
-        compiler = "tools/python-packaging/translate_ast.py"
-        coverage = "tools/python-packaging/coverage/verify_table_edit.py"
-        matlab_test = "tests/specs/apps/electrochem/cic/analysisRun/CicScientificSpec.m"
-        for paths, expected in (
-            ([compiler, coverage, "tools/python-packaging/uv.lock"], ("policy", True)),
-            ([compiler, "docs/develop/testing.md"], ("docs", True)),
-            ([matlab_test], ("apps", False)),
-            ([matlab_test, compiler], ("apps", True)),
-            ([compiler, "tools/python-packaging/external/unknown.py"], ("full", True)),
-            (["tools/python-packaging/extract_plan.m"], ("full", True)),
+        app = "apps/family/sample"
+        for affected, expected in (
+            ([], ("none", [])),
+            ([(app, ["mat-objects"])], ("linked", [app])),
+            ([(app, ["serial"])], ("full", [app])),
+            ([(app, ["mat-objects", "nidmm"])], ("full", [app])),
         ):
-            with self.subTest(paths=paths):
-                self.assertEqual(validation_scope(paths), expected)
-                self.assertEqual(validation_scope(list(reversed(paths))), expected)
-
-    def test_python_packaging_selection(self):
-        from pr_scope import validation_scope
-
-        for path, expected in (
-            ("apps/electrochem/chrono_overlay/+chrono_overlay/definition.m", True),
-            ("apps/electrochem/csc/+csc/definition.m", True),
-            ("apps/labkit_core/figure_studio/+figure_studio/definition.m", True),
-            ("apps/electrochem/cic/+cic/definition.m", True),
-            ("apps/electrochem/vt_resistance/+vt_resistance/definition.m", True),
-            ("apps/dic/dic_postprocess/+dic_postprocess/definition.m", True),
-            ("apps/wearable/emg_review/+emg_review/+analysisRun/drawSpectrum.m", True),
-            ("apps/dic/dic_preprocess/+dic_preprocess/definition.m", True),
-            ("apps/image_measurement/roi_analyzer/+roi_analyzer/definition.m", True),
-            ("apps/image_measurement/video_marker/+video_marker/definition.m", True),
-            ("apps/gait/gait_analysis/+gait_analysis/definition.m", True),
-            ("apps/electrochem/eis/+eis/definition.m", True),
-            ("apps/neurophysiology/rhs_preview/+rhs_preview/definition.m", True),
-            ("apps/neurophysiology/response_review_stats/+response_review_stats/definition.m", True),
-            ("tools/python-packaging/declaration_plan.py", True),
-            ("+labkit/+app/Definition.m", True),
-            ("docs/develop/testing.md", False),
-        ):
-            with self.subTest(path=path):
-                paths = [path]
-                self.assertEqual(validation_scope(paths)[1], expected)
+            with self.subTest(affected=affected):
+                with patch("python_impact.affected_apps", return_value=affected):
+                    self.assertEqual(select_python({"changed.m"}), expected)
 
     def test_python_packaging_checks_source_and_embedded_targets(self):
         reusable = "./.github/workflows/python-packaging.yml"
         required_job = workflow("ci")["jobs"]["python-packaging"]
         self.assertEqual(required_job["uses"], reusable)
-        self.assertEqual(required_job["needs"], "policy")
-        self.assertIn("needs.policy.outputs.python-packaging", required_job["if"])
+        self.assertIn("policy", required_job["needs"])
+        self.assertIn("needs.policy.outputs.python", required_job["if"])
         feedback = workflow("development-feedback")
         self.assertFalse(feedback[True]["workflow_dispatch"]["inputs"]["python_packaging"]["default"])
         self.assertEqual(feedback["jobs"]["python-packaging"]["uses"], reusable)
@@ -368,7 +356,10 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("workflow_call", spec[True])
         job = spec["jobs"]["python-packaging"]
         self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
-        self.assertEqual({item["runner"]: item.get("target") for item in job["strategy"]["matrix"]["include"]},
+        full, source = [json.loads(value) for value in job["strategy"]["matrix"].split("'")
+                        if value.startswith("{")]
+        self.assertEqual([item["target"] for item in source["include"]], ["linux-x64"])
+        self.assertEqual({item["runner"]: item.get("target") for item in full["include"]},
                          {"macos-15": "macos-arm64", "ubuntu-24.04-arm": "linux-arm64",
                           "ubuntu-26.04": "linux-x64", "windows-2025": "windows-x64"})
         steps = job["steps"]
@@ -379,7 +370,8 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("build-essential", linux["run"])
         self.assertEqual(smoke["env"]["LABKIT_TEST_MAT_OBJECTS"], "1")
         preflight = next(step for step in steps if "--check-source" in step.get("run", ""))
-        self.assertIn("--all-public --mat-objects", preflight["run"])
+        self.assertIn("--all-public", preflight["run"])
+        self.assertIn("--check-source --mat-objects", preflight["run"])
         self.assertNotIn("if", preflight)
         self.assertLess(steps.index(preflight), steps.index(smoke))
         embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.sh" in step.get("run", ""))
@@ -387,14 +379,14 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(embedded["env"]["LABKIT_RUNTIME_TARGET"], "${{ matrix.target }}")
         self.assertLess(steps.index(smoke), steps.index(embedded))
         self.assertEqual(smoke["if"], "runner.os != 'Windows'")
-        self.assertEqual(embedded["if"], "runner.os != 'Windows'")
+        self.assertEqual(embedded["if"], "inputs.mode == 'full' && runner.os != 'Windows'")
         devices = next(step for step in steps if "coverage/smoke_device_bundles.sh" in step.get("run", ""))
-        self.assertEqual(devices["if"], "matrix.target == 'macos-arm64' || matrix.target == 'linux-x64'")
+        self.assertEqual(devices["if"], "inputs.mode == 'full' && (matrix.target == 'macos-arm64' || matrix.target == 'linux-x64')")
         windows = next(step for step in steps if step.get("shell") == "pwsh")
-        self.assertEqual(windows["if"], "runner.os == 'Windows'")
+        self.assertEqual(windows["if"], "inputs.mode == 'full' && runner.os == 'Windows'")
         windows_embedded = next(step for step in steps if "coverage/smoke_runtime_bundle.ps1" in step.get("run", ""))
         self.assertIn("--verified --with-runtime", windows_embedded["run"])
-        self.assertEqual(windows_embedded["if"], "runner.os == 'Windows'")
+        self.assertEqual(windows_embedded["if"], "inputs.mode == 'full' && runner.os == 'Windows'")
         for check in ("--app labkit_Mark10Monitor_app --app labkit_NIDMMRecorder_app",
                       "--mat-objects --with-runtime --bundle-label DEVICES", '-Devices'):
             self.assertIn(check, windows_embedded["run"])
@@ -438,15 +430,16 @@ class WorkflowContracts(unittest.TestCase):
             git("switch", "main")
             commit("+labkit/shared.m")
             git("merge", "--no-ff", "topic", "-m", "merge fixture")
-            for options, expected in (([], "apps"), (["--app-paths"], app),
-                                      (["--python-packaging"], "true")):
-                actual = subprocess.check_output([sys.executable, selector, *options], cwd=root, text=True)
-                self.assertEqual(actual.strip(), expected)
+            paths = root / "paths.txt"
+            actual = subprocess.check_output(
+                [sys.executable, selector, "--paths-file", paths], cwd=root, text=True)
+            self.assertEqual(json.loads(actual), {"matlab": "focused", "python": "linked", "docs": True})
+            self.assertEqual(set(paths.read_text().splitlines()), {app, "docs/guide.md"})
 
     def test_platform_coverage_and_profile_dispatch_agree(self):
         jobs = workflow("ci")["jobs"]
         platform = jobs["platform-matrix"]
-        self.assertEqual(platform["needs"], "policy")
+        self.assertIn("policy", platform["needs"])
         self.assertEqual(jobs["docs-check"]["needs"], "policy")
         matrix = platform["strategy"]["matrix"]["include"]
         self.assertTrue({("linux", "R2022b"), ("windows", "R2022b"),
@@ -515,12 +508,12 @@ class WorkflowContracts(unittest.TestCase):
                     ".agents/skills/behavior-evals.json\n")
         cases = [
             ("push", guidance, "false"),
-            ("push", guidance + "+labkit/+biosignal/readRecording.m\n", "true"),
-            ("push", ".agents/skills/example/scripts/test_example.py\n", "true"),
-            ("push", ".agents/skills/example/scripts/fixture.json\n", "true"),
-            ("push", "", "true"),
+            ("push", guidance + "+labkit/+biosignal/readRecording.m\n", "true\nrun_python=true"),
+            ("push", ".agents/skills/example/scripts/test_example.py\n", "true\nrun_python=true"),
+            ("push", ".agents/skills/example/scripts/fixture.json\n", "true\nrun_python=true"),
+            ("push", "", "true\nrun_python=true"),
             ("push", "tools/python-packaging/translate_ast.py\n", "false\nrun_python=true"),
-            ("push", "tools/python-packaging/translate_ast.py\ndocs/develop/testing.md\n", "true"),
+            ("push", "tools/python-packaging/translate_ast.py\ndocs/develop/testing.md\n", "true\nrun_python=true"),
             ("workflow_dispatch", guidance, "true"),
         ]
         with tempfile.TemporaryDirectory() as folder:
