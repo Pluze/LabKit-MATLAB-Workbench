@@ -101,7 +101,11 @@ try {
 } finally {
     Pop-Location
     foreach ($name in $processVariables) {
-        [Environment]::SetEnvironmentVariable($name, $original[$name], 'Process')
+        if ($null -eq $original[$name]) {
+            Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $original[$name], 'Process')
+        }
     }
 }
 exit $code

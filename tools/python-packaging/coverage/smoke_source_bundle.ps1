@@ -86,6 +86,7 @@ try {
         & "$bundle/launch.ps1" --prepare
         if ($LASTEXITCODE -ne 0) { throw "Packaged launcher environment setup failed" }
         if ($env:UV_PROJECT_ENVIRONMENT -ne $foreignEnvironment -or
+            (Test-Path Env:UV_NO_PROJECT) -or
             -not (Test-Path -LiteralPath "$bundle/app/.venv/pyvenv.cfg") -or
             (Test-Path -LiteralPath "$bundle/ambient-imported")) {
             throw "Packaged launcher did not isolate its environment or restore the caller's environment"
