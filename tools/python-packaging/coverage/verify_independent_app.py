@@ -271,7 +271,7 @@ else:
         assert after[source_key] == sha256(source.read_bytes()).hexdigest()
         changed = {name for name, digest in revised["payloadSha256"].items()
                    if baseline["payloadSha256"].get(name) != digest}
-        assert changed == {"compiled_force_impulse.py"}
+        assert changed == {"app/compiled_force_impulse.py"}
         assert baseline["payloadSha256"].keys() == revised["payloadSha256"].keys()
         renamed = root / "Relocated independent App"
         app.rename(renamed)
