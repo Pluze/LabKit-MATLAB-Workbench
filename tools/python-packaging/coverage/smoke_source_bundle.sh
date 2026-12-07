@@ -95,7 +95,8 @@ if [ "$#" -eq 0 ]; then
             done
         fi
     fi
-    for app in "${smoke_apps[@]}"; do
+    # The stock macOS Bash treats an empty array as unset under nounset.
+    for app in ${smoke_apps[@]+"${smoke_apps[@]}"}; do
         echo "Verifying $app from its standalone source archive"
         slug=$(standalone_slug "$app")
         builder=(uv run --project "$tool" --locked)

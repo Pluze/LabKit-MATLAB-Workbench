@@ -7,12 +7,11 @@ import sys
 TOOL = Path(__file__).resolve().parents[2] / "tools/python-packaging"
 sys.path.insert(0, str(TOOL))
 
-from ast_probe import ParsedSources
-from package_labkit_app import app_sources, compile_selection, public_app_candidates, root
-
-
 def affected_apps(paths):
-    """Return public App roots with source, linked SDK code or adapter impact."""
+    """Yield affected public App roots and their packaged dependencies."""
+    from ast_probe import ParsedSources
+    from package_labkit_app import app_sources, compile_selection, public_app_candidates, root
+
     candidates = public_app_candidates()
     app_paths = {path for path in paths if path.startswith("apps/")}
     sdk_paths = {path for path in paths if path.startswith("+labkit/")}
@@ -46,21 +45,36 @@ def affected_apps(paths):
             selected = prefix.removesuffix("/")
             if any(character.isspace() for character in selected):
                 raise ValueError("Public App source folder cannot be serialized in the CI selection")
-            yield selected
+            yield selected, details["dependencyGroups"]
         parsed_sources.retain_under(root / "+labkit")
+
+
+def select_python(paths):
+    affected = list(affected_apps(paths))
+    if not affected:
+        return "none", []
+    # These runtime groups exercise different serial/vendor driver
+    # boundaries on Linux, macOS and Windows.
+    device = any(set(groups).intersection(("nidmm", "serial")) for _, groups in affected)
+    return ("full" if device else "linked"), [app for app, _ in affected]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths_file", type=Path)
+    parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
     paths = set(args.paths_file.read_text(encoding="utf-8").splitlines())
     try:
-        apps = list(affected_apps(paths))
+        mode, apps = select_python(paths)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Python dependency discovery failed; require the full matrix: {error}", file=sys.stderr)
         return 2
-    print(" ".join(apps))
+    if args.github_output:
+        with args.github_output.open("a", encoding="utf-8") as output:
+            print(f"mode={mode}", file=output)
+            print(f"apps={' '.join(apps)}", file=output)
+    print(f"Python validation: {mode}; affected Apps: {' '.join(apps) or '(none)'}")
     return 0
 
 

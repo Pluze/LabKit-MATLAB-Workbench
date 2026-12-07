@@ -317,6 +317,20 @@ class WorkflowContracts(unittest.TestCase):
         for deleted in (launcher, app, "tests/specs/apps/example/RemovedSpec.m"):
             self.assertEqual(validation_scope([deleted], exists=lambda _: False), Scope("full", "full", True))
 
+    def test_linked_python_retains_the_device_platform_matrix(self):
+        from python_impact import select_python
+
+        app = "apps/family/sample"
+        for affected, expected in (
+            ([], ("none", [])),
+            ([(app, ["mat-objects"])], ("linked", [app])),
+            ([(app, ["serial"])], ("full", [app])),
+            ([(app, ["mat-objects", "nidmm"])], ("full", [app])),
+        ):
+            with self.subTest(affected=affected):
+                with patch("python_impact.affected_apps", return_value=affected):
+                    self.assertEqual(select_python({"changed.m"}), expected)
+
     def test_python_packaging_checks_source_and_embedded_targets(self):
         reusable = "./.github/workflows/python-packaging.yml"
         required_job = workflow("ci")["jobs"]["python-packaging"]

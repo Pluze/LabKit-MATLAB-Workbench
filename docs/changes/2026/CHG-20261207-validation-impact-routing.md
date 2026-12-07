@@ -14,7 +14,7 @@ Launcher and other isolated MATLAB edits could trigger every MATLAB and Python p
 
 ## What changed
 
-Required CI combines MATLAB, Python, and documentation evidence independently. MATLAB uses the same changed-path catalog as local validation. Scientific facade changes include the definition and workflow tests of Apps that declare them. Python uses the packager's linked source and facade requirements, with a separate route for cross-platform runtime and distribution changes.
+Required CI combines MATLAB, Python, and documentation evidence independently. MATLAB uses the same changed-path catalog as local validation. Scientific facade changes include the definition and workflow tests of Apps that declare them. Python uses the packager's linked source and facade requirements, with a separate route for cross-platform runtime, device and distribution changes.
 
 ## Impact
 

@@ -92,17 +92,13 @@ jobs:
         run: |
           mode="$MODE"
           if [ "$mode" = linked ]; then
-            if apps=$(uv run --project tools/python-packaging --locked \
-                python .github/scripts/python_impact.py artifacts/changed-paths.txt); then
-              if [ -n "$apps" ]; then
-                echo "apps=$apps" >> "$GITHUB_OUTPUT"
-                echo "Python affected Apps: $apps" >> "$GITHUB_STEP_SUMMARY"
-              else
-                mode=none
-              fi
-            else
-              mode=full
+            if summary=$(uv run --project tools/python-packaging --locked \
+                python .github/scripts/python_impact.py artifacts/changed-paths.txt \
+                --github-output "$GITHUB_OUTPUT"); then
+              printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
             fi
+            mode=full
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "Python validation: $mode" >> "$GITHUB_STEP_SUMMARY"
