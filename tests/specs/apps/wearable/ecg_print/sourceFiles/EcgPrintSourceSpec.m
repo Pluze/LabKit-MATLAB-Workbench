@@ -34,6 +34,48 @@ classdef EcgPrintSourceSpec < matlab.unittest.TestCase
                 'large gaps: 1 | uniform sampling | resampled: 2 | compressed gaps: 1']);
         end
 
+        function choosesStreamWaveformAndTheDeclaredOrEstimatedClock(testCase)
+            % Packet clocks repeat here. Either clock chosen for ECG must retain
+            % the four waveform samples and exclude numeric packet metadata.
+            folder = testCase.applyFixture( ...
+                matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            path = fullfile(folder, 'stream.csv');
+            writeText(path, sprintf([ ...
+                'sample_index,timestamp_us,timestamp_est_us,ecg_raw,flags,record_seq,sample_in_record\n' ...
+                '10,4000,10000,7,0,1,0\n11,4000,12000,2,0,1,1\n' ...
+                '12,8000,14000,9,0,2,0\n13,8000,16000,4,0,2,1\n']));
+            parameters = ecg_print.initialData().parameters;
+
+            estimated = ecg_print.sourceFiles.loadRecording(path, parameters, "");
+            testCase.verifyEqual(estimated.channelItems, {'ecg_raw'});
+            testCase.verifyEqual(estimated.signal.values, [7;2;9;4]);
+            testCase.verifyEqual(estimated.signal.fs, 500, AbsTol=1e-9);
+            testCase.verifyEqual(estimated.signal.time, (0:3)'/500, AbsTol=1e-12);
+
+            writeText(fullfile(folder, 'metadata.json'), '{"config":{"ecg_rate_hz":512}}');
+            [declared, status] = ecg_print.sourceFiles.loadRecording(path, parameters, "");
+            testCase.verifyEqual(declared.signal.values, [7;2;9;4]);
+            testCase.verifyEqual(declared.signal.fs, 512);
+            testCase.verifyEqual(declared.signal.time, (0:3)'/512, AbsTol=1e-12);
+            testCase.verifySubstring(status, "declared clock: 512 Hz");
+        end
+
+        function manualClockPreservesDecodedRowsAcrossTimestampIrregularities(testCase)
+            % The irregular timestamps would otherwise resample these values.
+            folder = testCase.applyFixture( ...
+                matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            path = fullfile(folder, 'recording.csv');
+            writeText(path, sprintf('time_s,ECG\n0,10\n0,20\n.003,5\n.010,40\n'));
+            parameters = ecg_print.initialData().parameters;
+            parameters.manualSampleRate = true;
+            parameters.fallbackFs = 400;
+            [cache, status] = ecg_print.sourceFiles.loadRecording(path, parameters, "");
+            testCase.verifyEqual(cache.signal.values, [10;20;5;40]);
+            testCase.verifyEqual(cache.signal.time, (0:3)'/400);
+            testCase.verifyEqual(cache.signal.fs, 400);
+            testCase.verifySubstring(status, "manual clock: 400 Hz");
+        end
+
         function previewsNumberedHeaderLinesWithoutParsingTheWholeRecording(testCase)
             folder = testCase.applyFixture( ...
                 matlab.unittest.fixtures.TemporaryFolderFixture).Folder;

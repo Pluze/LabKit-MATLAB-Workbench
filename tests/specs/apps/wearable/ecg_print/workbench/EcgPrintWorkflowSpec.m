@@ -54,14 +54,26 @@ classdef EcgPrintWorkflowSpec < matlab.unittest.TestCase
                 if isprop(c,'Step'),testCase.verifyEqual(c.Step,.1);end
                 if isprop(c,'Limits'),testCase.verifyEqual(c.Limits,[0 70],AbsTol=1e-8);end
             end
-            runtime.applyControlValue('fallbackFs',500);
-            runtime.applyControlValue('timeColumn',"sampleNum");
-            runtime.applyControlValue('timeUnit',"samples");
+            rate = findall(runtime.figureHandle(),'Tag','fallbackFs');
+            checkbox = findall(runtime.figureHandle(),'Tag','manualSampleRate');
+            testCase.verifyClass(checkbox,'matlab.ui.control.CheckBox');
+            testCase.verifyFalse(checkbox.Value);
+            testCase.verifyEqual(string(rate.Value),"500");
+            testCase.verifyEqual(string(rate.Enable),"off");
+            runtime.applyControlValue("manualSampleRate",true);
+            testCase.verifyEqual(string(rate.Enable),"on");
+            runtime.applyControlValue("fallbackFs","400");
             testCase.verifyTrue(runtime.State.session.importDirty);
             control=findall(runtime.figureHandle(),'Tag','analyze');
             testCase.verifyEqual(string(control.Enable),"off");
             runtime.invokeAction('refreshImport');
             testCase.verifyFalse(runtime.State.session.importDirty);
+            testCase.verifyEqual(runtime.State.session.cache.signal.fs,400);
+            testCase.verifyEqual(string(rate.Value),"400");
+            runtime.applyControlValue("manualSampleRate",false);
+            testCase.verifyEqual(string(rate.Enable),"off");
+            runtime.invokeAction("refreshImport");
+            testCase.verifyEqual(string(rate.Value),"500");
             runtime.applyControlValue('channel',"ECG");
             testCase.verifyEqual(runtime.State.session.cache.signal.fs,500,AbsTol=1e-8);
             testCase.verifyEqual(numel(runtime.State.session.cache.signal.values),35001);
