@@ -385,6 +385,9 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          first_parent="$(git cat-file -p HEAD | sed -n '2s/^parent //p')"
+          test "$first_parent" = "$BASE_SHA"
           tree="$(git rev-parse 'HEAD^{tree}')"
           echo "name=verified-python-route-${PR_NUMBER}-${BASE_SHA}-${tree}" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$tree" > verified-python-route.txt
