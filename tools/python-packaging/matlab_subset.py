@@ -4414,6 +4414,10 @@ def left_divide(left, right):
 
 
 def pairwise(op, left, right):
+    if isinstance(left, TableColumn) and left.ndim == 1:
+        left = np.asarray(left).reshape(-1, 1)
+    if isinstance(right, TableColumn) and right.ndim == 1:
+        right = np.asarray(right).reshape(-1, 1)
     if op == "add" and (isinstance(left, Text) or isinstance(right, Text)):
         if isinstance(left, (str, Real, np.bool_)) and isinstance(right, (str, Real, np.bool_)):
             return Text(string_array(left) + string_array(right))

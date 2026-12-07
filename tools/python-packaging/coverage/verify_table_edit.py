@@ -7,7 +7,7 @@ from PySide6 import QtCore as C, QtWidgets as W
 
 from declaration_plan import source_plan
 from link_matlab import link
-from matlab_subset import CallbackContext, CellRows
+from matlab_subset import CallbackContext, CellRows, pairwise
 from matlab_table import Table
 from snapshot_contract import Snapshot, snapshot_operation
 from snapshot_runtime import prepare_snapshot
@@ -126,3 +126,12 @@ try:
     print("PASS editable named tables retain proposed data, types, labels and rollback")
 finally:
     window.close()
+
+# Table variables preserve column orientation in elementwise operations.
+scaled = np.array([[10], [20]])
+temperature = original["Temperature"]
+np.testing.assert_array_equal(pairwise("multiply", scaled, temperature), [[100], [-400]])
+np.testing.assert_array_equal(pairwise("multiply", temperature, scaled), [[100], [-400]])
+np.testing.assert_array_equal(pairwise("multiply", temperature, np.array([10, 20])),
+                              [[100, 200], [-200, -400]])
+np.testing.assert_array_equal(pairwise("add", temperature, 1), [[11], [-19]])
