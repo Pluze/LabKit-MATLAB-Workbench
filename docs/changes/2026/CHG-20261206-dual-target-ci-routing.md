@@ -14,7 +14,7 @@ A change confined to the Python compiler or runtime triggered the full native MA
 
 ## What changed
 
-PR validation resolves the MATLAB and documentation scope independently of Python packaging. The existing MATLAB App catalog owns MATLAB App tests and the Python matrix owns the Python toolchain. macOS App partition costs use recent native test measurements. Python source smoke runs its language and contract probes with the interpreter from the freshly synchronized, locked environment.
+PR validation resolves the MATLAB and documentation scope independently of Python packaging. The existing MATLAB App catalog owns MATLAB App tests and the Python matrix owns the Python toolchain. macOS App partition costs use recent native test measurements. Python source smoke runs its language and contract probes with the interpreter from the freshly synchronized, locked environment. Before a PR takes ownership, Python-toolchain-only branch pushes run all-public Python Preflight without starting MATLAB. The main push can inherit the successful PR's Python validation when source-tree and base fingerprints match accepted GitHub evidence.
 
 ## Impact
 
@@ -22,6 +22,6 @@ Owners can receive earlier CI feedback while preserving the combined validation 
 
 ## Compatibility and limits
 
-Unknown paths and shared product changes retain full validation. The required CI Gate, main-push checks and release artifact checks still apply. Timing hints only affect assignment of tests to macOS jobs.
+Unknown paths and shared product changes retain full validation. The required CI Gate and release artifact checks still apply. A main push without matching, unexpired PR evidence runs the full Python matrix. Timing hints only affect assignment of tests to macOS jobs.
 
 [Testing](../../develop/testing.md)

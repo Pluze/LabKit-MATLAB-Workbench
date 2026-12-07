@@ -34,19 +34,20 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(gate["name"], "CI Gate")
         self.assertEqual(gate["if"], "always()")
         self.assertEqual(set(gate["needs"]), {"policy", "platform-matrix", "docs-check", "affected-apps", "python-packaging"})
-        for event, scope, required, python_packaging in (
-            ("push", "", [], False),
-            ("pull_request", "policy", [], False),
-            ("pull_request", "policy", [], True),
-            ("pull_request", "docs", ["docs-check"], True),
-            ("pull_request", "docs", ["docs-check"], False),
-            ("pull_request", "apps", ["docs-check", "affected-apps"], False),
-            ("pull_request", "apps", ["docs-check", "affected-apps"], True),
-            ("pull_request", "full", ["docs-check", "platform-matrix"], True),
-            ("pull_request", "", [], False),
+        for event, scope, required, python_packaging, reuse in (
+            ("push", "", [], False, False),
+            ("push", "", [], False, True),
+            ("pull_request", "policy", [], False, False),
+            ("pull_request", "policy", [], True, False),
+            ("pull_request", "docs", ["docs-check"], True, False),
+            ("pull_request", "docs", ["docs-check"], False, False),
+            ("pull_request", "apps", ["docs-check", "affected-apps"], False, False),
+            ("pull_request", "apps", ["docs-check", "affected-apps"], True, False),
+            ("pull_request", "full", ["docs-check", "platform-matrix"], True, False),
+            ("pull_request", "", [], False, False),
         ):
             required = {"policy", *required}
-            if event == "push" or python_packaging:
+            if (event == "push" and not reuse) or python_packaging:
                 required.add("python-packaging")
             cases = [(None, "success")] + [(job, outcome) for job in required
                                            for outcome in ("failure", "skipped", "cancelled")]
@@ -54,6 +55,7 @@ class WorkflowContracts(unittest.TestCase):
                 with self.subTest(event=event, scope=scope, job=failed_job, outcome=outcome):
                     script = gate["steps"][0]["run"].replace("${{ github.event_name }}", event)
                     script = script.replace("${{ needs.policy.outputs.scope }}", scope)
+                    script = script.replace("${{ needs.policy.outputs.reuse-python }}", "true" if reuse else "false")
                     script = script.replace("${{ needs.policy.outputs.python-packaging }}",
                                             "true" if python_packaging else "false")
                     for job in gate["needs"]:
@@ -504,7 +506,7 @@ class WorkflowContracts(unittest.TestCase):
                 if step.get("uses", "").startswith("matlab-actions/"):
                     self.assertEqual(step["if"], "steps.handoff.outputs.should_run == 'true'")
 
-    def test_feedback_skips_matlab_only_for_governance_text(self):
+    def test_feedback_routes_governance_and_python_only_before_matlab(self):
         steps = workflow("development-feedback")["jobs"]["focused-feedback"]["steps"]
         handoff = next(step["run"] for step in steps if step.get("id") == "handoff")
         guidance = ("AGENTS.md\n"
@@ -517,6 +519,8 @@ class WorkflowContracts(unittest.TestCase):
             ("push", ".agents/skills/example/scripts/test_example.py\n", "true"),
             ("push", ".agents/skills/example/scripts/fixture.json\n", "true"),
             ("push", "", "true"),
+            ("push", "tools/python-packaging/translate_ast.py\n", "false\nrun_python=true"),
+            ("push", "tools/python-packaging/translate_ast.py\ndocs/develop/testing.md\n", "true"),
             ("workflow_dispatch", guidance, "true"),
         ]
         with tempfile.TemporaryDirectory() as folder:
@@ -528,6 +532,12 @@ class WorkflowContracts(unittest.TestCase):
             mock_gh = root / "gh"
             mock_gh.write_text("#!/bin/bash\necho 0\n", encoding="utf-8")
             mock_gh.chmod(0o755)
+            mock_git = root / "git"
+            mock_git.write_text("#!/bin/bash\ntr '\\n' '\\000' <artifacts/development-feedback/changed-paths.txt\n",
+                                encoding="utf-8")
+            mock_git.chmod(0o755)
+            (paths.parent / "base-sha.txt").write_text("base\n", encoding="utf-8")
+            (paths.parent / "head-sha.txt").write_text("head\n", encoding="utf-8")
             output = root / "github-output"
             env = dict(os.environ, GITHUB_OUTPUT=str(output),
                        GITHUB_REPOSITORY="owner/repo", GITHUB_REPOSITORY_OWNER="owner",
