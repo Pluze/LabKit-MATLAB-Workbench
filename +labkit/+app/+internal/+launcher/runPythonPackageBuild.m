@@ -7,10 +7,28 @@ if ~isfile(fullfile(tool, "uv.lock"))
     error("labkit:launcher:PythonBuildUnavailable", ...
         "Python packaging requires the full LabKit source and its uv.lock.");
 end
-uv = findUv();
 stage = string(tempname);
 mkdir(stage);
 cleanup = onCleanup(@() rmdir(stage, "s"));
+environment = fullfile(root, "artifacts", "python-build-env");
+uv = findUv();
+if uv == ""
+    report("Preparing the Python build environment. First setup needs internet access.");
+    setupLog = fullfile(stage, "setup.log");
+    if ispc
+        setupArgs = [fullfile(getenv("SystemRoot"), "System32", "WindowsPowerShell", ...
+            "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", ...
+            "-ExecutionPolicy", "RemoteSigned", "-File", fullfile(root, "launch.ps1"), "--prepare"];
+    else
+        setupArgs = ["/bin/sh", fullfile(root, "launch.sh"), "--prepare"];
+    end
+    status = runProcess(setupArgs, setupLog, environment, report, "Python environment setup");
+    uv = findUv();
+    if status ~= 0 || uv == ""
+        error("labkit:launcher:PythonSetupFailed", ...
+            "Python environment setup exited with status %d. %s", status, logTail(setupLog));
+    end
+end
 request = fullfile(stage, "python-package.json");
 log = fullfile(stage, "build.log");
 result = fullfile(stage, "result.json");
@@ -20,29 +38,10 @@ args = [uv, "run", "--locked", "--project", tool, "python", "-E", "-s", "-B", ..
     fullfile(tool, "package_labkit_app.py"), "--request", request, ...
     "--output-dir", string(tempname(output)), "--auto-profile", "--preflight", "--progress", ...
     "--result-file", result];
-command = processCommand(args, log, fullfile(root, "artifacts", "python-build-env"));
-build = parfeval(backgroundPool, @execute, 1, command);
-reported = 0;
-started = tic;
-while build.State ~= "finished"
-    reported = reportOutput(log, reported, report, false);
-    if toc(started) >= 25
-        report("Python build is running.");
-        started = tic;
-    end
-    drawnow limitrate
-    pause(0.2);
-end
-status = fetchOutputs(build);
-reportOutput(log, reported, report, true);
+status = runProcess(args, log, environment, report, "Python build");
 if status ~= 0 || ~isfile(result)
-    detail = "No output from the builder.";
-    if isfile(log)
-        detail = string(fileread(log));
-        detail = extractAfter(detail, max(0, strlength(detail) - 4000));
-    end
     error("labkit:launcher:PythonBuildFailed", ...
-        "Python build exited with status %d. %s", status, detail);
+        "Python build exited with status %d. %s", status, logTail(log));
 end
 metadata = jsondecode(fileread(result));
 archive = string(metadata.archive);
@@ -50,6 +49,32 @@ if ~isfile(archive)
     error("labkit:launcher:PythonBuildFailed", "The builder did not produce the reported archive.");
 end
 clear cleanup
+end
+
+function status = runProcess(args, log, environment, report, activity)
+command = processCommand(args, log, environment);
+build = parfeval(backgroundPool, @execute, 1, command);
+reported = 0;
+started = tic;
+while build.State ~= "finished"
+    reported = reportOutput(log, reported, report, false);
+    if toc(started) >= 25
+        report(activity + " is running.");
+        started = tic;
+    end
+    drawnow limitrate
+    pause(0.2);
+end
+status = fetchOutputs(build);
+reportOutput(log, reported, report, true);
+end
+
+function detail = logTail(log)
+detail = "No output from the worker process.";
+if isfile(log)
+    detail = string(fileread(log));
+    detail = extractAfter(detail, max(0, strlength(detail) - 4000));
+end
 end
 
 function reported = reportOutput(log, reported, report, finished)
@@ -79,8 +104,16 @@ if ispc
     directories = [directories; fullfile(profileFolder, ".local", "bin"); ...
         fullfile(profileFolder, "scoop", "shims")];
 else
-    directories = [directories; fullfile(string(getenv("HOME")), ".local", "bin"); ...
+    profileFolder = string(getenv("HOME"));
+    directories = [directories; fullfile(profileFolder, ".local", "bin"); ...
         "/opt/homebrew/bin"; "/usr/local/bin"; "/usr/bin"];
+end
+labkitHome = string(getenv("LABKIT_LAUNCHER_HOME"));
+if labkitHome == "" && profileFolder ~= ""
+    labkitHome = fullfile(profileFolder, ".labkit");
+end
+if labkitHome ~= ""
+    directories = [fullfile(labkitHome, "bin"); directories];
 end
 directories = directories(strlength(directories) > 0);
 % Ignore relative PATH entries so the source folder cannot shadow uv.
@@ -92,11 +125,10 @@ else
 end
 choices = fullfile(directories, name);
 first = find(isfile(choices), 1);
-if isempty(first)
-    error("labkit:launcher:UvUnavailable", ...
-        "Install uv and restart MATLAB with uv on PATH. See the LabKit Launcher guide.");
+executable = "";
+if ~isempty(first)
+    executable = choices(first);
 end
-executable = choices(first);
 end
 
 function command = processCommand(args, log, environment)
@@ -125,6 +157,6 @@ end
 end
 
 function status = execute(command)
-% Secondary-runtime Launcher boundary: run the fixed LabKit Python build CLI.
+% Secondary-runtime Launcher boundary: prepare and run the fixed LabKit Python build.
 status = system(command);
 end

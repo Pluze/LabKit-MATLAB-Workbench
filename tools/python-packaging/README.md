@@ -67,9 +67,11 @@ Add `--each` for one independent compatibility report per explicitly selected
 App. The MATLAB Launcher performs this check before building its combined ZIP.
 After extracting a successful archive, use the root Launcher with `--check`
 and open the App from that same root to verify startup and workflow behavior.
-If uv reports it cannot find the exact Python download while assembling
-an embedded Runtime, update uv so its interpreter catalog contains the
-version selected by the target profile.
+For an embedded Runtime, the builder checks that uv's download catalog
+contains the exact Python build selected by the target profile. If the
+installed uv catalog lacks it, the builder uses the release-tested uv
+from its tool cache. Preparing that tool for the first time may require
+internet access.
 An unconditional `assignin` call fails target preflight. For a MATLAB-only
 workspace export, use `exist("assignin", "builtin") == 5` to guard both the
 layout action and its Snapshot entries. Python evaluates this probe as absent.
@@ -272,7 +274,7 @@ guarantee that every selected App is supported by the compiler.
 
 From the MATLAB Launcher, check one or more Apps and select **Python** or **Python with Runtime**, then click **Package Checked**. The Launcher writes the existing data-only request, runs the locked CLI asynchronously, and reports the archive or diagnostic in the Launcher log. Install uv before building. The request remains supported for programmatic callers.
 
-From the repository root, `python3 launcher.py` opens the Python selection menu. Use `--list` to inspect App availability or `--package APP_COMMAND...` to invoke the same builder. On-demand opening caches the selected App build by its source and tool inputs.
+From the repository root, run `./launch.sh` on macOS or Linux, or `./launch.ps1` in Windows PowerShell. The shell entry prepares uv and managed Python as needed. Pass `--prepare` to set up the locked compiler environment before packaging. Use `--list` to inspect App availability or `--package APP_COMMAND...` to invoke the same builder. On-demand opening caches the selected App build by its source and tool inputs.
 
 The packager evaluates App-owned source and normalizes supported SDK
 constructors. Public source functions in the biosignal, DTA, image, RHS, and
@@ -430,14 +432,13 @@ Add `--with-runtime` to the source build command on macOS ARM64, Ubuntu
 24.04 ARM64, Ubuntu 26.04 x86-64, or Windows x64. It assembles an archive
 for the build host's platform with
 uv-managed CPython 3.14.4 and locked binary wheels. Building can download
-the interpreter and dependencies. macOS builds also use Command Line
-Tools to normalize the packaged Python library path. On Ubuntu, the
+the interpreter and dependencies. On macOS, the packager preserves the interpreter's relative library ID. If uv rewrites that ID during installation, the packager uses Apple's Command Line Tools to restore it. On Ubuntu, the
 runtime uses the host GNU C library and the Qt system libraries listed
 below.
 
 Extract with a tool that preserves executable permissions, such as macOS
 Archive Utility, `ditto -x -k`, or Linux `unzip`. Run `launch.sh` on macOS
-and Linux, or `launch.ps1` in PowerShell 7 on Windows. From the repository root run
+and Linux, or `launch.ps1` in Windows PowerShell. From the repository root run
 `bash tools/python-packaging/coverage/smoke_runtime_bundle.sh ARCHIVE`
 to check an extracted and moved bundle from another working directory
 with an empty HOME and no uv on PATH. Four-App archives run the same

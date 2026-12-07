@@ -7,17 +7,17 @@ audience: new-user
 summary: Install or update LabKit, open the Launcher, choose an App, and find the current guide for your workflow.
 ```
 
-Keep experimental data, projects, and exported results in a user-owned folder. On Windows, use `py -3 launcher.py` in place of `python3 launcher.py`.
+Keep experimental data, projects, and exported results in a user-owned folder. Use `./launch.sh` on macOS or Linux and `./launch.ps1` in Windows PowerShell for the Python target. Run either script with `--prepare` to install the environment without opening an App.
 
 ## From a Checkout
 
 - **MATLAB.** Use Base MATLAB R2022b or later. Open the project root and run `labkit_launcher`. See the [Launcher manual](apps/labkit-core/launcher/README.md) for catalog, preferences, and deployment controls.
-- **Python.** Use Python 3.11 or later. From the root, run `python3 launcher.py`. In **Open an App**, choose an available App. LabKit builds it on demand, then reuses the build while its inputs match. Run `python3 launcher.py --list` for commands and verification status.
+- **Python.** Run the shell launcher from the source root. In **Open an App**, choose an available App. LabKit builds it on demand, then reuses the build while its inputs match. Pass `--list` to the shell launcher for commands and verification status.
 
 ## With One Launcher
 
 - **MATLAB.** Download [`labkit_launcher.m`](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m). Open its folder in Base MATLAB, run `labkit_launcher`, and follow the installation prompts.
-- **Python.** Check the [release assets](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases). If the same release offers `launcher.py` and a Python Build ZIP, download `launcher.py` and run it with Python 3.11 or later. It retrieves and verifies the matching build, then reuses the installed copy. A release without those assets can run the native MATLAB Apps from its source ZIP. To use the current Python Launcher in that case, start from a checkout.
+- **Python.** Check the [release assets](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases). If the same release offers `launcher.py` and a Python Build ZIP, download `launcher.py` and run it with Python 3.11 or later. It retrieves and verifies the matching build, then reuses the installed copy. If the computer has no Python, copy `launch.sh` or `launch.ps1` from the same release's source archive beside `launcher.py` and start with the shell script. A release without those assets can run the native MATLAB Apps from its source ZIP. To use the current Python Launcher in that case, start from a checkout.
 
 See [Upgrade or roll back LabKit](upgrade.md) for selecting a release or checking for updates.
 
@@ -25,22 +25,22 @@ See [Upgrade or roll back LabKit](upgrade.md) for selecting a release or checkin
 
 | Archive | Start in the extracted root |
 | --- | --- |
-| LabKit **Source code (zip)** | Run `labkit_launcher` in Base MATLAB. For a tag that includes the Python Launcher and compiler toolchain, `python3 launcher.py` can also build Apps on demand. |
+| LabKit **Source code (zip)** | Run `labkit_launcher` in Base MATLAB. For a tag that includes the Python Launcher and compiler toolchain, the root shell launcher can also build Apps on demand. |
 | MATLAB App ZIP | Run `labkit_launcher` in Base MATLAB. The catalog shows the Apps included in the ZIP. |
-| Portable Python Build or App ZIP | Run `python3 launcher.py`. It runs the compiled Apps using a locked environment. First startup may need internet access. |
-| Python Runtime ZIP | Run `./launch.sh` on macOS or Linux, or `./launch.ps1` in PowerShell 7 on Windows. This uses the included Python and dependencies. Preserve executable permissions on macOS and Linux. |
+| Portable Python Build or App ZIP | Run the root shell launcher. It prepares a locked environment for the compiled Apps. |
+| Python Runtime ZIP | Run the root shell launcher on the platform named in the manifest. It uses the included Python and dependencies and can start offline. Preserve executable permissions on macOS and Linux. |
 
 Python archives include startup instructions and `manifest.json`. In new archives, `app/apps/` holds one folder per App, `app/labkit/` holds the shared Python runtime code, and a portable archive's `app/pyproject.toml` and `app/uv.lock` define its environment. Keep `app/` beside the root files when moving the archive. Use `--check` to verify its files or `--version` for its release and source revision. If macOS blocks the embedded interpreter in a locally built Runtime ZIP, use the portable archive for the same selection.
 
 ## Requirements
 
-Python use requires no MATLAB installation, MATLAB Runtime, or license. The portable Launcher uses uv to prepare its locked Python environment. If uv is absent, the Python Launcher can install it using pip in a local virtual environment. Archive verification workflows cover macOS ARM64, Ubuntu ARM64, Ubuntu x86-64, and Windows x64. Runtime ZIPs work on the platform named in their manifest. Linux also needs desktop Qt libraries. Ubuntu ARM64 may require a C toolchain for a portable archive with MAT object support. Check the App guide for hardware and codec requirements.
+Python use requires no MATLAB installation, MATLAB Runtime, or license. On supported hosts the shell launcher can prepare a locked environment without preinstalled Python, Conda, or uv. First setup needs internet access and standard shell tools. On macOS and Linux the download requires curl or wget, tar, and sha256sum or shasum. The launcher can reuse the release-tested uv on PATH or install it, along with its managed Python, under `~/.labkit/`. Set `LABKIT_LAUNCHER_HOME` to choose a different writable folder. The system Python and active Conda environment keep their settings. On older archives that require direct Python startup, use Python 3.11 or later. Archive verification workflows cover macOS ARM64, Ubuntu ARM64, Ubuntu x86-64, and Windows x64. Runtime ZIPs work on the platform named in their manifest. Linux also needs desktop Qt libraries. Ubuntu ARM64 may require a C toolchain for a portable archive with MAT object support. Check the App guide for hardware and codec requirements.
 
 ## Package Python Apps
 
-From a complete source folder, open `python3 launcher.py`, choose **Create a Python archive** or **Create a Python archive with Runtime**, and select one or more Apps. The Launcher prints progress and the final archive path. For a scripted selection use `python3 launcher.py --package APP_COMMAND APP_COMMAND`. Add `--with-runtime` to include Python for this host where the selected Apps support it. Use a fresh output folder with `--output-dir` when an archive of the same selection already exists.
+From a complete source folder, start the shell launcher, choose **Create a Python archive** or **Create a Python archive with Runtime**, and select one or more Apps. The Launcher prints progress and the final archive path. For a scripted selection use `./launch.sh --package APP_COMMAND APP_COMMAND`, or pass the same arguments to `./launch.ps1` on Windows. Add `--with-runtime` to include Python for this host where the selected Apps support it. Use a fresh output folder with `--output-dir` when an archive of the same selection already exists.
 
-From MATLAB, check Apps in the Launcher catalog, choose **Python** or **Python with Runtime**, and click **Package Checked**. Install uv before building. The session log reports source compatibility for each checked App before packaging, then shows build progress and the resulting ZIP path. A failed compatibility check for any App stops the archive build.
+From MATLAB, check Apps in the Launcher catalog, choose **Python** or **Python with Runtime**, and click **Package Checked**. The Launcher prepares the build environment in the background if uv is missing. First setup needs internet access. If the installed uv cannot fetch the exact interpreter for a Runtime archive, LabKit prepares its release-tested uv in the tool cache. The session log reports source compatibility for each checked App before packaging, then shows build progress and the resulting ZIP path. A failed compatibility check for any App stops the archive build.
 
 ## Open An App
 

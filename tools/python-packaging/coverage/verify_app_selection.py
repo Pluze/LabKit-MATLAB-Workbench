@@ -14,7 +14,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from ast_probe import ParsedSources
-from bundle_runtime import PYTHON, locked_distributions, locked_versions
+from bundle_runtime import PYTHON, RUNTIME_UV_VERSION, locked_distributions, locked_versions, runtime_uv_command
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
 from matlab_source import SourceResolutionError, resolve_source
@@ -50,6 +50,26 @@ assert controls["alpha"]["Limits"] == [sys.float_info.epsilon, 1 - sys.float_inf
 studio = repository / "apps" / "labkit_core" / "figure_studio"
 studio_manifest, _, _, _ = compile_selection([studio], mat_objects=True)
 assert studio_manifest["apps"]["figure_studio"]["displayName"] == "Figure Studio"
+
+python_request = "cpython-3.13.18-macos-aarch64-none"
+catalog = subprocess.CompletedProcess([], 0, json.dumps([{"key": python_request}]), "")
+obsolete_catalog = subprocess.CompletedProcess([], 0, "[]", "")
+with patch("bundle_runtime.subprocess.run", return_value=catalog) as catalog_call:
+    assert runtime_uv_command("system uv", python_request) == ["system uv"]
+    catalog_call.assert_called_once()
+with patch("bundle_runtime.subprocess.run", side_effect=[obsolete_catalog, catalog]) as catalog_call:
+    command = runtime_uv_command("system uv", python_request)
+    assert command == ["system uv", "tool", "run", "--from", f"uv=={RUNTIME_UV_VERSION}", "uv"]
+    assert catalog_call.call_args.args[0][:len(command)] == command
+    assert python_request in catalog_call.call_args.args[0]
+offline = subprocess.CompletedProcess([], 1, "", "Synthetic offline error")
+with patch("bundle_runtime.subprocess.run", side_effect=[obsolete_catalog, offline]):
+    try:
+        runtime_uv_command("system uv", python_request)
+    except ValueError as error:
+        assert python_request in str(error) and offline.stderr in str(error)
+    else:
+        raise AssertionError("An unavailable embedded interpreter passed toolchain discovery")
 
 with patch("bundle_runtime.distribution", return_value=SimpleNamespace(version="0.0.0")):
     try:

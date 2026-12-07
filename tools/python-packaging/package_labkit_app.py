@@ -26,7 +26,7 @@ from workflow_catalog import release_app_paths
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
 runtime_root = "declared_runtime.py"
-target_files = ("README.md", "launch.ps1", "launch.sh")
+launcher_files = ("launcher.py", "launch.ps1", "launch.sh")
 uv_project_files = (".python-version", "pyproject.toml", "uv.lock")
 
 
@@ -135,9 +135,9 @@ def runtime_import_closure(roots, read_imports=local_runtime_imports):
 def package_files(runtime, dependency_groups, *, with_runtime=False):
     """Map archive members to the static inputs required by checks and builds."""
     files = {f"{RUNTIME_FOLDER}/{name}": folder / name for name in runtime}
-    files.update({name: folder / "target" / name for name in target_files})
+    files["README.md"] = folder / "target" / "README.md"
     files[f"{RUNTIME_FOLDER}/bundle_manifest.py"] = folder / "target" / "bundle_manifest.py"
-    files["launcher.py"] = root / "launcher.py"
+    files.update({name: root / name for name in launcher_files})
     files["LICENSES/LabKit.txt"] = root / "LICENSE"
     if "turbo_colors.py" in runtime:
         files["LICENSES/Turbo-Apache-2.0.txt"] = folder / "licenses" / "Turbo-Apache-2.0.txt"
@@ -147,7 +147,7 @@ def package_files(runtime, dependency_groups, *, with_runtime=False):
         files["LICENSES/pyserial/BSD-3-Clause.txt"] = folder / "licenses" / "pyserial-BSD-3-Clause.txt"
     if not with_runtime:
         files.update({name: folder / "target" / name for name in uv_project_files})
-    root_members = {"launcher.py", "launch.sh", "launch.ps1", "README.md"}
+    root_members = {*launcher_files, "README.md"}
     return {name if name in root_members else f"{PAYLOAD_FOLDER}/{name}": path
             for name, path in files.items()}
 

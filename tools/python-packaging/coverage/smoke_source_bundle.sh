@@ -162,13 +162,30 @@ elif [ "$#" -gt 0 ] && [ -d "$stage/LabKit Python CHRONO-OVERLAY" ]; then
     bundle="$stage/LabKit Python CHRONO-OVERLAY"
 fi
 printf '%s\n' 'open("ambient-imported", "w").close()' >"$stage/sitecustomize.py"
-(cd "$stage" && UV_PROJECT_ENVIRONMENT="$stage/foreign-env" PYTHONPATH="$stage" sh "$bundle/launch.sh" --check)
+if [ "$#" -eq 0 ] && [ "${#affected[@]}" -eq 0 ]; then
+    # Exercise the shipped bootstrap without seeing the CI-installed Python or uv.
+    mkdir -p "$stage/shell-path" "$stage/launcher-home"
+    checksum_tool=shasum
+    if command -v sha256sum >/dev/null 2>&1; then
+        checksum_tool=sha256sum
+    fi
+    for utility in dirname uname mkdir mktemp curl "$checksum_tool" tar mv rm cat; do
+        utility_path=$(command -v "$utility")
+        ln -s "$utility_path" "$stage/shell-path/$utility"
+    done
+    export LABKIT_LAUNCHER_HOME="$stage/launcher-home"
+    PATH="$stage/shell-path" /bin/sh "$bundle/launch.sh" --check
+    test -x "$LABKIT_LAUNCHER_HOME/bin/uv"
+else
+    (cd "$stage" && UV_PROJECT_ENVIRONMENT="$stage/foreign-env" PYTHONPATH="$stage" sh "$bundle/launch.sh" --check)
+fi
 test ! -e "$bundle/app/.venv"
 test ! -e "$stage/foreign-env"
 test ! -e "$bundle/ambient-imported"
 listed=$(cd "$stage" && sh "$bundle/launch.sh" --list)
 first_app=$(printf '%s\n' "$listed" | awk 'NR == 1 { print $1 }')
 (cd "$stage" && LABKIT_GUI_TEST_MODE=hidden QT_QPA_PLATFORM=offscreen \
+    CONDA_PREFIX="$stage/fake-conda" UV_NO_SYNC=1 UV_PYTHON=wrong \
     UV_PROJECT_ENVIRONMENT="$stage/foreign-env" PYTHONPATH="$stage" sh "$bundle/launch.sh" "$first_app")
 test -f "$bundle/app/.venv/pyvenv.cfg"
 test ! -e "$stage/foreign-env"
