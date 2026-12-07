@@ -10,7 +10,7 @@ component: repository
 
 ## Why
 
-Launcher and other isolated MATLAB edits could trigger every MATLAB and Python platform. The binary App-or-full route did not capture catalog ownership, facade consumers, or the source actually used in Python packages.
+Launcher and other isolated MATLAB edits could trigger every MATLAB and Python platform. The App-or-full route sent Launcher code through validation for unrelated Apps, facade consumers, and Python packages.
 
 ## What changed
 
