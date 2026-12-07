@@ -68,6 +68,8 @@ try {
         if ($LASTEXITCODE -ne 2 -or $PWD.Path -ne $stage) {
             throw "Packaged launcher did not forward the argument error or restore the working directory"
         }
+        & "$bundle/launch.ps1" --prepare
+        if ($LASTEXITCODE -ne 0) { throw "Packaged launcher environment setup failed" }
         if ($env:UV_PROJECT_ENVIRONMENT -ne $foreignEnvironment -or
             -not (Test-Path -LiteralPath "$bundle/.venv/pyvenv.cfg") -or
             (Test-Path -LiteralPath "$bundle/ambient-imported")) {

@@ -31,8 +31,8 @@ function varargout = manageLabKitVersions(root, mode, varargin)
 %   The installation is replaced through a sibling backup and rollback path.
 %   Existing private_apps, artifacts, resources/project, photos, derived,
 %   profile_results, and LabKit.prj are copied into the replacement only when
-%   the candidate does not contain the same local entry. Such a migration keeps
-%   the sibling backup as a recovery location. Git checkouts (.git file or
+%   the candidate does not contain the same local entry. Every successful update
+%   retains the previous installation as a complete sibling recovery backup. Git checkouts (.git file or
 %   directory), filesystem roots, malformed candidates, nested candidates, and
 %   local-data conflicts are rejected. Download, extraction, and file errors
 %   throw stable errors; a failed confirmation is not an error.
@@ -374,8 +374,7 @@ function result = installSource(root, source, opts)
             message = message + " Local data was migrated; recovery backup " + ...
                 "retained at " + replacement.backupFolder + ".";
         else
-            message = message + " Backup cleanup was incomplete; recovery " + ...
-                "files remain at " + replacement.backupFolder + ".";
+            message = message + " Recovery backup retained at " + replacement.backupFolder + ".";
         end
     end
     result = resultFor(root, source, true, message, ...
@@ -415,20 +414,8 @@ function replacement = replaceInstallation(root, candidate, failAfterBackup)
     catch cause
         rollback(root, backup, cause);
     end
-    replacement = struct( ...
-        "backupFolder", "", ...
-        "backupRetained", false, ...
+    replacement = struct("backupFolder", string(backup), "backupRetained", true, ...
         "preservedItemCount", preservation.itemCount);
-    if preservation.itemCount > 0
-        replacement.backupFolder = string(backup);
-        replacement.backupRetained = true;
-    else
-        [removed, ~] = rmdir(backup, "s");
-        if ~removed
-            replacement.backupFolder = string(backup);
-            replacement.backupRetained = true;
-        end
-    end
     delete(cleanup)
 end
 

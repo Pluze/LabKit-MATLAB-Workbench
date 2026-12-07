@@ -1,7 +1,7 @@
 function violations = findSecondaryRuntimeCalls(root, files)
 %FINDSECONDARYRUNTIMECALLS Find direct non-MATLAB runtime entry points.
 % Expected caller: runCodecheckReport. Every supplied MATLAB file is scanned.
-% Test-only shell boundaries require an exact file/count allowance plus a
+% Shell boundaries require an exact file/count allowance plus a
 % nearby marker. The NI-DMM adapter has exact file/count allowances plus one
 % file marker. All other categories are zero-tolerance.
 
@@ -75,6 +75,7 @@ end
 
 function allowances = shellAllowances()
 files = [ ...
+    "+labkit/+app/+internal/+launcher/runPythonPackageBuild.m"
     "tests/+labkittest/plan.m"
     "tests/specs/tests/labkittest/TestCatalogSpec.m"
     "tests/specs/tools/maintenance/CleanLabKitArtifactsSpec.m"
@@ -83,8 +84,8 @@ files = [ ...
     "+labkit/+nidmm/private/openNiDmmBackend.m"
     "+labkit/+nidmm/private/niDmmDiscovery.m"
     "+labkit/+nidmm/private/niDmmDiscovery.m"];
-counts = [2; 1; 1; 1; 3; 14; 1; 3];
-categories = ["shell"; "shell"; "shell"; ...
+counts = [1; 2; 1; 1; 1; 3; 14; 1; 3];
+categories = ["shell"; "shell"; "shell"; "shell"; ...
     "dotnet"; "ni-dotnet"; "ni-dotnet"; "dotnet"; "ni-dotnet"];
 allowances = struct("File", cellstr(files), ...
     "Category", cellstr(categories), ...
@@ -112,7 +113,11 @@ else
     contextStart = lineStart(1) + 1;
 end
 context = string(source(contextStart:startIndex - 1));
-tf = contains(context, "Secondary-runtime test boundary:");
+if startsWith(file, "tests/")
+    tf = contains(context, "Secondary-runtime test boundary:");
+else
+    tf = contains(context, "Secondary-runtime Launcher boundary:");
+end
 end
 
 function index = findAllowance(file, category, allowances)

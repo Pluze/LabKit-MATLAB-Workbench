@@ -9,20 +9,17 @@
 
 LabKit is a collection of focused MATLAB Apps for laboratory analysis, measurement, and visualization. Open an App from one launcher to review data, inspect plots, and export results. Workflows include electrochemistry, DIC, image measurement, biosignals, gait, force gauges, and statistics.
 
-Run Apps with Base MATLAB, or use documented MATLAB functions in your own scripts. Optional MathWorks Toolboxes are not required. The [complete documentation](https://pluze.github.io/LabKit-MATLAB-Workbench/) covers supported workflows, requirements, and development.
+Use Base MATLAB for native Apps or Python for compatible generated Apps. MATLAB source is shared across both paths. The Python path requires neither MATLAB nor MATLAB Runtime.
 
 ## Quick Start
 
-1. **[Download `labkit_launcher.m`](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m)** into a standalone folder such as `LabKit/`.
-2. Open MATLAB in that folder and run:
+| How you got LabKit | MATLAB | Python |
+| --- | --- | --- |
+| Cloned or downloaded the source | Open the project root in MATLAB and run `labkit_launcher`. | In the project root, run `python3 launcher.py` and choose an App. On Windows, use `py -3 launcher.py`. |
+| Downloaded a Launcher by itself | Download the [MATLAB Launcher](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m), open its folder in MATLAB, and run `labkit_launcher`. Follow the installation prompts. | Download the [Python Launcher](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/launcher.py) and run it with Python 3.11 or newer. It downloads the official prebuilt Apps on first use. |
+| Downloaded an archive | Extract **Source code (zip)** from [GitHub Releases](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest), or extract your MATLAB App package. Open the extracted root in MATLAB and run `labkit_launcher`. | Extract the **LabKit Python** build or Runtime ZIP. Run `python3 launcher.py` from the extracted root. A Runtime ZIP can also start with `./launch.sh` on macOS or Linux or `./launch.ps1` in PowerShell on Windows, using its included Python. |
 
-   ```matlab
-   labkit_launcher
-   ```
-
-3. Follow the launcher's installation prompts, then select and open an App.
-
-Keep experimental data and exported results outside the LabKit installation folder. See [Use LabKit](https://pluze.github.io/LabKit-MATLAB-Workbench/use/) for installation and version guidance, or [open the current repository in MATLAB Online](https://matlab.mathworks.com/open/github/v1?repo=Pluze/LabKit-MATLAB-Workbench&file=labkit_launcher.m).
+Use `python3 launcher.py --list` to see available Python Apps. A portable Python build prepares its locked Python environment on first use and may need network access. A source checkout builds the selected App on demand and reuses a matching build on subsequent runs. For requirements, packaging, and updates, see [Use LabKit](https://pluze.github.io/LabKit-MATLAB-Workbench/use/).
 
 ## Choose Your Goal
 

@@ -24,7 +24,7 @@ from workflow_catalog import release_app_paths
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
 runtime_root = "declared_runtime.py"
-target_files = ("README.md", "bundle_manifest.py", "launch.ps1", "launch.sh", "launcher.py")
+target_files = ("README.md", "bundle_manifest.py", "launch.ps1", "launch.sh")
 uv_project_files = (".python-version", "pyproject.toml", "uv.lock")
 source_only_members = frozenset(uv_project_files)
 
@@ -135,6 +135,7 @@ def package_files(runtime, dependency_groups, *, with_runtime=False):
     """Map archive members to the static inputs required by checks and builds."""
     files = {name: folder / name for name in runtime}
     files.update({name: folder / "target" / name for name in target_files})
+    files["launcher.py"] = root / "launcher.py"
     files["LICENSES/LabKit.txt"] = root / "LICENSE"
     if "turbo_colors.py" in runtime:
         files["LICENSES/Turbo-Apache-2.0.txt"] = folder / "licenses" / "Turbo-Apache-2.0.txt"
@@ -153,27 +154,9 @@ def package_file_bytes(name, source, groups):
     object_reader = "mat-objects" in groups
     if name == ".python-version" and object_reader:
         return f"{MAT_OBJECTS_PYTHON}\n".encode()
-    if name not in ("launch.sh", "launch.ps1"):
-        return data
     if name == "launch.sh" and object_reader:
-        data = data.replace(runtime_entrypoint(PYTHON).encode(), runtime_entrypoint(MAT_OBJECTS_PYTHON).encode())
-    group_options = "".join(f" --group {group}" for group in sorted(groups))
-    command = "uv run --locked"
-    if object_reader:
-        command += f" --python {MAT_OBJECTS_PYTHON} --no-build"
-    data = data.replace(b"uv run --locked", (command + group_options).encode())
-    if name == "launch.sh":
-        arm_launch = ""
-        if object_reader:
-            dependencies = locked_versions(folder / "target", sorted(groups))
-            wheel_only = "".join(f" --no-build-package {name}" for name in sorted(dependencies)
-                                 if name != "mat-io")
-            arm_launch = (
-                'if [ "$(uname -s)/$(uname -m)" = Linux/aarch64 ]; then\n'
-                f'    exec uv run --locked --python {MAT_OBJECTS_PYTHON}{wheel_only}{group_options} '
-                'python -E -s -B launcher.py "$@"\n'
-                'fi\n')
-        data = data.replace(b"# @linux-arm64-mat-launch@\n", arm_launch.encode())
+        data = data.replace(runtime_entrypoint(PYTHON).encode(),
+                            runtime_entrypoint(MAT_OBJECTS_PYTHON).encode())
     return data
 
 
@@ -258,7 +241,7 @@ def compile_payload(source_roots, *, mat_objects=False, with_runtime=False):
 
 
 def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runtime=False, bundle_label=None,
-                  release_version=None, no_clobber=False):
+                  release_version=None, no_clobber=False, progress=None):
     """Compile the selected declarations and atomically publish one archive."""
     if bundle_label is not None and not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,39}", bundle_label):
         raise ValueError("Bundle label must contain 1–40 uppercase ASCII letters, digits or hyphens")
@@ -270,6 +253,8 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
     if modified and release_version is not None:
         raise ValueError("A release archive requires a clean LabKit checkout")
 
+    if progress:
+        progress("1/4 Translating and linking selected MATLAB Apps")
     manifest, entries, dependency_groups = compile_payload(
         source_roots, mat_objects=mat_objects, with_runtime=with_runtime)
     if modified:
@@ -306,6 +291,9 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
 
     with ExitStack() as cleanup:
         embedded = None
+        if progress:
+            progress("2/4 Preparing Python runtime and dependency metadata" if with_runtime
+                     else "2/4 Collecting locked dependency metadata")
         if with_runtime:
             runtime_stage = Path(cleanup.enter_context(TemporaryDirectory(prefix="LabKit runtime "))).resolve()
             embedded, site_packages = prepare_runtime(folder / "target", runtime_stage, groups=selected_groups,
@@ -318,6 +306,8 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
                                      for name, contents in entries.items()}
         if embedded is None:
             entries[MANIFEST_NAME] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
+        if progress:
+            progress("3/4 Writing and fingerprinting archive")
         # Publish the completed archive using one operation on the destination filesystem.
         archive_stage = Path(cleanup.enter_context(
             TemporaryDirectory(prefix="LabKit package ", dir=destination.parent)))
@@ -347,6 +337,8 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
                 archive.writestr(member(MANIFEST_NAME, 0o644),
                                  (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode())
             members = len(archive.namelist())
+        if progress:
+            progress("4/4 Publishing archive")
         if no_clobber:
             os.link(candidate, destination)
         else:
@@ -431,6 +423,9 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path,
                         help="archive destination directory (defaults to a new system temporary directory)")
     parser.add_argument("--no-clobber", action="store_true", help="fail if the destination archive already exists")
+    parser.add_argument("--auto-profile", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--progress", action="store_true", help="print build stages as they start")
+    parser.add_argument("--result-file", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
         if args.each and (not args.check_source or args.all_public):
@@ -478,6 +473,11 @@ def main(argv=None):
             discovered = app_sources(args.app, candidates)
             args.app_root = list(dict.fromkeys(path.resolve() for path in [*args.app_root, *discovered]))
 
+        if args.auto_profile:
+            standard = set(release_app_paths())
+            optional = set(release_app_paths(mat_objects=True)) - standard
+            args.mat_objects |= bool({path.resolve() for path in args.app_root}
+                                     & {root / "apps" / path for path in optional})
         if args.check_source:
             manifest, _, _, _ = compile_selection(
                 args.app_root, mat_objects=args.mat_objects, with_runtime=args.with_runtime)
@@ -487,7 +487,11 @@ def main(argv=None):
         destination, members = build_package(args.app_root, output_dir=args.output_dir,
                                              mat_objects=args.mat_objects, with_runtime=args.with_runtime,
                                              bundle_label=args.bundle_label, release_version=args.release_version,
-                                             no_clobber=args.no_clobber)
+                                             no_clobber=args.no_clobber,
+                                             progress=(lambda message: print(message, flush=True))
+                                             if args.progress else None)
+        if args.result_file:
+            args.result_file.write_text(json.dumps({"archive": str(destination)}), encoding="utf-8")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(f"{destination}: {destination.stat().st_size} bytes, {members} files")

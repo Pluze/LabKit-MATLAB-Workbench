@@ -73,18 +73,14 @@ class WorkflowContracts(unittest.TestCase):
 
     def test_release_checks_python_provenance_before_tagging(self):
         spec = workflow("release")
-        self.assertFalse(spec[True]["workflow_dispatch"]["inputs"]["include_python"]["default"])
-        profile = spec[True]["workflow_dispatch"]["inputs"]["python_profile"]
-        self.assertEqual(profile["default"], "standard")
-        self.assertEqual(profile["options"], ["standard", "mat-objects"])
+        self.assertNotIn("include_python", spec[True]["workflow_dispatch"]["inputs"])
         jobs = spec["jobs"]
-        self.assertEqual(jobs["python-assets"]["needs"], "validate-request")
-        self.assertEqual(jobs["python-assets"]["if"], "inputs.include_python")
         assets = jobs["python-assets"]
-        reusable = "./.github/workflows/python-release-assets.yml"
-        self.assertEqual(assets["uses"], reusable)
+        self.assertEqual(assets["needs"], "validate-request")
+        self.assertNotIn("if", assets)
+        self.assertEqual(assets["uses"], "./.github/workflows/python-release-assets.yml")
         self.assertEqual(assets["with"], {"version": "${{ needs.validate-request.outputs.version }}",
-                                          "python_profile": "${{ inputs.python_profile }}"})
+                                          "python_profile": "mat-objects", "portable_only": True})
         builder_spec = workflow("python-release-assets")
         self.assertEqual(builder_spec["permissions"], {"contents": "read"})
         builder = builder_spec["jobs"]["python-assets"]
@@ -92,8 +88,10 @@ class WorkflowContracts(unittest.TestCase):
                      if "build_python_release_assets.sh" in step.get("run", ""))
         self.assertEqual(build["env"]["PYTHON_PROFILE"], "${{ inputs.python_profile }}")
         self.assertIn('"$PYTHON_PROFILE"', build["run"])
-        self.assertEqual({row["platform"] for row in builder["strategy"]["matrix"]["include"]},
-                         {"macos-arm64", "linux-arm64", "linux-x64", "windows-x64"})
+        targets = builder["strategy"]["matrix"]["platform"]
+        self.assertIn("inputs.portable_only", targets)
+        for target in ("macos-arm64", "linux-arm64", "linux-x64", "windows-x64"):
+            self.assertIn(target, targets)
         draft = jobs["create-draft"]
         self.assertIn("python-assets", draft["needs"])
         self.assertIn("needs.python-assets.result == 'success'", draft["if"])
@@ -102,11 +100,13 @@ class WorkflowContracts(unittest.TestCase):
                                     if step["name"].startswith("Verify Python archive"))
         tag_index = next(i for i, step in enumerate(steps) if step["name"] == "Push validated tag")
         self.assertLess(verify_index, tag_index)
-        self.assertEqual(verify["if"], "inputs.include_python")
+        self.assertNotIn("if", verify)
+        self.assertIn("launcher.py", steps[tag_index - 1]["run"])
         verifier_action = "./.github/actions/verify-python-release"
         self.assertEqual(verify["uses"], verifier_action)
         self.assertEqual(verify["with"], {"version": assets["with"]["version"],
                                           "profile": assets["with"]["python_profile"],
+                                          "portable_only": "true",
                                           "archives": "artifacts/python-release"})
         self.assertFalse(builder_spec[True]["workflow_call"]["inputs"]["verify_assembly"]["default"])
         assembly = builder_spec["jobs"]["verify-assembly"]
@@ -117,6 +117,7 @@ class WorkflowContracts(unittest.TestCase):
         rehearsal_verify, = action_steps(assembly, verifier_action)
         self.assertEqual(rehearsal_verify["with"], {"version": "${{ inputs.version }}",
                                                      "profile": "${{ inputs.python_profile }}",
+                                                     "portable_only": "${{ inputs.portable_only }}",
                                                      "archives": download["with"]["path"]})
         verifier = yaml.safe_load((ROOT / verifier_action / "action.yml").read_text())
         verifier_steps = verifier["runs"]["steps"]

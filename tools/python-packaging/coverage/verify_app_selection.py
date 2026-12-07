@@ -402,7 +402,7 @@ import sys
 from unittest.mock import patch
 from PySide6.QtWidgets import QInputDialog
 expected = sys.argv[1:]
-sys.argv = ["launcher.py"]
+sys.argv = ["launcher.py", "--prepared"]
 with patch.object(QInputDialog, "getItem", return_value=("", False)) as picker:
     try:
         runpy.run_path("launcher.py", run_name="__main__")
@@ -463,7 +463,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     failed = subprocess.run(check, cwd=root, capture_output=True, text=True)
     assert failed.returncode == 2 and "Invalid payload fingerprint: compiled_selection_fixture.py" in failed.stderr
     launch_damaged = subprocess.run(
-        [sys.executable, "-S", str(bundle_path / "launcher.py"), "selection_fixture"],
+        [sys.executable, "-S", str(bundle_path / "launcher.py"), "--prepared", "selection_fixture"],
         cwd=root, capture_output=True, text=True,
     )
     assert launch_damaged.returncode == 2
@@ -741,8 +741,6 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
         mat_manifest = json.loads(bundle.read(prefix + "manifest.json"))
         assert mat_manifest["dependencies"]["scipy"] == "1.17.1"
         assert mat_manifest["apps"]["selection_fixture"]["dependencyGroups"] == ["mat"]
-        for script in ("launch.sh", "launch.ps1"):
-            assert b"uv run --locked --group mat" in bundle.read(prefix + script)
         assert prefix + "LICENSES/scipy/LICENSE.txt" in bundle.namelist()
         assert prefix + "mat_archive.py" in bundle.namelist()
     nested_definition = original.replace("project = initialInput;", "project = readProject(initialInput);")
@@ -895,7 +893,7 @@ assert module.ENTRIES["lifecycle.CreateState"](None, [])["session"]["fixtureCali
     for app_id in ids:
         subprocess.run([sys.executable, "-c", asset_probe, str(unpacked / prefix), asset.read_text(), app_id],
                        cwd=root, check=True)
-    launch = [sys.executable, str(unpacked / prefix / "launcher.py")]
+    launch = [sys.executable, str(unpacked / prefix / "launcher.py"), "--prepared"]
     subprocess.run([*launch, "--check"], cwd=root, check=True, capture_output=True)
     listed = subprocess.check_output([*launch, "--list"], cwd=root, text=True)
     assert tuple(line.split()[0] for line in listed.splitlines()) == ids

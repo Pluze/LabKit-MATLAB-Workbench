@@ -1,5 +1,5 @@
 name: Verify Python release archives
-description: Check the five Python archives against the checked-out release source.
+description: Check the selected Python archives against the checked-out release source.
 inputs:
   version:
     required: true
@@ -7,6 +7,9 @@ inputs:
   profile:
     required: true
     description: Standard or MATLAB-object build profile.
+  portable_only:
+    description: Verify only the prebuilt archive without embedded Python.
+    default: 'false'
   archives:
     required: true
     description: Directory containing the downloaded ZIPs.
@@ -32,6 +35,7 @@ runs:
       env:
         RELEASE_TAG: ${{ inputs.version }}
         PYTHON_PROFILE: ${{ inputs.profile }}
+        PORTABLE_ONLY: ${{ inputs.portable_only }}
         PYTHON_ARCHIVES: ${{ inputs.archives }}
       run: |
         export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/labkit-release-verifier"
@@ -41,5 +45,6 @@ runs:
           mat-objects) verify+=(--mat-objects) ;;
           *) echo "Unknown Python archive profile: $PYTHON_PROFILE" >&2; exit 2 ;;
         esac
+        if [[ "$PORTABLE_ONLY" == true ]]; then verify+=(--portable-only); fi
         uv run --project tools/python-packaging --locked python -B "${verify[@]}" \
           > "$RUNNER_TEMP/labkit-python-release-assets.txt"

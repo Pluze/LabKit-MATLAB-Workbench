@@ -43,6 +43,7 @@ for profile in source embedded; do
     (
         cd "$stage"
         "${launch[@]}" --check
+        if [ "$profile" = source ]; then "${launch[@]}" --prepare; fi
         listed=$("${launch[@]}" --list | awk '{print $1}')
         test "$listed" = "$(printf '%s\n' mark10_monitor ni_dmm_recorder)"
         for check in mark10_serial_bundle nidmm_bundle; do

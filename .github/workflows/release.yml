@@ -7,18 +7,6 @@ on:
         description: Release version using vX.Y.Z.
         required: true
         type: string
-      include_python:
-        description: Include verified Python assets in the draft.
-        required: true
-        default: false
-        type: boolean
-      python_profile:
-        description: Python archive profile when Python assets are enabled.
-        type: choice
-        default: standard
-        options:
-          - standard
-          - mat-objects
       manual_validation_confirmed:
         description: Confirm that the Apps completed manual interactive validation.
         required: true
@@ -82,19 +70,18 @@ jobs:
 
   python-assets:
     needs: validate-request
-    if: inputs.include_python
     uses: ./.github/workflows/python-release-assets.yml
     with:
       version: ${{ needs.validate-request.outputs.version }}
-      python_profile: ${{ inputs.python_profile }}
+      python_profile: mat-objects
+      portable_only: true
 
   create-draft:
     name: Create validated tag and draft release
     needs: [validate-request, python-assets]
     if: >-
       always() && !cancelled() && needs.validate-request.result == 'success' &&
-      ((!inputs.include_python && needs.python-assets.result == 'skipped') ||
-       (inputs.include_python && needs.python-assets.result == 'success'))
+      needs.python-assets.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -108,7 +95,6 @@ jobs:
           ref: ${{ github.sha }}
 
       - name: Download verified Python assets
-        if: inputs.include_python
         uses: actions/download-artifact@v8
         with:
           pattern: python-release-assets-*
@@ -116,14 +102,14 @@ jobs:
           merge-multiple: true
 
       - name: Verify Python archives against the release source before tagging
-        if: inputs.include_python
         uses: ./.github/actions/verify-python-release
         with:
           version: ${{ needs.validate-request.outputs.version }}
-          profile: ${{ inputs.python_profile }}
+          profile: mat-objects
+          portable_only: 'true'
           archives: artifacts/python-release
 
-      - name: Create annotated tag and stage launcher from its blob
+      - name: Create annotated tag and verify root entry points
         env:
           RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
           RELEASE_SHA: ${{ github.sha }}
@@ -133,16 +119,11 @@ jobs:
           git tag --annotate "$RELEASE_TAG" "$RELEASE_SHA" \
             --message "LabKit MATLAB Workbench ${RELEASE_TAG}"
           mkdir -p "artifacts/release/${RELEASE_TAG}"
-          git show "${RELEASE_TAG}:labkit_launcher.m" \
-            > "artifacts/release/${RELEASE_TAG}/labkit_launcher.m"
-          git show "${RELEASE_TAG}:labkit_launcher.m" \
-            | sha256sum \
-            > "artifacts/release/${RELEASE_TAG}/tag-blob.sha256"
-          sha256sum "artifacts/release/${RELEASE_TAG}/labkit_launcher.m" \
-            > "artifacts/release/${RELEASE_TAG}/asset.sha256"
-          diff \
-            <(cut -d' ' -f1 "artifacts/release/${RELEASE_TAG}/tag-blob.sha256") \
-            <(cut -d' ' -f1 "artifacts/release/${RELEASE_TAG}/asset.sha256")
+          for entry in labkit_launcher.m launcher.py; do
+            git show "${RELEASE_TAG}:$entry" > "artifacts/release/${RELEASE_TAG}/$entry"
+            cmp "$entry" "artifacts/release/${RELEASE_TAG}/$entry"
+          done
+          git archive "$RELEASE_TAG" README.md labkit_launcher.m launcher.py | tar -t
 
       - name: Push validated tag
         env:
@@ -153,14 +134,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.validate-request.outputs.version }}
-          INCLUDE_PYTHON: ${{ inputs.include_python }}
         run: |
-          assets=("artifacts/release/${RELEASE_TAG}/labkit_launcher.m")
-          if [[ "$INCLUDE_PYTHON" == true ]]; then
-            mapfile -t python_assets < "$RUNNER_TEMP/labkit-python-release-assets.txt"
-            test "${#python_assets[@]}" -gt 0
-            assets+=("${python_assets[@]}")
-          fi
+          mapfile -t python_assets < "$RUNNER_TEMP/labkit-python-release-assets.txt"
+          test "${#python_assets[@]}" -eq 1
+          assets=("artifacts/release/${RELEASE_TAG}/labkit_launcher.m"
+                  "artifacts/release/${RELEASE_TAG}/launcher.py"
+                  "${python_assets[0]}")
           gh release create "$RELEASE_TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \

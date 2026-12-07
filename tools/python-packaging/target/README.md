@@ -1,24 +1,9 @@
-# LabKit Python bundle
+# LabKit Python App archive
 
-Install uv and run `./launch.sh --list` to see the packaged Apps. Run
-`./launch.sh APP_ID` to launch one. On Windows, use PowerShell 7
-and run `./launch.ps1 APP_ID`.
+Extract the entire ZIP and open its root folder. If Python 3.11 or newer is available, run `python3 launcher.py` or `py -3 launcher.py` on Windows. Pick an App from the menu.
 
-An archive with a `runtime/` directory includes Python and its dependencies.
-Extract it on the platform listed in `manifest.json`. Preserve executable
-permissions on macOS and Linux. Run the same launch command for your
-platform. The embedded interpreter uses the dependencies recorded in the
-manifest.
+If the archive contains `runtime/`, you can start without a system Python. On macOS and Linux, run `./launch.sh`. On Windows, run `./launch.ps1` in PowerShell 7. Use the platform shown in `manifest.json` and preserve executable permissions when extracting on macOS and Linux.
 
-Run `./launch.sh --check` to check the extracted payload against its
-manifest fingerprints, including the Python runtime where bundled. On
-Windows, run `./launch.ps1 --check`. A normal launch checks the App and
-shared package files before opening the interface.
+An archive without `runtime/` uses uv to prepare locked Python and package dependencies. The first launch may need internet access. Ubuntu requires the Qt system libraries. A portable package with MAT object support may need a C compiler on Ubuntu ARM64 to prepare its pinned dependency. MATLAB, MATLAB Runtime, and an original LabKit checkout are unnecessary.
 
-For a source-only archive, uv prepares a pinned Python environment in the
-archive's `.venv` directory. First launch may require network access.
-On Ubuntu ARM64, a source archive that includes MATLAB object support
-requires a C toolchain and the ordinary Qt system libraries. uv builds the
-locked MAT object dependency on first launch when no cached wheel exists.
-The launcher uses the archive's locked dependencies and ignores inherited
-Python import paths. Wheel metadata and license texts are under `LICENSES/`.
+Use `--list` for the packaged App IDs and versions, `--version` for the build's source commit and release tag when present, or `--check` to verify the payload and any embedded runtime. The manifest records the selected Apps and dependencies. License and wheel metadata are under `LICENSES/`.

@@ -52,6 +52,7 @@ def verify():
         subprocess.run([*launcher, "--check"], cwd=stage, env=env, check=True)
         listed = subprocess.check_output([*launcher, "--list"], cwd=stage, env=env, text=True)
         assert [line.split()[0] for line in listed.splitlines()] == sorted(manifest["apps"])
+        subprocess.run([*launcher, "--prepare"], cwd=stage, env=env, check=True)
         subprocess.run([str(executable), "-E", "-s", "-B", "-c", PROBE], cwd=bundle, env=env, check=True)
         print(f"PASS {expected_count} Apps in one isolated uv-managed source archive")
 

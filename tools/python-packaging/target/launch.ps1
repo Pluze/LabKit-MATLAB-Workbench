@@ -13,17 +13,15 @@ if (-not $embedded -and -not (Get-Command uv -ErrorAction SilentlyContinue)) {
     exit 127
 }
 Push-Location -LiteralPath $PSScriptRoot
-$previousEnvironment = $env:UV_PROJECT_ENVIRONMENT
 try {
     if ($embedded) {
-        & $python -E -s -B launcher.py @args
+        & $python -E -s -B launcher.py --prepared @args
     } else {
-        $env:UV_PROJECT_ENVIRONMENT = Join-Path $PSScriptRoot ".venv"
-        & uv run --locked python -E -s -B launcher.py @args
+        $version = Get-Content -LiteralPath ".python-version" -TotalCount 1
+        & uv run --no-project --python $version python -E -s -B launcher.py @args
     }
     $code = $LASTEXITCODE
 } finally {
-    $env:UV_PROJECT_ENVIRONMENT = $previousEnvironment
     Pop-Location
 }
 exit $code

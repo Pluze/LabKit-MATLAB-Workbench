@@ -217,7 +217,8 @@ def verify_checklist(root):
         probe = """
 import sys
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
-from launcher import MANIFEST_NAME, ROOT, decode_manifest, open_app
+from bundle_manifest import MANIFEST_NAME, decode_manifest
+from launcher import ROOT, open_app
 
 qt = QApplication([])
 entry = decode_manifest((ROOT / MANIFEST_NAME).read_bytes())["apps"]["alignment_checklist"]

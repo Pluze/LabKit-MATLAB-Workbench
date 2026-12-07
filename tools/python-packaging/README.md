@@ -260,14 +260,9 @@ a private root. Use `--app-root` to select a specific owning folder when a
 command is ambiguous. Selection discovers source entrypoints and does not
 guarantee that every selected App is supported by the compiler.
 
-The MATLAB Launcher can save the checked Apps and chosen Python target as
-a temporary JSON build request. Copy the command displayed by the Launcher
-into a terminal open at the checkout to build it. Add `--check-source` to preflight that same
-request without installing dependencies or writing an archive. The check
-uses the requested target when checking package compatibility. The Launcher
-writes the request using Base
-MATLAB and the terminal invocation runs uv independently. The request
-contains local source paths, so retain it in the authorized workspace.
+From the MATLAB Launcher, check one or more Apps and select **Python** or **Python with Runtime**, then click **Package Checked**. The Launcher writes the existing data-only request, runs the locked CLI asynchronously, and reports the archive or diagnostic in the Launcher log. Install uv before building. The request remains supported for programmatic callers.
+
+From the repository root, `python3 launcher.py` opens the Python selection menu. Use `--list` to inspect App availability or `--package APP_COMMAND...` to invoke the same builder. On-demand opening caches the selected App build by its source and tool inputs.
 
 The packager evaluates App-owned source and normalizes supported SDK
 constructors. Public source functions in the biosignal, DTA, image, RHS, and

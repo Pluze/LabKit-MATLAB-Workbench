@@ -332,7 +332,7 @@ refreshApps();
         if target == "matlab"
             progress = "Creating source archive…";
         else
-            progress = "Preparing Python build request…";
+            progress = "Starting Python builder…";
         end
         beginAction("Package " + numel(commands) + " app(s)",[progress; string({apps.name}).']);
         try
@@ -342,11 +342,9 @@ refreshApps();
                     "ProgressFcn", @reportProgress);
                 setStatus(["Created source archive"; string(result.zipFile); ""; string({apps.name}).']);
             else
-                [requestFile, buildCommand] = ...
-                    labkit.app.internal.launcher.writePythonPackageRequest(apps, target);
-                setStatus(["Created temporary Python build request"; requestFile; ...
-                    "From the LabKit checkout, run this command in a terminal with uv:"; ...
-                    buildCommand; "Add --check-source to check the selected Apps before building."]);
+                archive = labkit.app.internal.launcher.runPythonPackageBuild( ...
+                    root, apps, target, @setStatus);
+                setStatus(["Created Python archive"; archive; ""; string({apps.name}).']);
             end
         catch cause
             setStatus("Package failed: " + failureText(cause));
@@ -441,7 +439,8 @@ refreshApps();
 
     function endAction()
         state.busy = false;
-        if isvalid(fig), fig.Pointer = "arrow"; end
+        if ~isvalid(fig), return; end
+        fig.Pointer = "arrow";
         setControlsEnabled(true);
         updateInfo();
     end
@@ -473,6 +472,7 @@ refreshApps();
     end
 
     function setStatus(message,report)
+        if ~isvalid(fig), return; end
         message = string(message);
         state.logLines = [state.logLines; message(:)];
         if nargin > 1

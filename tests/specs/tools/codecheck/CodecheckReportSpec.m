@@ -213,7 +213,29 @@ classdef CodecheckReportSpec < matlab.unittest.TestCase
             end
         end
 
-        function exactNiDmmPrivateAdapterIsTheOnlyProductionException(testCase)
+        function pythonBuildAllowsOneMarkedCallInItsLauncherOwner(testCase)
+            repositoryRoot = labkittest.setup();
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
+                fullfile(repositoryRoot, "tools", "codecheck")));
+            root = testCase.applyFixture( ...
+                matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            owner = fullfile(root, "+labkit", "+app", "+internal", "+launcher");
+            mkdir(owner);
+            file = fullfile(owner, "runPythonPackageBuild.m");
+            marker = "% Secondary-runtime Launcher boundary: fixed build process.";
+            call = "sys" + "tem('fixed-build-cli');";
+            writeText(file, [marker, call]);
+            report = runCodecheckReport(root, "OpenReport", false, "WriteArtifacts", false);
+            testCase.verifyEmpty(report.runtimeViolations);
+
+            writeText(file, [marker, call, marker, call]);
+            writeText(fullfile(root, "otherEntry.m"), [marker, call]);
+            report = runCodecheckReport(root, "OpenReport", false, "WriteArtifacts", false);
+            testCase.verifyEqual(report.runtimeViolationCount, 2);
+            testCase.verifyTrue(any(startsWith(report.runtimeViolations, "otherEntry.m:2")));
+        end
+
+        function niDmmBoundaryRejectsCallsOutsideItsPrivateAdapters(testCase)
             repositoryRoot = labkittest.setup();
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
                 fullfile(repositoryRoot, "tools", "codecheck")));

@@ -52,17 +52,19 @@ classdef VersionManagementSpec < matlab.unittest.TestCase
             delete(cleanup); delete(toolCleanup)
         end
 
-        function installationWithoutLocalDataDeletesTheSiblingBackup(testCase)
+        function installationKeepsUnrecognizedLocalFilesInTheSiblingBackup(testCase)
             root = fixtureRoot(testCase, "old");
             candidate = fixtureCandidate(testCase, "new");
             toolCleanup = isolatedTool("");
             cleanup = setHook(struct("CandidateRoot", candidate, "Confirm", true));
 
+            writeText(fullfile(root, "local-script.m"), "% Local customization");
             result = manageLabKitVersions(root, "install", "Source", selectedSource());
 
             testCase.verifyTrue(result.updated);
-            testCase.verifyFalse(result.backupRetained);
-            testCase.verifyEmpty(dir(fullfile(fileparts(root), "*.version-backup-*")));
+            testCase.verifyTrue(result.backupRetained);
+            testCase.verifyEqual(string(strtrim(fileread(fullfile(result.backupFolder, "local-script.m")))), ...
+                "% Local customization");
             delete(cleanup); delete(toolCleanup)
         end
 

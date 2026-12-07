@@ -4,6 +4,7 @@ set -euo pipefail
 tag=$1
 destination=$2
 profile=${3:-standard}
+portable_only=${4:-false}
 case "$profile" in
     standard|mat-objects) ;;
     *) echo "Expected standard or mat-objects as the Python release profile" >&2; exit 2 ;;
@@ -72,6 +73,12 @@ embedded="$stage/LabKit-Python-$release_slug$suffix-$target.zip"
 if [ "$target" = macos-arm64 ]; then
     "${builder[@]}" "${build[@]}"
     bash "$tool/coverage/smoke_source_bundle.sh" "$pure"
+fi
+if [ "$portable_only" = true ]; then
+    verify_source
+    mkdir -p "$destination"
+    mv "$pure" "$destination/LabKit-Python-$tag.zip"
+    exit
 fi
 "${builder[@]}" "${build[@]}" --with-runtime
 if [ "$target" = windows-x64 ]; then
