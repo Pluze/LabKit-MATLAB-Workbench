@@ -156,5 +156,5 @@ def simulate(bundle, output):
     assert not thread.is_alive() and not errors, errors
 
 with TemporaryDirectory(prefix="LabKit packaged serial ") as folder:
-    simulate(Path(sys.argv[1]), Path(folder) / "recording.csv")
+    simulate(Path(sys.argv[1]) / "app", Path(folder) / "recording.csv")
 print("PASS packaged Mark-10 serial workflow")

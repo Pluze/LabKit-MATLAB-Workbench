@@ -7,7 +7,7 @@ audience: maintainer
 summary: Package selected LabKit apps, assets, shared runtime, standalone entry files, and a machine-readable manifest into one ZIP archive.
 ```
 
-`packageLabKitApp` creates one ZIP containing one or more selected LabKit apps, their assets, the shared `+labkit` runtime, standalone entry files, and a machine-readable package manifest. Packages contain MATLAB source and can be started through their standalone entries or the included Launcher.
+`packageLabKitApp` creates a MATLAB source ZIP containing the selected Apps, assets, shared `+labkit` runtime, standalone entry files, and a machine-readable manifest. Use the included Launcher or an App's standalone entry. For generated Python archives use either root Launcher or the [Python deployment workflow](../app-authoring/python-deployment.md).
 
 ## Syntax
 

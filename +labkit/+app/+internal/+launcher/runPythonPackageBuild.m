@@ -18,29 +18,23 @@ output = fullfile(root, "artifacts", "deployment");
 labkit.app.internal.launcher.writePythonPackageRequest(apps, target, request);
 args = [uv, "run", "--locked", "--project", tool, "python", "-E", "-s", "-B", ...
     fullfile(tool, "package_labkit_app.py"), "--request", request, ...
-    "--output-dir", string(tempname(output)), "--auto-profile", "--progress", ...
+    "--output-dir", string(tempname(output)), "--auto-profile", "--preflight", "--progress", ...
     "--result-file", result];
 command = processCommand(args, log, fullfile(root, "artifacts", "python-build-env"));
 build = parfeval(backgroundPool, @execute, 1, command);
-last = "";
+reported = 0;
 started = tic;
 while build.State ~= "finished"
-    if isfile(log)
-        lines = splitlines(strtrim(string(fileread(log))));
-        latest = lines(end);
-        if latest ~= "" && latest ~= last
-            report(latest);
-            last = latest;
-        end
-    end
+    reported = reportOutput(log, reported, report, false);
     if toc(started) >= 25
-        report("Python build is running. " + last);
+        report("Python build is running.");
         started = tic;
     end
     drawnow limitrate
     pause(0.2);
 end
 status = fetchOutputs(build);
+reportOutput(log, reported, report, true);
 if status ~= 0 || ~isfile(result)
     detail = "No output from the builder.";
     if isfile(log)
@@ -56,6 +50,24 @@ if ~isfile(archive)
     error("labkit:launcher:PythonBuildFailed", "The builder did not produce the reported archive.");
 end
 clear cleanup
+end
+
+function reported = reportOutput(log, reported, report, finished)
+if ~isfile(log)
+    return
+end
+lines = splitlines(string(fileread(log)));
+if ~finished
+    % The child can still be writing the last line.
+    lines(end) = [];
+end
+for index = (reported + 1):numel(lines)
+    line = strtrim(lines(index));
+    if line ~= ""
+        report(line);
+    end
+end
+reported = numel(lines);
 end
 
 function executable = findUv()

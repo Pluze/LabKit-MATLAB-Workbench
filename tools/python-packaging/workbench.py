@@ -579,20 +579,32 @@ class Workbench(W.QWidget):
                 label = W.QLabel()
                 label.setObjectName(node["Id"] + "_value")
                 fmt = config["ValueDisplayFormat"] or "%g"
-
-                def step():
-                    return config["Step"] or (bounds[1] - bounds[0]) / 1000
+                origin = Decimal(0)
+                step = Decimal(1)
+                steps = positions = 1
 
                 def update_limits(limits):
+                    nonlocal origin, step, steps, positions
                     bounds[:] = limits
-                    control.setRange(0, round((bounds[1] - bounds[0]) / step()))
+                    origin = Decimal(str(bounds[0]))
+                    span = Decimal(str(bounds[1])) - origin
+                    step = Decimal(str(config["Step"])) if config["Step"] else span / 1000
+                    steps = round(span / step) if step else 0
+                    # Qt stores positions in a signed 32-bit integer. For a
+                    # wider domain, sample the declared grid across the range.
+                    positions = steps if steps <= 2**31 - 1 else 1_000_000
+                    control.setRange(0, positions)
 
                 def value_at(index):
-                    value = Decimal(str(bounds[0])) + index * Decimal(str(step()))
+                    grid_index = round(Decimal(index) * steps / positions) if positions else 0
+                    value = origin + grid_index * step
                     return min(bounds[1], float(value))
 
                 def write(value):
-                    control.setValue(round((value - bounds[0]) / step()))
+                    bounded = min(bounds[1], max(bounds[0], value))
+                    offset = Decimal(str(bounded)) - origin
+                    index = round(offset / step * positions / steps) if steps else 0
+                    control.setValue(min(positions, index))
                     label.setText(fmt % value)
 
                 update_limits(bounds)

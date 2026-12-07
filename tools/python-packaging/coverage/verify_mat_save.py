@@ -17,9 +17,13 @@ with TemporaryDirectory() as folder:
 label = 'Synthetic';
 save(destination, 'label', "payload", "-mat");
 end
+function exportFields(destination, payload)
+save(destination, "-struct", "payload");
+end
 """)
-    code, _ = link(["exportProbe"], [root],
-                   declared_sources={"exportProbe": (source, "exportProbe")})
+    code, _ = link(["exportProbe", "exportFields"], [root],
+                   declared_sources={"exportProbe": (source, "exportProbe"),
+                                     "exportFields": (source, "exportFields")})
     scope = {}
     exec(code, scope)
     export = scope["ENTRIES"]["exportProbe"]
@@ -51,6 +55,13 @@ end
     else:
         raise AssertionError("Unsupported typed value was accepted")
     assert destination.read_bytes() == before
+    fields = root / "fields.mat"
+    scope["ENTRIES"]["exportFields"](str(fields), {"row": payload["row"], "label": "Synthetic"})
+    flattened = loadmat(fields, matlab_compatible=True)
+    assert set(flattened) - {"__header__", "__version__", "__globals__"} == {"row", "label"}
+    np.testing.assert_array_equal(flattened["row"], [payload["row"]])
+    assert "".join(flattened["label"].flat) == "Synthetic"
+    fields.unlink()
     assert set(root.iterdir()) == {source, destination}
     if len(sys.argv) == 2:
         copyfile(destination, sys.argv[1])

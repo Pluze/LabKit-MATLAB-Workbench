@@ -39,7 +39,10 @@ needed, and `labkit-agent-governance` when agent instructions change.
 For authored page/help, documentation-rule, or renderer changes, run the smallest
 relevant check and `buildtool docsCheck`, reusing the final gate when it includes
 that check. Inspect representative desktop/mobile output when layout,
-navigation, tables, search, or interaction changes. A read-only audit inspects
+navigation, tables, search, or interaction changes. For an onboarding change,
+follow startup links to the actual release assets and distinguish current source
+from published tags. For a discovery change, exercise a workflow query, an exact
+API query, and the keyboard route into results on the generated site. A read-only audit inspects
 available evidence and reports gaps without modifying the documentation.
 
 For external release-only edits, normalize and read back the published record

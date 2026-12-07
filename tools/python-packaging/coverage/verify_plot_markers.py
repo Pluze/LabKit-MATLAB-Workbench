@@ -556,8 +556,9 @@ for mode, labels, counts in (("Counts", ("Events", "Trains", "Metrics", "Issues"
     view = spectrum.plot_view
     bars, = view.spec.paint_order
     assert view.spec.x_tick_labels == labels and bars.y == counts
-    assert [(lo, hi) for lo, hi, _, _ in bars.rectangles()] == [
-        (index - .4, index + .4) for index in range(1, len(counts) + 1)
+    rectangles = list(bars.rectangles())
+    assert [(left, right, bottom, top) for left, right, bottom, top, _ in rectangles] == [
+        (index - .4, index + .4, 0, count) for index, count in enumerate(counts, start=1)
     ]
     image.fill(G.QColor("white"))
     painter = G.QPainter(image)
@@ -569,7 +570,8 @@ for mode, labels, counts in (("Counts", ("Events", "Trains", "Metrics", "Issues"
     left, right, bottom, top = view.viewport
     x = round(area.left() + area.width() * (1 - left) / (right - left))
     y = round(area.bottom() - area.height() * (1 - bottom) / (top - bottom))
-    assert image.pixelColor(x, y).rgba() == G.QColor.fromRgbF(*next(bars.rectangles())[3]).rgba()
+    *_, first_color = rectangles[0]
+    assert image.pixelColor(x, y).rgba() == G.QColor.fromRgbF(*first_color).rgba()
 wrapper.close()
 print("PASS actual compiled Nerve Response Analysis counts and issues bars")
 

@@ -96,6 +96,14 @@ def turbo(count):
     return np.column_stack([np.interp(samples, indices, channel) for channel in table.T])
 
 
+def bone(count):
+    return (7 * gray(count) + hot(count)[:, ::-1]) / 8
+
+
+def copper(count):
+    return np.minimum(1, gray(count) * [1.25, 0.7812, 0.4975])
+
+
 def jet(count):
     count = colormap_size(count)
     if not count:

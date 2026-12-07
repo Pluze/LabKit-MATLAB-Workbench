@@ -34,7 +34,7 @@ assert {"nidmm", "mat-objects"} <= set(app["dependencyGroups"])
 assert {f"+labkit/+nidmm/private/{name}.m" for name in
         ("niDmmAvailability", "niDmmDiscovery", "openNiDmmBackend")} <= app["sdkSourceSha256"].keys()
 assert {"nidmm", "nisyscfg"} <= manifest["dependencies"].keys()
-assert (bundle / "LICENSES/nidmm/MIT.txt").is_file()
+assert (bundle / "app/LICENSES/nidmm/MIT.txt").is_file()
 definition = json.loads((bundle / app["declaration"]).read_text())
 entries = import_module(app["module"]).ENTRIES
 application = QApplication([])

@@ -2,13 +2,19 @@
   const input = document.getElementById('doc-search');
   const panel = document.getElementById('search-results');
   const section = document.getElementById('doc-search-section');
+  const status = document.getElementById('search-status');
   const toggle = document.querySelector('.nav-toggle');
   const sidebar = document.getElementById('local-navigation');
   const setNavigation = open => { document.body.classList.toggle('nav-open', open); if (toggle) toggle.setAttribute('aria-expanded', String(open)); };
   if (toggle && sidebar) {
     toggle.addEventListener('click', () => setNavigation(!document.body.classList.contains('nav-open')));
     sidebar.addEventListener('click', event => { if (event.target.closest('a')) setNavigation(false); });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') setNavigation(false); });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && document.body.classList.contains('nav-open')) {
+        if (sidebar.contains(document.activeElement)) toggle.focus();
+        setNavigation(false);
+      }
+    });
   }
   const tocLinks = [...document.querySelectorAll('.toc-link')];
   const headings = tocLinks.map(link => document.getElementById(link.hash.slice(1))).filter(Boolean);
@@ -21,7 +27,7 @@
   const root = document.body.dataset.siteRoot || '';
   const index = Array.isArray(window.LABKIT_SEARCH_INDEX) ? window.LABKIT_SEARCH_INDEX : [];
   const escape = value => { const node = document.createElement('span'); node.textContent = String(value); return node.innerHTML; };
-  const hide = () => { panel.hidden = true; panel.innerHTML = ''; };
+  const hide = () => { panel.hidden = true; panel.innerHTML = ''; status.textContent = ''; };
   const normalize = value => String(value || '').toLowerCase();
   const special = '.^$*+?()[]{}|\\';
   const escapePattern = value => String(value).split('').map(character => special.includes(character) ? '\\' + character : character).join('');
@@ -40,7 +46,7 @@
     }
     if (title === query) score += 2000; else if (title.startsWith(query)) score += 1200; else if (title.includes(query)) score += 700;
     else if (keywords.includes(query)) score += 350; else if (text.includes(query)) score += 120;
-    return score;
+    return item.section === 'changes' && section.value === 'all' ? score * 0.7 : score;
   };
   const excerpt = (item, terms) => {
     const text = String(item.text || ''); const lower = text.toLowerCase();
@@ -53,12 +59,38 @@
     const query = normalize(input.value).trim();
     const terms = query.split(/\s+/).filter(Boolean);
     if (!terms.length) { hide(); return; }
-    const matches = index.filter(item => section.value === 'all' || item.section === section.value).map(item => ({item, score: scoreItem(item, query, terms)})).filter(match => match.score >= 0).sort((left, right) => right.score - left.score || String(left.item.title).localeCompare(String(right.item.title)) || String(left.item.url).localeCompare(String(right.item.url))).slice(0, 12);
-    panel.innerHTML = matches.length ? matches.map(match => { const item = match.item; return "<a href='" + root + item.url + "'><strong>" + escape(item.title) + "</strong><small>" + escape(item.kind) + " · " + escape(item.section) + "</small><span>" + escape(excerpt(item, terms)) + "</span></a>"; }).join('') : '<span class=nav-link>No matching documentation.</span>';
+    const matches = index.filter(item => section.value === 'all' || item.section === section.value)
+      .map(item => ({item, score: scoreItem(item, query, terms)}))
+      .filter(match => match.score >= 0)
+      .sort((left, right) => right.score - left.score
+        || left.item.title.localeCompare(right.item.title) || left.item.url.localeCompare(right.item.url));
+    const visibleResults = matches.slice(0, 12);
+    panel.innerHTML = visibleResults.length ? visibleResults.map(({item}) =>
+      "<a href='" + root + item.url + "'><strong>" + escape(item.title) + "</strong><small>"
+      + escape(item.kind) + " · " + escape(item.section) + "</small><span>"
+      + escape(excerpt(item, terms)) + "</span></a>").join('') : '<span class=nav-link>No matching documentation.</span>';
+    status.textContent = matches.length > visibleResults.length
+      ? `Showing ${visibleResults.length} of ${matches.length} matches`
+      : `${matches.length} matching pages`;
     panel.hidden = false;
   };
   input.addEventListener('input', search);
+  input.addEventListener('focus', search);
   section.addEventListener('change', search);
-  input.addEventListener('keydown', event => { if (event.key === 'Escape') { input.value = ''; hide(); } });
+  input.closest('.search').addEventListener('keydown', event => {
+    if (panel.hidden) return;
+    const links = [...panel.querySelectorAll('a')];
+    if (event.key === 'Escape') {
+      input.focus();
+      hide();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const current = links.indexOf(document.activeElement);
+      const next = event.key === 'ArrowDown' ? links[current + 1] : links[current - 1] || input;
+      if (next) {
+        event.preventDefault();
+        next.focus();
+      }
+    }
+  });
   document.addEventListener('click', event => { if (!panel.contains(event.target) && event.target !== input && event.target !== section) hide(); });
 })();

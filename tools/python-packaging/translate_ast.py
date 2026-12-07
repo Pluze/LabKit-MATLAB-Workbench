@@ -96,6 +96,8 @@ BUILTINS = {
     "writeVideo": "_m_video.write_video_frame", "movefile": "_m_paths.replace_file",
     "typecast": "_m_runtime.typecast", "swapbytes": "_m_runtime.swapbytes",
     "hot": "_m_runtime.hot",
+    "bone": "_m_runtime.bone", "copper": "_m_runtime.copper",
+    "gradient": "_m_numeric.gradient",
     "datetime": "_m_runtime.datetime_now",
     "eps": "_m_runtime.floating_spacing",
     "NaT": "_m_runtime.not_a_time",
@@ -981,6 +983,11 @@ class Emitter:
             "scatter": ("graphics_scatter", 3, 1, ("MarkerFaceAlpha", "MarkerEdgeColor", "MarkerEdgeAlpha", "LineWidth", "HitTest", "DisplayName")),
             "area": ("graphics_area", 3, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "DisplayName")),
             "bar": ("graphics_bar", 2, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "HitTest", "DisplayName")),
+            "barh": ("graphics_bar_horizontal", 2, 1, ("FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "HitTest", "DisplayName")),
+            "xticks": ("graphics_axis_property", 2, 0, ()),
+            "yticks": ("graphics_axis_property", 2, 0, ()),
+            "xticklabels": ("graphics_axis_property", 2, 0, ()),
+            "yticklabels": ("graphics_axis_property", 2, 0, ()),
             "errorbar": ("graphics_errorbar", 4, 1, ("LineWidth", "Color", "Marker", "MarkerSize", "LineStyle", "CapSize", "DisplayName")),
             "xline": ("graphics_guide", 2, 1, guide_options),
             "yline": ("graphics_guide", 2, 1, guide_options),
@@ -1015,6 +1022,11 @@ class Emitter:
                     args.extend((repr(key), self.expression(arg.n_value)))
                 else:
                     args.append(self.expression(arg))
+            if helper == "graphics_axis_property":
+                if len(args) != 2:
+                    fail(node, "semantic", f"{name} requires axes and one value")
+                prop = name[0].upper() + ("TickLabel" if name.endswith("labels") else "Tick")
+                args.insert(1, repr(prop))
             if name in ("xline", "yline"):
                 args.insert(1, repr(name[0]))
             return f"_m_runtime.{helper}({', '.join(args)})"
@@ -1257,6 +1269,12 @@ class Emitter:
             return f"_m_runtime.values_equal({args}, missing_equal={name == 'isequaln'!r})"
         if target == "_m_runtime.assert_condition" and (outputs or not node.l_args):
             fail(node, "semantic", "assert requires a condition and no output")
+        if target == "_m_numeric.gradient":
+            if outputs not in (1, 2) or len(node.l_args) != 1 or isinstance(node.l_args[0], a.Name_Value_Pair):
+                fail(node, "semantic", "gradient links one numeric array and one or two outputs")
+            return f"_m_numeric.gradient({self.expression(node.l_args[0])}, outputs={outputs})"
+        if target == "_linked_app_definition_metadata" and node.l_args:
+            fail(node, "semantic", "the App definition metadata requires no inputs")
         if target == "_m_runtime.drawnow":
             options = tuple(arg.t_string.value for arg in node.l_args
                             if isinstance(arg, a.Char_Array_Literal))
@@ -1272,6 +1290,12 @@ class Emitter:
             names = [arg.t_string.value for arg in selectors]
             if names[-1] == "-mat":
                 names.pop()
+            use_fields = bool(names and names[0] == "-struct")
+            if use_fields:
+                if len(names) != 2:
+                    fail(node, "semantic", "save -struct requires one local scalar struct")
+                names = names[1:]
+                selectors = selectors[1:]
             if not names or len(set(names)) != len(names):
                 fail(node, "semantic", "save requires distinct named variables")
             pairs = []
@@ -1279,6 +1303,8 @@ class Emitter:
                 local = f"_m_kw_{name}" if keyword.iskeyword(name) else name
                 if not name.isidentifier() or not name.isascii() or not name[0].isalpha() or local not in self.locals:
                     fail(arg, "semantic", "save requires a statically bound MATLAB variable")
+                if use_fields:
+                    return f"_m_mat.save_mat_fields({self.expression(node.l_args[0])}, {local})"
                 pairs.append(f"{name!r}: {local}")
             return f"_m_mat.save_mat({self.expression(node.l_args[0])}, {{{', '.join(pairs)}}})"
         if target == "_m_runtime.cast_numeric" and len(node.l_args) != 2:
@@ -1289,7 +1315,7 @@ class Emitter:
             fail(node, "semantic", "cast requires a numeric class or a literal like prototype")
         if target in ("_m_mat.mat_inventory", "_m_mat.mat_details"):
             args = node.l_args
-            if (outputs != 1 or len(args) != 2 or
+            if (outputs != 1 or len(args) < 2 or (target == "_m_mat.mat_inventory" and len(args) != 2) or
                     not isinstance(args[0], (a.Char_Array_Literal, a.String_Literal))
                     or args[0].t_string.value != "-file"):
                 fail(node, "semantic", f"{name} currently requires one output and literal -file mode")
@@ -1360,7 +1386,7 @@ class Emitter:
             fail(node, "semantic", "listfonts links only the no-input form")
         if name == "extractBetween" and len(node.l_args) != 3:
             fail(node, "semantic", "extractBetween requires text and two numeric positions")
-        if name in ONE_INPUT and len(node.l_args) != 1:
+        if (name in ONE_INPUT or target in ("_m_runtime.bone", "_m_runtime.copper")) and len(node.l_args) != 1:
             fail(node, "semantic", f"{name} currently links one input")
         if outputs == 1 and arity == 0 and isinstance(node.n_parent, a.Lambda_Function):
             outputs = 0

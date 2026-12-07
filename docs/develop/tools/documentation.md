@@ -40,7 +40,7 @@ The default `site/` folder is ignored by Git. Generate it when local offline rea
 
 Rendering discovers every Markdown page, public App, typed Change record, and complete public help contract. It generates API catalogs, current-to-Change relationships, the structural documentation map, and Change indexes by component and year from that validated model. It then validates the entire temporary output before creating or changing `outputRoot`; only a valid tree is synchronized, obsolete generated files and empty directories are removed, and the output root itself is preserved. Every eligible Markdown page and public API is included automatically, so handwritten global catalogs do not own coverage.
 
-The output gate rejects missing pages, duplicate HTML IDs, missing landmarks, invalid heading order, empty semantic tables, broken links or fragments, pages unreachable from Home, incomplete search or map coverage, and public APIs without a current narrative entry point. This gate runs for both `docs` and `docsCheck`, so an incomplete site cannot be published merely because two builds reproduce the same mistake.
+The output gate rejects missing pages and images, duplicate HTML IDs, missing landmarks, invalid heading order, empty semantic tables, broken links or fragments, pages unreachable from Home, incomplete search or map coverage, and public APIs without a current narrative entry point. This gate runs for both `docs` and `docsCheck`. For changes to the reading experience, also exercise search, the sidebar, and representative links in a browser at desktop and mobile widths.
 
 ## Verify The Generated Site
 

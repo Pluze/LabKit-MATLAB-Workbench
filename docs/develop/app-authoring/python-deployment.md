@@ -54,6 +54,8 @@ For an independent checkout, replace `--app labkit_CIC_app` with `--app-root /pa
 
 The independent check prints one JSON result per App. Inspect `diagnostic` for a failed result and use `phase`, `location`, `code`, and `symbol` when provided. Resolve parse and declaration failures at the reported source. Fix invalid or incompatible facade requirements at the requirements declaration. An unlinked call requires a supported expression or a shared target implementation with tests. Regenerate the package from MATLAB sources after correcting the issue.
 
+For an interactive check, use **Package Checked** with a Python target in the MATLAB Launcher. The session log shows each source check before packaging starts. The final archive is produced through the same compiler and packaging path as the CLI.
+
 ## Verify behavior in the delivery environment
 
-Build the same selection without `--check-source --each`, extract the ZIP into a separate folder, and launch it with `launch.sh` or `launch.ps1` on the intended target. For a scientific workflow, compare representative inputs, parameter changes, errors, and exports with the MATLAB run. Check field names, units, shapes, and values. Use independent reference results when validating a scientific computation. For release archives, use the native platform rehearsal described in the release process.
+Build the same selection without `--check-source --each` and extract the ZIP outside the source tree. Run `launcher.py --check` with the intended Python or pass `--check` to the included platform script. Open the App through the same root entry without that flag. For a scientific workflow, compare representative inputs, parameter changes, errors, and exports with the MATLAB run. Check field names, units, shapes, and values. Use independent reference results when validating a scientific computation. For release archives, use the native platform rehearsal described in the [release process](../release.md).

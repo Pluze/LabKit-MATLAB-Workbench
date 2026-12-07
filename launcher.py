@@ -17,6 +17,9 @@ from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parent
+PAYLOAD = ROOT / "app" if (ROOT / "manifest.json").is_file() and (ROOT / "app").is_dir() else ROOT
+if PAYLOAD != ROOT:
+    sys.path.insert(0, str(PAYLOAD))
 BUILDER = ROOT / "tools" / "python-packaging"
 LABKIT_HOME = Path(os.environ.get("LABKIT_LAUNCHER_HOME", Path.home() / ".labkit")).resolve()
 RELEASE_API = "https://api.github.com/repos/Pluze/LabKit-MATLAB-Workbench/releases"
@@ -76,13 +79,16 @@ def prepare_bundle(manifest, app, *, all_apps=False):
     if runtime:
         if runtime["target"] != runtime_platform():
             raise ValueError(f"This archive requires {runtime['target']}")
+        if sys.platform == "darwin" and PAYLOAD != ROOT:
+            return subprocess.call(["/bin/sh", str(ROOT / "launch.sh"),
+                                    *([app] if app else [])], cwd=ROOT)
         executable = ROOT / runtime["entrypoint"]
         return subprocess.call([str(executable), "-E", "-s", "-B", *args], cwd=ROOT)
 
     uv, env = uv_environment()
-    env["UV_PROJECT_ENVIRONMENT"] = str(ROOT / ".venv")
-    version = (ROOT / ".python-version").read_text(encoding="ascii").strip()
-    command = [uv, "run", "--locked", "--python", version]
+    env["UV_PROJECT_ENVIRONMENT"] = str(PAYLOAD / ".venv")
+    version = (PAYLOAD / ".python-version").read_text(encoding="ascii").strip()
+    command = [uv, "run", "--project", str(PAYLOAD), "--locked", "--python", version]
     if all_apps:
         entries = manifest["apps"].values()
     else:

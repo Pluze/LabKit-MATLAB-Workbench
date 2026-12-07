@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from itertools import chain, dropwhile
 from math import gcd, isfinite, prod
-from numbers import Integral, Real
+from numbers import Complex, Integral, Real
 from pathlib import Path
 import re
 import sys
@@ -22,9 +22,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import numpy as np
 
 from callback_runtime import CallbackContext, Choice
-from graphics_colors import cool, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
+from graphics_colors import bone, cool, copper, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
 from graphics_raster import image_pixels
-from matlab_datetime import (DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
+from matlab_datetime import (FIXED_DATETIME_FORMATS, DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
                              datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
 from matlab_dimensions import matlab_shape as data_shape
 from matlab_numeric_values import (NUMERIC_DTYPES, cast_like, cast_numeric, class_of_numeric, floating_spacing,
@@ -1169,6 +1169,7 @@ class GraphicsBar(GraphicsHandle):
     colors: tuple = ()
     handle_visible: bool = True
     baseline: dict = field(default_factory=lambda: {"LineStyle": "-"})
+    horizontal: bool = False
 
     def __getitem__(self, key):
         if key == "BaseLine":
@@ -1179,8 +1180,10 @@ class GraphicsBar(GraphicsHandle):
         if key != "CData":
             return super().__setitem__(key, value)
         colors = np.asarray(value)
-        if key != "CData" or colors.shape != (len(self.x), 3):
+        if colors.shape != (len(self.x), 3):
             raise Unsupported("Bar CData requires one RGB row per bar")
+        if colors.dtype in (np.dtype("uint8"), np.dtype("uint16")):
+            colors = colors / np.iinfo(colors.dtype).max
         self.colors = tuple(graphics_rgb(color) for color in colors)
 
     def rectangles(self):
@@ -1188,7 +1191,9 @@ class GraphicsBar(GraphicsHandle):
         for index, (x, y) in enumerate(zip(self.x, self.y, strict=True)):
             if np.isfinite(y):
                 color = self.colors[index] if self.face == "flat" and self.colors else self.face
-                yield x - half, x + half, y, (0.066, .443, .745) if color == "flat" else color
+                color = (0.066, .443, .745) if color == "flat" else color
+                bounds = (0, y, x - half, x + half) if self.horizontal else (x - half, x + half, 0, y)
+                yield (*bounds, color)
 
 
 def passive_graphics_property(handle, key):
@@ -1237,7 +1242,15 @@ def graphics_get_property(handle, name):
     raise Unsupported(f"Unlinked graphics property: {name}")
 
 
-def graphics_bar(axis, values, *options):
+def graphics_axis_property(axis, name, value):
+    graphics_axis(axis)[name] = value
+
+
+def graphics_bar_horizontal(axis, values, *options):
+    return graphics_bar(axis, values, *options, horizontal=True)
+
+
+def graphics_bar(axis, values, *options, horizontal=False):
     axis = graphics_axis(axis)
     values = np.asarray(values)
     if options and not isinstance(options[0], str):
@@ -1273,7 +1286,8 @@ def graphics_bar(axis, values, *options):
     edge = None if isinstance(edge, str) and edge == "none" else graphics_rgb(edge)
     if not axis.held:
         graphics_clear(axis)
-    bar = GraphicsBar(axis, tuple(xs), tuple(ys), float(width), face, edge, float(alpha), edge_width)
+    bar = GraphicsBar(axis, tuple(xs), tuple(ys), float(width), face, edge, float(alpha),
+                      edge_width, horizontal=horizontal)
     axis.paint_order.append(bar)
     return bar
 
@@ -2856,13 +2870,14 @@ def argument(value):
             array = array.reshape(-1, 1)
         missing_text = array.dtype.kind == "O" and all(
             item is None or isinstance(item, str) for item in array.flat)
-        if array.ndim == 0 and array.dtype.kind in "bifu":
+        if array.ndim == 0 and array.dtype.kind in "bifuc":
             return array[()]
-        real_tensor = array.ndim >= 3 and array.dtype.kind in "bifu"
-        if not real_tensor and (array.ndim not in (1, 2) or (array.dtype.kind not in "bifuU" and not missing_text)):
-            raise Unsupported("Expected a real array or a text vector or matrix")
+        numeric_tensor = array.ndim >= 3 and array.dtype.kind in "bifuc"
+        if not numeric_tensor and (array.ndim not in (1, 2)
+                                   or (array.dtype.kind not in "bifucU" and not missing_text)):
+            raise Unsupported("Expected a numeric array or a text vector or matrix")
         return array.copy()
-    if value is None or value is MISSING or isinstance(value, (Real, str, np.bool_)) or is_datetime(value):
+    if value is None or value is MISSING or isinstance(value, (Complex, str, np.bool_)) or is_datetime(value):
         return value
     raise Unsupported(f"Unsupported MATLAB argument {type(value).__name__}")
 
@@ -3119,8 +3134,8 @@ def datetime_now(mode, *pairs, **options):
     display = settings["Format"]
     if zone not in (MISSING, "", "local", "UTC"):
         raise Unsupported("datetime now links local, UTC and unzoned values")
-    if display not in (MISSING, "dd-MMM-uuuu HH:mm:ss", "yyyyMMdd_HHmmss"):
-        raise Unsupported("datetime now links the default format and yyyyMMdd_HHmmss")
+    if display not in (MISSING, "dd-MMM-uuuu HH:mm:ss", *FIXED_DATETIME_FORMATS):
+        raise Unsupported("datetime now requires a supported fixed display format")
     value = datetime.now(UTC)
     if zone == "local":
         try:
@@ -3139,8 +3154,8 @@ def not_a_time(*arguments, **options):
     zone, display = settings["TimeZone"], settings["Format"]
     if zone not in (MISSING, "", "UTC", "local"):
         raise Unsupported("NaT links UTC, local and unzoned values")
-    if display not in (MISSING, "dd-MMM-uuuu HH:mm:ss", "yyyyMMdd_HHmmss"):
-        raise Unsupported("NaT links the default format and yyyyMMdd_HHmmss")
+    if display not in (MISSING, "dd-MMM-uuuu HH:mm:ss", *FIXED_DATETIME_FORMATS):
+        raise Unsupported("NaT requires a supported fixed display format")
     if zone == "local":
         zone = local_timezone_name()
     return MissingDateTimes(shape, "" if zone is MISSING else zone,
@@ -6376,6 +6391,8 @@ def regex_match(value, pattern, *options):
 def isa_value(value, name):
     if not isinstance(name, str):
         raise Unsupported("isa requires one scalar class name")
+    if name == "MException":
+        return isinstance(value, NumericalError)
     if isinstance(value, GraphicsHandle):
         actual = class_of_value(value)
         return (name == actual or name in ("handle", "matlab.graphics.Graphics")

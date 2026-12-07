@@ -41,6 +41,14 @@ MATLAB's namespace names do not by themselves identify a Toolbox dependency. Bas
 
 MATLAB App source remains the authority for product state, scientific behavior, and workflows. The optional Python builder reads the App entry point and Definition, resolves callbacks and renderers, and translates reachable App code. Target implementations serve the public SDK and supported scientific operations. The built App runs separately from the MATLAB checkout.
 
+```text
+MATLAB App source  ──►  MATLAB Launcher  ──►  Native App
+         │
+         └──►  Python compiler and linker  ──►  Build manifest and payload
+                                                         │
+                                                         └──►  Python Launcher  ──►  Generated App
+```
+
 App code owns units, formulas, domain state, and workflow decisions. The public SDK owns layout, bindings, typed events, and the transition from state to presentation. A target implements those contracts using its own controls, graphics, and platform services. Choose a runtime when building the package. Python is the implemented alternative and can build and run without MATLAB, MATLAB Runtime, or Octave. A future backend would need its own implementations of the reachable calls and SDK behavior, plus tests for scientific outputs, failure behavior, and deployment on each supported platform.
 
 Both entry points are in the project root. The MATLAB Launcher and native App packages use MATLAB discovery. The Python Launcher reads the same source entry points when a complete source folder is present, or reads the generated bundle manifest for a prebuilt install. The CLI, both Launchers, and Release workflow share the same Python compiler, linker, dependency locks, archive builder, and provenance. The standalone Python Launcher selects an official release asset, checks its digest and manifest, and retains the prior selection if the update fails. A directory with a build manifest opens its compiled payload directly.

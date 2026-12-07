@@ -2,7 +2,10 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import numpy as np
+
 from ast_probe import TranslationError
+from declaration_source import DeclarationEvaluator
 from link_matlab import link
 
 SOURCE = """function result = truthProbe()
@@ -113,6 +116,18 @@ end
     else:
         raise AssertionError("Repeated named options unexpectedly linked")
 
+    nan_source = root / "nanProbe.m"
+    nan_source.write_text(
+        'function value = nanProbe()\n'
+        'value = struct("empty", NaN(0, 2), "filled", nan(1, 2));\n'
+        'end\n',
+        encoding="utf-8",
+    )
+    declaration = DeclarationEvaluator(root).function(nan_source, "nanProbe")
+    assert declaration["empty"].shape == (0, 2)
+    assert declaration["filled"].shape == (1, 2)
+    assert np.isnan(declaration["filled"]).all()
+
     code, _ = link(["truthProbe", "availabilityProbe", "shadowProbe"], [root])
     scope = {}
     exec(code, scope)
@@ -124,4 +139,4 @@ end
         "eager": "Probe:Right", "nonScalar": "MATLAB:nonLogicalConditional",
         "nan": "MATLAB:nologicalnan",
     }
-print("PASS generated array guards, skipped operands, and catchable MATLAB diagnostics")
+print("PASS declaration NaN array shapes, generated array guards, short circuits, and diagnostics")

@@ -11,9 +11,11 @@ LabKit apps are independent MATLAB tools for complete laboratory workflows. Choo
 
 Use the buttons in the left pane to switch workflow steps. Choose a result view beside the App title. A dropdown replaces the buttons when there are more than three views or when the header is too narrow. The **LabKit ▾** button opens plot-copy and session diagnostics tools.
 
-## Start An App
+## Start an App
 
 Open `labkit_launcher`, select one App, and choose **Open Selected App**. Choose **Open App Guide** when you want the selected App's manual online or from a generated local copy.
+
+In Python, run the root Launcher and choose **Open an App**. Use `--list` to see availability for that installation or archive. Use the same App manual for the scientific workflow and check its environment notes for target-specific file or device limits. [Python startup and requirements](../README.md)
 
 Source-checkout users can also call an app command after adding LabKit to the MATLAB path:
 

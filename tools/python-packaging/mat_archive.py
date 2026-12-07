@@ -51,9 +51,13 @@ def mat_inventory(mode, filename):
     return Cell(names, shape=(len(names), 1))
 
 
-def mat_details(mode, filename):
+def mat_details(mode, filename, *variables):
+    if not all(isinstance(name, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name)
+               for name in variables):
+        raise Unsupported("MAT details supports explicit variable names")
     return StructVector(({"name": str(name), "size": np.asarray(shape), "class": str(kind)}
-                         for name, shape, kind in mat_directory(mode, filename)),
+                         for name, shape, kind in mat_directory(mode, filename)
+                         if not variables or name in variables),
                         fields=("name", "size", "class"), column=True)
 
 
@@ -122,6 +126,14 @@ def mat_write_value(value):
         return {key: mat_write_value(item) for key, item in value.items()}
     raise NumericalError("MAT export cannot preserve the class or shape of this value.",
                          identifier="labkit:python:UnsupportedMatValue")
+
+
+def save_mat_fields(filename, variables):
+    if not isinstance(variables, dict) or not all(
+            isinstance(name, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", name)
+            for name in variables):
+        raise NumericalError("MAT export requires a scalar struct of valid variable names.")
+    save_mat(filename, variables)
 
 
 def save_mat(filename, variables):

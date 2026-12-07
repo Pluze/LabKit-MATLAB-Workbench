@@ -10,6 +10,25 @@ from matlab_subset import named_arguments
 from matlab_values import AnonymousFunction, MISSING, NumericalError, Unsupported, invoke_anonymous, vector
 
 
+def gradient(value, *, outputs):
+    data = np.asarray(value)
+    if data.ndim > 2 or data.dtype.kind not in "fc":
+        raise Unsupported("gradient requires a floating-point vector or two-dimensional matrix")
+    if not data.size:
+        change = np.zeros_like(data)
+        return change if outputs == 1 else (change, change.copy())
+    if data.ndim < 2 or 1 in data.shape:
+        if outputs == 2:
+            raise NumericalError("gradient of a vector returns one output")
+        if data.size == 1:
+            return np.zeros_like(data)
+        return np.gradient(data, axis=first_nonsingleton_axis(data.shape))
+    dx = np.gradient(data, axis=1)
+    if outputs == 1:
+        return dx
+    return dx, np.gradient(data, axis=0)
+
+
 def color_triplets(image):
     data = np.atleast_2d(image)
     if data.ndim not in (2, 3) or data.shape[-1] != 3 or data.dtype.kind != "f":

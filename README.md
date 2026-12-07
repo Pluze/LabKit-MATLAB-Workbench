@@ -7,21 +7,23 @@
 [![Documentation](https://img.shields.io/badge/docs-GitHub%20Pages-0969da)](https://pluze.github.io/LabKit-MATLAB-Workbench/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-LabKit is a collection of focused MATLAB Apps for laboratory analysis, measurement, and visualization. Open an App from one launcher to review data, inspect plots, and export results. Workflows include electrochemistry, DIC, image measurement, biosignals, gait, force gauges, and statistics.
+LabKit is an open-source research workbench for laboratory measurement, analysis, and visualization. Open an App to inspect experimental data, work with plots and measurements, and export results. Call its public scientific libraries from MATLAB scripts, or build a new workflow with the App SDK.
 
-Use Base MATLAB for native Apps or Python for compatible generated Apps. MATLAB source is shared across both paths. The Python path requires neither MATLAB nor MATLAB Runtime.
+One MATLAB codebase serves both runtime targets. MATLAB runs Apps natively. The LabKit compiler generates Python Apps from supported MATLAB source. The Python path runs without MATLAB, MATLAB Runtime, or a MATLAB license.
 
 ## Quick Start
 
-| How you got LabKit | MATLAB | Python |
+| What you have | MATLAB | Python |
 | --- | --- | --- |
-| Cloned or downloaded the source | Open the project root in MATLAB and run `labkit_launcher`. | In the project root, run `python3 launcher.py` and choose an App. On Windows, use `py -3 launcher.py`. |
-| Downloaded a Launcher by itself | Download the [MATLAB Launcher](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m), open its folder in MATLAB, and run `labkit_launcher`. Follow the installation prompts. | Download the [Python Launcher](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/launcher.py) and run it with Python 3.11 or newer. It downloads the official prebuilt Apps on first use. |
-| Downloaded an archive | Extract **Source code (zip)** from [GitHub Releases](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest), or extract your MATLAB App package. Open the extracted root in MATLAB and run `labkit_launcher`. | Extract the **LabKit Python** build or Runtime ZIP. Run `python3 launcher.py` from the extracted root. A Runtime ZIP can also start with `./launch.sh` on macOS or Linux or `./launch.ps1` in PowerShell on Windows, using its included Python. |
+| Source checkout | Open the root in MATLAB and run `labkit_launcher`. | From the root run `python3 launcher.py` or, on Windows, `py -3 launcher.py`. |
+| Just a Launcher | Download [`labkit_launcher.m`](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m), open its folder in MATLAB, and run `labkit_launcher`. | When a release lists both `launcher.py` and a Python Build ZIP, download and run `launcher.py`. It fetches the matching build. If these assets are absent, use the current source checkout. |
+| An archive | Extract **Source code (zip)** or your MATLAB App ZIP. Open the extracted root in MATLAB and run `labkit_launcher`. | Extract a Python Build or App ZIP and run `python3 launcher.py` from its root. For a Runtime ZIP, use `./launch.sh` on macOS or Linux or `./launch.ps1` in PowerShell 7 on Windows. |
 
-Use `python3 launcher.py --list` to see available Python Apps. A portable Python build prepares its locked Python environment on first use and may need network access. A source checkout builds the selected App on demand and reuses a matching build on subsequent runs. For requirements, packaging, and updates, see [Use LabKit](https://pluze.github.io/LabKit-MATLAB-Workbench/use/).
+Native Apps require Base MATLAB R2022b or later. The Python Launcher requires Python 3.11 or later when started with system Python. Use `--list` to see available Python Apps. The portable build prepares its locked environment on first use. A checkout builds the selected App on demand and reuses a matching build afterward. [Release assets](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest) · [Setup and platform requirements](docs/use/README.md)
 
-## Choose Your Goal
+## Explore the Workbench
+
+![The LabKit EIS App with Nyquist and Bode plots from a synthetic lab fixture.](tools/docs/assets/eis-workbench.webp)
 
 | I want to | Start here |
 | --- | --- |

@@ -8,6 +8,9 @@ import numpy as np
 from PySide6 import QtWidgets as W
 from scipy.io import loadmat
 
+import sys
+sys.path.insert(0, "..")
+
 from launcher import ROOT, decode_manifest, open_app
 
 repo = Path(__file__).resolve().parents[3]

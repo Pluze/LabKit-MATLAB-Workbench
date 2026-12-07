@@ -96,6 +96,7 @@ def dependency_license_files(project, versions, groups, version):
     with TemporaryDirectory(prefix="LabKit target dependencies ") as temporary:
         env = Path(temporary).resolve() / "venv"
         environment = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(env)}
+        environment.pop("VIRTUAL_ENV", None)
         group_options = [argument for group in groups for argument in ("--group", group)]
         subprocess.run([uv, "sync", "--locked", "--python", version, *group_options],
                        cwd=project, env=environment, check=True)

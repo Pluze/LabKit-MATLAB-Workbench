@@ -14,7 +14,7 @@ from miss_hit_core import m_ast as a
 from ast_probe import ParsedSources, TranslationError, fail, literal_number, literal_text, require_unique_named_options
 from facade_requirements import SDK_ROOT, check_facade_requirements, require_facade
 from matlab_source import APP_ENTRYPOINT, SourceResolutionError, resolve_private_source, resolve_source
-from matlab_subset import InputParser, char, colon, hex2dec, pairwise, reshape, string_array
+from matlab_subset import InputParser, char, colon, hex2dec, nan_array, pairwise, reshape, string_array
 from matlab_values import NestedFunction, NumericalError, Text, Unsupported
 from translate_ast import ABSENT_MATLAB_FUNCTIONS
 
@@ -614,6 +614,11 @@ class DeclarationEvaluator:
                 if factory is not None:
                     return factory
                 return self.function(target, symbol.rsplit(".", 1)[-1], args)
+            if symbol in ("NaN", "nan") and not options:
+                try:
+                    return nan_array(*args)
+                except (ValueError, Unsupported) as error:
+                    fail(node, "declaration", str(error))
             if symbol in ("true", "false") and not options:
                 if not args:
                     return symbol == "true"

@@ -93,6 +93,10 @@ function validateTables(page, text)
 end
 
 function edges = validatePageLinks(source, text, files, pages, pageIds)
+    images = firstTokens(regexp(char(text), '<img\s[^>]*src="([^"]+)"', 'tokens'));
+    for image = images(:).'
+        requireOutputs(files, resolveTarget(source, image));
+    end
     hrefs = firstTokens(regexp(char(text), 'href="([^"]+)"', 'tokens'));
     edges = strings(numel(hrefs), 1);
     edgeCount = 0;

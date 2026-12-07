@@ -134,13 +134,13 @@ if [ "$#" -eq 0 ]; then
         verify_packaged_list "$(cd "$stage" && sh "$standalone/launch.sh" --list)" "$app"
         if [ "$embedded_objects" = 1 ] && [ "$app_suite" = video-source ]; then
             sh "$standalone/launch.sh" --prepare
-            (cd "$standalone" && export QT_QPA_PLATFORM=offscreen
+            (cd "$standalone/app" && export QT_QPA_PLATFORM=offscreen
              verify_standalone_workflow "$app" .venv/bin/python)
         else
             while IFS= read -r group; do
                 if [ -n "$group" ]; then runtime+=(--group "$group"); fi
             done <<< "$groups"
-            (cd "$standalone" && export QT_QPA_PLATFORM=offscreen
+            (cd "$standalone/app" && export QT_QPA_PLATFORM=offscreen
              verify_standalone_workflow "$app" "${runtime[@]}" python)
         fi
     done
@@ -163,14 +163,14 @@ elif [ "$#" -gt 0 ] && [ -d "$stage/LabKit Python CHRONO-OVERLAY" ]; then
 fi
 printf '%s\n' 'open("ambient-imported", "w").close()' >"$stage/sitecustomize.py"
 (cd "$stage" && UV_PROJECT_ENVIRONMENT="$stage/foreign-env" PYTHONPATH="$stage" sh "$bundle/launch.sh" --check)
-test ! -e "$bundle/.venv"
+test ! -e "$bundle/app/.venv"
 test ! -e "$stage/foreign-env"
 test ! -e "$bundle/ambient-imported"
 listed=$(cd "$stage" && sh "$bundle/launch.sh" --list)
 first_app=$(printf '%s\n' "$listed" | awk 'NR == 1 { print $1 }')
 (cd "$stage" && LABKIT_GUI_TEST_MODE=hidden QT_QPA_PLATFORM=offscreen \
     UV_PROJECT_ENVIRONMENT="$stage/foreign-env" PYTHONPATH="$stage" sh "$bundle/launch.sh" "$first_app")
-test -f "$bundle/.venv/pyvenv.cfg"
+test -f "$bundle/app/.venv/pyvenv.cfg"
 test ! -e "$stage/foreign-env"
 test ! -e "$bundle/ambient-imported"
 if [ "$suite" = release ]; then
@@ -193,10 +193,10 @@ PYTHON
 else
     verify_packaged_list "$listed" chrono_overlay
 fi
-cd "$bundle"
+cd "$bundle/app"
 export QT_QPA_PLATFORM=offscreen
 runtime=(uv run --locked)
-groups=$(bundle_dependency_groups manifest.json)
+groups=$(bundle_dependency_groups ../manifest.json)
 while IFS= read -r group; do
     if [ -n "$group" ]; then runtime+=(--group "$group"); fi
 done <<< "$groups"

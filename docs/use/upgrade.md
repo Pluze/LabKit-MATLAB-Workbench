@@ -22,7 +22,7 @@ Open `labkit_launcher`, choose **Workbench tools → Update to a specific versio
 
 ## Update The Standalone Python Launcher
 
-From the folder with the downloaded Launcher, run `python3 launcher.py --update`. LabKit verifies the official archive before switching the saved build selection. A failed update leaves the previous build available for the next normal launch. Run `python3 launcher.py --release vX.Y.Z` to open a specific published Python build. An extracted archive stays at its built version. To upgrade it, extract the chosen new archive in a different folder.
+From the folder with the downloaded Launcher, run `python3 launcher.py --update`. LabKit verifies the official archive before switching the saved build selection. A failed update leaves the previous build available for the next normal launch. Run `python3 launcher.py --release vX.Y.Z` to open a specific published Python build. Check for a Python Build ZIP in that tag's assets first. An extracted archive stays at its built version. To upgrade it, extract the chosen new archive in a different folder.
 
 ## Verify
 

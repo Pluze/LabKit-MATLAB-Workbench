@@ -4,36 +4,31 @@
 id: home
 type: landing
 audience: new-user
-summary: Install LabKit, choose an App for your data, look up a MATLAB function, or find out what changed.
+summary: Start the research workbench, choose an App for your data, use LabKit libraries, or develop an App.
 ```
 
-Run LabKit Apps for laboratory data in Base MATLAB or use the supported Python builds.
+Use LabKit to review laboratory data, measure and visualize results, or build your own workflow. Run native Apps in MATLAB, use generated Python Apps for supported workflows, or call the public MATLAB libraries from your scripts.
 
 ## Start LabKit
 
-| How you got LabKit | MATLAB | Python |
-| --- | --- | --- |
-| Cloned or downloaded the source | Open the project root in MATLAB and run `labkit_launcher`. | In the project root, run `python3 launcher.py` and choose an App. On Windows, use `py -3 launcher.py`. |
-| Downloaded a Launcher by itself | Download the [MATLAB Launcher](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m), open its folder in MATLAB, and run `labkit_launcher`. Follow the installation prompts. | Download the [Python Launcher](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/launcher.py) and run it with Python 3.11 or newer. It downloads the official prebuilt Apps on first use. |
-| Downloaded an archive | Extract **Source code (zip)** from [GitHub Releases](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest), or extract your MATLAB App package. Open the extracted root in MATLAB and run `labkit_launcher`. | Extract the **LabKit Python** build or Runtime ZIP. Run `python3 launcher.py` from the extracted root. A Runtime ZIP can also start with `./launch.sh` on macOS or Linux or `./launch.ps1` in PowerShell on Windows, using its included Python. |
+- **From a checkout** — Open its root in MATLAB and run `labkit_launcher`, or run `python3 launcher.py` (`py -3 launcher.py` on Windows). [Source startup](use/README.md#from-a-checkout)
+- **With one Launcher** — Use the MATLAB Launcher from the release assets. Use the standalone Python Launcher when that release supplies the matching Python Build ZIP. [Launcher downloads](use/README.md#with-one-launcher)
+- **From a ZIP** — Extract it and start in the extracted root. A Python Runtime ZIP provides a platform script and includes Python. [Archive startup](use/README.md#from-an-archive)
 
-See [Use LabKit](use/README.md) for setup, platform requirements, and packaging.
+![The EIS App displays Nyquist, impedance magnitude, and phase plots for a synthetic scan.](../tools/docs/assets/eis-workbench.webp)
 
-## Choose By Goal
+## Find a Scientific Workflow
 
-| I want to | Go to |
-| --- | --- |
-| Install or update LabKit, open the Launcher, or choose an App | [Use LabKit](use/README.md) |
-| Build or extend an App, change source, test, document, package, or release | [Develop LabKit](develop/README.md) |
-| Look up MATLAB syntax, fields, defaults, errors, or schemas | [Reference](reference/README.md) |
-| Find out why an App or MATLAB function changed | [Changes](changes/README.md) |
+- **Electrochemistry** — Review impedance spectra, stimulation charge, and other electrochemical measurements. [Electrochemistry Apps](use/apps/electrochemistry/README.md)
+- **Images and digital image correlation** — Prepare image sequences, make measurements, or analyze tracked motion. [Image measurement](use/apps/image-measurement/README.md) · [Digital image correlation](use/apps/dic/README.md)
+- **Biosignals and movement** — Review ECG or EMG, inspect neural recordings, or analyze gait. [Wearable signals](use/apps/wearable/README.md) · [Neurophysiology](use/apps/neurophysiology/README.md) · [Gait](use/apps/gait/README.md)
 
-## How The Documentation Fits Together
+Browse the [App catalog](use/apps/README.md) for all workflows and their input formats, numerical methods, exports, and operating limits.
 
-Read an App guide for instructions, or open a function reference for its arguments, defaults, and return values. To see what changed in a particular version, check [GitHub Releases](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases).
+## Script, Build, and Maintain
 
-Search by App or function name, or browse the [documentation map](map/index.html).
+- **Use LabKit functions** — Look up inputs, units, defaults, outputs, and examples for public MATLAB APIs. [API reference](reference/README.md)
+- **Develop an App** — Build on the App SDK and check which parts of the MATLAB source can run on the Python target. [App development](develop/app-authoring/app-development.md) · [Python deployment](develop/app-authoring/python-deployment.md)
+- **Contribute or trace a change** — Use the development guides for testing and release work. Follow Changes for the rationale behind current behavior and Releases for the tags and assets users can download. [Develop LabKit](develop/README.md) · [Changes](changes/README.md) · [GitHub Releases](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases)
 
-## Need Help?
-
-If an App behaves differently from its guide, tell us which App you used, what you did, what you expected, and what happened. See [Support](../.github/SUPPORT.md) for the logs to include and the details to remove before sharing.
+Use the search box to find an App, function, or task. The [documentation map](map/index.html) lists all current guides and indexes.
