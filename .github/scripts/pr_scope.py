@@ -55,6 +55,8 @@ def path_scope(path):
             return "none", "source", False
         # Runtime modules, distribution, lockfiles, bundle targets and launch scripts.
         return "none", "full", False
+    if path == "launcher.py":
+        return "none", "full", False
     if path == "README.md" or path.startswith("docs/"):
         return "none", "none", True
     if path in (".github/workflows/ci.yml", ".github/scripts/pr_scope.py", ".gitattributes",
@@ -80,7 +82,7 @@ def path_scope(path):
         if path.split("/")[1] in ("codecheck", "deployment", "docs", "maintenance", "profiling"):
             return "focused", "none", path.startswith("tools/docs/")
         return None, None, False
-    if path == NATIVE_LAUNCHER + "writePythonPackageRequest.m":
+    if path in {NATIVE_LAUNCHER + name for name in ("writePythonPackageRequest.m", "runPythonPackageBuild.m")}:
         return "focused", "source", True
     if path == "labkit_launcher.m" or path.startswith(NATIVE_LAUNCHER):
         return "focused", "none", True

@@ -9,6 +9,9 @@ on:
       python_profile:
         required: true
         type: string
+      portable_only:
+        default: false
+        type: boolean
       verify_assembly:
         default: false
         type: boolean
@@ -25,16 +28,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: macos-arm64
-            runner: macos-15
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-          - platform: linux-x64
-            runner: ubuntu-26.04
-          - platform: windows-x64
-            runner: windows-2025
-    runs-on: ${{ matrix.runner }}
+        platform: ${{ fromJSON(inputs.portable_only && '["macos-arm64"]' || '["macos-arm64","linux-arm64","linux-x64","windows-x64"]') }}
+    runs-on: ${{ fromJSON('{"macos-arm64":"macos-15","linux-arm64":"ubuntu-24.04-arm","linux-x64":"ubuntu-26.04","windows-x64":"windows-2025"}')[matrix.platform] }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -59,10 +54,11 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.version }}
           PYTHON_PROFILE: ${{ inputs.python_profile }}
+          PORTABLE_ONLY: ${{ inputs.portable_only }}
         run: |
           stage="$RUNNER_TEMP"
           if [[ "$RUNNER_OS" = "Windows" ]]; then stage=$(cygpath -u "$stage"); fi
-          bash .github/scripts/build_python_release_assets.sh "$RELEASE_TAG" "$stage/python-release" "$PYTHON_PROFILE"
+          bash .github/scripts/build_python_release_assets.sh "$RELEASE_TAG" "$stage/python-release" "$PYTHON_PROFILE" "$PORTABLE_ONLY"
       - uses: actions/upload-artifact@v7
         with:
           name: python-release-assets-${{ matrix.platform }}
@@ -90,4 +86,5 @@ jobs:
         with:
           version: ${{ inputs.version }}
           profile: ${{ inputs.python_profile }}
+          portable_only: ${{ inputs.portable_only }}
           archives: ${{ runner.temp }}/python-release

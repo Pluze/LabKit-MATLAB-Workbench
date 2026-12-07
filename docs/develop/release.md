@@ -76,11 +76,11 @@ Do not publish commit or workflow-run identifiers, pull-request links, shell com
 
 To rehearse Python asset construction on a task branch, dispatch **Development Feedback** with `python_release_profile` set to `standard` or `mat-objects`. It runs the release builder and its package workflow tests on the same four native targets, then verifies all five ZIPs against the selected source revision. Download the ZIPs from the run artifacts within one day if you need to inspect or install them. The archives use `v0.0.0` as their rehearsal version. The rehearsal creates no tag or GitHub Release and the formal release retains its source, CI, and manual validation gates.
 
-After it verifies the required CI run, the workflow exports `labkit_launcher.m` from the annotated tag blob, verifies its SHA-256 against that blob, pushes the tag, creates a draft GitHub Release, uploads the launcher, and verifies the remote asset. Enable **Include verified Python assets in the draft** to add the source-only Python ZIP and embedded runtime ZIPs for macOS ARM64, Linux ARM64, Linux x86-64, and Windows x64. The workflow builds and checks all five archives from the accepted commit before pushing the tag, and verifies their digests and byte counts after upload. Run `python3 tools/python-packaging/workflow_catalog.py` from the repository root to list the Apps in the default Python release profile. Set **Python archive profile** to `mat-objects` to build the optional MATLAB-object profile. It adds the MAT object and FIG workflows to both bundle forms and includes Video Marker only in the uv-managed source ZIP. Run the catalog command with `--mat-objects` for that source selection and add `--with-runtime` for the embedded selection. The tag points at the same `github.sha` recorded by that Base MATLAB CI run; a later advance of `main` does not move it.
+A formal release provides the two standalone Launchers, GitHub's native **Source code (zip)**, and one portable prebuilt `LabKit-Python-vX.Y.Z.zip`. The workflow builds and exercises the Python archive, verifies its manifest and locked payload against the exact accepted source, and stages both Launchers from the annotated tag. The GitHub-generated source archive already includes both root Launchers and the README, so the workflow uses that source download. Draft creation depends on successful Python build and verification. The workflow checks each uploaded asset's SHA-256 and byte count.
 
-Automation deliberately stops at a draft. Before publishing, rewrite or complete the generated notes with the required sections above, confirm the version and tag target, inspect the launcher asset, and record the final manual and CI evidence outside the public note. Publishing the draft is a developer release decision, not a side effect of ordinary CI.
+The default portable build includes the verified MAT object, FIG, and video workflows. Run `python3 tools/python-packaging/workflow_catalog.py --mat-objects` for its App list. Use the source Launcher or the existing CI rehearsal to produce an embedded Runtime ZIP on a supported target. The embedded selection is shown by adding `--with-runtime` to the catalog command. It excludes Video Marker because the locked video dependency carries separate codec binaries.
 
-Attach `labkit_launcher.m` to each GitHub release. The root README download link points at the latest release asset so browsers download the launcher instead of opening the raw source text.
+Automation stops at a draft. Before publishing, rewrite the notes for the actual release and confirm the tag, the source archive, both standalone Launcher downloads, and the prebuilt archive. Record the manual and CI evidence in the review record. Publication remains a separate developer decision.
 
 The launcher version manager lists published releases only. Keep release titles and upgrade notes clear enough for users to select an older release when the newest build is unsuitable for their workflow.
 
@@ -96,13 +96,14 @@ Before tagging a release that adds, renames, or removes release-blocking guardra
 
 ## Launcher Asset Reproducibility
 
-Generate the launcher asset from the release tag, not from an editor buffer, copied file, or platform-dependent checkout. This keeps the release asset byte for byte identical to the tagged source file, including line endings.
+Generate both launcher assets from the release tag, not from an editor buffer, copied file, or platform-dependent checkout. This keeps the release asset byte for byte identical to the tagged source file, including line endings.
 
 Use a tag-specific staging folder:
 
 ```bash
 mkdir -p artifacts/release/vX.Y.Z
 git show vX.Y.Z:labkit_launcher.m > artifacts/release/vX.Y.Z/labkit_launcher.m
+git show vX.Y.Z:launcher.py > artifacts/release/vX.Y.Z/launcher.py
 ```
 
 Before upload, compare the staged launcher against the tag blob:

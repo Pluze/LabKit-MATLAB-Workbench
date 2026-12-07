@@ -10,12 +10,10 @@ if [ -d runtime ]; then
         printf '%s\n' 'Bundled Python is missing or not executable. Extract the ZIP with permissions preserved.' >&2
         exit 126
     fi
-    exec ./runtime/bin/python3.14 -E -s -B launcher.py "$@"
+    exec ./runtime/bin/python3.14 -E -s -B launcher.py --prepared "$@"
 fi
 if ! command -v uv >/dev/null 2>&1; then
     printf '%s\n' 'uv is required. Install it and make it available on PATH.' >&2
     exit 127
 fi
-export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
-# @linux-arm64-mat-launch@
-exec uv run --locked python -E -s -B launcher.py "$@"
+exec uv run --no-project --python "$(cat .python-version)" python -E -s -B launcher.py "$@"

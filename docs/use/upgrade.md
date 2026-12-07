@@ -18,7 +18,11 @@ Use the Launcher to install a published LabKit version without moving project fi
 
 ## Upgrade
 
-Open `labkit_launcher`, choose **Workbench tools → Update to a specific version…**, select a published Release, and read its full release notes before installation. Choose **Update to latest release…** only when you want the newest published stable Release. Update a source checkout with Git rather than replacing it through the Launcher.
+Open `labkit_launcher`, choose **Workbench tools → Update to a specific version…**, select a published Release, and read its full release notes before installation. Choose **Update to latest release…** only when you want the newest published stable Release. Update a source checkout with Git. A MATLAB installation retains the complete previous folder as a sibling recovery backup.
+
+## Update The Standalone Python Launcher
+
+From the folder with the downloaded Launcher, run `python3 launcher.py --update`. LabKit verifies the official archive before switching the saved build selection. A failed update leaves the previous build available for the next normal launch. Run `python3 launcher.py --release vX.Y.Z` to open a specific published Python build. An extracted archive stays at its built version. To upgrade it, extract the chosen new archive in a different folder.
 
 ## Verify
 

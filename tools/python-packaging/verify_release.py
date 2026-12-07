@@ -53,7 +53,7 @@ def verify_dependency_metadata(archive, prefix, manifest):
             raise ValueError(f"Dependency metadata differs from the target lock: {name}")
 
 
-def verify_release(archives, tag, commit, *, mat_objects=False):
+def verify_release(archives, tag, commit, *, mat_objects=False, portable_only=False):
     @cache
     def expected_payload(app_paths):
         roots = [TOOL.parents[1] / "apps" / path for path in app_paths]
@@ -66,8 +66,9 @@ def verify_release(archives, tag, commit, *, mat_objects=False):
 
     expected_python = MAT_OBJECTS_PYTHON if mat_objects else PYTHON
     paths = {archives / f"LabKit-Python-{tag}.zip": None}
-    paths.update({archives / f"LabKit-Python-{tag}-{label}.zip": target
-                  for target, label in RELEASE_ARCHIVE_LABELS.items()})
+    if not portable_only:
+        paths.update({archives / f"LabKit-Python-{tag}-{label}.zip": target
+                      for target, label in RELEASE_ARCHIVE_LABELS.items()})
     for path, expected_target in paths.items():
         app_paths = tuple(release_app_paths(mat_objects=mat_objects, with_runtime=expected_target is not None))
         expected_manifest, entries = expected_payload(app_paths)
@@ -118,10 +119,12 @@ if __name__ == "__main__":
     parser.add_argument("commit")
     parser.add_argument("--mat-objects", action="store_true",
                         help="verify the catalog including Apps requiring the MAT object profile")
+    parser.add_argument("--portable-only", action="store_true", help="verify only the portable Python build")
     parser.add_argument("--print-paths", action="store_true", help="list verified archive paths")
     args = parser.parse_args()
     try:
-        verified = verify_release(args.archives, args.tag, args.commit, mat_objects=args.mat_objects)
+        verified = verify_release(args.archives, args.tag, args.commit, mat_objects=args.mat_objects,
+                                  portable_only=args.portable_only)
     except ValueError as error:
         parser.error(str(error))
     if args.print_paths:

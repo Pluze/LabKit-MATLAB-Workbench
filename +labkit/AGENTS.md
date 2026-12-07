@@ -42,7 +42,8 @@ Use `labkittest.explain` to find the exact owner and contract.
   SDK ownership and lifecycle contracts. Converting App struct state to classes
   or introducing a public inheritance/state model requires an explicit design
   decision from the user; existing task authorization can supply that decision.
-  Runtime dependencies follow the root contract. Only `labkit.nidmm` may use
+  Runtime dependencies follow the root contract, including the private
+  Launcher packaging process. Only `labkit.nidmm` may use
   its exact codecheck-ledgered `niDmmAvailability.m`, `niDmmDiscovery.m`, and
   `openNiDmmBackend.m` private adapters for the end-user-installed NI-DMM and
   NI System Configuration .NET runtimes. That exception does not extend to

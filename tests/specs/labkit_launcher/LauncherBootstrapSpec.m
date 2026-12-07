@@ -329,7 +329,9 @@ classdef LauncherBootstrapSpec < matlab.unittest.TestCase
             testCase.verifyEqual(readMarker(root), "new-marker");
             testCase.verifyEqual(normalizedPath(pwd), normalizedPath(fullfile(root, "session")));
             testCase.verifyEqual(exist(fullfile(root, "+labkit", "+app", "+internal", "+launcher", "dispatch.m"), "file"), 2);
-            testCase.verifyEmpty(dir(fullfile(fileparts(root), "*.repair-backup-*")));
+            backups = dir(fullfile(fileparts(root), "*.repair-backup-*"));
+            testCase.assertNumElements(backups, 1);
+            testCase.verifyEqual(readMarker(fullfile(backups(1).folder, backups(1).name)), "old-marker");
             entries = normalizedPathEntries();
             testCase.verifyTrue(any(entries == normalizedPath(root)));
             testCase.verifyTrue(any(entries == normalizedPath(fullfile(root, "apps", "probe"))));

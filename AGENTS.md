@@ -108,11 +108,15 @@ reader needs them for the requested audit, science, safety, or compatibility.
   failures into documented outcomes. It never downloads, installs, bundles,
   or redistributes the vendor runtime. A new facade or dependency remains an
   architecture decision, not an implied precedent for other packages.
+- The private MATLAB Launcher packaging boundary may call the fixed, locked
+  LabKit Python build CLI through the exact codecheck-ledgered process call.
+  It passes a data-only Package Request and reports build progress and exit
+  status. Native App execution and other MATLAB tooling stay within Base MATLAB.
 - MATLAB source otherwise stays in the MATLAB language runtime. Test
   infrastructure may use only the exact marked shell boundaries owned by the
   codecheck allowance ledger for isolated MATLAB, Git, or filesystem-link
-  fixtures; the exact codecheck-ledgered NI-DMM private adapters are the only
-  production secondary-runtime allowance. Every additional call is a
+  fixtures. The exact NI-DMM private adapters and the Launcher packaging call
+  are the only production secondary-runtime allowances. Every additional call is a
   violation.
 - Product ownership follows the documented MATLAB function contract, not a
   namespace prefix. Base MATLAB `backgroundPool`, explicit

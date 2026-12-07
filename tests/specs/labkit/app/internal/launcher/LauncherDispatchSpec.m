@@ -377,7 +377,7 @@ classdef LauncherDispatchSpec < matlab.unittest.TestCase
             delete(fig); delete(cleanup)
         end
 
-        function checkedAppsProducePythonRequestsForBothTargets(testCase)
+        function checkedAppsReportIncompletePythonSourceForBothTargets(testCase)
             root = testCase.applyFixture( ...
                 matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
             commands = ["labkit_Alpha_app", "labkit_Beta_app"];
@@ -401,22 +401,10 @@ classdef LauncherDispatchSpec < matlab.unittest.TestCase
                 view.packageTarget.Value = target;
                 view.packageTarget.ValueChangedFcn(view.packageTarget, []);
                 testCase.verifyEqual(string(view.packageButton.Enable), "on");
-                previousText = launcherText(fig);
                 view.packageButton.ButtonPushedFcn(view.packageButton, []);
-                text = setdiff(launcherText(fig), previousText);
-                file = text(endsWith(text, ".python-package.json"));
-                testCase.assertNumElements(file, 1);
-                testCase.addTeardown(@delete, file);
-                testCase.verifyTrue(startsWith(file, string(tempdir)));
-                request = jsondecode(fileread(file));
-                testCase.verifyEqual(request.schema, 1);
-                testCase.verifyEqual(string(request.target), target);
-                testCase.verifyEqual(sort(string({request.apps.command})), sort(commands));
-                testCase.verifyTrue(all(isfolder(string({request.apps.root}))));
-                quote = string(char(39));
-                testCase.verifyTrue(any(contains(text, "package_labkit_app.py")));
-                testCase.verifyTrue(any(contains(text, "--request " + quote + file + quote)));
-                testCase.verifyTrue(any(contains(launcherText(fig), "--check-source")));
+                testCase.verifyTrue(any(contains(launcherText(fig), ...
+                    "Python packaging requires the full LabKit source and its uv.lock.")));
+                testCase.verifyEqual(string(view.packageButton.Enable), "on");
             end
             testCase.verifyFalse(isfolder(fullfile(root, "artifacts", "deployment")));
             delete(cleanup)
