@@ -73,7 +73,7 @@ for app_id, info in manifest["apps"].items():
     window.close()
     print(f"PASS hidden Launcher startup and close: {app_id}")
 '@
-        $run = 'import os, runpy, sys; sys.argv.pop(0); sys.path.append(os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name="__main__")'
+        $run = 'import os, runpy, sys; sys.path.insert(0, "labkit"); sys.argv.pop(0); sys.path.append(os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name="__main__")'
         if ($Devices) {
             & $python -E -s -B -c $run "$PSScriptRoot/verify_nidmm_bundle.py" $bundle --expect-windows-no-driver
             return

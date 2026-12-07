@@ -52,7 +52,7 @@ for profile in source embedded; do
 import faulthandler, os, runpy, sys
 
 script, bundle = sys.argv[1:]
-sys.path.insert(0, os.path.join(bundle, "app"))
+sys.path[:0] = [os.path.join(bundle, "app"), os.path.join(bundle, "app", "labkit")]
 sys.argv = [script, bundle]
 faulthandler.dump_traceback_later(30, repeat=True)
 try:

@@ -18,13 +18,15 @@ from bundle_runtime import (
     MAT_OBJECTS_PYTHON, PYTHON, dependency_license_files, license_files, locked_distributions,
     locked_versions, prepare_runtime, runtime_entrypoint, runtime_target,
 )
-from target.bundle_manifest import MANIFEST_NAME, PAYLOAD_FOLDER, app_entrypoints, package_app_key
+from target.bundle_manifest import (
+    BUNDLE_SCHEMA, MANIFEST_NAME, PAYLOAD_FOLDER, RUNTIME_FOLDER, app_entrypoints, package_app_key,
+)
 from workflow_catalog import release_app_paths
 
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
 runtime_root = "declared_runtime.py"
-target_files = ("README.md", "bundle_manifest.py", "launch.ps1", "launch.sh")
+target_files = ("README.md", "launch.ps1", "launch.sh")
 uv_project_files = (".python-version", "pyproject.toml", "uv.lock")
 
 
@@ -132,8 +134,9 @@ def runtime_import_closure(roots, read_imports=local_runtime_imports):
 
 def package_files(runtime, dependency_groups, *, with_runtime=False):
     """Map archive members to the static inputs required by checks and builds."""
-    files = {name: folder / name for name in runtime}
+    files = {f"{RUNTIME_FOLDER}/{name}": folder / name for name in runtime}
     files.update({name: folder / "target" / name for name in target_files})
+    files[f"{RUNTIME_FOLDER}/bundle_manifest.py"] = folder / "target" / "bundle_manifest.py"
     files["launcher.py"] = root / "launcher.py"
     files["LICENSES/LabKit.txt"] = root / "LICENSE"
     if "turbo_colors.py" in runtime:
@@ -170,7 +173,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
     from link_matlab import runtime_requirements
 
     source = source_commit()
-    manifest = {"schema": 1, "sourceCommit": source, "apps": {}, "payloadFolder": PAYLOAD_FOLDER,
+    manifest = {"schema": BUNDLE_SCHEMA, "sourceCommit": source, "apps": {}, "payloadFolder": PAYLOAD_FOLDER,
                 "verifiedTargetEvidence": "See tools/python-packaging/README.md"}
     runtime = {runtime_root}
     compiled_entries = {}
@@ -209,9 +212,10 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
         dependency_groups.update(groups)
         manifest["apps"][app]["dependencyGroups"] = groups
         compiled_entries[name] = json.dumps(declaration, sort_keys=True).encode()
-        compiled_entries[f"{module}.py"] = code.encode()
+        compiled_entries[f"{module.replace('.', '/')}.py"] = code.encode()
     if not compiled_entries:
         raise ValueError("Select one or more Apps to build")
+    compiled_entries["apps/__init__.py"] = b'"""Generated LabKit Apps."""\n'
     runtime = runtime_import_closure(runtime, read_runtime_imports)
     files = package_files(runtime, dependency_groups, with_runtime=with_runtime)
     missing = sorted(path.relative_to(folder if path.is_relative_to(folder) else root).as_posix()

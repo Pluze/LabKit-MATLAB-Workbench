@@ -7,6 +7,8 @@ import re
 
 MANIFEST_NAME = "manifest.json"
 PAYLOAD_FOLDER = "app"
+RUNTIME_FOLDER = "labkit"
+BUNDLE_SCHEMA = 2
 
 
 def package_app_key(app):
@@ -20,15 +22,19 @@ def package_app_key(app):
     return "app-id-" + sha256(app.encode("ascii")).hexdigest()
 
 
-def app_entrypoints(app):
+def app_entrypoints(app, *, schema=BUNDLE_SCHEMA):
     key = package_app_key(app)
+    if schema == BUNDLE_SCHEMA:
+        key = key.replace("-", "_")
+        return f"apps/{key}/declaration.json", f"apps.{key}.compiled"
     module = f"compiled_{app}" if key == app else f"compiledid_{key.removeprefix('app-id-')}"
     return f"{key}.json", module
 
 
 def decode_manifest(contents):
     manifest = json.loads(contents)
-    if not isinstance(manifest, dict) or type(manifest.get("schema")) is not int or manifest["schema"] != 1:
+    if (not isinstance(manifest, dict) or type(manifest.get("schema")) is not int
+            or manifest["schema"] not in (1, BUNDLE_SCHEMA)):
         raise ValueError("Unsupported LabKit bundle manifest schema")
     if not isinstance(manifest.get("apps"), dict) or not manifest["apps"]:
         raise ValueError("Bundle manifest has no Apps")
@@ -36,16 +42,17 @@ def decode_manifest(contents):
     if not isinstance(payload, dict) or not payload:
         raise ValueError("Bundle manifest has no payload fingerprints")
     folder = manifest.get("payloadFolder", "")
-    if folder not in ("", PAYLOAD_FOLDER):
+    schema = manifest["schema"]
+    if folder not in ("", PAYLOAD_FOLDER) or (schema == BUNDLE_SCHEMA and folder != PAYLOAD_FOLDER):
         raise ValueError("Invalid bundle payload folder")
     prefix = f"{folder}/" if folder else ""
     for app, info in manifest["apps"].items():
-        declaration, module = app_entrypoints(app)
+        declaration, module = app_entrypoints(app, schema=schema)
         if (not isinstance(info, dict) or info.get("declaration") != prefix + declaration
                 or info.get("module") != module or not isinstance(info.get("version"), str)
                 or not info["version"]):
             raise ValueError(f"Invalid launch metadata for App {app}")
-        if prefix + declaration not in payload or f"{prefix}{module}.py" not in payload:
+        if prefix + declaration not in payload or f"{prefix}{module.replace('.', '/')}.py" not in payload:
             raise ValueError(f"Missing declaration or compiled module fingerprint for App {app}")
     if any(name.startswith(prefix + "runtime/") for name in payload):
         raise ValueError("Runtime fingerprints belong in embeddedRuntime")

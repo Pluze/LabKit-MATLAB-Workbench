@@ -26,7 +26,7 @@ verify_standalone_workflow() {
     path=$(workflow_app_path "$1")
     shift
     script=$(awk -v path="$path" '$1 != "combined" && $2 == path { print $3 }' "$workflow_catalog")
-    "$@" -c 'import os, runpy, sys; sys.argv.pop(0); sys.path.append(os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name="__main__")' \
+    "$@" -c 'import os, runpy, sys; sys.path.insert(0, "labkit"); sys.argv.pop(0); sys.path.append(os.path.dirname(sys.argv[0])); runpy.run_path(sys.argv[0], run_name="__main__")' \
         "$coverage/$script"
 }
 
@@ -93,7 +93,7 @@ verify_packaged_list() {
 verify_dic_workflow() {
     local fixtures=$1
     shift
-    "$@" -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' \
+    "$@" -c 'import runpy, sys; sys.path.insert(0, "labkit"); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' \
         "$coverage/verify_dic_bundle.py" "$fixtures"
 }
 
@@ -113,7 +113,7 @@ verify_packaged_workflows() {
         esac
         # The command starts inside the extracted bundle. Keep that directory
         # first on the import path while running the external test script.
-        "$@" -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' \
+        "$@" -c 'import runpy, sys; sys.path.insert(0, "labkit"); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' \
             "$coverage/$script" "$fixture" "$reference"
     done
     if [ "$suite" = all ]; then

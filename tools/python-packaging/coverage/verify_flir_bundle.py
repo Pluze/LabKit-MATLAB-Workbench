@@ -9,14 +9,14 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from callback_runtime import Choice
-from compiled_flir_thermal import ENTRIES
+from apps.flir_thermal.compiled import ENTRIES
 from declared_runtime import declared_window
 
 source = Path(__file__).resolve().parent / "references/color/synthetic_flir.jpg"
 native_celsius = [[29.712664193657986, 30.208549999393767, 30.702212066925483],
                   [31.193679418046372, 31.682980476996534, 32.170143087191775]]
 app = QApplication([])
-document = json.loads(Path("flir_thermal.json").read_text(encoding="utf-8"))
+document = json.loads(Path("apps/flir_thermal/declaration.json").read_text(encoding="utf-8"))
 with TemporaryDirectory(prefix="LabKit FLIR export ") as directory:
     output = Path(directory)
     notices = []

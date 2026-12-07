@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from PySide6 import QtGui as G, QtWidgets as W
 
-from compiled_dic_postprocess import ENTRIES
+from apps.dic_postprocess.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 from workbench import Axis
@@ -35,7 +35,7 @@ with TemporaryDirectory(prefix="LabKit DIC exports ") as folder:
         target = output if operation == "chooseOutputFolder" else output / "summary.csv"
         return Choice(str(target))
 
-    window = declared_window(json.loads(Path("dic_postprocess.json").read_text()), ENTRIES,
+    window = declared_window(json.loads(Path("apps/dic_postprocess/declaration.json").read_text()), ENTRIES,
                              picker=lambda target: [str(fixtures / paths[target])],
                              dialog=dialog, notice=lambda *message: notices.append(message))
 

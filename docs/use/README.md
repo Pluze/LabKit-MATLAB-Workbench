@@ -30,7 +30,7 @@ See [Upgrade or roll back LabKit](upgrade.md) for selecting a release or checkin
 | Portable Python Build or App ZIP | Run `python3 launcher.py`. It runs the compiled Apps using a locked environment. First startup may need internet access. |
 | Python Runtime ZIP | Run `./launch.sh` on macOS or Linux, or `./launch.ps1` in PowerShell 7 on Windows. This uses the included Python and dependencies. Preserve executable permissions on macOS and Linux. |
 
-Python archives include startup instructions and `manifest.json`. Keep `app/` beside the root files in archives with that layout. Use `--check` with the same launcher command to verify the package or `--version` for its release and source revision. If macOS blocks the embedded interpreter in a locally built Runtime ZIP, use the portable archive for the same selection.
+Python archives include startup instructions and `manifest.json`. In new archives, `app/apps/` holds one folder per App, `app/labkit/` holds the shared Python runtime code, and a portable archive's `app/pyproject.toml` and `app/uv.lock` define its environment. Keep `app/` beside the root files when moving the archive. Use `--check` to verify its files or `--version` for its release and source revision. If macOS blocks the embedded interpreter in a locally built Runtime ZIP, use the portable archive for the same selection.
 
 ## Requirements
 

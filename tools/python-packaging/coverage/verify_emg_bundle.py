@@ -9,7 +9,7 @@ from PySide6 import QtWidgets as W
 from scipy.io import savemat
 
 from acq_fixture import write_acq
-from compiled_emg_review import ENTRIES
+from apps.emg_review.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 from workbench import Axis
@@ -27,7 +27,7 @@ with TemporaryDirectory() as folder:
     np.savetxt(source, np.column_stack((np.arange(values.size) / fs, values)),
                delimiter=",", header="time_s,EMG", comments="")
     notices = []
-    window = declared_window(json.loads(Path("emg_review.json").read_text()), ENTRIES,
+    window = declared_window(json.loads(Path("apps/emg_review/declaration.json").read_text()), ENTRIES,
                              picker=lambda *_: [str(source)], dialog=lambda *_: Choice(str(output)),
                              notice=lambda *args: notices.append(args))
 

@@ -24,8 +24,9 @@ def verify_compiled_payload(manifest, expected_manifest, entries):
         raise ValueError("Archived App definitions or source fingerprints differ from the release checkout")
     if manifest.get("dependencies") != expected_manifest["dependencies"]:
         raise ValueError("Release dependencies differ from the source lock")
-    if manifest.get("payloadFolder") != expected_manifest.get("payloadFolder"):
-        raise ValueError("Archive payload folder differs from the release source")
+    if (manifest.get("payloadFolder") != expected_manifest.get("payloadFolder")
+            or manifest["schema"] != expected_manifest["schema"]):
+        raise ValueError("Archive layout differs from the release source")
     folder = manifest.get("payloadFolder")
     prefix = f"{folder}/" if folder else ""
     payload = manifest["payloadSha256"]

@@ -5,12 +5,12 @@ import sys
 
 from PySide6 import QtWidgets as W
 
-import compiled_chrono_overlay
+from apps.chrono_overlay.compiled import ENTRIES
 from declared_runtime import declared_window
 from workbench import Axis
 
 app = W.QApplication([])
-window = declared_window(json.loads(Path("chrono_overlay.json").read_text()), compiled_chrono_overlay.ENTRIES,
+window = declared_window(json.loads(Path("apps/chrono_overlay/declaration.json").read_text()), ENTRIES,
                          notice=lambda *args: print("notification:", args), picker=lambda node: [sys.argv[1]])
 window.findChild(W.QPushButton, "files_ChooseLabel").click()
 status = window.status.text()

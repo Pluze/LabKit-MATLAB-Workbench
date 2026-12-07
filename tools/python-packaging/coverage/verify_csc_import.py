@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from PySide6 import QtWidgets as W
 
-from compiled_csc import ENTRIES
+from apps.csc.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 from workbench import Axis
@@ -33,7 +33,7 @@ application = W.QApplication([])
 with TemporaryDirectory(prefix="CSC export ") as folder:
     destination = Path(folder) / "results.csv"
     notices = []
-    window = declared_window(json.loads(Path("csc.json").read_text()), ENTRIES,
+    window = declared_window(json.loads(Path("apps/csc/declaration.json").read_text()), ENTRIES,
                              picker=lambda *_: [str(fixture)],
                              dialog=lambda *_: Choice(str(destination)),
                              notice=lambda *message: notices.append(message))

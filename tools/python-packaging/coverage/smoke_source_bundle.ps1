@@ -83,11 +83,11 @@ try {
     Remove-Item Env:PYTHONPATH
     Push-Location -LiteralPath "$bundle/app"
     try {
-        uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
+        uv run --locked python -c 'import runpy, sys; sys.path.insert(0, "labkit"); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
             "$PSScriptRoot/probe_chrono_import.py" "$PSScriptRoot/synthetic-pulse.DTA"
-        uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
+        uv run --locked python -c 'import runpy, sys; sys.path.insert(0, "labkit"); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
             "$PSScriptRoot/verify_pulse_bundle.py" "$PSScriptRoot/synthetic-pulse.DTA" "$PSScriptRoot/references"
-        uv run --locked python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
+        uv run --locked python -c 'import runpy, sys; sys.path.insert(0, "labkit"); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
             "$PSScriptRoot/verify_dic_preprocess_bundle.py"
     } finally {
         Pop-Location
@@ -126,7 +126,7 @@ try {
         Push-Location -LiteralPath "$standaloneBundle/app"
         try {
             uv run --locked @profileOptions @runtimeGroups `
-                python -c 'import runpy, sys; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
+                python -c 'import runpy, sys; sys.path.insert(0, "labkit"); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' `
                 (Join-Path $PSScriptRoot $probe)
         } finally {
             Pop-Location

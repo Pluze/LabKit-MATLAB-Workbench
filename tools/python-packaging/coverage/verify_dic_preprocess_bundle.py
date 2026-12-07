@@ -6,12 +6,12 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
-from compiled_dic_preprocess import ENTRIES
+from apps.dic_preprocess.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 
 application = W.QApplication([])
-plan = json.loads(Path("dic_preprocess.json").read_text())
+plan = json.loads(Path("apps/dic_preprocess/declaration.json").read_text())
 
 
 def write_image(path, x, y):

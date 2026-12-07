@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtWidgets as W
 
-from compiled_eis import ENTRIES
+from apps.eis.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 from workbench import Axis
@@ -36,7 +36,7 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
     output = root / "overlay.csv"
     notices = []
     window = declared_window(
-        json.loads(Path("eis.json").read_text()), ENTRIES,
+        json.loads(Path("apps/eis/declaration.json").read_text()), ENTRIES,
         picker=lambda *_: [str(path) for path in paths], notice=lambda *args: notices.append(args),
         dialog=lambda operation, *_: Choice("Auto-group files" if operation == "chooseOption" else str(output)),
     )

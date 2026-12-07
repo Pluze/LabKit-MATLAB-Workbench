@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtCore as C, QtTest, QtWidgets as W
 
-from compiled_image_enhance import ENTRIES
+from apps.image_enhance.compiled import ENTRIES
 from declared_runtime import declared_window
 from image_files import read_image, write_image
 from matlab_subset import Choice
@@ -24,7 +24,7 @@ with TemporaryDirectory(prefix="LabKit enhancement export ") as folder:
     pixels = (np.stack((3 * x + y, x + 4 * y, 2 * x + 2 * y), axis=-1) % 255).astype(np.uint8)
     write_image(pixels, str(source))
     window = declared_window(
-        json.loads(Path("image_enhance.json").read_text()), ENTRIES,
+        json.loads(Path("apps/image_enhance/declaration.json").read_text()), ENTRIES,
         picker=lambda _: [str(source)], dialog=lambda *_: Choice(str(folder)),
         notice=lambda *args: notices.append(args),
     )

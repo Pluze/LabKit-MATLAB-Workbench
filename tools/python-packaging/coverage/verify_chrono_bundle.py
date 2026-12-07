@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
-from compiled_chrono_overlay import ENTRIES
+from apps.chrono_overlay.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 from workbench import Axis
@@ -32,7 +32,7 @@ def compare_csv(actual, expected):
 
 
 folder = Path(sys.argv[1])
-doc = json.loads(Path("chrono_overlay.json").read_text())
+doc = json.loads(Path("apps/chrono_overlay/declaration.json").read_text())
 cases = json.loads((folder / "overlay-oracle.json").read_text())
 app = W.QApplication([])
 with TemporaryDirectory(prefix="Chrono Overlay ") as temp:

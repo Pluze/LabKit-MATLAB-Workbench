@@ -7,14 +7,14 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtCore as C, QtTest, QtWidgets as W
 
-from compiled_batch_crop import ENTRIES
+from apps.batch_crop.compiled import ENTRIES
 from declared_runtime import declared_window
 from image_files import read_image, write_image
 from matlab_subset import Choice
 from workbench import Axis
 
 app = W.QApplication([])
-declaration = json.loads(Path("batch_crop.json").read_text())
+declaration = json.loads(Path("apps/batch_crop/declaration.json").read_text())
 notices = []
 
 

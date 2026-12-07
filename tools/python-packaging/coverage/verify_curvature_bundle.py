@@ -7,13 +7,13 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
-from compiled_curvature import ENTRIES
+from apps.curvature.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
 from workbench import Axis
 
 application = W.QApplication([])
-plan = json.loads(Path("curvature.json").read_text())
+plan = json.loads(Path("apps/curvature/declaration.json").read_text())
 with TemporaryDirectory(prefix="LabKit Curvature ") as directory:
     folder = Path(directory)
     source = folder / "source.png"
