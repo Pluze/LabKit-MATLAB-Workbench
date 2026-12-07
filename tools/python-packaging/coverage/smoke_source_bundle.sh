@@ -7,40 +7,72 @@ trap 'rm -rf "$stage"' EXIT
 
 unset PYTHONPATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT UV_NO_SYNC
 export PYTHONDONTWRITEBYTECODE=1
+affected=()
+read -ra affected <<< "${AFFECTED_APPS:-}"
+affected_catalog_apps() {
+    local app path
+    for app in "$@"; do
+        path=$(awk -v app="$app" '$2 ~ ("/" app "$") {print "apps/" $2}' "$workflow_catalog")
+        if [[ " ${affected[*]} " == *" $path "* ]]; then
+            printf '%s\n' "$app"
+        fi
+    done
+}
+
 if [ "$#" -eq 0 ]; then
-    echo "Building verified Apps from a LabKit source archive"
-    exported="$stage/LabKit source"
-    source_commit=$(git -C "$root" rev-parse HEAD)
-    mkdir "$exported"
-    git -C "$root" archive "$source_commit" | tar -x -C "$exported"
-    exported_tool="$exported/tools/python-packaging"
-    exported_roots=()
-    for arg in "${workflow_roots[@]}"; do
-        case "$arg" in
-            "$root"/*) exported_roots+=("$exported/${arg#"$root"/}") ;;
-            *) exported_roots+=("$arg") ;;
-        esac
-    done
-    UV_PROJECT_ENVIRONMENT="$stage/build-env" uv sync --project "$exported_tool" --locked
-    PATH="$stage/no-tools" "$stage/build-env/bin/python" "$exported_tool/package_labkit_app.py" \
-        "${exported_roots[@]}" --bundle-label "$workflow_slug" --output-dir "$stage/build"
-    PATH="$stage/no-tools" QT_QPA_PLATFORM=offscreen "$stage/build-env/bin/python" \
-        "$exported_tool/coverage/verify_independent_app.py"
-    if [ -z "$(git -C "$root" status --porcelain --untracked-files=normal)" ]; then
-        echo "Comparing the archive build with the same Apps built from the checkout"
-        "$stage/build-env/bin/python" "$tool/package_labkit_app.py" \
-            "${workflow_roots[@]}" --bundle-label "$workflow_slug" --output-dir "$stage/checkout"
-        cmp "$stage/build/LabKit-Python-$workflow_slug.zip" "$stage/checkout/LabKit-Python-$workflow_slug.zip"
+    if [ "${#affected[@]}" -eq 0 ] ||
+        [ -n "$(affected_catalog_apps "${workflow_apps[@]}")" ]; then
+        echo "Building verified Apps from a LabKit source archive"
+        exported="$stage/LabKit source"
+        source_commit=$(git -C "$root" rev-parse HEAD)
+        mkdir "$exported"
+        git -C "$root" archive "$source_commit" | tar -x -C "$exported"
+        exported_tool="$exported/tools/python-packaging"
+        exported_roots=()
+        for arg in "${workflow_roots[@]}"; do
+            case "$arg" in
+                "$root"/*) exported_roots+=("$exported/${arg#"$root"/}") ;;
+                *) exported_roots+=("$arg") ;;
+            esac
+        done
+        UV_PROJECT_ENVIRONMENT="$stage/build-env" uv sync --project "$exported_tool" --locked
+        PATH="$stage/no-tools" "$stage/build-env/bin/python" "$exported_tool/package_labkit_app.py" \
+            "${exported_roots[@]}" --bundle-label "$workflow_slug" --output-dir "$stage/build"
+        if [ "${#affected[@]}" -eq 0 ]; then
+            PATH="$stage/no-tools" QT_QPA_PLATFORM=offscreen "$stage/build-env/bin/python" \
+                "$exported_tool/coverage/verify_independent_app.py"
+        fi
+        if [ -z "$(git -C "$root" status --porcelain --untracked-files=normal)" ]; then
+            echo "Comparing the archive build with the same Apps built from the checkout"
+            "$stage/build-env/bin/python" "$tool/package_labkit_app.py" \
+                "${workflow_roots[@]}" --bundle-label "$workflow_slug" --output-dir "$stage/checkout"
+            cmp "$stage/build/LabKit-Python-$workflow_slug.zip" "$stage/checkout/LabKit-Python-$workflow_slug.zip"
+        fi
     fi
-    for check in app_selection reductions condition_truth datetime_arithmetic exception_log regex drawnow mat_save renderer_factory snapshot_include rectangle point_slots startup background_runtime value_equality plot_markers graphics_guides graphics_patches dta_column biosignal_link ecg_peaks ecg_preparation ecgnext eis_groups table_json table_selection table_edit rhs_index image_records image_renderer png_export dic_registration video_marker_values thermal_region binary_file cell_index focus_presentation ttest_categories readcell ttest_statistics ttest_plot loading_analysis mark10_protocol mark10_recording mark10_replay; do
-        QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" \
-            "$stage/build-env/bin/python" "$coverage/verify_$check.py"
-    done
-    PYTHONPATH="$tool" "$stage/build-env/bin/python" "$coverage/verify_mat_read.py" "$stage/mat-read"
+    if [ "${#affected[@]}" -eq 0 ]; then
+        for check in app_selection reductions condition_truth datetime_arithmetic exception_log regex drawnow mat_save renderer_factory snapshot_include rectangle point_slots startup background_runtime value_equality plot_markers graphics_guides graphics_patches dta_column biosignal_link ecg_peaks ecg_preparation ecgnext eis_groups table_json table_selection table_edit rhs_index image_records image_renderer png_export dic_registration video_marker_values thermal_region binary_file cell_index focus_presentation ttest_categories readcell ttest_statistics ttest_plot loading_analysis mark10_protocol mark10_recording mark10_replay; do
+            QT_QPA_PLATFORM=offscreen PYTHONPATH="$tool" \
+                "$stage/build-env/bin/python" "$coverage/verify_$check.py"
+        done
+        PYTHONPATH="$tool" "$stage/build-env/bin/python" "$coverage/verify_mat_read.py" "$stage/mat-read"
+    fi
     embedded_objects=0
     smoke_apps=("${standalone_workflow_apps[@]}" "${candidate_workflow_apps[@]}")
     if [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ]; then
         smoke_apps+=("${object_workflow_apps[@]}" "${video_workflow_apps[@]}")
+    fi
+    if [ "${#affected[@]}" -gt 0 ]; then
+        selected=$(affected_catalog_apps "${smoke_apps[@]}")
+        smoke_apps=()
+        if [ -n "$selected" ]; then
+            while IFS= read -r app; do smoke_apps+=("$app"); done <<< "$selected"
+        fi
+    fi
+    if [ "${#smoke_apps[@]}" -gt 0 ] && [ ! -d "$stage/build-env" ]; then
+        UV_PROJECT_ENVIRONMENT="$stage/build-env" uv sync --project "$tool" --locked
+    fi
+    if [ "${LABKIT_TEST_MAT_OBJECTS:-0}" = 1 ] && { [ "${#affected[@]}" -eq 0 ] ||
+        [ -n "$(affected_catalog_apps roi_analyzer "${object_workflow_apps[@]}" "${video_workflow_apps[@]}")" ]; }; then
         mat_python=$(PYTHONPATH="$tool" "$stage/build-env/bin/python" \
             -c 'from bundle_runtime import MAT_OBJECTS_PYTHON; print(MAT_OBJECTS_PYTHON)')
         mat_env="$stage/mat-objects-build-env"
@@ -56,10 +88,12 @@ if [ "$#" -eq 0 ]; then
             UV_PROJECT_ENVIRONMENT="$mat_env" uv sync --project "$tool" \
                 --locked --python "$mat_python" --no-build "${public_groups[@]}"
         fi
-        PYTHONPATH="$tool" "$stage/build-env/bin/python" "$coverage/verify_public_bundle.py"
-        for check in ecg_timetable mat_object_strings; do
-            PYTHONPATH="$tool" "$mat_env/bin/python" "$coverage/verify_$check.py"
-        done
+        if [ "${#affected[@]}" -eq 0 ]; then
+            PYTHONPATH="$tool" "$stage/build-env/bin/python" "$coverage/verify_public_bundle.py"
+            for check in ecg_timetable mat_object_strings; do
+                PYTHONPATH="$tool" "$mat_env/bin/python" "$coverage/verify_$check.py"
+            done
+        fi
     fi
     for app in "${smoke_apps[@]}"; do
         echo "Verifying $app from its standalone source archive"
@@ -109,6 +143,9 @@ if [ "$#" -eq 0 ]; then
         fi
     done
     archive="$stage/build/LabKit-Python-$workflow_slug.zip"
+    if [ "${#affected[@]}" -gt 0 ] && [ ! -f "$archive" ]; then
+        exit 0
+    fi
 else
     archive=$1
 fi

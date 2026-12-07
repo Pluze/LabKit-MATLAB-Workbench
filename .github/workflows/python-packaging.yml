@@ -2,6 +2,13 @@ name: Python packaging validation
 
 on:
   workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: full
+      apps:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -11,20 +18,7 @@ jobs:
     name: Python packaging / ${{ matrix.platform }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: macOS ARM64
-            runner: macos-15
-            target: macos-arm64
-          - platform: Ubuntu ARM64
-            runner: ubuntu-24.04-arm
-            target: linux-arm64
-          - platform: Ubuntu x64
-            runner: ubuntu-26.04
-            target: linux-x64
-          - platform: Windows x64
-            runner: windows-2025
-            target: windows-x64
+      matrix: ${{ fromJSON(inputs.mode == 'full' && '{"include":[{"platform":"macOS ARM64","runner":"macos-15","target":"macos-arm64"},{"platform":"Ubuntu ARM64","runner":"ubuntu-24.04-arm","target":"linux-arm64"},{"platform":"Ubuntu x64","runner":"ubuntu-26.04","target":"linux-x64"},{"platform":"Windows x64","runner":"windows-2025","target":"windows-x64"}]}' || '{"include":[{"platform":"Ubuntu x64","runner":"ubuntu-26.04","target":"linux-x64"}]}') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -46,19 +40,29 @@ jobs:
         shell: bash
         env:
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/labkit-python-preflight
+          AFFECTED_APPS: ${{ inputs.mode == 'linked' && inputs.apps || '' }}
+          MODE: ${{ inputs.mode }}
         run: |
           tool=tools/python-packaging
+          selection=(--all-public)
+          if [ "$MODE" = linked ]; then
+            read -ra apps <<< "$AFFECTED_APPS"
+            test "${#apps[@]}" -gt 0
+            selection=(--each)
+            for app in "${apps[@]}"; do selection+=(--app-root "$app"); done
+          fi
           uv run --project "$tool" --locked python "$tool/package_labkit_app.py" \
-            --check-source --all-public --mat-objects
+            --check-source --mat-objects "${selection[@]}"
       - name: Verify source builds and packaged App workflows
         if: runner.os != 'Windows'
         shell: bash
         env:
           LABKIT_TEST_MAT_OBJECTS: "1"
+          AFFECTED_APPS: ${{ inputs.mode == 'linked' && inputs.apps || '' }}
         run: bash tools/python-packaging/coverage/smoke_source_bundle.sh
 
       - name: Verify relocated embedded release package
-        if: runner.os != 'Windows'
+        if: inputs.mode == 'full' && runner.os != 'Windows'
         shell: bash
         env:
           LABKIT_RUNTIME_TARGET: ${{ matrix.target }}
@@ -73,17 +77,17 @@ jobs:
             "$stage/LabKit-Python-RELEASE-$LABKIT_RUNTIME_TARGET.zip"
 
       - name: Verify explicitly selected device packages
-        if: matrix.target == 'macos-arm64' || matrix.target == 'linux-x64'
+        if: inputs.mode == 'full' && (matrix.target == 'macos-arm64' || matrix.target == 'linux-x64')
         shell: bash
         run: bash tools/python-packaging/coverage/smoke_device_bundles.sh
 
       - name: Verify Windows source package through PowerShell
-        if: runner.os == 'Windows'
+        if: inputs.mode == 'full' && runner.os == 'Windows'
         shell: pwsh
         run: ./tools/python-packaging/coverage/smoke_source_bundle.ps1
 
       - name: Verify relocated Windows x64 embedded runtime
-        if: runner.os == 'Windows'
+        if: inputs.mode == 'full' && runner.os == 'Windows'
         shell: pwsh
         env:
           PYTHONDONTWRITEBYTECODE: "1"

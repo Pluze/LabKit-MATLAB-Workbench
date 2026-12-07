@@ -58,10 +58,8 @@ elseif compiledPlan.Scope == "profile-shard"
     fprintf("Selected evidence: %d identities\n", numel(compiledPlan.Descriptors));
     fprintf("%s\n", compiledPlan.Reasons(end));
 else
-    fprintf("LabKit focused local validation\n");
+    fprintf("LabKit focused catalog validation\n");
     fprintf("Selected evidence: %d identities\n", numel(compiledPlan.Descriptors));
-    fprintf("Purpose: rapid local feedback\n");
-    fprintf("Merge safety: not established; full profiles run in CI\n");
 end
 for classification = compiledPlan.Classifications
     if classification.Kind == "ignored"

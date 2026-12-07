@@ -152,14 +152,10 @@ jobs:
           fi
 
           metadata=artifacts/development-feedback
-          python_only="$(python .github/scripts/pr_scope.py --python-only \
+          route="$(python .github/scripts/pr_scope.py --feedback \
             --range "$(cat "$metadata/base-sha.txt")" "$(cat "$metadata/head-sha.txt")")"
-          if [ "${python_only}" = "true" ]; then
-            echo "should_run=false" >> "${GITHUB_OUTPUT}"
-            echo "run_python=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "should_run=true" >> "${GITHUB_OUTPUT}"
-          fi
+          echo "should_run=$(sed -n 's/^matlab=//p' <<< "$route")" >> "$GITHUB_OUTPUT"
+          echo "run_python=$(sed -n 's/^python=//p' <<< "$route")" >> "$GITHUB_OUTPUT"
 
       - name: Install the verified uv version for Python feedback
         if: steps.handoff.outputs.run_python == 'true'

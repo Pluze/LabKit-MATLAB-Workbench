@@ -22,7 +22,7 @@ from typing import Iterable
 
 
 PROFILE_METADATA = {
-    "affected-apps": ("Affected App tests", "Catalog tests selected from App paths changed by this PR"),
+    "affected-matlab": ("Affected MATLAB tests", "Catalog tests selected from changed paths and their dependencies"),
     "headless": (
         "Non-GUI",
         "Product, SDK, persistence, calculation, policy, and export specifications",
@@ -82,7 +82,7 @@ def main() -> int:
     outcomes = {
         "headless": args.headless_outcome,
         "apps": args.apps_outcome,
-        "affected-apps": args.affected_outcome,
+        "affected-matlab": args.affected_outcome,
     }
     profiles = [
         load_profile(key, outcomes[key], args.artifacts_root)
@@ -487,9 +487,9 @@ def slow_test_lines(
 
 def evidence_lines(args: argparse.Namespace) -> list[str]:
     profiles = parse_profiles(args.profiles)
-    if profiles == ["affected-apps"]:
-        reproduction = ('Use the uploaded app-paths.txt: '
-                        '`addpath(".github/scripts"); runDevelopmentFeedback("app-paths.txt","affected-apps")`')
+    if profiles == ["affected-matlab"]:
+        reproduction = ('Use the uploaded changed-paths.txt: '
+                        '`addpath(".github/scripts"); runDevelopmentFeedback("changed-paths.txt","affected-matlab")`')
     else:
         commands = ", ".join(f"`buildtool {profile}`" for profile in profiles)
         reproduction = f"{commands} in separate MATLAB sessions"
