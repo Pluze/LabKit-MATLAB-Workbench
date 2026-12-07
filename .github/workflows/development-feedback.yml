@@ -48,7 +48,7 @@ jobs:
 
   focused-feedback:
     if: github.event_name != 'workflow_dispatch' || (inputs.python_release_profile == 'none' && !inputs.python_packaging)
-    name: Latest Linux / MATLAB / changed paths
+    name: Latest Linux / changed paths
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -148,9 +148,36 @@ jobs:
           if [ "${open_prs}" -gt 0 ]; then
             echo "should_run=false" >> "${GITHUB_OUTPUT}"
             echo "Pull request took ownership before MATLAB setup; skipping duplicate feedback."
+            exit 0
+          fi
+
+          metadata=artifacts/development-feedback
+          python_only="$(python .github/scripts/pr_scope.py --python-only \
+            --range "$(cat "$metadata/base-sha.txt")" "$(cat "$metadata/head-sha.txt")")"
+          if [ "${python_only}" = "true" ]; then
+            echo "should_run=false" >> "${GITHUB_OUTPUT}"
+            echo "run_python=true" >> "${GITHUB_OUTPUT}"
           else
             echo "should_run=true" >> "${GITHUB_OUTPUT}"
           fi
+
+      - name: Install the verified uv version for Python feedback
+        if: steps.handoff.outputs.run_python == 'true'
+        env:
+          PIPX_HOME: ${{ runner.temp }}/labkit-pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/labkit-uv-bin
+        run: |
+          pipx install uv==0.13.10
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+
+      - name: Preflight public Apps for Python-only changes
+        if: steps.handoff.outputs.run_python == 'true'
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/labkit-python-feedback
+        run: |
+          tool=tools/python-packaging
+          uv run --project "$tool" --locked python "$tool/package_labkit_app.py" \
+            --check-source --all-public --mat-objects
 
       - name: Set up clean latest MATLAB runtime
         if: steps.handoff.outputs.should_run == 'true'

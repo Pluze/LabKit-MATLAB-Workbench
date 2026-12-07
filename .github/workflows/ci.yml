@@ -19,7 +19,12 @@ jobs:
   policy:
     name: Repository policy
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
+      reuse-python: ${{ steps.reuse.outputs.reuse }}
       scope: ${{ steps.selection.outputs.scope }}
       python-packaging: ${{ steps.selection.outputs.python-packaging }}
     steps:
@@ -63,6 +68,13 @@ jobs:
           echo "scope=${scope}" >> "${GITHUB_OUTPUT}"
           echo "python-packaging=$(python .github/scripts/pr_scope.py --python-packaging)" >> "${GITHUB_OUTPUT}"
           echo "PR validation scope: ${scope}" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Check protected PR evidence for this main tree
+        if: github.event_name == 'push'
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/main_python_evidence.py
 
   affected-apps:
     name: Affected App tests / ${{ matrix.os }} / ${{ matrix.release }}
@@ -183,28 +195,41 @@ jobs:
             id: macos
             label: macOS
             release: latest
-            shard: App boundaries 1/2
+            shard: App boundaries 1/3
             shard_id: apps-1
             apps_shard_index: 1
-            apps_shard_count: 2
+            apps_shard_count: 3
             profiles: apps
             run_headless: false
             run_apps: true
             cache: false
-            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across both disjoint partitions
+            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across all disjoint partitions
           - os: macos-15
             id: macos
             label: macOS
             release: latest
-            shard: App boundaries 2/2
+            shard: App boundaries 2/3
             shard_id: apps-2
             apps_shard_index: 2
-            apps_shard_count: 2
+            apps_shard_count: 3
             profiles: apps
             run_headless: false
             run_apps: true
             cache: false
-            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across both disjoint partitions
+            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across all disjoint partitions
+          - os: macos-15
+            id: macos
+            label: macOS
+            release: latest
+            shard: App boundaries 3/3
+            shard_id: apps-3
+            apps_shard_index: 3
+            apps_shard_count: 3
+            profiles: apps
+            run_headless: false
+            run_apps: true
+            cache: false
+            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across all disjoint partitions
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -328,7 +353,7 @@ jobs:
 
   python-packaging:
     needs: policy
-    if: github.event_name == 'push' || needs.policy.outputs.python-packaging == 'true'
+    if: (github.event_name == 'push' && needs.policy.outputs.reuse-python != 'true') || needs.policy.outputs.python-packaging == 'true'
     uses: ./.github/workflows/python-packaging.yml
 
   ci-gate:
@@ -347,7 +372,8 @@ jobs:
         run: |
           test '${{ needs.policy.result }}' = 'success'
           scope='${{ needs.policy.outputs.scope }}'
-          if [ '${{ github.event_name }}' = push ] || [ '${{ needs.policy.outputs.python-packaging }}' = true ]; then
+          if { [ '${{ github.event_name }}' = push ] && [ '${{ needs.policy.outputs.reuse-python }}' != true ]; } || \
+             [ '${{ needs.policy.outputs.python-packaging }}' = true ]; then
             test '${{ needs.python-packaging.result }}' = success
           fi
           case '${{ github.event_name }}'/"${scope}" in
@@ -358,3 +384,32 @@ jobs:
               if [ "${scope}" = full ]; then test '${{ needs.platform-matrix.result }}' = success; fi ;;
             *) exit 1 ;;
           esac
+
+
+      - name: Check out verified PR merge tree
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+
+      - name: Identify verified PR evidence
+        if: github.event_name == 'pull_request'
+        id: evidence
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          first_parent="$(git cat-file -p HEAD | sed -n '2s/^parent //p')"
+          test "$first_parent" = "$BASE_SHA"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "name=verified-python-route-${PR_NUMBER}-${BASE_SHA}-${tree}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$tree" > verified-python-route.txt
+
+      - name: Record verified PR routing
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.evidence.outputs.name }}
+          path: verified-python-route.txt
+          retention-days: 14
+          if-no-files-found: error
