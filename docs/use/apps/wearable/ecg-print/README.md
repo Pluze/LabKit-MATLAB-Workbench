@@ -27,13 +27,15 @@ A successful analysis reports the number of measured beats, detected beats, and 
 
 ## Import Settings
 
-The separate **Import Settings** tab contains header line, header presence, time-column name, time unit, signal-column names, and fallback sample rate. Use **Preview file header** to inspect a text preamble. Choose **Parse / refresh file** after editing import options; analysis is disabled until the new options have been applied. A failed parse retains header access so the settings can be corrected.
+Use **Preview file header** to inspect a text preamble. The **Import settings** tab allows explicit header, time column, time unit and signal column choices. Choose **Parse / refresh file** after editing these options. Analysis is disabled until you apply them, and failed parsing retains the header preview for correction.
 
-BIOPAC ACQ uses its embedded channel labels, units, calibration and sample rate. The text import settings are disabled for this format. Direct import supports uncompressed big-endian revision 133 with equal-length channels and sample divider 1. For other ACQ layouts, export a supported MAT or delimited-text recording from AcqKnowledge.
+Stream CSVs with the header `sample_index,timestamp_us,timestamp_est_us,ecg_raw,flags,record_seq,sample_in_record` open with **ecg_raw** selected. Keep the recording's `metadata.json` beside the CSV to use its `config.ecg_rate_hz` and the sample counter. When the declaration is unavailable, the App uses the per-sample estimated timestamp in microseconds. You can also select the timing or signal columns explicitly.
 
-For recordings with a reliable sample-counter column, select that column, set **Time unit** to **samples**, and enter the acquisition rate under **Sample rate / fallback (Hz)**. The App scales sample-index time to seconds while preserving the channel values. This provides an explicit acquisition clock for mixed or unsuitable timestamp columns.
+**Sample rate (Hz)** displays the rate for the active channel with **Specify sample rate manually** cleared. The displayed rate comes from the file or its time axis. For inputs without timing information, the field stays blank and ECG Print uses the existing fallback grid (2000 Hz by default) until you supply the acquisition rate. To override it, select the checkbox, enter a positive rate in Hz, and choose **Parse / refresh file**. The override uses one evenly spaced time point per decoded sample in file order, including for ACQ and MAT. Confirm the actual acquisition rate before using an override. Clear the checkbox and refresh to use automatic timing again. The selected mode also applies when you open the next recording.
 
-The fallback rate is 2000 Hz and is used only when the reader cannot derive timing. Verify time interpretation and amplitude units before comparing recordings. Source or channel changes clear the previous analysis. Replacing or reloading a recording refits the preview to the newly decoded file extent. The App does not save a task archive; exports are the durable result boundary.
+BIOPAC ACQ provides embedded labels, units, calibration and sample rate. The text import controls are disabled for this format. Direct import supports uncompressed big-endian revision 133 with equal-length channels and sample divider 1. For other ACQ layouts, export a supported MAT or delimited-text recording from AcqKnowledge.
+
+Source or channel changes clear the previous analysis. Replacing or reloading a recording refits the preview to the newly decoded file extent. The App does not save a task archive. Exports are the durable result boundary.
 
 ## Preparation And R Peaks
 

@@ -1,6 +1,18 @@
 function view = present(applicationState)
 recording = applicationState.session.cache.recording;
+parameters = applicationState.project.parameters;
 hasSource = ~isempty(applicationState.project.inputs.sources);
+rate = "";
+if parameters.manualSampleRate
+    rate = string(sprintf('%.12g', parameters.fallbackFs));
+elseif ~isempty(recording) && ~isfield(recording.metadata, 'manualSampleRateHz')
+    signal = applicationState.session.cache.signal;
+    hasSyntheticClock = isfield(signal.metadata, 'timeSource') && ...
+        signal.metadata.timeSource == "synthetic_sample_index";
+    if ~hasSyntheticClock && isfinite(signal.fs) && signal.fs > 0
+        rate = string(sprintf('%.12g', signal.fs));
+    end
+end
 hasAcqClock = ~isempty(recording) && recording.metadata.sourceKind == "biopac_acq";
 view = labkit.app.view.Snapshot() ...
     .text("importStatus", string(applicationState.session.workflow.importStatus)) ...
@@ -11,5 +23,6 @@ view = labkit.app.view.Snapshot() ...
     .enabled("timeColumn", ~hasAcqClock) ...
     .enabled("timeUnit", ~hasAcqClock) ...
     .enabled("signalColumns", ~hasAcqClock) ...
-    .enabled("fallbackFs", ~hasAcqClock);
+    .value("fallbackFs", rate) ...
+    .enabled("fallbackFs", parameters.manualSampleRate);
 end

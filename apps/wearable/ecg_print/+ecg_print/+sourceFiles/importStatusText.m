@@ -14,6 +14,14 @@ function text = importStatusText(recording, channelCount)
     if isfield(meta, 'importFallbackUsed') && meta.importFallbackUsed
         pieces(end+1) = "parser fallback used";
     end
+    if isfield(meta, 'manualSampleRateHz')
+        pieces(end+1) = sprintf('manual clock: %.12g Hz', meta.manualSampleRateHz);
+        text = char(strjoin(pieces, ' | '));
+        return;
+    end
+    if isfield(meta, 'streamSampleRateHz')
+        pieces(end+1) = sprintf('declared clock: %.12g Hz', meta.streamSampleRateHz);
+    end
     if isfield(meta, 'timeColumn') && strlength(string(meta.timeColumn)) > 0
         pieces(end+1) = "time: " + string(meta.timeColumn);
     end
