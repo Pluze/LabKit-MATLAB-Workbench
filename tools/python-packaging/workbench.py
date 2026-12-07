@@ -426,6 +426,8 @@ class Workbench(W.QWidget):
                     columns = [columns]
                 widget.setColumnCount(len(columns))
                 widget.setHorizontalHeaderLabels(columns)
+                row_names = config["RowNames"]
+                widget.labkit_table_row_names = [row_names] if isinstance(row_names, str) else row_names
                 signals = {signal["Signal"] for signal in node["Signals"]}
                 if "cellEdited" in signals:
                     widget.itemChanged.connect(lambda item: self.edit_table_cell(node, widget, item))

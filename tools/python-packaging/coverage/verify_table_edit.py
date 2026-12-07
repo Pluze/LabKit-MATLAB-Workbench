@@ -81,10 +81,11 @@ def edit_named(state, _, event):
 def present_named(window, state):
     view = snapshot_operation(Snapshot(), "tableData", table["Id"], state["project"]["values"],
                               Columns=["Temperature (K)", "Factor", "Label", "Enabled", "Counter"],
-                              RowNames=["first", "second"], ColumnEditable=True)
+                              ColumnEditable=True)
     return prepare_snapshot(window, view.operations, {})
 
 
+table["Configuration"]["RowNames"] = ["first", "second", "spare"]
 with_state = {"project": {"values": original}, "session": {}}
 window = Workbench(plan, {symbol: edit_named}, initial_state=with_state, prepare_view=present_named)
 try:
@@ -113,6 +114,15 @@ try:
     widget.item(0, 4).setText("invalid")
     assert widget.item(0, 4).text() == "18446744073709551614"
     assert window.status.text() == "Enter a numeric table value."
+    values = Table({name: np.append(column, column[-1]) for name, column in original.items()})
+    present_named(window, {"project": {"values": values}})()
+    assert widget.verticalHeaderItem(2).text() == "spare"
+    override = snapshot_operation(Snapshot(), "tableData", table["Id"], original, RowNames=["override"])
+    prepare_snapshot(window, override.operations, {})()
+    assert widget.verticalHeaderItem(0).text() == "override"
+    present_named(window, {"project": {"values": values}})()
+    assert widget.verticalHeaderItem(0).text() == "override"
+    assert widget.verticalHeaderItem(2) is None
     print("PASS editable named tables retain proposed data, types, labels and rollback")
 finally:
     window.close()

@@ -208,10 +208,8 @@ def prepare_snapshot(workbench, operations, renderers):
                     item.text() if (item := widget.horizontalHeaderItem(index)) is not None else str(index + 1)
                     for index in range(width)
                 ]
-            if not row_names and len(rows) == widget.rowCount():
-                previous = [widget.verticalHeaderItem(index) for index in range(widget.rowCount())]
-                if previous and all(item is not None for item in previous):
-                    row_names = [item.text() for item in previous]
+            if not row_names:
+                row_names = getattr(widget, "labkit_table_row_names", [])
             editable = value["ColumnEditable"]
             flags = [editable] * len(columns) if isinstance(editable, bool) else editable
             if len(flags) != len(columns) or any(len(row) != len(columns) for row in rows):
@@ -219,8 +217,6 @@ def prepare_snapshot(workbench, operations, renderers):
             has_edits = any(flags)
             if has_edits and not any(signal["Signal"] == "cellEdited" for signal in node["Signals"]):
                 raise Unsupported(f"Editable Snapshot table requires an edit callback: {target}")
-            if row_names and len(row_names) != len(rows):
-                raise Unsupported(f"Snapshot row names do not match table: {target}")
             if edit_source is not None:
                 for column, can_edit in zip(edit_source.values(), flags, strict=True):
                     if can_edit and isinstance(column, np.ndarray) and column.dtype.kind not in "biufU":
@@ -261,11 +257,12 @@ def prepare_snapshot(workbench, operations, renderers):
             def populate(widget=widget, columns=columns, rows=items, row_names=row_names, edit_source=edit_source):
                 widget.clear()
                 widget.labkit_table_edit_source = edit_source
+                widget.labkit_table_row_names = row_names
                 widget.setColumnCount(len(columns))
                 widget.setHorizontalHeaderLabels(columns)
                 widget.setRowCount(len(rows))
                 if row_names:
-                    widget.setVerticalHeaderLabels(row_names)
+                    widget.setVerticalHeaderLabels(row_names[:len(rows)])
                 for r, row in enumerate(rows):
                     for c, item in enumerate(row):
                         widget.setItem(r, c, item)
