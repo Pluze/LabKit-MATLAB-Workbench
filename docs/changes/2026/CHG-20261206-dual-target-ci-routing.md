@@ -1,0 +1,27 @@
+# Select MATLAB and Python validation independently
+
+```labkit-change
+id: CHG-20261206-dual-target-ci-routing
+date: 2026-12-06
+type: perf
+compatibility: compatible
+component: repository
+```
+
+## Why
+
+A change confined to the Python compiler or runtime triggered the full native MATLAB test matrix. A MATLAB App test that changes no product source also triggered Python builds. Separately, the macOS App shards had diverged in measured load, and Python probes repeatedly asked uv to check an environment already synchronized from the same lock.
+
+## What changed
+
+PR validation resolves the MATLAB and documentation scope independently of Python packaging. The existing MATLAB App catalog owns MATLAB App tests and the Python matrix owns the Python toolchain. macOS App partition costs use recent native test measurements. Python source smoke runs its language and contract probes with the interpreter from the freshly synchronized, locked environment.
+
+## Impact
+
+Owners can receive earlier CI feedback while preserving the combined validation for changes that affect both targets. The macOS matrix continues to run every App identity, and packaged workflow probes still exercise the package's own startup and dependency initialization.
+
+## Compatibility and limits
+
+Unknown paths and shared product changes retain full validation. The required CI Gate, main-push checks and release artifact checks still apply. Timing hints only affect assignment of tests to macOS jobs.
+
+[Testing](../../develop/testing.md)

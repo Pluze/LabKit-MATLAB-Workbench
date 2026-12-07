@@ -37,6 +37,8 @@ class WorkflowContracts(unittest.TestCase):
         for event, scope, required, python_packaging in (
             ("push", "", [], False),
             ("pull_request", "policy", [], False),
+            ("pull_request", "policy", [], True),
+            ("pull_request", "docs", ["docs-check"], True),
             ("pull_request", "docs", ["docs-check"], False),
             ("pull_request", "apps", ["docs-check", "affected-apps"], False),
             ("pull_request", "apps", ["docs-check", "affected-apps"], True),
@@ -293,10 +295,28 @@ class WorkflowContracts(unittest.TestCase):
             ([".github/workflows/ci.yml"], "full"),
         ):
             with self.subTest(paths=paths):
+                self.assertEqual(validation_scope(paths)[0], expected)
+
+    def test_python_and_matlab_scope_are_independent(self):
+        from pr_scope import validation_scope
+
+        compiler = "tools/python-packaging/translate_ast.py"
+        coverage = "tools/python-packaging/coverage/verify_table_edit.py"
+        matlab_test = "tests/specs/apps/electrochem/cic/analysisRun/CicScientificSpec.m"
+        for paths, expected in (
+            ([compiler, coverage, "tools/python-packaging/uv.lock"], ("policy", True)),
+            ([compiler, "docs/develop/testing.md"], ("docs", True)),
+            ([matlab_test], ("apps", False)),
+            ([matlab_test, compiler], ("apps", True)),
+            ([compiler, "tools/python-packaging/external/unknown.py"], ("full", True)),
+            (["tools/python-packaging/extract_plan.m"], ("full", True)),
+        ):
+            with self.subTest(paths=paths):
                 self.assertEqual(validation_scope(paths), expected)
+                self.assertEqual(validation_scope(list(reversed(paths))), expected)
 
     def test_python_packaging_selection(self):
-        from pr_scope import needs_python_packaging, validation_scope
+        from pr_scope import validation_scope
 
         for path, expected in (
             ("apps/electrochem/chrono_overlay/+chrono_overlay/definition.m", True),
@@ -319,7 +339,7 @@ class WorkflowContracts(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 paths = [path]
-                self.assertEqual(needs_python_packaging(validation_scope(paths)), expected)
+                self.assertEqual(validation_scope(paths)[1], expected)
 
     def test_python_packaging_checks_source_and_embedded_targets(self):
         reusable = "./.github/workflows/python-packaging.yml"
