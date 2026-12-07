@@ -195,28 +195,41 @@ jobs:
             id: macos
             label: macOS
             release: latest
-            shard: App boundaries 1/2
+            shard: App boundaries 1/3
             shard_id: apps-1
             apps_shard_index: 1
-            apps_shard_count: 2
+            apps_shard_count: 3
             profiles: apps
             run_headless: false
             run_apps: true
             cache: false
-            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across both disjoint partitions
+            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across all disjoint partitions
           - os: macos-15
             id: macos
             label: macOS
             release: latest
-            shard: App boundaries 2/2
+            shard: App boundaries 2/3
             shard_id: apps-2
             apps_shard_index: 2
-            apps_shard_count: 2
+            apps_shard_count: 3
             profiles: apps
             run_headless: false
             run_apps: true
             cache: false
-            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across both disjoint partitions
+            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across all disjoint partitions
+          - os: macos-15
+            id: macos
+            label: macOS
+            release: latest
+            shard: App boundaries 3/3
+            shard_id: apps-3
+            apps_shard_index: 3
+            apps_shard_count: 3
+            profiles: apps
+            run_headless: false
+            run_apps: true
+            cache: false
+            claim: Current Apple Silicon native App, graphics, export, and path-isolation evidence across all disjoint partitions
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
