@@ -269,6 +269,11 @@ for _ in range(2):
         assert window.findChild(QLabel, "alignment.heading").text() == "Reference"
         status.selectAll()
         assert status.textCursor().hasSelection()
+        sample = chr(0x1f600) * 10
+        status.setPlainText(sample)
+        assert status.heightForWidth(120) + status.vertical_inset() == 74
+        status.selectAll()
+        assert status.textCursor().selectedText() == sample
         if sys.argv[1] == "interactive":
             button = window.findChild(QPushButton, "confirm")
             button.click()

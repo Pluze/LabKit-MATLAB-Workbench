@@ -11,7 +11,7 @@ from PySide6 import QtWidgets as W
 from apps.eis.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice
-from workbench import Axis
+from workbench import Axis, PlotOptions
 
 
 def write_scan(path, frequencies):
@@ -84,6 +84,23 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
         spread = sqrt(2) / 1000
         np.testing.assert_allclose(pairs, [[.101, spread, .005, spread], [.101, 0, .005, 0],
                                            [.101, spread, .005, spread]], atol=1e-15, rtol=0)
+        window.findChild(W.QPushButton, "customPage.navigate").click()
+        options = window.findChild(W.QWidget, "plotOptions")
+        plot_options = window.findChild(PlotOptions, "customView")
+        equal_axes = window.findChild(W.QPushButton, "equalAxes")
+        bottoms = []
+        for height in (720, 900):
+            window.resize(1440, height)
+            window.layout().setGeometry(window.rect())
+            application.processEvents()
+            assert not window.grab().isNull() and not window.isVisible()
+            assert not plot_options.stacked
+            bottoms.append(equal_axes.mapTo(options, equal_axes.rect().bottomLeft()).y())
+        assert bottoms[0] == bottoms[1] and 0 < bottoms[0] < 360, bottoms
+        window.resize(1100, 720)
+        window.layout().setGeometry(window.rect())
+        application.processEvents()
+        assert not window.grab().isNull() and plot_options.stacked
     finally:
         window.close()
-print("PASS packaged EIS DTA import, four plots, grouping diagnostics, raw and grouped CSV")
+print("PASS packaged EIS DTA import, four plots, grouping, CSV, and responsive plot options")

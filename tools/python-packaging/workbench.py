@@ -150,8 +150,10 @@ class ReadonlyField(W.QPlainTextEdit):
 
     def heightForWidth(self, width):
         capacity = max(8, int((width - 12) / (0.58 * self.font_size)))
-        lines = sum(max(1, ceil(sum(1 + (ord(char) > 255) for char in line) / capacity))
-                    for line in self.toPlainText().split("\n"))
+        # MATLAB counts UTF-16 code units; supplementary characters occupy two wide units.
+        units = (sum(4 if ord(char) > 0xffff else 1 + (ord(char) > 255) for char in line)
+                 for line in self.toPlainText().split("\n"))
+        lines = sum(max(1, ceil(count / capacity)) for count in units)
         if self.max_lines is not None:
             lines = min(lines, self.max_lines)
         return max(self.minimumSizeHint().height(), self.policy.get("ReadonlyChromeHeight", 14)
@@ -1911,7 +1913,10 @@ class Workbench(W.QWidget):
                 widget = self.build_status_panel(node)
             case "group" if self.has_plot_options(node):
                 plot_id, options_id = node["ChildIds"]
-                widget = PlotOptions(self.build(plot_id), self.build(options_id), config["ColumnWidths"] or ["1x", "1x"])
+                options = self.build(options_id)
+                if not self.grows(options_id):
+                    options.layout().addStretch(1)
+                widget = PlotOptions(self.build(plot_id), options, config["ColumnWidths"] or ["1x", "1x"])
             case "group":
                 widget = W.QWidget()
                 if config["Title"]:
