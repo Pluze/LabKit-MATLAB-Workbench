@@ -1397,6 +1397,42 @@ assert grid_ink["bottom", 3.] == 0
 assert grid_ink["top", 3.] > grid_ink["top", .5] > 0
 print("PASS axes grid thickness follows LineWidth and grid layers respect opaque image content")
 
+
+# Native unboxed axes draw the grid at an endpoint when no ruler covers it.
+canvas = G.QImage(400, 300, G.QImage.Format.Format_RGB32)
+frame = C.QRectF(canvas.rect())
+for x_side, y_side, reverse, boxed, ticks, enabled in (
+    ("bottom", "left", False, False, (0, .5, 1), True),
+    ("top", "left", False, False, (0, .5, 1), True),
+    ("bottom", "right", False, False, (0, .5, 1), True),
+    ("bottom", "left", True, False, (0, .5, 1), True),
+    ("top", "right", True, False, (0, .5, 1), True),
+    ("bottom", "left", False, True, (0, .5, 1), True),
+    ("bottom", "left", False, False, (.2, .5, .8), True),
+    ("bottom", "left", False, False, (0, .5, 1), False),
+):
+    view = PlotView(PlotSpec("", pixel_fonts=True, x_axis_location=x_side,
+                            y_axis_location=y_side, reverse_y=reverse, boxed=boxed,
+                            x_ticks=ticks, y_ticks=ticks, grid=enabled, grid_alpha=.55), None, (0, 1, 0, 1))
+    canvas.fill(G.QColor("white"))
+    with G.QPainter(canvas) as painter:
+        area = view.plot_area(frame, painter.fontMetrics())
+        view.paint(painter, frame)
+    x = round(area.left() + .3 * area.width())
+    y = round(area.top() + .3 * area.height())
+    edges = {
+        "top": min(canvas.pixelColor(x, row).red() for row in range(round(area.top()) - 2, round(area.top()) + 3)),
+        "bottom": min(canvas.pixelColor(x, row).red() for row in range(round(area.bottom()) - 2, round(area.bottom()) + 3)),
+        "left": min(canvas.pixelColor(col, y).red() for col in range(round(area.left()) - 2, round(area.left()) + 3)),
+        "right": min(canvas.pixelColor(col, y).red() for col in range(round(area.right()) - 2, round(area.right()) + 3)),
+    }
+    colors = (edges["top" if x_side == "bottom" else "bottom"],edges["right" if y_side == "left" else "left"])
+    if boxed or enabled and ticks[0] == 0:
+        assert max(colors) < 230, colors
+    else:
+        assert colors == (255, 255), colors
+print("PASS major grid lines reach only unruled edges with endpoint ticks")
+
 data_near_upper_right = [[C.QPointF(320, 15), C.QPointF(390, 25)]]
 legend_view = PlotView(PlotSpec("", legend_location="best"), None, (0, 1, 0, 1))
 box = legend_view.legend_box(frame, frame, 100, 36, data_near_upper_right)

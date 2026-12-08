@@ -1157,11 +1157,21 @@ class PlotView:
                 self.paint_grid_lines(painter, area, axis, low, high, minor)
             if major_enabled:
                 painter.setPen(G.QPen(G.QColor.fromRgbF(.1294, .1294, .1294, spec.grid_alpha), width))
-                self.paint_grid_lines(painter, area, axis, low, high, anchors)
+                self.paint_grid_lines(painter, area, axis, low, high, anchors, include_edges=bool(major))
 
-    def paint_grid_lines(self, painter, area, axis, low, high, ticks):
+    def paint_grid_lines(self, painter, area, axis, low, high, ticks, *, include_edges=False):
+        draw_low = draw_high = False
+        if include_edges and not self.spec.boxed:
+            # Endpoint grid lines show only on edges without a visible ruler.
+            if axis == "x":
+                draw_low = self.spec.y_axis_location == "right"
+                draw_high = not draw_low and self.spec.right_y is None
+            else:
+                bottom_ruler = self.spec.x_axis_location == "bottom"
+                draw_low = self.spec.reverse_y == bottom_ruler
+                draw_high = not draw_low
         for tick in ticks:
-            if not low < tick < high:
+            if not (low < tick < high or draw_low and tick == low or draw_high and tick == high):
                 continue
             if axis == "x":
                 x = self.point_position(area, tick, low).x()
