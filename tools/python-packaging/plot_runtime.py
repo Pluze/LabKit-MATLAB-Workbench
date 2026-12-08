@@ -1711,11 +1711,13 @@ class PlotView:
                 if retain_legend and location == "best":
                     # Native auto placement stays put through zoom and pan.
                     self.best_legend_layout = (key, box)
-            painter.setClipRect(box)
             if self.spec.legend_box:
                 painter.fillRect(box, G.QColor("#ffffff"))
-                painter.setPen(G.QColor("#161616"))
-                painter.drawRect(box.adjusted(0, 0, -1, -1))
+                edge_width = .5 * POINTS_TO_PIXELS
+                painter.setPen(G.QPen(G.QColor("#212121"), edge_width))
+                inset = edge_width / 2
+                painter.drawRect(box.adjusted(inset, inset, -inset, -inset))
+            painter.setClipRect(box, C.Qt.ClipOperation.IntersectClip)
             token_width, _ = self.legend_token_pixels()
             for index, ((row, column), label_lines) in enumerate(zip(positions, labels, strict=True)):
                 x = box.left() + sum(widths[:column])

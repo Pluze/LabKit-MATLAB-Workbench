@@ -1561,6 +1561,33 @@ for dpi in (72, 144):
 assert widths[0] == widths[1], widths
 print("PASS legend layout uses the same logical width at different paint-device DPI")
 
+
+def verify_legend_border():
+    # The widget paint path leaves antialiasing off. A fractional device scale
+    # must still paint all four sides of a boxed legend before clipping its text.
+    scale = 1.5
+    target = C.QRectF(191, 19, 143, 32)
+    canvas = G.QImage(546, 429, G.QImage.Format.Format_RGB32)
+    canvas.setDevicePixelRatio(scale)
+    canvas.fill(G.QColor("white"))
+    view = PlotView(PlotSpec("Calibration", pixel_fonts=True, legend=("Synthetic series", "Other series"),
+                             legend_box=True), None, (0, 1, 0, 1))
+    with mock.patch.object(view, "legend_box", return_value=target):
+        with G.QPainter(canvas) as painter:
+            view.paint(painter, C.QRectF(0, 0, 364, 286))
+    left, top, right, bottom = (round(edge * scale) for edge in
+                                (target.left(), target.top(), target.right(), target.bottom()))
+    for x in (left, right):
+        assert min(np.median([canvas.pixelColor(column, y).red() for y in range(top + 4, bottom - 4)])
+                   for column in range(x - 2, x + 3)) < 210
+    for y in (top, bottom):
+        assert min(np.median([canvas.pixelColor(x, row).red() for x in range(left + 6, right - 6)])
+                   for row in range(y - 2, y + 3)) < 210
+    print("PASS all four legend borders paint at fractional device scale")
+
+
+verify_legend_border()
+
 wide_legend = PlotView(PlotSpec("Aspect constrained", box_aspect=14, pixel_fonts=True,
                                 x_label="Time", legend=("First", "Second", "Third", "Fourth", "Fifth")),
                        None, (0, 14, 0, 1))
