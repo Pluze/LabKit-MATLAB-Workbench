@@ -1248,8 +1248,9 @@ class Workbench(W.QWidget):
         mark_path = Path(__file__).with_name("labkit-perspective.svg")
         if mark_path.is_file():
             mark = W.QLabel()
-            mark.setPixmap(G.QIcon(str(mark_path)).pixmap(24, 24))
-            mark.setFixedWidth(28)
+            size = 28
+            mark.setPixmap(G.QIcon(str(mark_path)).pixmap(C.QSize(size, size), 2.0))
+            mark.setFixedWidth(size)
             mark.setAlignment(C.Qt.AlignmentFlag.AlignCenter)
             brand.addWidget(mark)
         self.tools_button = W.QPushButton("LabKit")
