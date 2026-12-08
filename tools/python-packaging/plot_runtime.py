@@ -1332,6 +1332,35 @@ class PlotView:
             return None
         return box
 
+    def preferred_filled_legend(self, area, width, height, samples):
+        columns = self.legend_band_count(area.width(), width, 8)
+        rows = self.legend_band_count(area.height(), height, 8)
+        if len(samples) != 1 or (columns, rows) != (5, 6) or self.spec.log_x or self.spec.log_y:
+            return None
+        fills_view = any(isinstance(item, GraphicsPatch) and len(set(item.x)) == len(set(item.y)) == 2
+                         and np.allclose((min(item.x), max(item.x), min(item.y), max(item.y)),
+                                         self.viewport, rtol=1e-12, atol=1e-12)
+                         for item in self.spec.legend_symbols)
+        points = np.asarray([(point.x(), point.y()) for point in samples[0] if area.contains(point)])
+        if not fills_view or len(points) < 3:
+            return None
+        if points[-1, 0] < points[0, 0]:
+            points = points[::-1]
+        x, y = points.T
+        span, descent = x[-1] - x[0], y[-1] - y[0]
+        if (span < .8 * area.width() or descent < .7 * area.height()
+                or np.any(np.diff(x) < 0) or np.any(np.diff(y) < 0)):
+            return None
+        # Native five-by-six legend grids use the left band below a short
+        # plateau followed by a falling trace over a filled viewport.
+        chord = y[0] + descent * (x - x[0]) / span
+        bend = np.trapezoid(chord - y, x) / (span * descent)
+        if not .0625 <= bend <= .15:
+            return None
+        x_anchor = area.left() + (area.width() / columns - width) / 2
+        y_anchor = area.center().y() + (area.height() / rows - height) / 2
+        return C.QRectF(x_anchor, y_anchor, width, height)
+
     def legend_box(self, area, rect, width, height, samples, *, marker_points=()):
         location = self.spec.legend_location
         if location in ("northoutside", "southoutside"):
@@ -1428,6 +1457,7 @@ class PlotView:
                     elif flat or low and not high:
                         levels = (top, upper, center, lower, bottom)
         columns = (right, left, (left + right) / 2)
+        preferred = None
         if (samples and not outside_plot_box
                 and any(isinstance(symbol, GraphicsPatch) for symbol in self.spec.legend_symbols)):
             # Native legends combining filled regions and traces move in
@@ -1442,7 +1472,10 @@ class PlotView:
 
             columns = grid_anchors(placement.left(), placement.width(), width, columns)
             levels = grid_anchors(placement.top(), placement.height(), height, levels)
+            preferred = self.preferred_filled_legend(area, width, height, samples)
         boxes = [C.QRectF(x, y, width, height) for x in columns for y in levels]
+        if preferred is not None:
+            boxes.insert(0, preferred)
         overlaps = [0] * len(boxes)
         for points in samples:
             envelopes = [C.QRectF(a, b).normalized().adjusted(-1, -1, 1, 1) for a, b in zip(points, points[1:])]

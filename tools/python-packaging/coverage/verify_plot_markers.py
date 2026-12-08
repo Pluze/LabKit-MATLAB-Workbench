@@ -1600,6 +1600,13 @@ for plot_width, plot_height, expected in ((683, 221, (.8333, .375)), (1023, 311,
     legend = view.legend_box(plot, plot, 156, 41, [line])
     assert abs(legend.center().x() / plot_width - expected[0]) < .001
     assert abs(legend.center().y() / plot_height - expected[1]) < .001
+    descending = [C.QPointF(plot_width * x, plot_height * (.045 + .91 * max(0, (6 * x - 1) / 5)))
+                  for x in np.linspace(0, 1, 37)]
+    shoulder_box = view.legend_box(plot, plot, 156, 41, [descending])
+    expected_shoulder = expected if plot_height == 221 else (.1, 7/12)
+    np.testing.assert_allclose((shoulder_box.center().x() / plot_width, shoulder_box.center().y() / plot_height),
+                               expected_shoulder, rtol=0, atol=.001)
+    assert view.legend_box(plot, plot, 156, 41, [descending[::-1]]) == shoulder_box
 for plot_width, plot_height, expected in ((646, 285, (1/8, 1/22)), (786, 665, (1/10, 1/36))):
     plot = C.QRectF(0, 0, plot_width, plot_height)
     view = PlotView(PlotSpec("", legend=("Trace",), legend_location="best"), None, (0, 1, 0, 1))
