@@ -88,7 +88,7 @@ end
         window.findChild(W.QPushButton, "pauseReplay").click()
         wait_for(lambda: playback()["cursor"] == 4)
         assert not playback()["playing"]
-        assert window.findChild(W.QLabel, "replayStatus").text() == "Replay complete: 4 samples."
+        assert window.findChild(W.QPlainTextEdit, "replayStatus").toPlainText() == "Replay complete: 4 samples."
         window.findChild(W.QPushButton, "playReplay").click()
         assert playback()["cursor"] == 0
     finally:

@@ -102,4 +102,23 @@ end
     assert empty.shape == (0, 5)
     assert probe("", _m_nargout=4)[0].shape == (0, 0)
     assert probe("0x.8p1 Hz", _m_nargout=4)[0] == 1
-print("PASS compiled scan, sorted Map keys and shaped-empty horizontal concatenation")
+with TemporaryDirectory(prefix="LabKit numeric Map ") as folder:
+    source = Path(folder)
+    (source / "doubleMapProbe.m").write_text("""
+function [sorted, found, value] = doubleMapProbe()
+scores = containers.Map("KeyType", "double", "ValueType", "double");
+scores(4.4) = 10;
+scores(-.25) = 4;
+scores(Inf) = 5;
+sorted = cell2mat(keys(scores));
+found = isKey(scores,4.4);
+value = scores(4.4);
+end
+""", encoding="utf-8")
+    code, _ = link(["doubleMapProbe"], [source])
+    scope = {}
+    exec(code, scope)
+    keys, found, score = scope["ENTRIES"]["doubleMapProbe"](_m_nargout=3)
+    np.testing.assert_array_equal(np.ravel(keys), [-.25, 4.4, np.inf])
+    assert found and score == 10
+print("PASS compiled scan, ordered char and double Map keys and shaped-empty horizontal concatenation")

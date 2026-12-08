@@ -1,0 +1,27 @@
+# Match the Python workbench across editing and loaded views
+
+```labkit-change
+id: CHG-20261207-python-workbench-interactions
+date: 2026-12-07
+type: fix
+compatibility: compatible
+component: labkit.app | 3.7.4 -> 3.7.5
+```
+
+## Why
+
+A compiled App could open in the light workbench while an action was clipped, a plot retained its empty view limits, or editing instructions were missing. These differences affected workflows after loading data and changing views.
+
+## What changed
+
+The Python workbench follows the native layout more closely as sections resize and controls update. Paired slider and numeric controls commit changes together. Plot editing uses the native default instructions. The mouse wheel follows the declared zoom direction and offers a separate choice for each Y axis in dual-axis plots. Clicking a sample pins its data tip for comparison. Loaded plots refresh automatic limits and preserve manual navigation until the view is reset. Axis labels, legends, raster scales, and table selection follow the corresponding native presentation more closely.
+
+## Impact
+
+Researchers can use the same App declaration and callback workflow in either target. An App build preserves its MATLAB source and provenance.
+
+## Compatibility and limits
+
+Rebuild existing Python archives to pick up the updated renderer. Verify your target platform and workflows with the extracted archive. Font rendering, platform dialogs, and device availability depend on the host.
+
+[Use LabKit](../../use/README.md)

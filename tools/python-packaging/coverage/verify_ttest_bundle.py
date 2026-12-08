@@ -11,7 +11,7 @@ from PySide6 import QtCore as C, QtWidgets as W
 from apps.ttest_wizard.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice, GraphicsBar, GraphicsPatch
-from workbench import Axis
+from workbench import Axis, TableValueDelegate
 
 app = W.QApplication([])
 with TemporaryDirectory(prefix="LabKit T-Test workflow ") as directory:
@@ -52,8 +52,17 @@ with TemporaryDirectory(prefix="LabKit T-Test workflow ") as directory:
         table.selectionModel().select(selection, C.QItemSelectionModel.SelectionFlag.ClearAndSelect)
 
     try:
+        source_table = window.findChild(W.QTableWidget, "sourceGrid")
+        analysis_table = window.findChild(W.QTableWidget, "dataTable")
+        assert not source_table.verticalHeader().isHidden()
+        assert analysis_table.verticalHeader().isHidden()
+        assert analysis_table.alternatingRowColors() and analysis_table.verticalHeader().defaultSectionSize() == 24
         click("sourceFile_ChooseLabel")
         choose("sourceSheet", sheet)
+        item = source_table.item(1, 0)
+        assert float(item.text()) == 1.2
+        assert item.textAlignment() & C.Qt.AlignmentFlag.AlignRight
+        assert item.data(TableValueDelegate.NUMBER_DISPLAY) == "1.2000"
         select(0, 4)
         click("captureGroup")
         select(1, 5)

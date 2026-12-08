@@ -65,7 +65,7 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "function errorProbe(axes,~)\n"
         "ax = axes.main; hold(ax,'on');\n"
         "h = errorbar(ax,[1 10],[2 20],[NaN 2],[.5 3],[2 4],[1 5], ...\n"
-        "    CapSize=8, LineStyle='none', Color=[1 0 0]);\n"
+        "    CapSize=8, LineStyle='none', Color=[1 0 0], LineWidth=1.25);\n"
         "if ~isgraphics(h,'errorbar'), error('probe:Type','Expected an errorbar'); end\n"
         "plot(ax,[1 20],[1 30],'Visible','off','HandleVisibility','off');\n"
         "ax.XScale = 'log';\n"
@@ -76,8 +76,8 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
     Path(folder, "legendProbe.m").write_text(
         "function legendProbe(axes,reverseOrder)\n"
         "ax = axes.main; hold(ax,'on');\n"
-        "first = plot(ax,[0 1],[1 0],Color=[0 0 1]);\n"
-        "second = plot(ax,[0 1],[0 1],Color=[1 0 0]);\n"
+        "first = plot(ax,[0 1],[1 0],Color=[0 0 1],LineWidth=1.25);\n"
+        "second = plot(ax,[0 1],[0 1],Color=[1 0 0],LineWidth=1.25);\n"
         "assertLabels = [\"Series\", \"Blue\"];\n"
         "i = 0;\n"
         "while i < numel(assertLabels)\n"
@@ -419,7 +419,7 @@ for times, density, bounds in (
     spec = spectrum.plot_view.spec
     assert spec.x_domain == bounds and spec.y_domain == (0, 30)
     assert spec.raster_domain == (*bounds, -12.5, 62.5) and not spec.reverse_y
-    assert spec.colorbar[1] == (-40, 20) and (spec.raster.width(), spec.raster.height()) == (2, 3)
+    assert spec.colorbar.limits == (-40, 20) and (spec.raster.width(), spec.raster.height()) == (2, 3)
     assert spec.title.splitlines() == ["EMG spectrogram · 2 s Hann window", "Color shows PSD (dB re 1 mV²/Hz)"]
     assert spec.raster.pixelColor(1, 1) == G.QColor("white")
     if isinstance(times, int):
@@ -561,6 +561,8 @@ for mode, labels, counts in (("Counts", ("Events", "Trains", "Metrics", "Issues"
     view = spectrum.plot_view
     bars, = view.spec.paint_order
     assert view.spec.x_tick_labels == labels and bars.y == counts
+    # Native MATLAB leaves category margins around the outer bars and starts the numeric ruler at zero.
+    np.testing.assert_allclose(view.viewport, [-.2, len(counts) + 1.2, 0, max(counts)])
     rectangles = list(bars.rectangles())
     assert [(left, right, bottom, top) for left, right, bottom, top, _ in rectangles] == [
         (index - .4, index + .4, 0, count) for index, count in enumerate(counts, start=1)
@@ -840,7 +842,7 @@ painter = G.QPainter(image)
 try:
     view.label_font(painter, "title")
     assert painter.font().family() == fonts[0]
-    assert painter.font().bold() and painter.font().pointSizeF() == 19
+    assert painter.font().bold() and painter.font().pixelSize() == 19
 finally:
     painter.end()
 print("PASS staged title font family and weight reach the Qt painter")
@@ -956,6 +958,45 @@ empty_axis["XTickMode"] = "auto"
 empty_axis["YTickMode"] = "auto"
 assert staged_plot_spec(empty_axis).x_ticks and staged_plot_spec(empty_axis).y_ticks
 print("PASS compiled empty-state message clears automatic ticks and supports restoring them")
+
+auto_axis = GraphicsAxis(x_bounds=(0, 10), y_bounds=(-2, 3))
+auto_spec = staged_plot_spec(auto_axis)
+view = PlotView.prepare(None, auto_spec, 1)
+before_x, before_y = view.display_ticks("x"), view.display_ticks("y")
+compact = C.QRect(0, 0, 1100, 155)
+expanded = C.QRect(0, 0, 1100, 450)
+assert len(view.display_ticks("y", compact)[0]) < len(view.display_ticks("y", expanded)[0])
+assert view.display_ticks("x", compact) == view.display_ticks("x", expanded)
+assert before_x[1] == tuple(str(value) for value in range(11))
+assert before_y[1] == ("-2", "-1", "0", "1", "2", "3")
+view.zoom(.5, .5, 2)
+left, right, bottom, top = view.viewport
+for name, limits, original in (("x", (left, right), before_x), ("y", (bottom, top), before_y)):
+    ticks, labels = view.display_ticks(name)
+    assert len(ticks) > 1 and ticks != original[0]
+    assert all(limits[0] <= tick <= limits[1] for tick in ticks)
+    assert len(set(labels)) == len(ticks)
+auto_axis["XTick"] = [0, 5, 10]
+auto_axis["YTick"] = []
+manual_view = PlotView.prepare(view, staged_plot_spec(auto_axis), 1)
+assert manual_view.display_ticks("x")[0] == (0, 5, 10)
+assert manual_view.display_ticks("y") == ((), ())
+logarithmic_axis = GraphicsAxis()
+logarithmic_axis["XScale"] = "log"
+logarithmic_view = PlotView.prepare(None, staged_plot_spec(logarithmic_axis), None)
+assert logarithmic_view.viewport[:2] == (-1, 0)
+assert logarithmic_view.display_ticks("x") == ((-1, 0), ("10⁻¹", "10⁰"))
+logarithmic_axis["XLim"] = [.01, 100]
+logarithmic_view = PlotView.prepare(None, staged_plot_spec(logarithmic_axis), None)
+assert logarithmic_view.display_ticks("x")[0] == (-2, -1, 0, 1, 2)
+logarithmic_view.zoom(.5, .5, 2)
+assert logarithmic_view.display_ticks("x")[0] == (-1, 0, 1)
+logarithmic_axis["XTick"] = [.01, .1, 1, 10, 100]
+logarithmic_axis["XTickLabel"] = np.array(["a", "b", "c", "d", "e"])
+manual_log = PlotView.prepare(None, staged_plot_spec(logarithmic_axis), None)
+assert manual_log.display_ticks("x") == ((-2, -1, 0, 1, 2), ("a", "b", "c", "d", "e"))
+print("PASS linear and logarithmic ticks follow zoom while manual and hidden ticks retain App settings")
+
 
 
 
@@ -1148,15 +1189,30 @@ np.testing.assert_array_equal(limits, [2, 4])
 np.testing.assert_array_equal(ticks, [2, 3, 4])
 assert labels.ravel().tolist() == ["two", "three", "four"]
 np.testing.assert_array_equal(color, [33 / 255] * 3)
-print("PASS scalar numeric ruler indexing, live display metadata and handle identity")
+with TemporaryDirectory(prefix="LabKit graphics handle equality ") as directory:
+    root = Path(directory)
+    (root / "equalityProbe.m").write_text("""
+function matches = equalityProbe(a,b)
+matches = [isequal(a,a), isequal(a,b), isequal(struct("main",a),struct("main",b)), ...
+    isequal([a b],[a b]), isequal([a b],[b a]), isequal([a b],[a;b]), ...
+    isequal(gobjects(1,2),gobjects(1,2))];
+end
+""", encoding="utf-8")
+    code, _ = link(["equalityProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    matches = scope["ENTRIES"]["equalityProbe"](GraphicsAxis(), GraphicsAxis())
+    np.testing.assert_array_equal(np.ravel(matches), [True, False, False, True, False, False, True])
+print("PASS scalar numeric ruler indexing, graphics handle identity, ordering and shape")
 
 with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
     root = Path(directory)
     (root / "dualProbe.m").write_text(
-        'function dualProbe(ax,~)\n'
+        'function defaultColor = dualProbe(ax,~)\n'
         'yyaxis(ax,"left");\nplot(ax,[0 1],[0 10],Color=[1 0 0]);\n'
         'ylim(ax,[0 10]); ylabel(ax,"Voltage"); ax.YTickLabelRotation = -35;\n'
-        'yyaxis(ax,"right");\nplot(ax,[0 1],[1000 100],Color=[0 0 1]);\n'
+        'yyaxis(ax,"right"); defaultColor = ax.YAxis(2).Color;\n'
+        'plot(ax,[0 1],[1000 100],Color=[0 0 1]);\n'
         'ax.YScale = "log"; ax.YAxis(2).Color = [0 0 1];\n'
         'ylim(ax,[100 1000]); ylabel(ax,"Counts"); ax.YTickLabelRotation = 70;\n'
         'xlim(ax,[0 1]); yyaxis(ax,"left");\nend\n',
@@ -1166,10 +1222,12 @@ with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
     scope = {}
     exec(code, scope)
     stage = GraphicsAxis()
-    scope["ENTRIES"]["dualProbe"](stage, None)
+    default_right_color = scope["ENTRIES"]["dualProbe"](stage, None)
+    np.testing.assert_array_equal(default_right_color, [221 / 255, 84 / 255, 0])
     assert [line.y_side for line in stage.vectors] == ["left", "right"]
     assert len(stage["Children"]) == 1 and len(stage["YAxis"]) == 2
     left_ruler, right_ruler = stage["YAxis"]
+    np.testing.assert_array_equal(left_ruler["Color"], [17 / 255, 113 / 255, 190 / 255])
     assert left_ruler["Scale"] == "linear" and right_ruler["Scale"] == "log"
     np.testing.assert_array_equal(right_ruler["Limits"], [100, 1000])
     assert right_ruler["Label"]["String"] == "Counts"
@@ -1189,11 +1247,12 @@ with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
         view.paint(painter, canvas.rect())
     finally:
         painter.end()
-    for position, color in ((view.point_position(area, .25, 2.5), "red"),
-                            (view.point_position(area, .25, 2.75, True), "blue")):
+    for position, channel in ((view.point_position(area, .25, 2.5), 0),
+                              (view.point_position(area, .25, 2.75, True), 2)):
         point = position.toPoint()
-        assert G.QColor(color) in [canvas.pixelColor(point.x() + dx, point.y() + dy)
-                                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+        nearby = [canvas.pixelColor(point.x() + dx, point.y() + dy).getRgb()
+                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+        assert any(pixel[channel] > pixel[1] + 32 for pixel in nearby)
     view.zoom(.5, .5, 1)
     assert 0 < view.viewport[2] < view.viewport[3] < 10
     assert 2 < view.right_viewport[0] < view.right_viewport[1] < 3
@@ -1250,8 +1309,62 @@ assert any((color := canvas.pixelColor(x, y)).red() > 220 and color.green() < 40
            for y in range(round(area.center().y()) - 10, round(area.center().y()) + 10))
 print("PASS top and right axis labels painted outside their plot edges")
 
+axis.x_label = "Elapsed time"
+axis.y_label = "Amplitude"
+view = PlotView(staged_plot_spec(axis), None, (0, 1, 0, 1))
+metrics = G.QFontMetrics(W.QApplication.font())
+x_label = view.axis_label_position(area, metrics, "x_label")
+y_label = view.axis_label_position(area, metrics, "y_label")
+assert x_label[0] == area.center().x() and y_label[1] == area.center().y()
+for role in ("x_label", "y_label"):
+    ((point, label),) = view.axis_label_lines(role, metrics)
+    assert point.x() + metrics.horizontalAdvance(label) / 2 == 0
+print("PASS axis titles are centered on their plot edges")
+
+frame = C.QRectF(0, 0, 400, 300)
+data_near_upper_right = [[C.QPointF(320, 15), C.QPointF(390, 25)]]
+legend_view = PlotView(PlotSpec("", legend_location="best"), None, (0, 1, 0, 1))
+box = legend_view.legend_box(frame, frame, 100, 36, data_near_upper_right)
+assert box.left() == 288 and box.center().y() == 150
+diagonal = [[C.QPointF(0, 10), C.QPointF(400, 290)]]
+assert legend_view.legend_box(frame, frame, 100, 36, diagonal).center().y() == 90
+explicit = PlotView(PlotSpec("", legend_location="northeast"), None, (0, 1, 0, 1))
+assert explicit.legend_box(frame, frame, 100, 36, data_near_upper_right).topLeft() == C.QPointF(288, 12)
+
+
+default_axis = staged_plot_spec(GraphicsAxis())
+assert not default_axis.boxed and default_axis.tick_length == .01 and default_axis.axis_stroke_width == .5
+assert default_axis.line_width == .5 and default_axis.pixel_fonts
+small = GraphicsAxis()
+small["YLim"] = [0, .001]
+view = PlotView.prepare(None, staged_plot_spec(small), 0)
+assert view.ruler_exponent("y") == -3
+assert view.display_ticks("y")[1][-1] == "1"
+small["YAxis"]["Exponent"] = 0
+unscaled = PlotView.prepare(None, staged_plot_spec(small), 0)
+assert unscaled.ruler_exponent("y") == 0 and unscaled.display_ticks("y")[1][-1] == "0.001"
+small["YTick"] = []
+hidden_ticks = PlotView.prepare(None, staged_plot_spec(small), 0)
+assert not hidden_ticks.ruler_exponent("y") and hidden_ticks.display_ticks("y") == ((), ())
+small["YTickMode"] = "auto"
+small["YLim"] = [.05542, .05636]
+small["XLabel"]["String"] = "Time (s)"
+small["Title"]["String"] = "Synthetic signal"
+ruler = PlotView.prepare(None, staged_plot_spec(small), 0)
+for height in (154, 199):
+    assert ruler.display_ticks("y", C.QRectF(0, 0, 740, height))[1] == (
+        "0.0556", "0.0558", "0.056", "0.0562")
+small["YAxis"]["ExponentMode"] = "auto"
+small["YLim"] = [0, 83947]
+small["YTick"] = [0, 41973.5, 83947]
+small["YTickLabel"] = np.array([["0", "4.197e+04", "8.395e+04"]])
+small["YLabel"]["String"] = "Intensity"
+margin = PlotView.prepare(None, staged_plot_spec(small), 0)
+assert margin.plot_area(C.QRectF(0, 0, 90, 306)).width() > 12
 axis["TickLength"] = [.035, .07]
 axis["TickDir"] = "both"
+axis["Box"] = "on"
+axis["LineWidth"] = 1
 spec = staged_plot_spec(axis)
 view = PlotView(spec, None, (0, 1, 0, 1))
 canvas.fill(G.QColor("white"))
@@ -1261,8 +1374,10 @@ try:
     view.paint_axis_marks(painter, area)
 finally:
     painter.end()
-x, y = round(area.center().x()), round(area.top())
-assert all(canvas.pixelColor(x, y + offset) == G.QColor("blue") for offset in (-4, 4))
+x = round(area.center().x())
+for edge in (area.top(), area.bottom()):
+    assert all(any(canvas.pixelColor(x + delta, round(edge) + offset) == G.QColor("blue")
+                   for delta in (-1, 0, 1)) for offset in (-4, 4))
 assert spec.tick_length == .035
 print("PASS bidirectional ticks use the 2-D length fraction")
 
@@ -1284,7 +1399,8 @@ finally:
     painter.end()
 x = round(area.left() + area.width() * .25)
 y = round(area.top() + area.height() * .75)
-assert min(canvas.pixelColor(x, k).lightness() for k in range(round(area.top()) + 3, y - 3)) < 160
+assert min(canvas.pixelColor(column, row).lightness() for column in range(x - 1, x + 2)
+           for row in range(round(area.top()) + 3, y - 3)) < 160
 samples = [min(canvas.pixelColor(k, row).lightness() for row in range(y - 1, y + 2))
            for k in range(x + 4, round(area.right()) - 4)]
 assert 160 < min(samples) < 230 and max(samples) == 255

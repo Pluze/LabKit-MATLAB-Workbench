@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QFileDialog, QListWidget, QMessageBox, QPushButton
 
 import sys
 sys.path.insert(0, "..")
@@ -49,6 +49,21 @@ with TemporaryDirectory(prefix="Focus Stack workflow ") as temporary:
 
     with patch.object(QFileDialog, "getExistingDirectory", return_value=str(inputs)):
         press("sourceFolderChosen")
+    window.resize(1100, 720)
+    window.layout().setGeometry(window.rect())
+    app.processEvents()
+    window.grab()
+    panel = window.findChild(QListWidget, "sourceImages_list")
+    select_all = window.findChild(QPushButton, "sourceImages_SelectAll")
+    ancestor = select_all.parentWidget()
+    while ancestor is not window.pages.currentWidget().widget():
+        assert not ancestor.isHidden() and ancestor.rect().contains(
+            select_all.mapTo(ancestor, select_all.rect().bottomRight())
+        ), ancestor.objectName()
+        ancestor = ancestor.parentWidget()
+    panel.clearSelection()
+    press("sourceImages_SelectAll")
+    assert len(panel.selectedIndexes()) == 2
     press("runFocusStack")
     result = window.state["session"]["cache"]["result"]
     assert result["ok"]

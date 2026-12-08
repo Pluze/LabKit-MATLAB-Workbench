@@ -4,6 +4,7 @@ from copy import deepcopy
 from decimal import Decimal
 from functools import partial
 import logging
+from math import ceil
 from pathlib import Path
 
 import numpy as np
@@ -56,11 +57,22 @@ def binding(state, path):
 
 
 class PrecisionInput(W.QDoubleSpinBox):
-    def __init__(self, display_format=""):
+    stepped = C.Signal()
+
+    def __init__(self, display_format="", *, stepper=False):
         super().__init__()
         self.display_format = display_format
         self.setDecimals(12)
         self.setKeyboardTracking(False)
+        if not stepper:
+            self.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.setAlignment(C.Qt.AlignmentFlag.AlignRight)
+
+    def stepBy(self, steps):
+        previous = self.value()
+        super().stepBy(steps)
+        if previous != self.value():
+            self.stepped.emit()
 
     def textFromValue(self, value):
         if self.display_format:
@@ -71,6 +83,60 @@ class PrecisionInput(W.QDoubleSpinBox):
         if decimal_point in text:
             text = text.rstrip(locale.zeroDigit()).removesuffix(decimal_point)
         return text
+
+
+def readonly_text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list) and all(isinstance(line, str) for line in value):
+        return "\n".join(value)
+    raise Unsupported("Readonly field requires scalar text or a list of text lines")
+
+
+class ReadonlyField(W.QPlainTextEdit):
+    """Selectable text with the sizing policy of the MATLAB readout."""
+
+    def __init__(self, text, policy, *, max_lines=None):
+        super().__init__()
+        self.policy = policy
+        self.max_lines = max_lines
+        self.font_size = policy.get("ReadonlyFontSize", 12)
+        font = self.font()
+        font.setPixelSize(self.font_size)
+        self.setFont(font)
+        self.setReadOnly(True)
+        self.setHorizontalScrollBarPolicy(C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWordWrapMode(G.QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        size = W.QSizePolicy(W.QSizePolicy.Policy.Expanding, W.QSizePolicy.Policy.Preferred)
+        size.setHeightForWidth(True)
+        self.setSizePolicy(size)
+        self.setPlainText(text)
+
+    def setPlainText(self, text):
+        if text != self.toPlainText():
+            super().setPlainText(text)
+            self.setToolTip(text)
+            self.updateGeometry()
+
+    def heightForWidth(self, width):
+        capacity = max(8, int((width - 12) / (0.58 * self.font_size)))
+        lines = sum(max(1, ceil(sum(1 + (ord(char) > 255) for char in line) / capacity))
+                    for line in self.toPlainText().split("\n"))
+        if self.max_lines is not None:
+            lines = min(lines, self.max_lines)
+        return max(self.minimumSizeHint().height(), self.policy.get("ReadonlyChromeHeight", 14)
+                   + lines * self.policy.get("ReadonlyLineHeight", 20) - self.vertical_inset())
+
+    def vertical_inset(self):
+        _, bottom, _, top = self.policy.get("ReadonlyInset", (4, 3, 4, 3))
+        return bottom + top
+
+    def minimumSizeHint(self):
+        return C.QSize(24, self.policy.get("ReadonlyMinimumHeight", 38) - self.vertical_inset())
+
+    def sizeHint(self):
+        width = self.policy.get("ReadonlyDefaultWidth", 210)
+        return C.QSize(width, self.heightForWidth(width))
 
 
 class RangeInput(W.QWidget):
@@ -115,12 +181,15 @@ class RangeInput(W.QWidget):
 
 
 class Axis(W.QWidget):
-    def __init__(self, title):
+    def __init__(self, title, scroll_zoom="xy"):
         super().__init__()
         self.title = title
+        self.scroll_zoom = scroll_zoom
+        self._wheel_mode = None
         self.series = None
         self.plot_view = None
         self.pan_origin = None
+        self.tip_origin = None
         self.pan_enabled = True
         self.data_tips_enabled = True
         self.editors = []
@@ -134,6 +203,12 @@ class Axis(W.QWidget):
             toolbar = W.QToolButton(self)
             toolbar.setText("⋯")
             toolbar.setAccessibleName("Plot tools")
+            toolbar.setFixedSize(22, 20)
+            toolbar.setStyleSheet("""
+                QToolButton { border: 0; border-radius: 3px; background: #f5f5f5; color: #616161; padding: 0; }
+                QToolButton:hover, QToolButton:focus { background: #e8e8e8; }
+                QToolButton::menu-indicator { image: none; width: 0; }
+            """)
             toolbar.setPopupMode(W.QToolButton.ToolButtonPopupMode.InstantPopup)
             menu = W.QMenu(toolbar)
             menu.addAction("Zoom in", lambda: self.toolbar_zoom(1))
@@ -156,8 +231,10 @@ class Axis(W.QWidget):
 
     def position_toolbar(self):
         if self.toolbar is not None and not self.toolbar.isHidden():
-            self.toolbar.adjustSize()
-            self.toolbar.move(max(0, self.width() - self.toolbar.width() - 4), 0)
+            area = self.plot_view.plot_area(self.rect(), self.fontMetrics()) if self.plot_view else C.QRectF(self.rect())
+            x = min(self.width() - self.toolbar.width(), round(area.right()) - self.toolbar.width())
+            y = round(area.top()) - self.toolbar.height()
+            self.toolbar.move(max(0, x), max(0, y))
 
     def export_plot(self):
         if self.plot_view is None:
@@ -176,16 +253,17 @@ class Axis(W.QWidget):
     def toolbar_zoom(self, steps):
         if self.plot_view is not None and self.plot_view.zoom_enabled:
             self.plot_view.zoom(.5, .5, steps)
+            self.position_toolbar()
             self.update()
 
     def restore_plot_limits(self):
         if self.plot_view is not None:
             self.plot_view.restore_limits()
+            self.position_toolbar()
             self.update()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.position_toolbar()
         view = self.plot_view
         if view is not None and view.size_changed is not None:
             owner = self.window()
@@ -196,24 +274,40 @@ class Axis(W.QWidget):
             except (ValueError, OSError, MatlabUnsupported) as exc:
                 if not isinstance(owner, Workbench):
                     raise
-                owner.status.setText(str(exc))
+                owner.set_status(str(exc))
             self.update()
+        self.position_toolbar()
 
     def active_editor(self):
         return next((editor for editor in reversed(self.editors) if editor.model is not None), None)
 
-    def mousePressEvent(self, event):
+    def update_editor_instruction(self):
         editor = self.active_editor()
-        if (event.button() == C.Qt.MouseButton.LeftButton and editor
-                and editor.press(event.position())):
+        instruction = editor.instruction if editor is not None else ""
+        self.setToolTip(instruction)
+        if self.plot_view is not None:
+            self.plot_view.instruction = instruction
+        self.position_toolbar()
+        self.update()
+
+    def mousePressEvent(self, event):
+        if event.button() != C.Qt.MouseButton.LeftButton:
+            return super().mousePressEvent(event)
+        position = event.position()
+        editor = self.active_editor()
+        if editor and editor.press(position):
             event.accept()
-        elif (event.button() == C.Qt.MouseButton.LeftButton and self.plot_view is not None
-              and self.pan_enabled and self.plot_view.pan_enabled
-              and self.plot_view.plot_area(self.rect(), self.fontMetrics()).contains(event.position())):
-            self.pan_origin = (self.plot_view.revision, event.position())
-            event.accept()
-        else:
-            super().mousePressEvent(event)
+            return
+        view = self.plot_view
+        if view is not None and view.plot_area(self.rect(), self.fontMetrics()).contains(position):
+            if self.pan_enabled and view.pan_enabled:
+                self.pan_origin = (view.revision, position)
+            if self.data_tips_enabled and view.data_tips_enabled and view.spec.lines:
+                self.tip_origin = (view.revision, position)
+            if self.pan_origin is not None or self.tip_origin is not None:
+                event.accept()
+                return
+        super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event):
         editor = self.active_editor()
@@ -224,6 +318,10 @@ class Axis(W.QWidget):
             super().mouseDoubleClickEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self.tip_origin is not None:
+            _, origin = self.tip_origin
+            if (event.position() - origin).manhattanLength() > W.QApplication.startDragDistance():
+                self.tip_origin = None
         if self.pan_origin is not None:
             revision, origin = self.pan_origin
             view = self.plot_view
@@ -244,8 +342,19 @@ class Axis(W.QWidget):
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
-        if self.pan_origin is not None and event.button() == C.Qt.MouseButton.LeftButton:
-            self.pan_origin = None
+        if event.button() == C.Qt.MouseButton.LeftButton and (self.pan_origin or self.tip_origin):
+            view = self.plot_view
+            if (self.tip_origin and view is not None and view.revision == self.tip_origin[0]
+                    and (event.position() - self.tip_origin[1]).manhattanLength() <= W.QApplication.startDragDistance()):
+                tip = view.nearest_tip(self.rect(), self.fontMetrics(), event.position())
+                if tip is not None:
+                    extend = bool(event.modifiers() & C.Qt.KeyboardModifier.ShiftModifier)
+                    if not extend:
+                        view.pinned_tips = (tip,)
+                    elif tip not in view.pinned_tips:
+                        view.pinned_tips += (tip,)
+                    self.update()
+            self.tip_origin = self.pan_origin = None
             event.accept()
             return
         editor = self.active_editor()
@@ -254,6 +363,69 @@ class Axis(W.QWidget):
             event.accept()
         else:
             super().mouseReleaseEvent(event)
+
+    def wheel_choices(self):
+        if self.plot_view and self.plot_view.spec.right_y is not None:
+            return (("x", "X only"), ("left", "Left Y only"), ("right", "Right Y only"),
+                    ("both", "X + both Y axes"))
+        return (("xy", "X + Y"), ("x", "X only"), ("y", "Y only"))
+
+    def wheel_mode(self):
+        choices = dict(self.wheel_choices())
+        if self._wheel_mode is None:
+            initial = self.scroll_zoom if "xy" in choices else "x"
+        else:
+            initial = self._wheel_mode
+        self._wheel_mode = initial if initial in choices else next(iter(choices))
+        return self._wheel_mode
+
+    def plot_menu(self, tip=None):
+        menu = W.QMenu(self)
+        if tip is not None:
+            def remove_tip():
+                view = self.plot_view
+                if view is not None:
+                    view.pinned_tips = tuple(pinned for pinned in view.pinned_tips if pinned != tip)
+                    self.update()
+            menu.addAction("Delete Data Tip", remove_tip)
+        if not self.plot_view.zoom_enabled:
+            return menu
+        choices = self.wheel_choices()
+        mode = self.wheel_mode()
+        wheel = menu.addMenu("Mouse wheel: " + dict(choices)[mode])
+        group = G.QActionGroup(wheel)
+        for value, label in choices:
+            action = wheel.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(value == mode)
+            action.setData(value)
+            group.addAction(action)
+
+        def select(action):
+            self._wheel_mode = action.data()
+            wheel.setTitle("Mouse wheel: " + action.text())
+
+        group.triggered.connect(select)
+        return menu
+
+    def contextMenuEvent(self, event):
+        view = self.plot_view
+        if view is None:
+            return super().contextMenuEvent(event)
+        tip = None
+        if view.pinned_tips:
+            area = view.plot_area(self.rect(), self.fontMetrics())
+            for pinned in reversed(view.pinned_tips):
+                anchor, box = view.tip_layout(self.rect(), area, pinned)
+                if area.contains(anchor) and box.adjusted(-4, -4, 4, 4).contains(C.QPointF(event.pos())):
+                    tip = pinned
+                    break
+        if tip is None and not view.zoom_enabled:
+            return super().contextMenuEvent(event)
+        menu = self.plot_menu(tip)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(event.globalPos())
+        event.accept()
 
     def wheelEvent(self, event):
         if self.plot_view is None:
@@ -268,7 +440,9 @@ class Axis(W.QWidget):
         if area.contains(event.position()) and event.angleDelta().y():
             x = (event.position().x() - area.left()) / area.width()
             y = (area.bottom() - event.position().y()) / area.height()
-            self.plot_view.zoom(x, y, event.angleDelta().y() / 120)
+            self.plot_view.zoom(x, y, event.angleDelta().y() / 120,
+                                mode=self.wheel_mode(), clamp_image=True)
+            self.position_toolbar()
             self.update()
             event.accept()
         else:
@@ -346,20 +520,33 @@ class PageNavigation(W.QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.bar = W.QWidget()
         grid = W.QGridLayout(self.bar)
-        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setContentsMargins(0 if sidebar else 8, 0, 0, 0)
         grid.setSpacing(8)
         columns = min(2, pages.count()) if sidebar else pages.count()
+        if sidebar:
+            for column in range(columns):
+                grid.setColumnStretch(column, 1)
         self.buttons = []
+        self.required_width = 8 + (columns - 1) * 8 + sum(8 * len(pages.tabText(i)) + 24 for i in range(pages.count()))
         for index in range(pages.count()):
             factory = RailButton if sidebar else W.QPushButton
-            button = factory(pages.tabText(index).replace("&", "&&"))
+            title = pages.tabText(index)
+            button = factory(title.replace("&", "&&"))
             if sidebar:
                 button.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Fixed)
             page = pages.widget(index)
             content = page.widget() if isinstance(page, W.QScrollArea) else page
             button.setObjectName(content.objectName() + ".navigate")
             button.setCheckable(True)
-            button.setMinimumHeight(30)
+            if sidebar:
+                button.setFixedHeight(32)
+            else:
+                font = G.QFont()
+                font.setFamilies(["Helvetica", "Arial"])
+                font.setPixelSize(12)
+                font.setBold(True)
+                button.setFont(font)
+                button.setFixedSize(button.fontMetrics().horizontalAdvance(title) + 10, 30)
             button.clicked.connect(lambda _checked=False, index=index: self.select(index))
             grid.addWidget(button, index // columns, index % columns)
             self.buttons.append(button)
@@ -369,6 +556,7 @@ class PageNavigation(W.QWidget):
         self.selector = W.QComboBox()
         self.selector.setObjectName(pages.objectName() + ".choosePage")
         self.selector.setToolTip("Choose a workspace view")
+        self.selector.setFixedHeight(30)
         self.selector.addItems([pages.tabText(index) for index in range(pages.count())])
         self.selector.activated.connect(self.select)
         layout.addWidget(self.selector)
@@ -390,7 +578,7 @@ class PageNavigation(W.QWidget):
             self._fit()
 
     def _fit(self):
-        compact = len(self.buttons) > 3 or self.width() < self.bar.sizeHint().width()
+        compact = len(self.buttons) > 3 or self.width() < self.required_width
         self.bar.setVisible(not compact)
         self.selector.setVisible(compact)
 
@@ -405,6 +593,139 @@ class PageNavigation(W.QWidget):
             self.selector.setCurrentIndex(index)
 
 
+class DividerHandle(W.QSplitterHandle):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = G.QPainter(self)
+        painter.setPen(self.palette().color(G.QPalette.ColorRole.PlaceholderText))
+        center = self.rect().center()
+        along = C.QPoint(0, 14) if self.orientation() == C.Qt.Orientation.Horizontal else C.QPoint(12, 0)
+        painter.drawLine(center - along, center + along)
+        painter.end()
+
+
+class WorkbenchSplitter(W.QSplitter):
+    def createHandle(self):
+        return DividerHandle(self.orientation(), self)
+
+
+class ControlSections(WorkbenchSplitter):
+    """Keep user resize offsets when a section grows or shrinks with its contents."""
+
+    def __init__(self, children, policy):
+        super().__init__(C.Qt.Orientation.Vertical)
+        self.setChildrenCollapsible(False)
+        self.setHandleWidth(policy.get("SplitterThickness", 24))
+        minimum = policy.get("MinimumResizableRowHeight", 80)
+        for child in children:
+            child.setMinimumHeight(max(child.minimumHeight(), minimum))
+            self.addWidget(child)
+        self.preferred = []
+        self.user_offsets = [0] * len(children)
+        self.splitterMoved.connect(self.remember_offsets)
+        self.refresh_heights()
+
+    def remember_offsets(self):
+        self.user_offsets = [actual - default for actual, default in zip(self.sizes(), self.preferred, strict=True)]
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self.refresh_heights()
+
+    def refresh_heights(self):
+        sections = [self.widget(i) for i in range(self.count())]
+        preferred = []
+        for section in sections:
+            layout = section.layout()
+            height = layout.totalHeightForWidth(self.width()) if layout and layout.hasHeightForWidth() else -1
+            preferred.append(max(section.minimumHeight(), section.minimumSizeHint().height(),
+                                 height if height >= 0 else section.sizeHint().height()))
+        if self.preferred == preferred:
+            return
+        self.preferred = preferred
+        heights = [max(item.minimumHeight(), default + offset)
+                   for item, default, offset in zip(sections, preferred, self.user_offsets, strict=True)]
+        self.setFixedHeight(sum(heights) + self.handleWidth() * (len(sections) - 1))
+        self.setSizes(heights)
+
+
+class WrappedCheckBox(W.QCheckBox):
+    def hitButton(self, position):
+        return self.rect().contains(position)
+
+    def paintEvent(self, event):
+        option = W.QStyleOptionButton()
+        self.initStyleOption(option)
+        text_rect = self.style().subElementRect(W.QStyle.SubElement.SE_CheckBoxContents, option, self)
+        option.text = ""
+        painter = W.QStylePainter(self)
+        painter.drawControl(W.QStyle.ControlElement.CE_CheckBox, option)
+        alignment = C.Qt.AlignmentFlag.AlignLeft | C.Qt.AlignmentFlag.AlignVCenter
+        mode = int(alignment) | int(C.Qt.TextFlag.TextWordWrap) | int(C.Qt.TextFlag.TextShowMnemonic)
+        painter.drawItemText(text_rect, mode, self.palette(), self.isEnabled(), self.text(),
+                             G.QPalette.ColorRole.WindowText)
+        painter.end()
+
+
+class TableValueDelegate(W.QStyledItemDelegate):
+    """Format displayed numbers independently of the editor's stored value."""
+
+    NUMBER_DISPLAY = C.Qt.ItemDataRole.UserRole + 1
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        displayed = index.data(self.NUMBER_DISPLAY)
+        if displayed is not None:
+            option.text = displayed
+
+
+class PlotOptions(W.QScrollArea):
+    """Reflow a headed workspace's plot and option pane at the native breakpoint."""
+
+    def __init__(self, plot, options, widths):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(W.QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.panels = (plot, options)
+        self.widths = widths
+        self.width_limits = [(item.minimumWidth(), item.maximumWidth()) for item in self.panels]
+        self.minimum_heights = [item.minimumHeight() for item in self.panels]
+        self.stacked = None
+        content = W.QWidget()
+        self.grid = W.QGridLayout(content)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(6)
+        self.setWidget(content)
+        self.reflow()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.reflow()
+
+    def reflow(self):
+        stacked = self.width() < 760
+        if self.stacked != stacked:
+            self.stacked = stacked
+            for index, (panel, width, limits) in enumerate(zip(self.panels, self.widths, self.width_limits, strict=True)):
+                self.grid.removeWidget(panel)
+                panel.setMinimumWidth(limits[0])
+                panel.setMaximumWidth(limits[1])
+                alignment = C.Qt.AlignmentFlag(0)
+                if not stacked and isinstance(width, (int, float)):
+                    panel.setFixedWidth(round(width))
+                elif not stacked and width == "fit":
+                    alignment = C.Qt.AlignmentFlag.AlignLeft
+                self.grid.addWidget(panel, index if stacked else 0, 0 if stacked else index, alignment)
+                self.grid.setColumnStretch(index, int(stacked and index == 0 or not stacked and width == "1x"))
+            self.setVerticalScrollBarPolicy(C.Qt.ScrollBarPolicy.ScrollBarAsNeeded if stacked
+                                            else C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        minimum_heights = (max(340, self.window().height() - 420), 250) if stacked else self.minimum_heights
+        for panel, height in zip(self.panels, minimum_heights, strict=True):
+            panel.setMinimumHeight(height)
+
+
 class Workbench(W.QWidget):
     committed = C.Signal(str, object)
     posted = C.Signal(str, object)
@@ -416,6 +737,7 @@ class Workbench(W.QWidget):
         if document["schema"] != 1:
             raise Unsupported("Unknown experiment declaration schema")
         self.nodes = {node["Id"]: node for node in document["nodes"]}
+        self.parents = {child: node for node in self.nodes.values() for child in node["ChildIds"]}
         self.interactions = {}
         self.state = deepcopy(checked_state(initial_state))
         self.handlers = handlers
@@ -424,6 +746,8 @@ class Workbench(W.QWidget):
         self.session_log = session_log if session_log is not None else []
         self.close_resources = close_resources
         self._closed = False
+        self.close_prompt = None
+        self.closing_confirmed = False
         self._transition_depth = 0
         self._posted_events = {}
         self._posted_timer = C.QTimer(self)
@@ -433,10 +757,12 @@ class Workbench(W.QWidget):
         self.interaction_entries = interaction_entries or {}
         self.manage_sources = manage_sources or file_panels is not None
         self.sliders = {}
+        self.control_sections = []
         self.prepare_view = prepare_view
         self.controls = {}
         self.writers = {}
         definition = document["definition"]
+        self.display_name = definition.get("DisplayName", definition["Title"])
         self.setWindowTitle(definition["Title"])
         appearance = document.get("appearance")
         self.layout_policy = document.get("layoutPolicy", {})
@@ -446,6 +772,10 @@ class Workbench(W.QWidget):
         header_top = policy.get("HeaderTopInset", 16)
         header_height = policy.get("HeaderContentHeight", 30)
         header_gap = policy.get("HeaderBottomGap", 11)
+        font = G.QFont()
+        font.setFamilies(["Helvetica", "Arial"])
+        font.setPixelSize(12)
+        self.setFont(font)
         if appearance:
             self.use_appearance(appearance)
 
@@ -456,7 +786,7 @@ class Workbench(W.QWidget):
         layout = W.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        splitter = W.QSplitter()
+        splitter = WorkbenchSplitter()
         splitter.setChildrenCollapsible(False)
         splitter.setHandleWidth(policy.get("SplitterThickness", 24))
         layout.addWidget(splitter, 1)
@@ -464,8 +794,10 @@ class Workbench(W.QWidget):
         controls = W.QWidget()
         controls.setObjectName("workbenchSidebar")
         vertical = W.QVBoxLayout(controls)
-        vertical.setSpacing(header_gap)
-        vertical.setContentsMargins(inset, header_top, max(0, inset - splitter.handleWidth()) if has_workspace else inset, 8)
+        vertical.setSpacing(0)
+        vertical.setContentsMargins(0, 0, 0, 0)
+        rail_end = max(0, inset - splitter.handleWidth()) if has_workspace else inset
+        full_header_height = header_top + header_height + header_gap
         if has_workspace and appearance:
             controls.setAutoFillBackground(True)
             sidebar_palette = controls.palette()
@@ -473,19 +805,49 @@ class Workbench(W.QWidget):
             controls.setPalette(sidebar_palette)
         splitter.addWidget(controls)
 
-        brand = W.QHBoxLayout()
-        vertical.addLayout(brand)
+        header = W.QWidget()
+        header.setObjectName("workbenchBrand")
+        header.setFixedHeight(full_header_height)
+        header_layout = W.QVBoxLayout(header)
+        header_layout.setContentsMargins(inset, header_top, rail_end, 0)
+        header_layout.setSpacing(0)
+        brand_row = W.QWidget()
+        brand_row.setFixedHeight(header_height)
+        header_layout.addWidget(brand_row)
+        brand = W.QHBoxLayout(brand_row)
+        brand.setContentsMargins(0, 0, 0, 0)
+        brand.setSpacing(8)
+        header_layout.addStretch()
+        if has_workspace:
+            rule = W.QFrame()
+            rule.setFixedHeight(1)
+            if appearance:
+                line_color = G.QColor.fromRgbF(*appearance["Line"]).name()
+                rule.setStyleSheet(f"background: {line_color}")
+            header_layout.addWidget(rule)
+        vertical.addWidget(header)
         mark_path = Path(__file__).with_name("labkit-perspective.svg")
         if mark_path.is_file():
             mark = W.QLabel()
             mark.setPixmap(G.QIcon(str(mark_path)).pixmap(24, 24))
+            mark.setFixedWidth(28)
+            mark.setAlignment(C.Qt.AlignmentFlag.AlignCenter)
             brand.addWidget(mark)
         self.tools_button = W.QPushButton("LabKit")
         self.tools_button.setObjectName("labkitToolsButton")
-        self.tools_button.setMinimumHeight(header_height)
+        self.tools_button.setFixedSize(68, header_height)
+        self.tools_button.setToolTip("Open LabKit tools")
+        font = self.tools_button.font()
+        font.setPixelSize(14)
+        font.setBold(True)
+        self.tools_button.setFont(font)
         brand.addWidget(self.tools_button)
         family = W.QLabel(definition.get("Family", ""))
         family.setObjectName("labkitFamily")
+        font = family.font()
+        font.setPixelSize(12)
+        family.setFont(font)
+        family.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
         brand.addWidget(family)
         if not has_workspace:
             brand.addWidget(W.QLabel(definition.get("DisplayName", definition["Title"])))
@@ -493,51 +855,67 @@ class Workbench(W.QWidget):
         if not has_workspace and action:
             button = self.build(action)
             button.setProperty("role", "header-action")
+            button.setFixedHeight(header_height)
             brand.addWidget(button)
 
+        control_pane = W.QWidget()
+        control_pane.setObjectName("workbenchControlPane")
+        control_layout = W.QVBoxLayout(control_pane)
+        control_layout.setContentsMargins(inset, 12, rail_end, 16)
+        control_layout.setSpacing(7)
+        vertical.addWidget(control_pane, 1)
         self.pages = W.QTabWidget()
         self.pages.setObjectName("workbenchControls")
         self.pages.tabBar().hide()
         self.pages.setDocumentMode(True)
         control_nodes = [child for child in children if child["Kind"] != "workspace" and child["Id"] != action]
         task_pages = (len(control_nodes) > 1 and all(child["Kind"] == "tab" for child in control_nodes))
+        def control_scroll(content):
+            page = W.QScrollArea()
+            page.setWidgetResizable(True)
+            page.setFrameShape(W.QFrame.Shape.NoFrame)
+            page.setWidget(content)
+            if appearance:
+                color = G.QColor.fromRgbF(*appearance["Background" if has_workspace else "Surface"])
+                viewport_palette = page.viewport().palette()
+                viewport_palette.setColor(G.QPalette.ColorRole.Base, color)
+                page.viewport().setPalette(viewport_palette)
+                content_palette = content.palette()
+                content_palette.setColor(G.QPalette.ColorRole.Window, color)
+                content.setPalette(content_palette)
+            return page
+
         if not task_pages:
-            control_area = W.QScrollArea()
-            control_area.setWidgetResizable(True)
-            control_area.setFrameShape(W.QFrame.Shape.NoFrame)
             group = W.QWidget()
             content_layout = W.QVBoxLayout(group)
-            content_layout.setContentsMargins(0, 0, 8, 0)
-            control_area.setWidget(group)
+            content_layout.setContentsMargins(0, 0, 0, 0)
+            content_layout.setSpacing(7)
+            control_area = control_scroll(group)
             title = W.QLabel("DATA WORKSPACE")
             title.setObjectName("workbenchDataTitle")
             font = title.font()
             font.setBold(True)
             font.setPixelSize(11)
             title.setFont(font)
-            vertical.addWidget(title)
-            vertical.addWidget(control_area, 1)
+            title.setFixedHeight(18)
+            title.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
+            control_layout.addWidget(title)
+            control_layout.addWidget(control_area, 1)
         for child in control_nodes:
             child_id = child["Id"]
             if task_pages:
-                page = W.QScrollArea()
-                page.setWidgetResizable(True)
-                content = self.build(child_id)
-                page.setFrameShape(W.QFrame.Shape.NoFrame)
-                page.setWidget(content)
-                if appearance:
-                    viewport_palette = page.viewport().palette()
-                    viewport_palette.setColor(G.QPalette.ColorRole.Base, G.QColor.fromRgbF(*appearance["Background"]))
-                    page.viewport().setPalette(viewport_palette)
-                self.pages.addTab(page, child["Configuration"]["Title"])
+                self.pages.addTab(control_scroll(self.build(child_id)), child["Configuration"]["Title"])
             else:
-                content_layout.addWidget(self.build(child_id))
+                widget = self.build(child_id)
+                if child["Kind"] == "dataTable":
+                    widget.setFixedHeight(self.layout_policy.get("TableHeight", 202))
+                content_layout.addWidget(widget)
         if not task_pages:
             content_layout.addStretch()
         if self.pages.count() > 1:
-            vertical.addWidget(PageNavigation(self.pages, sidebar=True))
+            control_layout.addWidget(PageNavigation(self.pages, sidebar=True))
         if self.pages.count():
-            vertical.addWidget(self.pages, 1)
+            control_layout.addWidget(self.pages, 1)
         if has_workspace:
             controls.setMinimumWidth(policy.get("MinimumControlPaneWidth", 260))
             workspace = W.QWidget()
@@ -545,7 +923,7 @@ class Workbench(W.QWidget):
             workspace.setMinimumWidth(policy.get("MinimumWorkspaceWidth", 360))
             body = W.QVBoxLayout(workspace)
             body.setSpacing(header_gap)
-            body.setContentsMargins(0, header_top, 0, 12)
+            body.setContentsMargins(0, header_top, 0, 22)
             title_bar = W.QHBoxLayout()
             title_bar.setContentsMargins(inset, 0, inset, 0)
             title = W.QLabel(definition.get("DisplayName", definition["Title"]))
@@ -567,28 +945,43 @@ class Workbench(W.QWidget):
             if action:
                 button = self.build(action)
                 button.setProperty("role", "header-action")
+                button.setFixedHeight(header_height)
                 title_bar.addWidget(button)
             splitter.addWidget(workspace)
             splitter.setStretchFactor(0, 0)
             splitter.setStretchFactor(1, 1)
-            window_width = policy.get("InitialFigurePosition", (0, 0, 1440, 900))[2]
-            splitter.setSizes([initial_rail, window_width - initial_rail])
         version = definition.get("AppVersion", "")
         updated = definition.get("Updated", "")
         footer = W.QLabel(f"{definition['Title']} v{version} ({updated})" if version else definition["Title"])
         footer.setObjectName("labkitAppFooter")
-        footer.setWordWrap(True)
+        footer.setFixedHeight(22)
+        footer.setContentsMargins(inset, 2, rail_end, 2)
+        footer.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
+        font = footer.font()
+        font.setPixelSize(11)
+        footer.setFont(font)
         vertical.addWidget(footer)
         self.status = W.QLabel()
+        self.status.setTextFormat(C.Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         self.status.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
+        self.status.hide()
         layout.addWidget(self.status)
         self.install_tools()
+        G.QShortcut(G.QKeySequence.StandardKey.Close, self, self.request_close)
+        self.cancel_close_shortcut = G.QShortcut(G.QKeySequence("Escape"), self, self.cancel_close)
+        self.cancel_close_shortcut.setEnabled(False)
         self.sync()
         if self.prepare_view:
-            self.prepare_view(self, self.state)()
+            self.apply_view(self.prepare_view(self, self.state))
         _, _, width, height = policy.get("InitialFigurePosition", (0, 0, 1440, 900))
         self.resize(width, height)
+        if has_workspace:
+            splitter.setSizes([initial_rail, width - initial_rail - splitter.handleWidth()])
+
+    def set_status(self, message):
+        self.status.setText(message)
+        self.status.setVisible(bool(message))
 
     def use_appearance(self, appearance):
         palette = W.QStyleFactory.create("Fusion").standardPalette()
@@ -598,21 +991,58 @@ class Workbench(W.QWidget):
                           (roles.Text, "Text"), (roles.WindowText, "Text"),
                           (roles.ButtonText, "Text"), (roles.Highlight, "Primary"),
                           (roles.HighlightedText, "OnPrimary"), (roles.ToolTipBase, "Paper"),
-                          (roles.ToolTipText, "Text")):
+                          (roles.ToolTipText, "Text"), (roles.PlaceholderText, "Muted")):
             palette.setColor(role, G.QColor.fromRgbF(*appearance[key]))
         for role in (roles.Text, roles.WindowText, roles.ButtonText):
             palette.setColor(G.QPalette.ColorGroup.Disabled, role, G.QColor.fromRgbF(*appearance["Muted"]))
+        palette.setColor(G.QPalette.ColorGroup.Disabled, roles.Highlight, G.QColor.fromRgbF(*appearance["Line"]))
+        palette.setColor(G.QPalette.ColorGroup.Inactive, roles.Highlight, G.QColor("#d2d2d2"))
+        palette.setColor(G.QPalette.ColorGroup.Inactive, roles.HighlightedText, G.QColor.fromRgbF(*appearance["Text"]))
         # Menus and scroll viewports may be reparented by Qt and otherwise use the system palette.
         W.QApplication.instance().setPalette(palette)
         self.setAutoFillBackground(True)
         self.setPalette(palette)
         colors = {key: G.QColor.fromRgbF(*value).name() for key, value in appearance.items()}
         self.setStyleSheet(f"""
-            QPushButton[role="header-action"]:enabled {{
-                background: {colors['Primary']}; color: {colors['OnPrimary']}; font-weight: bold;
+            QPushButton {{
+                background: {colors['Paper']}; color: {colors['Text']};
+                border: 1px solid #7d7d7d; border-radius: 4px; padding: 2px 4px;
             }}
+            QPushButton:hover:enabled, QPushButton:focus:enabled {{ border-color: {colors['Primary']}; }}
+            QPushButton:pressed:enabled {{ background: {colors['Line']}; }}
+            QPushButton:disabled {{ color: {colors['Muted']}; border-color: #c4c9ce; }}
+            QLineEdit, QDoubleSpinBox, QPlainTextEdit, QListWidget {{
+                background: {colors['Surface']}; border: 1px solid #7d7d7d;
+            }}
+            QLineEdit, QDoubleSpinBox {{ padding: 2px 5px; }}
+            QLineEdit:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {{ border-color: {colors['Primary']}; }}
+            QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
+            QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 0; }}
+            QScrollBar::handle {{ background: #bcbcbc; border-radius: 4px; min-width: 18px; min-height: 18px; }}
+            QScrollBar::handle:hover {{ background: #9e9e9e; }}
+            QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+            QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+            QSlider::groove:horizontal {{ height: 4px; border: 0; background: #bfbfbf; }}
+            QSlider::handle:horizontal {{
+                width: 12px; margin: -5px 0; border: 1px solid #9fa4a8; border-radius: 2px;
+                background: {colors['Surface']};
+            }}
+            QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus {{ border-color: {colors['Primary']}; }}
+            QSlider::handle:horizontal:disabled {{ background: {colors['Background']}; border-color: #c4c9ce; }}
+            QPushButton[role="header-action"]:enabled {{
+                background: {colors['Primary']}; color: {colors['OnPrimary']};
+                border-color: {colors['Primary']}; font-weight: bold;
+            }}
+            QPushButton[role="header-action"]:disabled {{
+                background: #aac3dc; color: {colors['OnPrimary']}; border-color: #aac3dc; font-weight: bold;
+            }}
+            QWidget[role="control-navigation"] QPushButton {{ background: {colors['Surface']}; }}
             QWidget[role="control-navigation"] QPushButton:checked {{
                 background: {colors['Primary']}; color: {colors['OnPrimary']};
+            }}
+            QWidget[role="workspace-navigation"] QPushButton {{
+                background: {colors['Surface']}; color: {colors['Muted']};
+                border: 1px solid #7d7d7d; border-radius: 3px;
             }}
             QWidget[role="workspace-navigation"] QPushButton:checked {{
                 background: {colors['Paper']}; color: {colors['Primary']};
@@ -687,8 +1117,18 @@ class Workbench(W.QWidget):
         widths = config.get("ColumnWidths") or [None] * len(children)
         for child, width in zip(children, widths, strict=True):
             component = self.build(child)
-            if direction != "horizontal" and self.grows(child):
-                layout.addWidget(component, 1)
+            table_row = direction != "horizontal" and node["Kind"] != "workspacePage" and len(children) > 1 and (
+                self.nodes[child]["Kind"] == "dataTable")
+            if table_row:
+                component.setFixedHeight(self.layout_policy.get("TableHeight", 202))
+                layout.addWidget(component)
+            elif direction != "horizontal" and self.grows(child):
+                weight = 1
+                if node["Kind"] == "workspacePage" and config["Heading"] and len(children) > 1:
+                    plot = self.nodes[child]
+                    single_axis = plot["Kind"] == "plotArea" and plot["Configuration"]["Layout"] == "single"
+                    weight = 128 if single_axis else 100
+                layout.addWidget(component, weight)
             else:
                 add_layout_column(layout, component, width)
         return layout
@@ -701,7 +1141,7 @@ class Workbench(W.QWidget):
     def build_control_page(self, node):
         page = W.QWidget()
         layout = W.QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 8, 0)
+        layout.setContentsMargins(0, 0, 0, 0)
         children = [self.build(child) for child in node["ChildIds"]]
         if len(children) == 1:
             layout.addWidget(children[0])
@@ -709,21 +1149,150 @@ class Workbench(W.QWidget):
                 layout.addStretch()
             return page
         if children:
-            divider = W.QSplitter(C.Qt.Orientation.Vertical)
+            divider = ControlSections(children, self.layout_policy)
             divider.setObjectName(node["Id"] + ".sectionSplitter")
-            divider.setChildrenCollapsible(False)
-            divider.setHandleWidth(self.layout_policy.get("SplitterThickness", 24))
-            for child in children:
-                divider.addWidget(child)
-            heights = [max(child.sizeHint().height(), child.minimumSizeHint().height()) for child in children]
-            for child in children:
-                child.setMinimumHeight(self.layout_policy.get("MinimumResizableRowHeight", 80))
-            height = sum(heights) + divider.handleWidth() * (len(children) - 1)
-            divider.setFixedHeight(height)
-            divider.setSizes(heights)
+            self.control_sections.append(divider)
             layout.addWidget(divider)
             layout.addStretch()
         return page
+
+    def build_status_panel(self, node):
+        node_id = node["Id"]
+        config = node["Configuration"]
+        lines = config["Text"]
+        text = "\n".join(lines) if isinstance(lines, list) else lines
+        title = config["Title"]
+        presentation = config["Presentation"]
+        if presentation == "note":
+            note = W.QLabel(text)
+            note.setTextFormat(C.Qt.TextFormat.PlainText)
+            note.setWordWrap(True)
+            font = note.font()
+            font.setPixelSize(11)
+            note.setFont(font)
+            note.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
+            note.setFixedHeight(18 * config["Lines"] + 4)
+            return note
+
+        panel = W.QWidget()
+        layout = W.QVBoxLayout(panel)
+        heading = W.QLabel(title)
+        heading.setObjectName(node_id + ".heading")
+        heading.setTextFormat(C.Qt.TextFormat.PlainText)
+        heading.setWordWrap(True)
+        if presentation == "label":
+            panel.setAutoFillBackground(True)
+            panel.setBackgroundRole(G.QPalette.ColorRole.AlternateBase)
+            layout.setContentsMargins(8, 3, 8, 3)
+            layout.setSpacing(0)
+            content = W.QLabel(text)
+            content.setTextFormat(C.Qt.TextFormat.PlainText)
+            content.setWordWrap(True)
+            font = content.font()
+            font.setPixelSize(16)
+            font.setBold(True)
+            content.setFont(font)
+            heading.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
+            caption_font = heading.font()
+            caption_font.setPixelSize(10)
+            heading.setFont(caption_font)
+            layout.addWidget(content, 1)
+            heading.setFixedHeight(16)
+            layout.addWidget(heading)
+            panel.setFixedHeight(25 + 19 * config["Lines"])
+        else:
+            owner = self.parents.get(node_id)
+            if owner and owner["Kind"] == "section":
+                owner_title = owner["Configuration"]["Title"]
+                if len(owner["ChildIds"]) == 1 and title == "Status":
+                    title = owner_title
+                elif len(owner["ChildIds"]) > 1 and title == owner_title:
+                    title = ""
+            left, bottom, right, top = self.layout_policy.get("ReadonlyInset", (4, 3, 4, 3))
+            layout.setContentsMargins(left, top, right, bottom)
+            layout.setSpacing(4)
+            if title not in ("", "Status"):
+                heading.setText(title)
+                font = heading.font()
+                font.setBold(True)
+                font.setPixelSize(self.layout_policy.get("ReadonlyFontSize", 12))
+                heading.setFont(font)
+                heading.setFixedHeight(18)
+                layout.addWidget(heading)
+            else:
+                heading.deleteLater()
+            content = ReadonlyField(text, self.layout_policy, max_lines=max(6, config["Lines"]))
+            content.setAccessibleName(title if title else "Status")
+            layout.addWidget(content)
+        content.setObjectName(node_id)
+        self.controls[node_id] = content
+        return panel
+
+    def build_workspace_page(self, node, widget):
+        config = node["Configuration"]
+        node_id = node["Id"]
+        frame = W.QVBoxLayout(widget)
+        inset = self.layout_policy.get("OuterInset", 24)
+        frame.setContentsMargins(inset, 12, inset, 12)
+        frame.setSpacing(12)
+        header = W.QWidget()
+        heading = W.QVBoxLayout(header)
+        heading.setContentsMargins(0, 0, 0, 0)
+        heading.setSpacing(0)
+
+        def label(role, text, height, size):
+            item = W.QLabel(text)
+            item.setObjectName(node_id + "." + role)
+            item.setTextFormat(C.Qt.TextFormat.PlainText)
+            item.setFixedHeight(height)
+            font = item.font()
+            font.setPixelSize(size)
+            font.setBold(role == "heading")
+            item.setFont(font)
+            if role != "heading":
+                item.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
+            return item
+
+        height = 28 if config["Heading"] else 0
+        row = W.QHBoxLayout()
+        row.addWidget(label("heading", config["Heading"], height, 20), 1)
+        context = label("context", "", height, 12)
+        context.setAlignment(C.Qt.AlignmentFlag.AlignRight | C.Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(context)
+        self.controls[node_id] = context
+        heading.addLayout(row)
+        if config["Subtitle"]:
+            heading.addWidget(label("subtitle", config["Subtitle"], 18, 12))
+        frame.addWidget(header)
+        header.setVisible(bool(config["Heading"] or config["Subtitle"]))
+        content = W.QWidget()
+        layout = self.container(node, content)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        frame.addWidget(content, 1)
+        if config["Note"]:
+            frame.addWidget(label("note", config["Note"], 22, 11))
+
+    def is_control_node(self, node_id):
+        while owner := self.parents.get(node_id):
+            if owner["Kind"] in ("workspace", "workspacePage"):
+                return False
+            node_id = owner["Id"]
+        return True
+
+    def panel_title(self, node):
+        title = node["Configuration"]["Title"]
+        owner = self.parents.get(node["Id"])
+        if not title and owner and owner["Kind"] == "section":
+            return owner["Configuration"]["Title"]
+        return title
+
+    def has_plot_options(self, node):
+        owner = self.parents.get(node["Id"])
+        return (node["Configuration"]["Layout"] == "horizontal"
+                and owner is not None and owner["Kind"] == "workspacePage"
+                and bool(owner["Configuration"]["Heading"])
+                and [self.nodes[child]["Kind"] for child in node["ChildIds"]] == ["plotArea", "section"])
 
     def build(self, node_id):
         node = self.nodes[node_id]
@@ -741,79 +1310,119 @@ class Workbench(W.QWidget):
                 widget = self.build_control_page(node)
             case "workspace":
                 widget = W.QWidget()
+                widget.setAutoFillBackground(True)
+                widget.setBackgroundRole(G.QPalette.ColorRole.AlternateBase)
                 self.container(node, widget)
             case "workspacePage":
                 widget = W.QWidget()
-                layout = self.container(node, widget)
-                if config["Subtitle"]:
-                    layout.insertWidget(0, W.QLabel(config["Subtitle"]))
-                if config["Heading"]:
-                    heading = W.QHBoxLayout()
-                    heading.addWidget(W.QLabel(config["Heading"]))
-                    heading.addStretch()
-                    context = W.QLabel()
-                    heading.addWidget(context)
-                    self.controls[node_id] = context
-                    layout.insertLayout(0, heading)
-                if config["Note"]:
-                    layout.addWidget(W.QLabel(config["Note"]))
+                if any(config[key] for key in ("Heading", "Subtitle", "Note")):
+                    self.build_workspace_page(node, widget)
+                else:
+                    self.container(node, widget)
             case "statusPanel":
-                lines = config["Text"]
-                widget = W.QLabel("\n".join(lines) if isinstance(lines, list) else lines)
-                widget.setWordWrap(True)
+                widget = self.build_status_panel(node)
+            case "group" if self.has_plot_options(node):
+                plot_id, options_id = node["ChildIds"]
+                widget = PlotOptions(self.build(plot_id), self.build(options_id), config["ColumnWidths"] or ["1x", "1x"])
             case "group":
                 widget = W.QWidget()
-                self.container(node, widget)
+                if config["Title"]:
+                    layout = W.QVBoxLayout(widget)
+                    layout.setContentsMargins(0, 0, 0, 0)
+                    layout.setSpacing(4)
+                    heading = W.QLabel(config["Title"])
+                    heading.setObjectName(node_id + ".heading")
+                    heading.setTextFormat(C.Qt.TextFormat.PlainText)
+                    heading.setWordWrap(True)
+                    font = heading.font()
+                    font.setPixelSize(11 if config["Title"].isupper() else 12)
+                    heading.setFont(font)
+                    if self.is_control_node(node_id):
+                        heading.setFixedHeight(24)
+                    if config["Title"].isupper():
+                        heading.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
+                    layout.addWidget(heading)
+                    content = W.QWidget()
+                    layout.addWidget(content, 1)
+                    self.container(node, content)
+                else:
+                    self.container(node, widget)
             case "section":
                 widget = W.QWidget()
                 layout = self.container(node, widget)
                 left, bottom, right, top = self.layout_policy.get("ContentPadding", (8, 8, 8, 8))
+                children = node["ChildIds"]
+                child_owns_heading = len(children) == 1 and self.nodes[children[0]]["Kind"] in (
+                    "plotArea", "dataTable", "statusPanel", "fileList")
+                has_heading = bool(config["Title"]) and not child_owns_heading
+                if self.is_control_node(node_id):
+                    left = right = 0
+                    if has_heading:
+                        top = 0
                 layout.setContentsMargins(left, top, right, bottom)
-                if config["Title"]:
+                if has_heading:
                     heading = W.QLabel(config["Title"])
+                    heading.setObjectName(node_id + ".heading")
                     font = heading.font()
                     font.setPixelSize(16)
                     font.setBold(True)
                     heading.setFont(font)
-                    heading.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
+                    heading.setFixedHeight(24)
                     layout.insertWidget(0, heading)
             case "plotArea":
                 if config["Layout"] not in ("single", "stack", "pair"):
                     raise Unsupported(f"Plot layout: {config['Layout']}")
                 widget = W.QWidget()
+                widget.setAutoFillBackground(True)
+                widget.setBackgroundRole(G.QPalette.ColorRole.Base)
                 view_modes = config.get("ViewModes", [])
                 axes_layout_type = W.QHBoxLayout if config["Layout"] == "pair" else W.QVBoxLayout
                 layout = W.QVBoxLayout(widget)
                 layout.setContentsMargins(2, 2, 2, 2)
                 layout.setSpacing(2)
-                title = W.QLabel(config["Title"])
+                title = W.QLabel(self.panel_title(node))
                 title.setObjectName(node_id + "_title")
                 title.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
                 title.setTextFormat(C.Qt.TextFormat.PlainText)
-                title.setVisible(bool(config["Title"]))
+                title.setStyleSheet("border-bottom: 1px solid #c4c4c4;")
+                title.setVisible(bool(title.text()))
                 layout.addWidget(title)
                 if view_modes:
                     selector = W.QComboBox(widget)
                     selector.setObjectName(node_id + "_viewMode")
                     selector.addItems([view_modes] if isinstance(view_modes, str) else view_modes)
                     selector.setToolTip("Choose a plot view")
+                    selector.setFixedHeight(self.layout_policy.get("FieldHeight", 34))
                     selector.setProperty("committedMode", selector.currentText())
                     selector.textActivated.connect(partial(self.activate_plot_mode, node))
                     self.controls[node_id] = selector
                     layout.addWidget(selector)
-                axes_layout = axes_layout_type()
+                axes_host = W.QWidget()
+                if config["Layout"] == "pair":
+                    axes_host.setAutoFillBackground(True)
+                    axes_host.setBackgroundRole(G.QPalette.ColorRole.AlternateBase)
+                axes_layout = axes_layout_type(axes_host)
                 axes_layout.setContentsMargins(0, 0, 0, 0)
-                layout.addLayout(axes_layout, 1)
+                axes_layout.setSpacing(12 if config["Layout"] == "pair" else 2)
+                layout.addWidget(axes_host, 1)
                 titles = config["AxisTitles"]
                 if isinstance(titles, str):
                     titles = [titles]
                 if not titles:
-                    titles = [""] * len(node["AxisIds"])
+                    titles = node["AxisIds"]
                 axes = {}
                 widths = (config.get("ColumnWidths") if config["Layout"] == "pair" else None) or [None] * len(titles)
-                for name, title, width in zip(node["AxisIds"], titles, widths, strict=True):
-                    axis = Axis(title)
+                zoom_modes = config.get("ScrollZoomAxes") or ["xy"] * len(titles)
+                if isinstance(zoom_modes, str):
+                    zoom_modes = [zoom_modes]
+                for name, title, width, zoom in zip(node["AxisIds"], titles, widths, zoom_modes, strict=True):
+                    axis = Axis(title, zoom)
                     axis.setObjectName(name)
+                    if config["Layout"] == "pair":
+                        axis.setAutoFillBackground(True)
+                        axis.setBackgroundRole(G.QPalette.ColorRole.Base)
+                        if width in (None, "1x"):
+                            axis.setMinimumWidth(0)
                     add_layout_column(axes_layout, axis, width)
                     axes[name] = axis
                 for interaction in config.get("Interactions", []):
@@ -833,6 +1442,41 @@ class Workbench(W.QWidget):
                     self.interactions[interaction["Id"]] = editor
             case "dataTable":
                 widget = W.QTableWidget()
+                font = G.QFont("Helvetica")
+                font.setPixelSize(12)
+                widget.setFont(font)
+                widget.setItemDelegate(TableValueDelegate(widget))
+                palette = widget.palette()
+                palette.setColor(G.QPalette.ColorRole.Base, G.QColor("#ffffff"))
+                palette.setColor(G.QPalette.ColorRole.AlternateBase, G.QColor("#f5f5f5"))
+                palette.setColor(G.QPalette.ColorRole.Text, G.QColor("#212121"))
+                palette.setColor(G.QPalette.ColorGroup.Inactive, G.QPalette.ColorRole.HighlightedText,
+                                 G.QColor("#212121"))
+                widget.setPalette(palette)
+                widget.setAlternatingRowColors(True)
+                widget.setStyleSheet("""
+                    QTableWidget { gridline-color: #7d7d7d; border: 1px solid #7d7d7d; }
+                    QHeaderView::section {
+                        background: #f5f5f5;
+                        border: 0;
+                        color: #212121;
+                        border-right: 1px solid #7d7d7d;
+                        border-bottom: 1px solid #7d7d7d;
+                        padding-left: 4px;
+                    }
+                    QHeaderView::section:checked { background: #d2d2d2; }
+                """)
+                header = widget.horizontalHeader()
+                header.setDefaultAlignment(C.Qt.AlignmentFlag.AlignLeft | C.Qt.AlignmentFlag.AlignVCenter)
+                header.setFixedHeight(26)
+                font.setBold(True)
+                header.setFont(font)
+                row_header = widget.verticalHeader()
+                row_header.setFont(font)
+                row_header.setDefaultAlignment(C.Qt.AlignmentFlag.AlignLeft | C.Qt.AlignmentFlag.AlignVCenter)
+                row_header.setMinimumWidth(40)
+                row_header.setDefaultSectionSize(24)
+                row_header.setMinimumSectionSize(24)
                 columns = config["Columns"]
                 if isinstance(columns, str):
                     columns = [columns]
@@ -842,6 +1486,7 @@ class Workbench(W.QWidget):
                 widget.horizontalHeader().setSectionResizeMode(W.QHeaderView.ResizeMode.Stretch)
                 row_names = config["RowNames"]
                 widget.labkit_table_row_names = [row_names] if isinstance(row_names, str) else row_names
+                row_header.setVisible(bool(widget.labkit_table_row_names))
                 signals = {signal["Signal"] for signal in node["Signals"]}
                 if "cellEdited" in signals:
                     widget.itemChanged.connect(partial(self.edit_table_cell, node, widget))
@@ -852,14 +1497,21 @@ class Workbench(W.QWidget):
                         lambda table=widget: self.commit(node, "cellSelectionChanged", table_cell_selection(
                             np.array(sorted((i.row() + 1, i.column() + 1)
                                             for i in table.selectedIndexes())).reshape(-1, 2))))
-                if config["Title"]:
+                panel_title = self.panel_title(node)
+                if panel_title:
                     table = widget
                     self.controls[node_id] = table
                     table.setObjectName(node_id)
                     widget = W.QWidget()
                     layout = W.QVBoxLayout(widget)
+                    widget.setAutoFillBackground(True)
+                    palette = widget.palette()
+                    palette.setColor(G.QPalette.ColorRole.Window, G.QColor("#f5f5f5"))
+                    widget.setPalette(palette)
                     layout.setContentsMargins(8, 0, 8, 8)
-                    title = W.QLabel(config["Title"])
+                    layout.setSpacing(8)
+                    title = W.QLabel(panel_title)
+                    title.setFixedHeight(19)
                     title.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
                     layout.addWidget(title)
                     layout.addWidget(table, 1)
@@ -884,9 +1536,11 @@ class Workbench(W.QWidget):
         compact = config["SelectionMode"] == "single" and config["MaxFiles"] == 1
         panel = W.QWidget()
         layout = W.QVBoxLayout(panel)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        inset = 2 if compact else 4
+        layout.setContentsMargins(0, inset, 0, inset)
+        layout.setSpacing(4 if compact else 5)
         label = W.QLabel(config["Label"])
+        label.setFixedHeight(22 if compact else 24)
         font = label.font()
         font.setBold(True)
         font.setPixelSize(14 if compact else 16)
@@ -915,18 +1569,16 @@ class Workbench(W.QWidget):
             listing.itemSelectionChanged.connect(
                 lambda: self.commit(node, "listSelectionChanged", list_selection(
                     Indices=sorted(index.row() + 1 for index in listing.selectedIndexes()))))
-        status = W.QLabel(config["EmptyText"] if compact else "")
+        status = ReadonlyField(config["EmptyText"] if compact else "", self.layout_policy)
         status.setObjectName(f"{node_id}_status")
-        status.setTextFormat(C.Qt.TextFormat.PlainText)
-        status.setWordWrap(True)
+        status.setAccessibleName(config["Label"])
         if compact:
-            panel.setMinimumHeight(self.layout_policy.get("CompactFileHeight", 118))
-            status.setAlignment(C.Qt.AlignmentFlag.AlignTop | C.Qt.AlignmentFlag.AlignLeft)
-            status.setFrameShape(W.QFrame.Shape.StyledPanel)
-            status.setMinimumHeight(42)
+            panel.setFixedHeight(self.layout_policy.get("CompactFileHeight", 118))
             listing.setParent(panel)
             listing.hide()
         else:
+            panel.setMinimumHeight(self.layout_policy.get("EmptyFileListHeight", 162))
+            status.setFixedHeight(64)
             folders = W.QHBoxLayout()
             folders.setSpacing(8)
             for key in ("FolderLabel", "RecursiveFolderLabel"):
@@ -938,9 +1590,11 @@ class Workbench(W.QWidget):
             empty.setObjectName(node_id + "_empty")
             empty.setAlignment(C.Qt.AlignmentFlag.AlignCenter)
             empty.setWordWrap(True)
-            empty.setMinimumHeight(36)
-            layout.addWidget(empty)
-            layout.addWidget(listing)
+            empty.setMinimumHeight(30)
+            layout.addWidget(empty, 1)
+            listing.setMinimumHeight(24)
+            listing.setSizePolicy(W.QSizePolicy.Policy.Expanding, W.QSizePolicy.Policy.Ignored)
+            layout.addWidget(listing, 1)
             listing.hide()
             selection = W.QWidget()
             selection.setObjectName(node_id + "_selectionActions")
@@ -948,22 +1602,27 @@ class Workbench(W.QWidget):
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(5)
             if multiple:
-                select_all = W.QPushButton("Select all")
+                select_all = RailButton("Select all")
+                select_all.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Fixed)
                 select_all.setObjectName(node_id + "_SelectAll")
                 select_all.setMinimumHeight(button_height)
                 select_all.clicked.connect(listing.selectAll)
-                row.addWidget(select_all)
-            elif config["ShowStatus"]:
+                row.addWidget(select_all, 5)
+            else:
                 count = W.QLabel()
                 count.setObjectName(node_id + "_count")
-                row.addWidget(count)
-            for key in ("RemoveLabel", "ClearLabel"):
+                font = count.font()
+                font.setBold(True)
+                count.setFont(font)
+                count.setVisible(config["ShowStatus"])
+                row.addWidget(count, 5)
+            for key, weight in (("RemoveLabel", 7), ("ClearLabel", 5)):
                 if config[key]:
-                    row.addWidget(action(key))
+                    row.addWidget(action(key), weight)
             layout.addWidget(selection)
             selection.hide()
             status.hide()
-        layout.addWidget(status)
+        layout.addWidget(status, int(compact))
         return panel
 
     def change_sources(self, node_id, action):
@@ -988,7 +1647,7 @@ class Workbench(W.QWidget):
                 try:
                     picked = self.file_panels.pick_folder(node, action == "RecursiveFolderLabel")
                 except (ValueError, OSError, MatlabUnsupported) as exc:
-                    self.status.setText(str(exc))
+                    self.set_status(str(exc))
                     return
                 if picked is None:
                     return
@@ -1004,14 +1663,14 @@ class Workbench(W.QWidget):
                     removed = {index.row() + 1 for index in listing.selectedIndexes()}
                 paths = [path for i, path in enumerate(current, 1) if i not in removed]
             else:
-                self.status.setText(f"Source action is not linked: {action}")
+                self.set_status(f"Source action is not linked: {action}")
                 return
             if paths != current or (self.file_panels and action in ("FolderLabel", "RecursiveFolderLabel")):
                 self.commit(node, "sourcesChanged", (paths, action, removed) if self.file_panels else paths)
             return
         if self.source_picker is None or action != "ChooseLabel":
             reference = config["PathFilter"]
-            self.status.setText(f"Source workflow requires {reference['symbol']} ({reference['file']})")
+            self.set_status(f"Source workflow requires {reference['symbol']} ({reference['file']})")
             return
         paths = self.source_picker()
         if paths:
@@ -1023,8 +1682,9 @@ class Workbench(W.QWidget):
         policy = self.layout_policy
         field_height = policy.get("FieldHeight", 34)
         slider_height = policy.get("SliderHeight", 30)
-        slider_entry = node["Kind"] == "slider" and config["ShowValue"]
-        label_on_top = config.get("LabelPosition") == "top"
+        slider = node["Kind"] == "slider"
+        slider_entry = slider and config["ShowValue"]
+        label_on_top = config.get("LabelPosition") == "top" and not slider_entry
         if slider_entry:
             tracks = W.QVBoxLayout(wrapper)
             tracks.setContentsMargins(0, 0, 0, 0)
@@ -1034,17 +1694,22 @@ class Workbench(W.QWidget):
         else:
             row = W.QVBoxLayout(wrapper) if label_on_top else W.QHBoxLayout(wrapper)
         row.setContentsMargins(0, 0, 0, 0)
+        kind = config.get("Kind", node["Kind"])
         caption = W.QLabel(config["Label"])
         caption.setObjectName(node["Id"] + "_label")
+        caption.setTextFormat(C.Qt.TextFormat.PlainText)
         caption.setWordWrap(True)
-        if config["Label"] and node["Kind"] != "rangeField":
+        if (config["Label"] or slider) and kind not in ("rangeField", "logical"):
             row.setSpacing(2 if label_on_top else 8)
-            if not label_on_top and not slider_entry:
+            if label_on_top:
+                caption.setFixedHeight(22)
+            elif not slider_entry:
                 # MATLAB uses the compact rail label width on styled form rows.
                 caption.setFixedWidth(min(policy.get("FormLabelWidth", 145), 112))
             row.addWidget(caption, 1 if slider_entry else 0)
+            if slider and not (label_on_top or slider_entry):
+                caption.setVisible(bool(config["Label"]))
         commit = partial(self.commit, node, "valueChanged")
-        kind = config.get("Kind", node["Kind"])
         match kind:
             case "choice":
                 control = W.QComboBox()
@@ -1067,7 +1732,9 @@ class Workbench(W.QWidget):
                 control = RangeInput(node["Id"], config["Label"], config["Limits"], config["Value"], commit)
                 write = control.set_value
             case "logical":
-                control = W.QCheckBox()
+                control = WrappedCheckBox(config["Label"].replace("&", "&&"))
+                control.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.MinimumExpanding)
+                control.setToolTip(config["Label"])
                 control.clicked.connect(lambda checked: commit(checked))
                 write = lambda value: control.setChecked(bool(value))
             case "text":
@@ -1075,27 +1742,26 @@ class Workbench(W.QWidget):
                 control.editingFinished.connect(lambda: commit(control.text()))
                 write = control.setText
             case "readonly":
-                value = config["Value"]
-                if isinstance(value, list) and all(isinstance(line, str) for line in value):
-                    value = "\n".join(value)
-                if not isinstance(value, str):
-                    raise Unsupported("Readonly field requires scalar text or a list of text lines")
-                control = W.QLabel(value)
-                control.setWordWrap(True)
-                control.setTextFormat(C.Qt.TextFormat.PlainText)
-                write = control.setText
+                control = ReadonlyField(readonly_text(config["Value"]), policy)
+                control.setAccessibleName(config["Label"])
+                write = lambda value: control.setPlainText(readonly_text(value))
             case "slider":
                 bounds = list(config["Limits"])
                 control = W.QSlider(C.Qt.Orientation.Horizontal)
-                control.setMinimumHeight(slider_height)
-                control.setTracking(config["LiveUpdate"])
-                entry = PrecisionInput(config["ValueDisplayFormat"]) if slider_entry else None
+                control.setFixedHeight(slider_height)
+                control.setToolTip(config["Label"])
+                entry = PrecisionInput(config["ValueDisplayFormat"], stepper=True) if slider_entry else None
+                entry_timer = None
+                pending_entry = None
+                committed_entry = None
                 if entry is not None:
                     entry.setObjectName(node["Id"] + "_entry")
                     entry.setToolTip(config["Label"])
                     entry.setFixedWidth(92)
-                    entry.setMinimumHeight(field_height)
-                    entry.editingFinished.connect(lambda: commit(entry.value()))
+                    entry.setFixedHeight(field_height)
+                    entry_timer = C.QTimer(entry)
+                    entry_timer.setInterval(200)
+                    entry_timer.setSingleShot(True)
                 origin = Decimal(0)
                 step = Decimal(1)
                 steps = positions = 1
@@ -1113,36 +1779,125 @@ class Workbench(W.QWidget):
                     control.setRange(0, positions)
                     if entry is not None:
                         entry.setRange(*bounds)
-                        entry.setSingleStep(float(step))
+                        entry.setSingleStep(float(step if config["Step"] else span / 500))
 
                 def value_at(index):
                     grid_index = round(Decimal(index) * steps / positions) if positions else 0
                     value = origin + grid_index * step
                     return min(bounds[1], float(value))
 
-                def write(value):
-                    bounded = min(bounds[1], max(bounds[0], value))
-                    offset = Decimal(str(bounded)) - origin
+                def index_at(value):
+                    offset = Decimal(str(value)) - origin
                     index = round(offset / step * positions / steps) if steps else 0
-                    control.setValue(min(positions, index))
+                    return min(positions, index)
+
+                def write(value):
+                    nonlocal committed_entry
+                    bounded = min(bounds[1], max(bounds[0], value))
+                    if not control.isSliderDown():
+                        control.setValue(index_at(bounded))
                     if entry is not None:
+                        committed_entry = bounded
                         entry.setValue(bounded)
+
+                def commit_entry(value):
+                    if value != committed_entry:
+                        commit(value)
+
+                def apply_queued_entry():
+                    nonlocal pending_entry
+                    if self._closed:
+                        pending_entry = None
+                        return
+                    if self._transition_depth:
+                        entry_timer.start()
+                        return
+                    value, pending_entry = pending_entry, None
+                    if value is not None:
+                        commit_entry(value)
+
+                def step_entry():
+                    nonlocal pending_entry
+                    value = entry.value()
+                    if entry_timer.isActive():
+                        pending_entry = value
+                        with C.QSignalBlocker(control):
+                            control.setValue(index_at(value))
+                    else:
+                        commit_entry(value)
+                    entry_timer.start()
+
+                def finish_entry():
+                    nonlocal pending_entry
+                    entry_timer.stop()
+                    pending_entry = None
+                    commit_entry(entry.value())
+
+                if entry is not None:
+                    entry_timer.timeout.connect(apply_queued_entry)
+                    entry.stepped.connect(step_entry)
+                    entry.editingFinished.connect(finish_entry)
+
+                drag_clock = C.QElapsedTimer()
+                committed_drag_index = 0
+
+                def start_drag():
+                    nonlocal committed_drag_index, pending_entry
+                    if entry_timer is not None:
+                        entry_timer.stop()
+                        pending_entry = None
+                    drag_clock.invalidate()
+                    committed_drag_index = control.value()
+
+                def move_drag(index):
+                    nonlocal committed_drag_index
+                    value = value_at(index)
+                    if entry is not None:
+                        entry.setValue(value)
+                    if config["LiveUpdate"] and index != committed_drag_index and (
+                            not drag_clock.isValid() or drag_clock.elapsed() >= 80):
+                        if commit(value):
+                            committed_drag_index = index
+                        drag_clock.start()
+
+                def finish_drag():
+                    index = control.sliderPosition()
+                    if index != committed_drag_index:
+                        commit(value_at(index))
+                    elif config["LiveUpdate"]:
+                        self.sync()
+
+                def change_value(index):
+                    if not control.isSliderDown():
+                        commit(value_at(index))
 
                 update_limits(bounds)
                 self.sliders[node["Id"]] = (update_limits, write)
-                control.valueChanged.connect(lambda index: commit(value_at(index)))
+                control.sliderPressed.connect(start_drag)
+                control.sliderMoved.connect(move_drag)
+                control.sliderReleased.connect(finish_drag)
+                control.valueChanged.connect(change_value)
                 if entry is not None:
-                    control.sliderMoved.connect(lambda index: entry.setValue(value_at(index)))
                     row.addWidget(entry)
                     tracks.addWidget(control)
             case _:
                 raise Unsupported(f"Unsupported field kind: {kind}")
         if not slider_entry:
             if kind == "readonly":
-                control.setMinimumHeight(policy.get("ReadonlyMinimumHeight", 38))
-            elif kind != "slider":
-                wrapper.setMinimumHeight(field_height + 26 if kind == "rangeField" else field_height)
-            row.addWidget(control, 1)
+                left, bottom, right, top = policy.get("ReadonlyInset", (4, 3, 4, 3))
+                value_layout = W.QVBoxLayout()
+                value_layout.setContentsMargins(left, top, right, bottom)
+                value_layout.addWidget(control)
+                row.addLayout(value_layout, 1)
+            else:
+                if kind == "rangeField":
+                    wrapper.setMinimumHeight(field_height + 26)
+                elif kind != "slider":
+                    per_line, max_lines = (32, 3) if kind == "logical" else (30, 2)
+                    requested = max(map(len, config["Label"].split("\n")), default=0)
+                    lines = min(max_lines, max(1, ceil(requested / per_line)))
+                    wrapper.setMinimumHeight(max(field_height, 20 * lines + 6))
+                row.addWidget(control, 1)
         self.controls[node["Id"]] = control
         if config["Bind"]:
             binding(self.state, config["Bind"])
@@ -1202,7 +1957,7 @@ class Workbench(W.QWidget):
             try:
                 new = float(new)
             except ValueError:
-                self.status.setText("Enter a numeric table value.")
+                self.set_status("Enter a numeric table value.")
                 return
         if previous == new:
             return
@@ -1210,7 +1965,7 @@ class Workbench(W.QWidget):
             try:
                 previous, new, data = propose_table_edit(edit_source, row, col, new)
             except ValueError as error:
-                self.status.setText(str(error))
+                self.set_status(str(error))
                 return
             if previous == new:
                 return
@@ -1228,7 +1983,83 @@ class Workbench(W.QWidget):
             "PreviousValue": previous, "NewValue": new, "Data": data,
         })
 
+    def position_close_prompt(self):
+        if self.close_prompt is not None:
+            width = min(430, max(160, self.width() - 24))
+            height = 156
+            x = max(12, (self.width() - width) // 2)
+            y = max(12, (self.height() - height) // 2)
+            self.close_prompt.setGeometry(x, y, width, height)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.position_close_prompt()
+
+    def request_close(self):
+        if self._closed:
+            return
+        if self.close_prompt is not None:
+            self.confirm_close()
+            return
+        prompt = W.QFrame(self)
+        prompt.setObjectName("labkitAppClosePrompt")
+        prompt.setAutoFillBackground(True)
+        prompt.setBackgroundRole(G.QPalette.ColorRole.Base)
+        prompt.setFrameShape(W.QFrame.Shape.Box)
+        grid = W.QGridLayout(prompt)
+        grid.setContentsMargins(20, 16, 20, 16)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(6)
+        grid.setRowStretch(1, 1)
+        grid.setColumnStretch(0, 1)
+        heading = W.QLabel(f"Close {self.display_name}?")
+        heading.setFixedHeight(30)
+        font = heading.font()
+        font.setBold(True)
+        font.setPixelSize(18)
+        heading.setFont(font)
+        grid.addWidget(heading, 0, 0, 1, 3)
+        message = ("An operation is in progress. Closing will end this session."
+                   if self._transition_depth else "Choose Cancel to keep this session open.")
+        detail = W.QLabel(message)
+        detail.setWordWrap(True)
+        detail.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
+        grid.addWidget(detail, 1, 0, 1, 3)
+        cancel = W.QPushButton("Cancel")
+        cancel.setFixedSize(84, 34)
+        cancel.clicked.connect(self.cancel_close)
+        grid.addWidget(cancel, 2, 1)
+        close = W.QPushButton("Close app")
+        close.setFixedSize(96, 34)
+        close.setProperty("role", "header-action")
+        close.clicked.connect(self.confirm_close)
+        grid.addWidget(close, 2, 2)
+        self.close_prompt = prompt
+        self.position_close_prompt()
+        self.cancel_close_shortcut.setEnabled(True)
+        prompt.show()
+
+    def cancel_close(self):
+        if self.close_prompt is not None:
+            self.close_prompt.hide()
+            self.close_prompt.deleteLater()
+            self.close_prompt = None
+            self.cancel_close_shortcut.setEnabled(False)
+
+    def confirm_close(self):
+        self.cancel_close()
+        self.closing_confirmed = True
+        self.close()
+
     def closeEvent(self, event):
+        if self.isVisible() and not self.closing_confirmed and self.close_prompt is None:
+            event.ignore()
+            self.request_close()
+            return
+        if self._closed:
+            super().closeEvent(event)
+            return
+        self.cancel_close()
         self._closed = True
         self._posted_timer.stop()
         self._posted_events.clear()
@@ -1280,12 +2111,17 @@ class Workbench(W.QWidget):
             self._transition_depth -= 1
             self._arm_posted_events()
 
+    def apply_view(self, apply):
+        if apply:
+            apply()
+        for divider in self.control_sections:
+            divider.refresh_heights()
+
     def publish_state(self, candidate, apply):
         self.state = candidate
         self.sync()
-        if apply:
-            apply()
-        self.status.clear()
+        self.apply_view(apply)
+        self.set_status("")
 
     def commit_interaction(self, node, event, value):
         if any(signal["Signal"] == event for signal in node["Signals"]):
@@ -1293,9 +2129,17 @@ class Workbench(W.QWidget):
 
     def commit(self, node, event, value):
         candidate = deepcopy(self.state)
+        config = node["Configuration"]
+        busy_message = config.get("BusyMessage", "") if event == "pressed" and not self._transition_depth else ""
+        title = self.windowTitle()
+        if busy_message:
+            cursor = self.cursor()
+            self.setWindowTitle(f"{title} [Working: {busy_message}]")
+            self.setCursor(C.Qt.CursorShape.WaitCursor)
+            if self.isVisible():
+                C.QCoreApplication.sendPostedEvents(self, C.QEvent.Type.UpdateRequest)
         self._transition_depth += 1
         try:
-            config = node["Configuration"]
             path = config.get("SelectionBind") if event == "listSelectionChanged" else config.get("Bind")
             if self.file_panels and node["Kind"] == "fileList" and event in ("sourcesChanged", "listSelectionChanged"):
                 candidate, event, value = self.file_panels.prepare(candidate, node, event, value)
@@ -1322,13 +2166,16 @@ class Workbench(W.QWidget):
         except (ValueError, OSError, MatlabUnsupported) as exc:
             self.sync()
             if self.prepare_view:
-                self.prepare_view(self, self.state)()
-            self.status.setText(str(exc))
+                self.apply_view(self.prepare_view(self, self.state))
+            self.set_status(str(exc))
             return False
         else:
             self.publish_state(candidate, apply)
             self.committed.emit(node["Id"], value)
             return True
         finally:
+            if busy_message:
+                self.setWindowTitle(title)
+                self.setCursor(cursor)
             self._transition_depth -= 1
             self._arm_posted_events()

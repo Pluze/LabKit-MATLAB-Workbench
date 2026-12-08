@@ -97,16 +97,18 @@ image = G.QImage(1200, 510, G.QImage.Format.Format_RGB32)
 image.fill(G.QColor("white"))
 painter = G.QPainter(image)
 try:
-    metrics = painter.fontMetrics()
+    area = view.plot_area(image.rect(), painter.fontMetrics())
+    metrics = G.QFontMetrics(view.legend_font(painter.font()))
     _, positions, widths, heights = view.legend_layout(image.rect(), metrics)
     assert len(widths) == 3 and len(heights) > 1
     assert positions[:4] == [(0, 0), (0, 1), (0, 2), (1, 0)]
+    box = view.legend_box(area, image.rect(), sum(widths), sum(heights) + 2, ())
+    assert box.top() > area.bottom()
     view.paint(painter, image.rect())
 finally:
     painter.end()
-legend_top = int(image.rect().bottom() - sum(heights) - 16)
-assert legend_top > view.plot_area(image.rect(), metrics).bottom()
-assert any(image.pixelColor(x, legend_top).red() < 128 for x in range(image.width()))
+assert any(image.pixelColor(x, round(box.top())).red() < 128
+           for x in range(round(box.left()), round(box.right())))
 render(wrapper, populated, 6)()
 assert not any(axis.isHidden() for axis in axes)
 assert not axes[0].plot_view.spec.legend

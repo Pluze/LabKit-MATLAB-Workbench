@@ -15,7 +15,7 @@ PROBE = """
 import json
 import sys
 sys.path.insert(0, "..")
-from PySide6 import QtGui, QtWidgets as W
+from PySide6 import QtCore, QtGui, QtWidgets as W
 from launcher import ROOT, decode_manifest, open_app
 
 qt = W.QApplication([])
@@ -31,6 +31,22 @@ for app, entry in manifest["apps"].items():
     window = open_app(entry)
     assert window.palette().color(QtGui.QPalette.ColorRole.Window).lightness() > 230, app
     assert window.findChild(W.QPushButton, "labkitToolsButton").menu().actions(), app
+    for node in document["nodes"]:
+        config = node["Configuration"]
+        if node["Kind"] == "group" and config["Title"]:
+            heading = window.findChild(W.QLabel, node["Id"] + ".heading")
+            assert heading is not None and heading.text() == config["Title"], (app, node["Id"])
+        if node["Kind"] == "field" and config["Kind"] == "logical":
+            checkbox = window.controls[node["Id"]]
+            assert isinstance(checkbox, W.QCheckBox) and checkbox.toolTip() == config["Label"], (app, node["Id"])
+        if node["Kind"] == "field" and config["Kind"] == "readonly":
+            readout = window.controls[node["Id"]]
+            assert isinstance(readout, W.QPlainTextEdit) and readout.isReadOnly(), (app, node["Id"])
+            readout.selectAll()
+            assert readout.textCursor().hasSelection() == bool(readout.toPlainText()), (app, node["Id"])
+            cursor = readout.textCursor()
+            cursor.clearSelection()
+            readout.setTextCursor(cursor)
     for width, height in [(1440, 900), (1100, 720)]:
         window.resize(width, height)
         window.layout().setGeometry(window.rect())
@@ -43,8 +59,17 @@ for app, entry in manifest["apps"].items():
                          if nodes[item]["Kind"] != "workspace" and item != root["Configuration"]["HeaderAction"]]
         sidebar = window.findChild(W.QWidget, "workbenchSidebar")
         workspace = window.findChild(W.QWidget, "workbenchWorkspace")
+        brand = sidebar.findChild(W.QWidget, "workbenchBrand")
+        pane = sidebar.findChild(W.QWidget, "workbenchControlPane")
+        footer = sidebar.findChild(W.QLabel, "labkitAppFooter")
+        policy = document["layoutPolicy"]
+        origin = QtCore.QPoint()
+        assert brand.height() == sum(policy[key] for key in ("HeaderTopInset", "HeaderContentHeight", "HeaderBottomGap"))
+        assert pane.mapTo(window, origin).y() == brand.height(), app
+        assert pane.layout().contentsMargins().top() == 12, app
+        assert footer.mapTo(window, origin).y() == height - 22 and footer.height() == 22, app
+        assert window.status.isHidden(), app
         if workspace is not None:
-            policy = document["layoutPolicy"]
             assert sidebar.width() >= policy["MinimumControlPaneWidth"], (app, width, sidebar.width())
             assert workspace.width() >= policy["MinimumWorkspaceWidth"], (app, width, workspace.width())
             splitter = sidebar.parentWidget()
@@ -60,9 +85,14 @@ for app, entry in manifest["apps"].items():
         tabs = [node for node in control_nodes if node["Kind"] == "tab"]
         task_pages = len(tabs) > 1 and tabs == control_nodes
         assert window.pages.count() == (len(tabs) if task_pages else 0), app
+        navigation_width = None
         for i, tab in enumerate(tabs if task_pages else []):
             button = window.findChild(W.QPushButton, tab["Id"] + ".navigate")
             assert button is not None, (app, tab["Id"])
+            assert button.height() == 32, (app, tab["Id"], button.height())
+            if navigation_width is None:
+                navigation_width = button.width()
+            assert abs(button.width() - navigation_width) <= 1, (app, tab["Id"], button.width())
             button.click()
             assert button.isChecked(), (app, tab["Id"])
             window.render(image)
@@ -82,11 +112,79 @@ for app, entry in manifest["apps"].items():
                 view = window.findChild(W.QPushButton, page + ".navigate")
                 assert view is not None, (app, page)
                 view.click()
-                assert views.currentWidget().objectName() == page, (app, page)
+                rendered = views.currentWidget()
+                assert rendered.objectName() == page, (app, page)
+                config = nodes[page]["Configuration"]
+                if app == "eis" and page == "customPage":
+                    panel = rendered.findChild(W.QScrollArea, "customView")
+                    qt.processEvents()
+                    window.render(image)
+                    plot, options = panel.panels
+                    if width == 1100:
+                        assert panel.stacked and options.y() > plot.y(), app
+                        assert panel.verticalScrollBar().maximum() > 0, app
+                    else:
+                        assert not panel.stacked and options.x() > plot.x(), app
+                if config["Heading"]:
+                    heading = rendered.findChild(W.QLabel, page + ".heading")
+                    assert heading.text() == config["Heading"] and heading.height() == 28, (app, page)
+                    assert heading.font().bold() and heading.font().pixelSize() == 20, (app, page)
+                    assert rendered.layout().contentsMargins().left() == document["layoutPolicy"]["OuterInset"]
+                    children = [nodes[child] for child in nodes[page]["ChildIds"]]
+                    if len(children) > 1:
+                        grid = rendered.layout().itemAt(1).widget().layout()
+                        for row, child in enumerate(children):
+                            if child["Kind"] == "plotArea":
+                                expected = 128 if child["Configuration"]["Layout"] == "single" else 100
+                                assert grid.stretch(row) == expected, (app, page, child["Id"])
             selector = window.findChild(W.QComboBox, node["Id"] + ".choosePage")
             assert selector is not None and selector.count() == views.count(), app
             selector.activated.emit(0)
             assert views.currentWidget().objectName() == node["PageIds"][0], app
+    for node in document["nodes"]:
+        if node["Kind"] != "slider":
+            continue
+        config = node["Configuration"]
+        slider = window.controls[node["Id"]]
+        field_height = document["layoutPolicy"]["FieldHeight"]
+        assert slider.height() == document["layoutPolicy"]["SliderHeight"], (app, node["Id"])
+        if config["ShowValue"]:
+            entry = window.findChild(W.QDoubleSpinBox, node["Id"] + "_entry")
+            assert (entry.width(), entry.height()) == (92, field_height), (app, node["Id"])
+        elif config["LabelPosition"] == "top":
+            caption = window.findChild(W.QLabel, node["Id"] + "_label")
+            assert caption.height() == 22, (app, node["Id"])
+    slider_id = {"batch_crop": "cropWidth", "eis": "lineWidth"}.get(app)
+    if slider_id:
+        slider = window.controls[slider_id]
+        changes = []
+        window.committed.connect(lambda node_id, value: changes.append(value) if node_id == slider_id else None)
+        start = slider.value()
+        slider.setSliderDown(True)
+        slider.setSliderPosition(start + 1)
+        assert len(changes) == int(app == "eis"), (app, changes)
+        slider.setSliderPosition(start + 2)
+        if app == "batch_crop":
+            assert not changes
+            entry = window.findChild(W.QDoubleSpinBox, slider_id + "_entry")
+            assert entry.value() == start + 3
+        slider.setSliderDown(False)
+        assert changes and slider.value() == start + 2, (app, changes, slider.value())
+        count = len(changes)
+        slider.triggerAction(W.QAbstractSlider.SliderAction.SliderSingleStepAdd)
+        assert len(changes) == count + 1, (app, changes)
+        if app == "batch_crop":
+            from PySide6.QtTest import QTest
+
+            entry = window.findChild(W.QDoubleSpinBox, slider_id + "_entry")
+            count = len(changes)
+            entry.stepBy(1)
+            entry.stepBy(1)
+            entry.stepBy(1)
+            assert len(changes) == count + 1, changes
+            latest = entry.value()
+            QTest.qWait(250)
+            assert changes[count:] == [latest - entry.singleStep() * 2, latest], changes
     assert window.close(), app
     qt.processEvents()
     print(f"PASS hidden public App light appearance and declared navigation: {app}", flush=True)

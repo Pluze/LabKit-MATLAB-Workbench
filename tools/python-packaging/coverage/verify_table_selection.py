@@ -53,7 +53,7 @@ try:
     assert widget.rowCount() == 2 and not observed
     assert widget.item(0, 0).text() == instant.strftime("%Y%m%d_%H%M%S")
     assert widget.item(0, 1).text() == "NaT"
-    assert window.findChild(W.QLabel, 'poseFile_status').text() == 'No pose file loaded'
+    assert window.findChild(W.QPlainTextEdit, 'poseFile_status').toPlainText() == 'No pose file loaded'
     widget.item(1, 2).setSelected(True)
     assert observed == [[[2.0, 3.0]]]
     assert window.state['session']['cells'] == [[2.0, 3.0]]

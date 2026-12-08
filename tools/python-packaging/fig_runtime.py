@@ -5,8 +5,9 @@ from matio import load_from_mat
 from matio.utils.matclass import MatReadError, MatlabOpaque
 import numpy as np
 
-from matlab_subset import (graphics_colormap, graphics_image, graphics_line, graphics_set_color_limits, graphics_surface,
-                           graphics_text, graphics_view, pixel_rectangle, staged_axes, staged_figure)
+from matlab_subset import (GraphicsHandles, graphics_colormap, graphics_image, graphics_legend, graphics_line,
+                           graphics_set_color_limits, graphics_surface, graphics_text, graphics_view, pixel_rectangle,
+                           staged_axes, staged_figure)
 from matlab_values import Cell, NumericalError, Unsupported
 
 FIGURE_CHILDREN = "matlab.ui.container.Container.SerializableChildren"
@@ -47,6 +48,8 @@ def read_label_font(axis, role, values, suffix=""):
 
 SURFACE_CLASS = "matlab.graphics.primitive.Surface"
 NUMERIC_RULER = "matlab.graphics.axis.decorator.NumericRuler"
+LINE_CLASS = "matlab.graphics.chart.primitive.Line"
+GENERIC_DATA_CLASS = "matlab.graphics.primitive.Data"
 
 
 IMAGE_CLASS = "matlab.graphics.primitive.Image"
@@ -245,6 +248,58 @@ def read_legacy_figure(data):
     return figure
 
 
+def split_figure_children(source):
+    objects = np.asarray(source[FIGURE_CHILDREN], dtype=object).ravel(order="F")
+    axes = [item for item in objects if isinstance(item, MatlabOpaque) and item.classname == "matlab.graphics.axis.Axes"]
+    if len(axes) != 1:
+        raise Unsupported("FIG import requires one Cartesian axes")
+    decorations = [item for item in objects if item is not axes[0]]
+    if len(decorations) > 1:
+        raise Unsupported("FIG import supports one legend attached to the axes")
+    axis = axes[0]
+    axes_properties = properties(axis, axis.classname)
+    if not decorations:
+        return axes_properties, None
+    item = decorations[0]
+    if (not isinstance(item, MatlabOpaque)
+            or item.classname not in ("matlab.graphics.illustration.Legend", "matlab.graphics.primitive.world.Group")):
+        raise Unsupported("FIG import does not link this figure decoration")
+    legend = properties(item, item.classname)
+    if (legend.get("Axes_I") is not axis
+            or not {"SerializableString_I", "PlotChildren_I"}.issubset(legend)):
+        raise Unsupported("FIG import does not link this figure decoration")
+    return axes_properties, legend
+
+
+def mcos_line_properties(child):
+    if isinstance(child, MatlabOpaque) and child.classname == GENERIC_DATA_CLASS:
+        values = properties(child, GENERIC_DATA_CLASS)
+        # The persisted line marker index distinguishes lines from other chart primitives.
+        if {"MarkerIndices_I", "Color_I", "XData_I", "YData_I"}.issubset(values):
+            return values
+        raise Unsupported("The MAT reader does not expose a supported concrete FIG plot type")
+    return properties(child, LINE_CLASS)
+
+
+def read_mcos_legend(axis, legend, imported_lines):
+    sources = np.asarray(legend["PlotChildren_I"], dtype=object).ravel(order="F")
+    names = Cell(str(np.asarray(value).item()) for value in
+                 np.asarray(legend["SerializableString_I"], dtype=object).ravel(order="F"))
+    if len(sources) != len(names) or not all(id(handle) in imported_lines for handle in sources):
+        raise Unsupported("FIG legend must reference imported line objects")
+    options = ["Interpreter", "none", "AutoUpdate", "off",
+               "Location", scalar(legend, "Location_I", "northeast")]
+    for key in ("Box", "Orientation", "NumColumns", "FontSize"):
+        if f"{key}_I" in legend:
+            options.extend((key, scalar(legend, f"{key}_I", None)))
+    handle = graphics_legend(axis, GraphicsHandles(imported_lines[id(source)] for source in sources), names, *options)
+    if "ItemTokenSize_I" in legend:
+        handle["ItemTokenSize"] = legend["ItemTokenSize_I"]
+    for key in ("FontName", "Visible"):
+        if f"{key}_I" in legend:
+            handle[key] = scalar(legend, f"{key}_I", None)
+
+
 def read_hidden_figure(path, visibility):
     if not isinstance(path, str) or Path(path).suffix.lower() != ".fig" or visibility != "invisible":
         raise Unsupported("openfig links a FIG path with invisible mode")
@@ -258,7 +313,7 @@ def read_hidden_figure(path, visibility):
         graph = data["hgM_080000"]["GraphicsObjects"].item()
         graph = properties(graph, "matlab.graphics.internal.figfile.GraphicsObjects")
         source = properties(graph["Format3Data"], "matlab.ui.Figure")
-        source_axes = properties(source[FIGURE_CHILDREN], "matlab.graphics.axis.Axes")
+        source_axes, legend = split_figure_children(source)
         container = properties(source_axes["ChildContainer_I"], "matlab.graphics.primitive.world.ClipNode")
         children = np.asarray(container[AXES_CHILDREN], dtype=object).ravel(order="F")
         background = source.get("Color_I", "white")
@@ -300,7 +355,7 @@ def read_hidden_figure(path, visibility):
         axis["TickLabelInterpreter"] = scalar(source_axes, "TickLabelInterpreter_I", "tex")
         if "Color_I" in source_axes:
             axis["Color"] = legacy_color(source_axes["Color_I"])
-        for name in ("XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "GridAlpha", "MinorGridAlpha"):
+        for name in ("Box", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "GridAlpha", "MinorGridAlpha"):
             if f"{name}_I" in source_axes:
                 axis[name] = scalar(source_axes, f"{name}_I", None)
         for name in ("DataAspectRatio", "PlotBoxAspectRatio"):
@@ -343,9 +398,6 @@ def read_hidden_figure(path, visibility):
                 raise Unsupported("MATLAB MCOS image import requires one raster without mixed plot objects")
             read_image_axes(axis, source_axes, children[0])
             children = ()
-        elif any(isinstance(child, MatlabOpaque) and child.classname == "matlab.graphics.primitive.Data"
-                 for child in children):
-            raise Unsupported("The MAT reader does not expose concrete types for these FIG plot objects")
         for dimension in ("X", "Y"):
             ruler = properties(source_axes[f"{dimension}Ruler_I"], "matlab.graphics.axis.decorator.NumericRuler")
             axis[f"{dimension}Scale"] = scalar(ruler, "Scale_I", "linear")
@@ -365,11 +417,14 @@ def read_hidden_figure(path, visibility):
                 axis["YDir"] = scalar(ruler, "Direction_I", "normal")
                 read_label(axis, "y_label", ruler.get("Label_IS"))
         axis.held = True
+        if "ColorOrder_I" in source_axes:
+            axis["ColorOrder"] = source_axes["ColorOrder_I"]
+        imported_lines = {}
         for child in reversed(children):
-            line = properties(child, "matlab.graphics.chart.primitive.Line")
+            line = mcos_line_properties(child)
             if "ZData_I" in line and np.size(line["ZData_I"]):
                 raise Unsupported("FIG import does not link three-dimensional line data")
-            graphics_line(axis, line["XData_I"], line["YData_I"],
+            trace = graphics_line(axis, line["XData_I"], line["YData_I"],
                           "Color", np.asarray(line["Color_I"]).ravel(), "LineWidth", scalar(line, "LineWidth_I", .5),
                           "LineStyle", scalar(line, "LineStyle_I", "-"),
                           "Marker", scalar(line, "Marker_I", "none"),
@@ -377,7 +432,13 @@ def read_hidden_figure(path, visibility):
                           "DisplayName", scalar(line, "DisplayName_I", ""),
                           "Visible", scalar(line, "Visible_I", "on"),
                           "HandleVisibility", scalar(line, "HandleVisibility_I", "on"), primitive=False)
+            series = scalar(line, "SeriesIndex_I", 0)
+            if scalar(line, "ColorMode", "auto") == "auto" and np.isfinite(series) and series > 0 and series == int(series):
+                trace.color_order_slot = int(series) - 1
+            imported_lines[id(child)] = trace
         axis.held = False
+        if legend is not None:
+            read_mcos_legend(axis, legend, imported_lines)
         if "ColorOrder_I" in source_axes:
             axis["ColorOrderIndex"] = scalar(source_axes, "ColorOrderIndex_I", 1)
     except Unsupported:

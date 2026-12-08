@@ -10,7 +10,7 @@ from PySide6 import QtCore as C, QtWidgets as W
 
 from matlab_datetime import datetime_string, is_datetime
 from sdk_links import list_selection
-from workbench import RangeInput, Unsupported
+from workbench import RangeInput, ReadonlyField, TableValueDelegate, Unsupported, readonly_text
 
 
 def _list_of_text(value):
@@ -29,6 +29,32 @@ def _file_labels(paths, statuses):
         suffix = f" [{status}]" if status else ""
         labels.append(f"{index:0{width}d} {path.name}{parent}{suffix}")
     return labels
+
+
+def _set_file_status(field, value, compact):
+    if compact:
+        field.setPlainText(Path(value).name if value else "")
+        field.setToolTip(value)
+    else:
+        field.setPlainText(value)
+        field.setVisible(bool(value))
+
+
+def _resize_file_collection(wrapper, target, policy):
+    listing = wrapper.findChild(W.QListWidget)
+    status = wrapper.findChild(ReadonlyField, target + "_status")
+    base = policy.get("EmptyFileListHeight", 162) if listing.isHidden() else policy.get("FileListNoStatusHeight", 234)
+    wrapper.setMinimumHeight(base + (0 if status.isHidden() else 64))
+
+
+def _display_number(value):
+    if type(value) is int:
+        return str(value)
+    if not isfinite(value):
+        return "NaN" if value != value else "Inf" if value > 0 else "-Inf"
+    if value == 0 or 1e-4 <= abs(value) < 1e6:
+        return str(int(value)) if value.is_integer() else f"{value:.4f}"
+    return f"{value:.4e}"
 
 
 def prepare_snapshot(workbench, operations, renderers):
@@ -104,6 +130,11 @@ def prepare_snapshot(workbench, operations, renderers):
                     apply = widget.setCurrentText
             elif isinstance(widget, W.QCheckBox) and type(value) is bool:
                 apply = widget.setChecked
+            elif isinstance(widget, ReadonlyField):
+                if value is None or isinstance(value, np.ndarray) and value.dtype.kind == "U" and not value.size:
+                    value = ""
+                value = readonly_text(value)
+                apply = widget.setPlainText
             elif isinstance(widget, (W.QLineEdit, W.QLabel)):
                 if value is None or isinstance(value, np.ndarray) and value.dtype.kind == "U" and not value.size:
                     value = ""
@@ -134,19 +165,33 @@ def prepare_snapshot(workbench, operations, renderers):
             planned.append((0, widget, lambda apply=apply, value=value: apply(value)))
         elif kind == "text" and isinstance(value, str):
             if node["Kind"] == "fileList":
-                label = wrapper.findChild(W.QLabel, target + "_status")
+                label = wrapper.findChild(ReadonlyField, target + "_status")
+                config = node["Configuration"]
+                compact = config["SelectionMode"] == "single" and config["MaxFiles"] == 1
+                def update_status(label=label, value=value, compact=compact, wrapper=wrapper, target=target):
+                    _set_file_status(label, value, compact)
+                    if not compact:
+                        _resize_file_collection(wrapper, target, workbench.layout_policy)
+
+                planned.append((1, label, update_status))
+                continue
             elif node["Kind"] == "plotArea":
                 label = wrapper.findChild(W.QLabel, target + "_title")
             elif isinstance(widget, W.QSlider):
                 label = wrapper.findChild(W.QLabel, target + "_label")
             else:
                 label = widget
-            if not isinstance(label, (W.QLabel, W.QPushButton)):
+            if isinstance(label, W.QPlainTextEdit):
+                if label.toPlainText() != value:
+                    planned.append((1, label, lambda label=label, value=value: label.setPlainText(value)))
+                continue
+            if not isinstance(label, (W.QLabel, W.QAbstractButton)):
                 raise Unsupported(f"Unsupported Snapshot text target: {target}")
-            if node["Kind"] == "plotArea":
-                planned.append((1, label, lambda label=label, value=value: label.setVisible(bool(value))))
-            if node["Kind"] == "fileList" and not (
-                    node["Configuration"]["SelectionMode"] == "single" and node["Configuration"]["MaxFiles"] == 1):
+            if isinstance(label, W.QAbstractButton):
+                value = value.replace("&", "&&")
+            config = node["Configuration"]
+            collapsible_slider_label = node["Kind"] == "slider" and not config["ShowValue"] and config["LabelPosition"] == "left"
+            if node["Kind"] == "plotArea" or collapsible_slider_label:
                 planned.append((1, label, lambda label=label, value=value: label.setVisible(bool(value))))
             planned.append((1, label, lambda label=label, value=value: label.setText(value)))
         elif kind == "enabled" and wrapper is not None and type(value) is bool:
@@ -183,9 +228,8 @@ def prepare_snapshot(workbench, operations, renderers):
                     item.setText(label)
                     item.setData(status_role, status)
                 if configuration["SelectionMode"] == "single" and configuration["MaxFiles"] == 1:
-                    label = wrapper.findChild(W.QLabel, target + "_status")
-                    label.setText(labels[0] if paths else configuration["EmptyText"])
-                    label.setToolTip(paths[0] if paths else "")
+                    label = wrapper.findChild(ReadonlyField, target + "_status")
+                    _set_file_status(label, paths[0] if paths else configuration["EmptyText"], compact=True)
                 else:
                     listing.setVisible(bool(paths))
                     wrapper.findChild(W.QLabel, target + "_empty").setVisible(not paths)
@@ -193,6 +237,7 @@ def prepare_snapshot(workbench, operations, renderers):
                     count = wrapper.findChild(W.QLabel, target + "_count")
                     if count is not None:
                         count.setText("1 file" if len(paths) == 1 else f"{len(paths)} files")
+                    _resize_file_collection(wrapper, target, workbench.layout_policy)
 
             planned.append((0, listing, update_files))
         elif kind == "listSelection" and wrapper is not None:
@@ -257,6 +302,9 @@ def prepare_snapshot(workbench, operations, renderers):
                     else:
                         text = str(cell)
                     item = W.QTableWidgetItem(text)
+                    if type(cell) in (int, float):
+                        item.setData(TableValueDelegate.NUMBER_DISPLAY, _display_number(cell))
+                        item.setTextAlignment(C.Qt.AlignmentFlag.AlignRight | C.Qt.AlignmentFlag.AlignVCenter)
                     if capture_edit and edit_source is None:
                         item.setData(C.Qt.ItemDataRole.UserRole, cell)
                     item.setFlags(item.flags() & ~(C.Qt.ItemFlag.ItemIsEditable | C.Qt.ItemFlag.ItemIsUserCheckable))
@@ -276,6 +324,7 @@ def prepare_snapshot(workbench, operations, renderers):
                 widget.setColumnCount(len(columns))
                 widget.setHorizontalHeaderLabels(columns)
                 widget.setRowCount(len(rows))
+                widget.verticalHeader().setVisible(bool(row_names))
                 if row_names:
                     widget.setVerticalHeaderLabels(row_names[:len(rows)])
                 for r, row in enumerate(rows):

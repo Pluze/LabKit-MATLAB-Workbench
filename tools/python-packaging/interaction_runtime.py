@@ -22,12 +22,8 @@ class PlotEditor:
 
     def update(self, value):
         self.model = value if value["Enabled"] else None
-        if self.model is not None:
-            self.axis.setToolTip(self.instruction)
-        elif self.axis.toolTip() == self.instruction:
-            self.axis.setToolTip("")
         self.gesture = self.preview = None
-        self.axis.update()
+        self.axis.update_editor_instruction()
 
     def area(self):
         view = self.axis.plot_view

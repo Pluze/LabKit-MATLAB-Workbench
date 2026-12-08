@@ -43,6 +43,10 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
     try:
         window.findChild(W.QPushButton, "files_ChooseLabel").click()
         assert not window.status.text() and not notices
+        window.layout().setGeometry(window.rect())
+        application.processEvents()
+        listing = window.findChild(W.QListWidget, "files_list")
+        assert listing.height() >= 54, listing.height()
         items = window.state["session"]["cache"]["items"]
         assert len(items) == 4 and [bool(item["freqDesc"]) for item in items] == [False, True, False, False]
         for item, frequencies in zip(items, scans.values(), strict=True):

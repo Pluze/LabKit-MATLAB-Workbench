@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime
 from enum import Enum
 from itertools import chain, dropwhile
-from math import gcd, isfinite, prod
+from math import ceil, floor, gcd, isfinite, log10, prod
 from numbers import Complex, Integral, Real
 from pathlib import Path
 import re
@@ -100,13 +100,56 @@ class GraphicsHandle:
 
 @dataclass
 class GraphicsColorbar(GraphicsHandle):
-    properties = frozenset({"Label"})
-    label: dict = field(default_factory=lambda: {"String": ""})
+    owner: "GraphicsAxis"
+    location: str
+    label: dict = field(default_factory=lambda: {"String": "", "Interpreter": Text("none")})
+    limits: tuple | None = None
+    ticks: tuple | None = None
+    labels: tuple = ()
+    font_name: str = "Helvetica"
+    font_size: float = 8.1
+    properties = frozenset({"Label", "Location", "Limits", "Ticks", "TickLabels", "FontName", "FontSize"})
 
     def __getitem__(self, key):
-        if key != "Label":
+        if key == "Label":
+            return self.label
+        limits = self.limits if self.limits is not None else self.owner["CLim"]
+        ticks = self.ticks
+        if ticks is None:
+            lower, upper = limits
+            step = linear_ruler_step(lower, upper, 10)
+            ticks = tuple(index * step for index in range(ceil(lower / step - 1e-12),
+                                                           1 + floor(upper / step + 1e-12))) if step else ()
+        values = {"Location": Text(self.location), "Limits": np.asarray(limits), "Ticks": np.asarray(ticks),
+                  "TickLabels": Cell(self.labels or (format(value, ".12g") for value in ticks)),
+                  "FontName": Text(self.font_name), "FontSize": self.font_size}
+        if key not in values:
             raise Unsupported(f"Unlinked colorbar property: {key}")
-        return self.label
+        return values[key]
+
+    def __setitem__(self, key, value):
+        if key == "Location" and isinstance(value, str) and value in COLORBAR_LOCATIONS:
+            self.location = value
+        elif key == "Limits":
+            self.limits = graphics_color_limits(value)
+        elif key == "Ticks":
+            ticks = np.asarray(value)
+            if (ticks.ndim > 2 or ticks.ndim == 2 and ticks.size and 1 not in ticks.shape
+                    or ticks.dtype.kind not in "iuf" or not np.isfinite(ticks).all()
+                    or np.any(np.diff(ticks.ravel()) <= 0)):
+                raise NumericalError("Colorbar ticks require an increasing finite vector")
+            self.ticks = tuple(ticks.ravel().tolist())
+        elif key == "TickLabels":
+            self.labels = legend_labels(value) if np.size(value) else ()
+        elif key == "FontName" and isinstance(value, str) and value.strip():
+            self.font_name = value
+        elif key == "FontSize":
+            self.font_size = graphics_font_size(value)
+        else:
+            raise Unsupported(f"Unlinked colorbar property assignment: {key}")
+
+
+COLORBAR_LOCATIONS = ("eastoutside", "westoutside", "northoutside", "southoutside", "east", "west", "north", "south")
 
 
 @dataclass
@@ -219,11 +262,19 @@ class NumericRuler(GraphicsHandle):
     axis: "GraphicsAxis"
     dimension: str
     side: str = "left"
-    properties = frozenset({"Exponent", "Color", "Scale", "Direction", "Limits", "TickValues", "TickLabels", "Label"})
+    exponent: int | None = None
+    properties = frozenset({"Exponent", "ExponentMode", "Color", "Scale", "Direction", "Limits",
+                            "TickValues", "TickLabels", "Label"})
 
     def __getitem__(self, name):
         if name == "Exponent":
+            if self.exponent is not None:
+                return self.exponent
+            if self["Scale"] == "linear":
+                return linear_axis_exponent(self["Limits"])
             return 0
+        if name == "ExponentMode":
+            return Text("auto" if self.exponent is None else "manual")
         if name == "Label":
             role = f"{self.dimension.lower()}_label"
             return self.axis.labels.setdefault((role, self.side), GraphicsLabel(self.axis, role, self.side))
@@ -256,8 +307,12 @@ class NumericRuler(GraphicsHandle):
             else:
                 self.axis[self.dimension + "Color"] = value
             return
-        if name != "Exponent" or not isinstance(value, Real) or value != 0:
-            raise Unsupported("Staged numeric rulers link only an explicit zero exponent")
+        if name == "Exponent" and isinstance(value, Real) and isfinite(value) and int(value) == value and abs(value) <= 308:
+            self.exponent = int(value)
+        elif name == "ExponentMode" and value in ("auto", "manual"):
+            self.exponent = None if value == "auto" else self["Exponent"]
+        else:
+            raise Unsupported(f"Unlinked numeric ruler property assignment: {name}")
 
 
 def ruler_color_setting(value):
@@ -342,7 +397,7 @@ class GraphicsAxis(GraphicsHandle):
     rulers: dict = field(default_factory=dict, repr=False, compare=False)
     grid: bool = False
     held: bool = False
-    line_width: float = 1.25
+    line_width: float = .5
     vectors: list = field(default_factory=list)
     paint_order: list = field(default_factory=list)
     x_bounds: tuple | None = None
@@ -373,7 +428,7 @@ class GraphicsAxis(GraphicsHandle):
     colorbar: GraphicsColorbar | None = None
     axes_visible: bool = True
     reverse_y: bool = False
-    boxed: bool = True
+    boxed: bool = False
     background: tuple | None = None
     background_transparent: bool = False
     x_grid: bool | None = None
@@ -651,6 +706,9 @@ class GraphicsAxis(GraphicsHandle):
                 raise NumericalError("ColorOrder requires a nonempty matrix of normalized RGB rows")
             self.color_order = colors.copy()
             self.color_order_index = (self.color_order_index - 1) % len(colors) + 1
+            for line in self.vectors:
+                if line.color_order_slot is not None:
+                    line.color = tuple(colors[line.color_order_slot % len(colors)])
         elif property_name == "ColorOrderIndex":
             palette = graphics_color_order(self)
             if not isinstance(value, Real) or not np.isfinite(value) or int(value) != value or not 1 <= value <= len(palette):
@@ -995,7 +1053,7 @@ class GraphicsLine(GraphicsHandle):
     x: list
     y: list
     color: tuple | None
-    width: float = 1.25
+    width: float = .5
     tag: str = ""
     owner: GraphicsAxis | None = None
     appearance: LineAppearance = LineAppearance()
@@ -1008,6 +1066,7 @@ class GraphicsLine(GraphicsHandle):
     y_side: str = "left"
     kind: str = "line"
     primitive_line: bool = False
+    color_order_slot: int | None = None
 
     def __getitem__(self, name):
         if name == "Parent":
@@ -1170,6 +1229,7 @@ class GraphicsBar(GraphicsHandle):
     x: tuple
     y: tuple
     width: float
+    spacing: float
     face: str | tuple
     edge: tuple | None
     alpha: float
@@ -1275,8 +1335,8 @@ def graphics_bar(axis, values, *options, horizontal=False):
     ordered = np.sort(xs)
     if not np.all(np.isfinite(ordered)) or len(ordered) != len(set(ordered)):
         raise NumericalError("Bar positions must be distinct and finite")
-    if len(ordered) >= 2:
-        width *= float(np.min(np.diff(ordered)))
+    spacing = float(np.min(np.diff(ordered))) if len(ordered) >= 2 else 1.
+    width *= spacing
     names = options[::2]
     allowed = {"FaceColor", "EdgeColor", "FaceAlpha", "LineWidth", "HitTest", "DisplayName"}
     if len(options) % 2 or any(not isinstance(name, str) or name not in allowed for name in names) or len(set(names)) != len(names):
@@ -1294,7 +1354,7 @@ def graphics_bar(axis, values, *options, horizontal=False):
     edge = None if isinstance(edge, str) and edge == "none" else graphics_rgb(edge)
     if not axis.held:
         graphics_clear(axis)
-    bar = GraphicsBar(axis, tuple(xs), tuple(ys), float(width), face, edge, float(alpha),
+    bar = GraphicsBar(axis, tuple(xs), tuple(ys), float(width), spacing, face, edge, float(alpha),
                       edge_width, horizontal=horizontal)
     axis.paint_order.append(bar)
     return bar
@@ -1676,10 +1736,12 @@ def graphics_colorbar(axis, mode=None):
     if mode == "off":
         axis.colorbar = None
         return None
-    if mode is not None:
-        raise Unsupported("Only the default colorbar and colorbar off are linked")
+    if mode is not None and (not isinstance(mode, str) or mode not in COLORBAR_LOCATIONS):
+        raise Unsupported("Unsupported colorbar location")
     if axis.colorbar is None:
-        axis.colorbar = GraphicsColorbar()
+        axis.colorbar = GraphicsColorbar(axis, mode or "eastoutside")
+    elif mode is not None:
+        axis.colorbar.location = mode
     return axis.colorbar
 
 
@@ -1761,7 +1823,7 @@ def graphics_plot(axis, x, y, *options, advance_color=True):
         raise Unsupported("Staged lines support only passive hit testing")
     if settings.get("Clipping", "on") != "on":
         raise Unsupported("Staged lines require rectangular axes clipping")
-    width = settings.get("LineWidth", 1.25)
+    width = settings.get("LineWidth", .5)
     tag = settings.get("Tag", "")
     display_name = settings.get("DisplayName", "")
     if not isinstance(tag, str) or not isinstance(display_name, str):
@@ -1781,14 +1843,21 @@ def graphics_plot(axis, x, y, *options, advance_color=True):
     if visible not in ("on", "off") or marker not in ("none", "o", "s", ".", "x") or style not in ("-", "--", "-.", ":", "none"):
         raise Unsupported("Unlinked plot visibility, marker or line style")
     x_values, y_values = graphics_line_vectors(x, y)
-    if color is None and axis.color_order is not None:
-        color = graphics_series_color(axis)
+    color_slot = None
+    if color is None:
+        if axis.held:
+            color_slot = axis.color_order_index - 1 if axis.color_order is not None else len(axis.paint_order)
+        else:
+            color_slot = 0
+        if axis.color_order is not None:
+            color = graphics_series_color(axis)
     if not axis.held:
         graphics_clear_active(axis)
     axis.line_width = width
     appearance = LineAppearance(style, "" if marker == "none" else marker, marker_size, face, edge)
     line = GraphicsLine(x_values, y_values, color, width, str(tag), axis,
-                        appearance, visibility == "on", display_name, visible == "on", y_side=axis.active_y_side)
+                        appearance, visibility == "on", display_name, visible == "on", y_side=axis.active_y_side,
+                        color_order_slot=color_slot)
     axis.vectors.append(line)
     axis.paint_order.append(line)
     if advance_color:
@@ -2061,6 +2130,8 @@ def graphics_set_lines(handles, *pairs):
         updates.append((line, x, y, width, color, appearance))
     for line, x, y, width, color, appearance in updates:
         line.x, line.y, line.width, line.color, line.appearance = x, y, width, color, appearance
+        if "color" in options:
+            line.color_order_slot = None
 
 
 def graphics_objects(rows=0, columns=None):
@@ -2110,6 +2181,8 @@ def is_graphics(handles, kind=None):
         return np.asarray([is_graphics(handle, kind) for handle in handles], dtype=bool).reshape(handles.shape)
     if kind is not None and (not isinstance(kind, str) or graphics_type(handles) != kind.lower()):
         return False
+    if isinstance(handles, GraphicsColorbar):
+        return handles.owner.colorbar is handles and is_graphics(handles.owner)
     if isinstance(handles, GraphicsLegend):
         return handles.owner.legend_handle is handles and is_graphics(handles.owner)
     if isinstance(handles, GraphicsLabel):
@@ -2319,6 +2392,9 @@ def delete(value):
 
 
 def graphics_delete(handles):
+    if isinstance(handles, GraphicsColorbar) and is_graphics(handles):
+        handles.owner.colorbar = None
+        return
     if isinstance(handles, GraphicsLegend) and is_graphics(handles):
         clear_graphics_legend(handles.owner)
         return
@@ -2352,6 +2428,56 @@ def graphics_delete(handles):
                 axis.guides.remove(item)
 
 
+def linear_axis_exponent(bounds):
+    extent = max(abs(value) for value in bounds)
+    if not isfinite(extent) or extent == 0:
+        return 0
+    order = floor(log10(extent))
+    if order <= -3:
+        return max(-308, order)
+    return order - 1 if order >= 5 else 0
+
+
+def linear_ruler_step(lower, upper, intervals):
+    ideal = (upper - lower) / intervals
+    if not isfinite(ideal) or ideal <= 0:
+        return 0.
+    decade = 10. ** floor(log10(ideal))
+    return next((decade * factor for factor in (1, 2, 5, 10) if decade * factor >= ideal), decade * 10)
+
+
+def tick_aligned_bounds(lower, upper):
+    intervals = 10
+    if lower == upper:
+        padding = max(1., abs(lower) * np.finfo(float).eps)
+        lower, upper = lower - padding, upper + padding
+        intervals = 8
+    step = linear_ruler_step(lower, upper, intervals)
+    if step == 0:
+        return lower, upper
+    count = (upper - lower) / step
+    if (abs(count - intervals) < 1e-12
+            and abs(lower / step - round(lower / step)) > 1e-12):
+        step = linear_ruler_step(lower, upper, intervals - 1)
+    return floor(lower / step + 1e-12) * step, ceil(upper / step - 1e-12) * step
+
+
+def bar_plot_bounds(bars, dimension):
+    axis_limits = []
+    values = [0.]
+    for bar in bars:
+        if not bar.x:
+            continue
+        if (dimension == 0) != bar.horizontal:
+            padding = .8 * bar.spacing + bar.width / 2
+            axis_limits.extend((min(bar.x) - padding, max(bar.x) + padding))
+        else:
+            values.extend(value for value in bar.y if isfinite(value))
+    if len(values) > 1:
+        axis_limits.extend(tick_aligned_bounds(min(values), max(values)))
+    return (min(axis_limits), max(axis_limits)) if axis_limits else None
+
+
 def padded_plot_bounds(values):
     low, high = min(values), max(values)
     padding = (high - low) * .05 if low != high else max(abs(low) * .05, .5)
@@ -2365,7 +2491,10 @@ def graphics_select_y(axis, side):
     if axis.right_y is None:
         if axis.raster_handle is not None or any(not isinstance(item, GraphicsLine) for item in axis.paint_order):
             raise Unsupported("Dual Y rulers link ordinary line axes")
-        axis.right_y = SecondaryY()
+        # Creating native paired rulers selects the two UI axes colors independently
+        # of ColorOrder. Later explicit Color assignments still belong to each ruler.
+        axis.y_color = (17 / 255, 113 / 255, 190 / 255)
+        axis.right_y = SecondaryY(y_color=(221 / 255, 84 / 255, 0.))
     axis.active_y_side = side
 
 
@@ -2385,7 +2514,12 @@ def graphics_get_limits(axis, name, side=None):
             points = [point for line in lines for point in zip(line.x, line.y, strict=True)
                       if all(np.isfinite(coordinate) for coordinate in point)]
             if points:
-                limits = padded_plot_bounds([point[dimension] for point in points])
+                values = [point[dimension] for point in points]
+                scale = axis.x_scale if dimension == 0 else state.y_scale
+                limits = tick_aligned_bounds(min(values), max(values)) if scale == "linear" else padded_plot_bounds(values)
+            bars = [item for item in axis.paint_order if isinstance(item, GraphicsBar)]
+            if bars and (bounds := bar_plot_bounds(bars, dimension)) is not None:
+                limits = bounds if limits is None else (min(limits[0], bounds[0]), max(limits[1], bounds[1]))
     return np.asarray(limits if limits is not None else (0., 1.))
 
 
@@ -2394,9 +2528,8 @@ def graphics_tick_labels(axis, dimension, side=None):
     ticks = getattr(state, f"{dimension}_ticks")
     labels = getattr(state, f"{dimension}_tick_labels")
     if getattr(state, f"{dimension}_tick_label_mode") == "auto":
-        if getattr(state, f"{dimension}_scale") != "linear":
-            raise Unsupported("Automatic linked tick labels require a linear ruler")
-        if not ticks and not getattr(state, f"{dimension}_ticks_manual"):
+        logarithmic = getattr(state, f"{dimension}_scale") == "log"
+        if not logarithmic and not ticks and not getattr(state, f"{dimension}_ticks_manual"):
             ticks = tuple(np.linspace(*graphics_get_limits(axis, f"{dimension}_bounds", side), 5))
         labels = tuple(format(tick, "g") for tick in ticks)
     return ticks, labels
@@ -2465,12 +2598,15 @@ class GraphicsLegend(GraphicsHandle):
     orientation: str = "vertical"
     columns: int | None = None
     font_size: float | None = None
+    font_name: str = "Helvetica"
+    item_token_size: tuple[float, float] = (30, 18)
     properties = frozenset({"String", "Visible", "Direction", "Location", "Box", "Interpreter", "AutoUpdate",
-                            "Orientation", "NumColumns", "FontSize"})
+                            "Orientation", "NumColumns", "FontSize", "FontName", "ItemTokenSize"})
 
     def __getitem__(self, key):
         if not is_graphics(self):
             raise NumericalError("Expected a live legend")
+        axis = self.owner
         values = {
             "String": np.asarray(self.owner.legend, dtype=str)[None, :],
             "Visible": Text("on" if self.visible else "off"),
@@ -2481,7 +2617,9 @@ class GraphicsLegend(GraphicsHandle):
             "Box": Text("on" if self.owner.legend_box else "off"),
             "Interpreter": Text("none"),
             "AutoUpdate": Text("off"),
-            "FontSize": 9 if self.font_size is None else self.font_size,
+            "FontSize": (8.1 if axis.figure is None else 9) if self.font_size is None else self.font_size,
+            "FontName": Text(self.font_name),
+            "ItemTokenSize": np.array([self.item_token_size], dtype=float),
         }
         if key not in values:
             raise Unsupported(f"Unlinked legend property: {key}")
@@ -2504,6 +2642,14 @@ class GraphicsLegend(GraphicsHandle):
             self.columns = legend_columns(value)
         elif key == "FontSize":
             self.font_size = graphics_font_size(value)
+        elif key == "FontName" and isinstance(value, str) and value.strip():
+            self.font_name = str(value)
+        elif key == "ItemTokenSize":
+            size = np.asarray(value)
+            if (size.shape not in ((2,), (1, 2), (2, 1)) or size.dtype.kind not in "iuf"
+                    or not np.isfinite(size).all() or (size <= 0).any()):
+                raise NumericalError("Legend ItemTokenSize requires two positive finite numbers")
+            self.item_token_size = tuple(float(item) for item in size.ravel())
         elif key == "Box" and isinstance(value, str) and value in ("on", "off"):
             axis.legend_box = value == "on"
         elif key == "Visible" and isinstance(value, str) and value in ("on", "off"):
@@ -2516,7 +2662,10 @@ class GraphicsLegend(GraphicsHandle):
             raise Unsupported(f"Unlinked legend property assignment: {key}")
 
 
-LEGEND_LOCATIONS = ("best", "northeast", "eastoutside", "northeastoutside", "southoutside")
+LEGEND_LOCATIONS = (
+    "best", "north", "south", "east", "west", "northeast", "northwest", "southeast", "southwest",
+    "northoutside", "southoutside", "eastoutside", "westoutside", "northeastoutside",
+)
 
 
 def legend_columns(value):
@@ -3644,8 +3793,8 @@ class MatlabMap:
     """Typed MATLAB handle with value copies at the entry boundary."""
 
     def __init__(self, key_type, value_type):
-        if key_type not in ("char", "int32") or value_type not in ("char", "double", "any"):
-            raise Unsupported("Map links char and int32 keys with char, double or any values")
+        if key_type not in ("char", "int32", "double") or value_type not in ("char", "double", "any"):
+            raise Unsupported("Map links char, int32 and double keys with char, double or any values")
         self.key_type = key_type
         self.value_type = value_type
         self.entries = {}
@@ -3656,8 +3805,14 @@ class MatlabMap:
     def key(self, value):
         if self.key_type == "char" and isinstance(value, str):
             return str(value)
-        if self.key_type == "int32" and isinstance(value, Real) and not isinstance(value, bool):
-            return int(cast_numeric(value, "int32"))
+        if isinstance(value, Real) and not isinstance(value, bool):
+            if self.key_type == "int32":
+                return int(cast_numeric(value, "int32"))
+            if self.key_type == "double":
+                key = float(value)
+                if np.isnan(key):
+                    raise NumericalError("Map keys cannot be NaN.", identifier="MATLAB:Containers:NaNNotAllowed")
+                return key
         raise NumericalError("Map key does not match KeyType.", identifier="MATLAB:Containers:TypeMismatch")
 
     def lookup(self, key):
@@ -3707,8 +3862,10 @@ def map_keys(mapping):
         raise Unsupported("keys requires a Map")
     if mapping.key_type == "char":
         keys = sorted(mapping.entries, key=lambda value: value.encode("utf-16-be", errors="surrogatepass"))
-    else:
+    elif mapping.key_type == "int32":
         keys = [np.int32(key) for key in sorted(mapping.entries)]
+    else:
+        keys = sorted(mapping.entries)
     return Cell(keys, shape=(1, len(keys)))
 
 
@@ -3824,7 +3981,7 @@ def assign_scalar_field(record, key, value):
         record = {}
     if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
         return record
-    if not isinstance(record, (dict, AxesGuide, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, StagedFigure, RuntimeHandle, InputParser)):
+    if not isinstance(record, (dict, AxesGuide, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsColorbar, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, StagedFigure, RuntimeHandle, InputParser)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record
@@ -4625,11 +4782,20 @@ def _equal_pair(left, right, missing_equal):
         return (isinstance(left, Cell) and isinstance(right, Cell) and left.shape == right.shape
                 and all(_equal_pair(a, b, missing_equal)
                         for a, b in zip(cell_spread(left), cell_spread(right), strict=True)))
-    if isinstance(left, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles, GraphicsLegend)) or isinstance(
-            right, (GraphicsAxis, GraphicsLine, GraphicsPatch, GraphicsHandles, GraphicsLegend)):
-        if left is right:
-            return True
-        raise Unsupported("Property comparison between graphics handles is not linked")
+    handle_types = (GraphicsHandle, GraphicsHandles, GraphicsChildren)
+    if isinstance(left, handle_types) or isinstance(right, handle_types):
+        if not all(isinstance(value, handle_types) for value in (left, right)):
+            return False
+
+        def handles(value):
+            if isinstance(value, GraphicsChildren):
+                return value.handles()
+            return value if isinstance(value, GraphicsHandles) else GraphicsHandles([value])
+
+        first, second = handles(left), handles(right)
+        return first.shape == second.shape and all(
+            a is b or isinstance(a, GraphicsPlaceholder) and isinstance(b, GraphicsPlaceholder)
+            for a, b in zip(first, second, strict=True))
     if left is None or right is None:
         return missing_equal and left is right
     if isinstance(left, str) and isinstance(right, str):

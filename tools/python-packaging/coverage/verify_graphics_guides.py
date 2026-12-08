@@ -163,7 +163,80 @@ axis_widget.toolbar_zoom(1)
 assert view.viewport[1] - view.viewport[0] < x1 - x0
 axis_widget.restore_plot_limits()
 np.testing.assert_allclose(view.viewport, initial.viewport)
-print("PASS linked Mark-10 live plot navigation, dual rulers, data tips and reset")
+
+def wheel(widget, steps):
+    center = widget.plot_view.plot_area(widget.rect(), widget.fontMetrics()).center()
+    event = G.QWheelEvent(center, center, C.QPoint(), C.QPoint(0, 120 * steps), no_button,
+                         C.Qt.KeyboardModifier.NoModifier, C.Qt.ScrollPhase.NoScrollPhase, False)
+    W.QApplication.sendEvent(widget, event)
+    assert event.isAccepted()
+
+wheel(axis_widget, 1)
+assert axis_widget.wheel_mode() == "x"
+assert view.viewport[:2] != initial.viewport[:2] and view.viewport[2:] == initial.viewport[2:]
+assert view.right_viewport == initial.right_viewport
+axis_widget.restore_plot_limits()
+menu = axis_widget.plot_menu()
+wheel_menu, = menu.actions()
+assert wheel_menu.text() == "Mouse wheel: X only"
+x, left, right, both = wheel_menu.menu().actions()
+assert x.isChecked() and not any(action.isChecked() for action in (left, right, both))
+assert right.text() == "Right Y only"
+right.trigger()
+assert right.isChecked() and not x.isChecked() and wheel_menu.text() == "Mouse wheel: Right Y only"
+menu.deleteLater()
+wheel(axis_widget, 1)
+assert view.viewport == initial.viewport and view.right_viewport != initial.right_viewport
+axis_widget.restore_plot_limits()
+axis_widget.setStyleSheet("background: white;")
+def pin_sample(sample, shift=False):
+    area = view.plot_area(axis_widget.rect(), axis_widget.fontMetrics())
+    trace = spec.lines[0]
+    point = view.point_position(area, trace.x[sample], trace.y[sample], trace.right_axis)
+    modifiers = C.Qt.KeyboardModifier.ShiftModifier if shift else C.Qt.KeyboardModifier.NoModifier
+    for kind, held in ((C.QEvent.Type.MouseButtonPress, left_button),
+                       (C.QEvent.Type.MouseButtonRelease, no_button)):
+        W.QApplication.sendEvent(axis_widget, G.QMouseEvent(kind, point, point, left_button, held, modifiers))
+
+assert not view.pinned_tips
+pin_sample(1)
+assert len(view.pinned_tips) == 1
+tip = view.pinned_tips[0]
+assert ("X", "1") in tip.rows
+assert PlotView.prepare(view, spec, view.revision).pinned_tips == view.pinned_tips
+assert not PlotView.prepare(view, spec, view.revision + 1).pinned_tips
+surface = G.QImage(axis_widget.size(), G.QImage.Format.Format_RGB32)
+surface.fill(G.QColor("#ffffff"))
+area = view.plot_area(axis_widget.rect(), axis_widget.fontMetrics())
+_, box = view.tip_layout(surface.rect(), area, tip)
+with G.QPainter(surface) as painter:
+    view.paint(painter, surface.rect())
+assert any((color := surface.pixelColor(x, y)).blue() > color.red() + 40
+           for x in range(round(box.left()), round(box.right()))
+           for y in range(round(box.top()), round(box.bottom())))
+pin_sample(2, shift=True)
+assert len(view.pinned_tips) == 2
+menu = axis_widget.plot_menu(tip)
+delete, _ = menu.actions()
+assert delete.text() == "Delete Data Tip"
+delete.trigger()
+assert len(view.pinned_tips) == 1 and tip not in view.pinned_tips
+menu.deleteLater()
+
+single = Axis("Synthetic image", "y")
+raster = G.QImage(32, 20, G.QImage.Format.Format_RGB32)
+single.plot_view = image_view = PlotView.prepare(None, PlotSpec("", raster=raster,
+    x_domain=(10., 42.), y_domain=(-5., 15.), raster_domain=(10., 42., -5., 15.), reverse_y=True), 0)
+single.resize(560, 400)
+wheel(single, 1)
+assert image_view.viewport[:2] == (10., 42.) and image_view.viewport[2:] != (-5., 15.)
+for _ in range(10):
+    wheel(single, 1)
+assert np.isclose(image_view.viewport[3] - image_view.viewport[2], 10)
+for _ in range(10):
+    wheel(single, -1)
+np.testing.assert_allclose(image_view.viewport, (10., 42., -5., 15.))
+print("PASS linked Mark-10 dual ruler navigation, data tips, reset, and bounded directional image scrolling")
 
 axis = GraphicsAxis()
 line = graphics_plot(axis, [.25, .75], [.5, .5], "rx", "MarkerSize", 12)
@@ -174,8 +247,15 @@ pixels = paint_guides()
 area = view.plot_area(image.rect())
 point = view.point_position(area, .25, .5)
 x, y = round(point.x()), round(point.y())
+def red_ink(values):
+    red = (values >> 16) & 255
+    green = (values >> 8) & 255
+    blue = values & 255
+    return (red > green + 32) & (red > blue + 32)
+
+
 for dx, dy in ((-3, -3), (-3, 3), (3, -3), (3, 3)):
     patch = pixels[y+dy-1:y+dy+2, x+dx-1:x+dx+2]
-    assert np.any(patch == G.QColor("red").rgb())
-assert pixels[y, round(area.center().x())] != G.QColor("red").rgb()
+    assert np.any(red_ink(patch))
+assert not red_ink(pixels[y, round(area.center().x())])
 print("PASS red cross markers without connecting line")

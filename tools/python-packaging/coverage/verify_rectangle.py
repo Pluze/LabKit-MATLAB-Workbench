@@ -154,9 +154,10 @@ end
         axis = window.findChild(Axis, "preview")
         axis.resize(620, 430)
         editor = window.interactions["region"]
-        area = editor.area()
+        assert not axis.plot_view.instruction
 
         def pixel(x, y):
+            area = axis.plot_view.plot_area(axis.rect(), axis.fontMetrics())
             return editor.map_point(area, (x, y), to_screen=True).toPoint()
 
         button = C.Qt.MouseButton.LeftButton
@@ -176,6 +177,7 @@ end
         assert editor.model is None
         scale = window.interactions["scale"]
         assert axis.active_editor() is scale
+        assert axis.plot_view.instruction == "Double-click two reference endpoints; drag either endpoint to refine."
         QtTest.QTest.mouseDClick(axis, button, pos=pixel(3, 4))
         QtTest.QTest.mouseDClick(axis, button, pos=pixel(12, 10))
         np.testing.assert_allclose(window.state["session"]["scale"], [[3, 4], [12, 10]], atol=.1)

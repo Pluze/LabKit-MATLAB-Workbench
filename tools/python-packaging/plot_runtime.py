@@ -1,6 +1,6 @@
 """Shared Qt plotting and prepared viewport updates."""
 from dataclasses import dataclass, field, replace
-from math import cos, isfinite, log10, radians, sin
+from math import ceil, cos, floor, isfinite, log10, radians, sin
 import re
 from weakref import ref
 
@@ -9,9 +9,12 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
 from graphics_raster import image_pixels, qt_image
-from matlab_subset import AxesAnnotation, AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, mapped_raster, is_graphics
+from matlab_subset import AxesAnnotation, AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, linear_axis_exponent, linear_ruler_step, padded_plot_bounds, tick_aligned_bounds, mapped_raster, is_graphics
 from matlab_values import RendererFactory
 from workbench import Axis, Unsupported
+
+
+POINTS_TO_PIXELS = 4 / 3
 
 
 def axis_pen(pen, color):
@@ -69,6 +72,15 @@ class Line:
 
 
 @dataclass(frozen=True)
+class DataTip:
+    trace: int
+    sample: int
+    x: float
+    y: float
+    rows: tuple
+
+
+@dataclass(frozen=True)
 class PlotYRuler:
     limits: tuple
     logarithmic: bool
@@ -80,6 +92,7 @@ class PlotYRuler:
     label_size: float | None
     tick_rotation: float = 0.
     label_font: dict = field(default_factory=dict)
+    automatic: bool = False
 
 
 @dataclass(frozen=True)
@@ -106,7 +119,7 @@ class PlotSpec:
     reverse_y: bool = False
     boxed: bool = True
     axes_visible: bool = True
-    colorbar: tuple | None = None
+    colorbar: "PlotColorbar | None" = None
     legend_order: tuple | None = None
     legend_location: str = "best"
     legend_box: bool = True
@@ -114,6 +127,8 @@ class PlotSpec:
     legend_columns: int | None = None
     legend_symbols: tuple = ()
     legend_font_size: float | None = None
+    legend_font_name: str = "Helvetica"
+    legend_token_size: tuple[float, float] = (30, 18)
     raster_domain: tuple | None = None
     background: tuple | None = None
     x_grid: bool | None = None
@@ -130,6 +145,8 @@ class PlotSpec:
     y_ticks: tuple = ()
     y_tick_labels: tuple = ()
     y_tick_rotation: float = 0.
+    automatic_rulers: tuple = ()
+    ruler_exponents: dict = field(default_factory=dict)
     x_axis_location: str = "bottom"
     y_axis_location: str = "left"
     label_sizes: dict = field(default_factory=dict)
@@ -140,6 +157,7 @@ class PlotSpec:
 
     tick_font_name: str | None = None
     tick_font_size: float | None = None
+    pixel_fonts: bool = False
     tick_length: float = 0
     tick_direction: str = "in"
     axes_layer: str = "bottom"
@@ -176,6 +194,81 @@ class PlotSpec:
                 yield visible
 
 
+@dataclass(frozen=True)
+class PlotColorbar:
+    ramp: G.QImage
+    limits: tuple
+    label: str
+    location: str
+    ticks: tuple | None
+    labels: tuple
+    font_size: float
+    font_name: str
+
+    @property
+    def horizontal(self):
+        return self.location.startswith(("north", "south"))
+
+    def font(self):
+        font = G.QFont(self.font_name)
+        font.setPointSizeF(self.font_size)
+        return font
+
+    def labels_for_extent(self, extent, metrics):
+        if self.ticks is None:
+            spacing = max(25, metrics.height() * 1.5)
+            ticks, labels = automatic_linear_ticks(*self.limits, max(2, min(10, floor(extent / spacing))))
+        else:
+            ticks = self.ticks
+            labels = tuple(format(value, ".12g") for value in ticks)
+        if self.labels:
+            labels = tuple(self.labels[index % len(self.labels)] for index in range(len(ticks)))
+        return zip(ticks, labels, strict=True)
+
+    def outside_extent(self):
+        metrics = G.QFontMetricsF(self.font())
+        if self.horizontal:
+            return 37 + (metrics.height() + 5 if self.label else 0)
+        widest = max((metrics.horizontalAdvance(label) for _, label in self.labels_for_extent(250, metrics)), default=0)
+        return 31 + widest + (metrics.height() if self.label else 0)
+
+
+def automatic_linear_ticks(lower, upper, intervals):
+    """Choose rounded linear ruler ticks inside the displayed limits."""
+    if not lower < upper or not (isfinite(lower) and isfinite(upper)):
+        return (), ()
+    # Let a nearly filled viewport use the same major tick spacing as its data.
+    step = linear_ruler_step(lower, upper, intervals + .5)
+    if step == 0:
+        ticks = (lower, upper)
+    else:
+        first = ceil(lower / step - 1e-12)
+        last = floor(upper / step + 1e-12)
+        ticks = tuple(index * step for index in range(first, last + 1))
+    labels = tuple(format(tick, ".12g") for tick in ticks)
+    if len(set(labels)) != len(labels):
+        labels = tuple(str(tick) for tick in ticks)
+    return ticks, labels
+
+
+def automatic_log_ticks(lower, upper, intervals):
+    """Place decade labels in the same log coordinates as the plotted data."""
+    if not (isfinite(lower) and isfinite(upper)) or upper <= lower:
+        return (), ()
+    stride = max(1, ceil((upper - lower) / intervals))
+    start = ceil((lower - 1e-12) / stride) * stride
+    end = floor(upper + 1e-12)
+    ticks = tuple(range(start, end + 1, stride))
+    if ticks:
+        superscript = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+        return ticks, tuple("10" + str(value).translate(superscript) for value in ticks)
+    if -307 < lower < upper < 308:
+        candidates = tuple(decade + log10(k) for decade in range(floor(lower), ceil(upper)) for k in (2, 5))
+        ticks = tuple(value for value in candidates if lower <= value <= upper)
+        return ticks, tuple(format(10 ** value, ".4g") for value in ticks)
+    return (), ()
+
+
 @dataclass
 class PlotView:
     spec: PlotSpec
@@ -185,15 +278,30 @@ class PlotView:
     y_limits_changed: object = None
     x_limits_changed: object = None
     right_viewport: tuple | None = None
+    default_viewport: tuple | None = None
+    instruction: str = ""
+    pinned_tips: tuple = ()
 
     @classmethod
     def prepare(cls, previous, spec, revision):
-        same_revision = previous is not None and previous.revision == revision
-        bounds = previous.viewport if same_revision else fit(spec)
+        default = fit(spec)
+        x_bounds, y_bounds = default[:2], default[2:]
         right_bounds = spec.right_y.limits if spec.right_y is not None else None
-        if right_bounds is not None and same_revision and previous.right_viewport is not None:
-            right_bounds = previous.right_viewport
-        return cls(spec, revision, bounds, right_viewport=right_bounds)
+        if previous is not None and previous.revision == revision:
+            old_default = previous.default_viewport or fit(previous.spec)
+            if previous.spec.log_x == spec.log_x and previous.viewport[:2] != old_default[:2]:
+                x_bounds = previous.viewport[:2]
+            if previous.spec.log_y == spec.log_y and previous.viewport[2:] != old_default[2:]:
+                y_bounds = previous.viewport[2:]
+            old_right = previous.spec.right_y
+            if (right_bounds is not None and old_right is not None and old_right.logarithmic == spec.right_y.logarithmic
+                    and previous.right_viewport is not None and previous.right_viewport != old_right.limits):
+                right_bounds = previous.right_viewport
+        view = cls(spec, revision, (*x_bounds, *y_bounds), right_viewport=right_bounds, default_viewport=default)
+        if previous is not None and previous.revision == revision and view.data_tips_enabled:
+            view.pinned_tips = tuple(tip for tip in previous.pinned_tips
+                                     if view.tip(tip.trace, tip.sample) == tip)
+        return view
 
     @property
     def pan_enabled(self):
@@ -219,25 +327,41 @@ class PlotView:
         self.set_limits((left + offset_x, right + offset_x),
                         shifted_y((bottom, top), self.spec.reverse_y))
 
-    def zoom(self, fraction_x, fraction_y, steps):
+    def zoom(self, fraction_x, fraction_y, steps, *, mode="both", clamp_image=False):
         left, right, bottom, top = self.viewport
         factor = 1.2 ** max(-10, min(10, -steps))
-        x = left + (right - left) * fraction_x
+        image_bounds = None
+        if clamp_image and self.spec.raster is not None:
+            image_bounds = self.spec.raster_domain or (
+                .5, self.spec.raster.width() + .5, .5, self.spec.raster.height() + .5)
 
-        def scaled_limits(lower, upper, reversed_axis):
-            fraction = 1 - fraction_y if reversed_axis else fraction_y
-            center = lower + (upper - lower) * fraction
-            return center + (lower - center) * factor, center + (upper - center) * factor
+        def scaled_limits(limits, fraction, bounds=None):
+            lower, upper = limits
+            span = upper - lower
+            anchor = lower + span * fraction
+            if bounds is None:
+                return anchor + (lower - anchor) * factor, anchor + (upper - anchor) * factor
+            first, last = bounds
+            full_span = last - first
+            span = min(full_span, max(span * factor, min(10, full_span)))
+            lower = min(max(anchor - span * fraction, first), last - span)
+            return lower, lower + span
 
-        y_limits = scaled_limits(bottom, top, self.spec.reverse_y)
-        if self.spec.right_y is not None:
-            right_bottom, right_top = self.right_viewport or self.spec.right_y.limits
-            self.right_viewport = scaled_limits(right_bottom, right_top, self.spec.right_y.reversed)
-        x_limits = (x + (left - x) * factor, x + (right - x) * factor)
+        x_limits = (left, right)
+        y_limits = (bottom, top)
+        if mode in ("xy", "x", "both"):
+            x_limits = scaled_limits(x_limits, fraction_x, image_bounds[:2] if image_bounds else None)
+        if mode in ("xy", "y", "left", "both"):
+            y_fraction = 1 - fraction_y if self.spec.reverse_y else fraction_y
+            y_limits = scaled_limits(y_limits, y_fraction, image_bounds[2:] if image_bounds else None)
+        if self.spec.right_y is not None and mode in ("right", "both"):
+            ruler = self.spec.right_y
+            right_fraction = 1 - fraction_y if ruler.reversed else fraction_y
+            self.right_viewport = scaled_limits(self.right_viewport or ruler.limits, right_fraction)
         self.set_limits(x_limits, y_limits)
 
     def restore_limits(self):
-        left, right, bottom, top = fit(self.spec)
+        left, right, bottom, top = self.default_viewport or fit(self.spec)
         self.right_viewport = self.spec.right_y.limits if self.spec.right_y is not None else None
         self.set_limits((left, right), (bottom, top))
 
@@ -260,34 +384,116 @@ class PlotView:
         return C.QPointF(area.left() + area.width() * (x - left) / (right - left),
                          area.bottom() - area.height() * fraction)
 
-    def data_tip(self, rect, metrics, point):
-        explicit = self.spec.interactions is not None
-        if not self.spec.default_interactivity or explicit and AxisInteraction.DATA_TIP not in self.spec.interactions:
-            return ""
+    @property
+    def data_tips_enabled(self):
+        interactions = self.spec.interactions
+        return self.spec.default_interactivity and (interactions is None or AxisInteraction.DATA_TIP in interactions)
+
+    def tip(self, trace, sample):
+        if trace >= len(self.spec.lines):
+            return None
+        line = self.spec.lines[trace]
+        if not line.visible or sample >= len(line.x):
+            return None
+        x, y = line.x[sample], line.y[sample]
+        if x is None or y is None or (self.spec.log_x and x <= 0) or (self.spec.log_y_for(line) and y <= 0):
+            return None
+        rows = tuple((row.label, format(row.values[sample], "g")) for row in line.data_tip_rows)
+        return DataTip(trace, sample, x, y, rows or (("X", format(x, "g")), ("Y", format(y, "g"))))
+
+    def tip_anchor(self, area, tip):
+        line = self.spec.lines[tip.trace]
+        x = log10(tip.x) if self.spec.log_x else tip.x
+        y = log10(tip.y) if self.spec.log_y_for(line) else tip.y
+        return self.point_position(area, x, y, line.right_axis)
+
+    def nearest_tip(self, rect, metrics, point):
+        if not self.data_tips_enabled:
+            return None
         area = self.plot_area(rect, metrics)
         if not area.contains(point):
-            return ""
-        nearest, text = 8 ** 2, ""
-        for line in self.spec.lines:
-            if not line.visible or not (line.data_tip_rows or explicit):
+            return None
+        nearest, selected = 8 ** 2, None
+        left, right, bottom, top = self.viewport
+        for trace, line in enumerate(self.spec.lines):
+            if not line.visible or not line.x:
                 continue
-            log_y = self.spec.log_y_for(line)
-            for index, (x, y) in enumerate(zip(line.x, line.y, strict=True)):
-                if (x is None or y is None or (self.spec.log_x and x <= 0)
-                        or (log_y and y <= 0)):
-                    continue
-                pixel = self.point_position(area, log10(x) if self.spec.log_x else x,
-                                            log10(y) if log_y else y, line.right_axis)
-                distance = (pixel.x() - point.x()) ** 2 + (pixel.y() - point.y()) ** 2
-                if distance < nearest and area.contains(pixel):
-                    nearest = distance
-                    text = "\n".join(f"{row.label}: {row.values[index]:g}" for row in line.data_tip_rows)
-                    if not text:
-                        text = f"X: {x:g}\nY: {y:g}"
-        return text
+            x = np.asarray(line.x, dtype=float)
+            y = np.asarray(line.y, dtype=float)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                x = np.log10(x) if self.spec.log_x else x
+                y = np.log10(y) if self.spec.log_y_for(line) else y
+            ruler = self.spec.right_y if line.right_axis else None
+            lower, upper = (self.right_viewport or ruler.limits) if ruler is not None else (bottom, top)
+            reverse = ruler.reversed if ruler is not None else self.spec.reverse_y
+            fx = (x - left) / (right - left)
+            fy = (y - lower) / (upper - lower)
+            px = area.left() + area.width() * fx
+            py = area.top() + area.height() * (fy if reverse else 1 - fy)
+            valid = (0 <= fx) & (fx <= 1) & (0 <= fy) & (fy <= 1)
+            with np.errstate(invalid="ignore"):
+                distance = np.where(valid, (px - point.x()) ** 2 + (py - point.y()) ** 2, np.inf)
+            index = int(distance.argmin())
+            if distance[index] < nearest:
+                nearest, selected = distance[index], self.tip(trace, index)
+        return selected
+
+    def data_tip(self, rect, metrics, point):
+        tip = self.nearest_tip(rect, metrics, point)
+        return "\n".join(f"{label}: {value}" for label, value in tip.rows) if tip else ""
+
+    @staticmethod
+    def data_tip_font():
+        font = G.QFont("Helvetica")
+        font.setPixelSize(14)
+        return font
+
+    def tip_layout(self, rect, area, tip):
+        point = self.tip_anchor(area, tip)
+        font = self.data_tip_font()
+        metrics = G.QFontMetrics(font)
+        font.setBold(True)
+        bold = G.QFontMetrics(font)
+        width = max(metrics.horizontalAdvance(label + " ") + bold.horizontalAdvance(value)
+                    for label, value in tip.rows) + 16
+        height = len(tip.rows) * (metrics.height() + 5) + 14
+        x = point.x() + 2 if point.x() + width + 2 <= rect.right() else point.x() - width - 2
+        y = point.y() - height - 2 if point.y() - height - 2 >= rect.top() else point.y() + 2
+        return point, C.QRectF(max(rect.left(), x), max(rect.top(), y), width, height)
+
+    def paint_data_tips(self, painter, rect, area):
+        if not self.pinned_tips:
+            return
+        painter.save()
+        font = self.data_tip_font()
+        metrics = G.QFontMetrics(font)
+        bold = G.QFont(font)
+        bold.setBold(True)
+        for tip in self.pinned_tips:
+            point, box = self.tip_layout(rect, area, tip)
+            if not area.contains(point):
+                continue
+            painter.fillRect(box, G.QColor("#ffffff"))
+            painter.setPen(G.QPen(G.QColor("#339cf2"), .75))
+            painter.drawRect(box)
+            painter.setBrush(G.QColor("#212121"))
+            painter.drawEllipse(point, 3, 3)
+            painter.setBrush(C.Qt.BrushStyle.NoBrush)
+            y = box.top() + 7 + metrics.ascent()
+            for label, value in tip.rows:
+                x = box.left() + 8
+                painter.setFont(font)
+                painter.setPen(G.QColor("#212121"))
+                painter.drawText(C.QPointF(x, y), label)
+                painter.setFont(bold)
+                painter.setPen(G.QColor("#175ca8"))
+                painter.drawText(C.QPointF(x + metrics.horizontalAdvance(label + " "), y), value)
+                y += metrics.height() + 5
+        painter.restore()
 
     def legend_layout(self, rect, metrics):
         labels = [label.split("\n") for label in self.spec.legend]
+        token_width, _ = self.legend_token_pixels()
         count = len(labels)
         horizontal = self.spec.legend_orientation == "horizontal"
         columns = min(count, self.spec.legend_columns or (count if horizontal else 1))
@@ -296,29 +502,49 @@ class PlotView:
                      for index in range(count)]
         widths = [0] * columns
         heights = [0] * rows
+        # The token height constrains the symbol, not the row. Native legend
+        # rows follow the point-sized label even with very tall tokens.
+        font_size = self.legend_font(G.QFont(G.QGuiApplication.font())).pointSizeF()
+        row_height = max(metrics.height(), 1.55 * font_size + .75)
         for (row, column), lines in zip(positions, labels, strict=True):
-            width = max(metrics.horizontalAdvance(line) for line in lines) + 36
+            width = ceil(max(metrics.horizontalAdvance(line) for line in lines) + token_width + 17)
             widths[column] = max(widths[column], width)
-            heights[row] = max(heights[row], len(lines) * metrics.height())
-        maximum = rect.width() - 16 if self.spec.legend_location == "southoutside" else rect.width() * .45
+            heights[row] = max(heights[row], row_height + (len(lines) - 1) * metrics.height())
+        side = self.spec.legend_location in ("eastoutside", "westoutside", "northeastoutside")
+        maximum = rect.width() * .45 if side else rect.width() - 8
         scale = min(1, max(0, maximum) / sum(widths))
         return labels, positions, [width * scale for width in widths], heights
 
+    def legend_token_pixels(self):
+        return tuple(size * POINTS_TO_PIXELS for size in self.spec.legend_token_size)
+
+    def legend_font(self, font):
+        font.setFamily(self.spec.legend_font_name)
+        size = self.spec.legend_font_size
+        if size is not None or self.spec.pixel_fonts:
+            font.setPointSizeF(size if size is not None else 8.1)
+        return font
+
+    def font_pixels(self, size):
+        return size if self.spec.pixel_fonts else size * POINTS_TO_PIXELS
+
     def label_extra(self, name):
-        return max(0, round(self.spec.label_sizes.get(name, 0) * 4 / 3) - 16)
+        return max(0, round(self.font_pixels(self.spec.label_sizes.get(name, 0))) - 16)
 
     def label_spacing(self, name):
         return 16 + self.label_extra(name)
 
-    def axis_label_lines(self, role):
+    def axis_label_lines(self, role, metrics):
         outward = 1 if role == "x_label" and self.spec.x_axis_location != "top" else -1
-        return [(outward * index * self.label_spacing(role), line)
+        return [(C.QPointF(-metrics.horizontalAdvance(line) / 2, outward * index * self.label_spacing(role)), line)
                 for index, line in enumerate(getattr(self.spec, role).split("\n"))]
 
-    @staticmethod
-    def styled_label_font(font, size, settings, default_family=None):
+    def styled_label_font(self, font, size, settings, default_family=None):
         if size is not None:
-            font.setPointSizeF(size)
+            if self.spec.pixel_fonts:
+                font.setPixelSize(max(1, round(size)))
+            else:
+                font.setPointSizeF(size)
         family = settings.get("FontName", default_family)
         if family is not None:
             font.setFamily(family)
@@ -326,102 +552,295 @@ class PlotView:
             font.setBold(settings["FontWeight"] == "bold")
         return font
 
-    @classmethod
-    def apply_label_font(cls, painter, size, settings, default_family=None):
-        painter.setFont(cls.styled_label_font(painter.font(), size, settings, default_family))
+    def apply_label_font(self, painter, size, settings, default_family=None):
+        painter.setFont(self.styled_label_font(painter.font(), size, settings, default_family))
 
     def label_font(self, painter, name):
         self.apply_label_font(painter, self.spec.label_sizes.get(name),
                               self.spec.label_fonts.get(name, {}), self.spec.tick_font_name)
 
-    def tick_font(self, font):
+    def tick_font(self, font, rect=None):
         if self.spec.tick_font_name is not None:
             font.setFamily(self.spec.tick_font_name)
         if self.spec.tick_font_size is not None:
-            font.setPointSizeF(self.spec.tick_font_size)
+            if self.spec.pixel_fonts:
+                font.setPixelSize(max(1, round(self.spec.tick_font_size)))
+            else:
+                font.setPointSizeF(self.spec.tick_font_size)
+        if rect is not None and rect.width() < 150 and self.spec.axes_visible:
+            padding = 19 if self.spec.raster is not None else 27
+            limit = max(12, rect.width() - padding - 18 * bool(self.spec.y_label))
+            labels = self.display_ticks("y", rect)[1]
+            metrics = G.QFontMetricsF(font)
+            text_width = max((metrics.horizontalAdvance(label) for label in labels), default=0)
+            if text_width > limit:
+                current = font.pixelSize() if font.pixelSize() > 0 else round(font.pointSizeF() * POINTS_TO_PIXELS)
+                font.setPixelSize(max(8, floor(current * limit / text_width)))
         return font
 
+    @staticmethod
+    def instruction_font():
+        font = G.QFont("Helvetica")
+        font.setPixelSize(12)
+        return font
+
+    def instruction_height(self, width):
+        if not self.instruction:
+            return 0
+        metrics = G.QFontMetricsF(self.instruction_font())
+        flags = int(C.Qt.TextFlag.TextWordWrap)
+        bounds = metrics.boundingRect(C.QRectF(0, 0, max(1, width - 8), 10000), flags, self.instruction)
+        return ceil(bounds.height()) + 2
+
+    def title_spacing(self):
+        size = self.spec.label_sizes.get("title")
+        return max(10, round(self.font_pixels(size) * 1.12)) if size is not None else 16
+
+    def title_margin(self, width):
+        lines = len(self.spec.title.splitlines())
+        extra_lines = (lines - 1) * self.title_spacing() - min(5, (lines - 1) * 5)
+        if lines:
+            top = 20 + self.label_extra("title") + extra_lines
+        else:
+            top = 20 if self.spec.pixel_fonts and self.spec.axes_visible and self.spec.box_aspect is None else 5
+        return top + self.instruction_height(width)
+
+    def x_label_margin(self):
+        if not self.spec.x_label:
+            return 0
+        base = 13 if self.spec.pixel_fonts else 16
+        return base + self.label_extra("x_label") + self.spec.x_label.count("\n") * self.label_spacing("x_label")
+
+    def ruler_exponent(self, dimension):
+        if dimension not in self.spec.ruler_exponents:
+            return 0
+        exponent = self.spec.ruler_exponents[dimension]
+        if exponent is not None:
+            return exponent
+        if dimension == "x":
+            bounds = self.viewport[:2]
+        elif dimension == "y":
+            bounds = self.viewport[2:]
+        else:
+            bounds = self.right_viewport or self.spec.right_y.limits
+        return linear_axis_exponent(bounds)
+
+    def scaled_tick_labels(self, dimension, ticks, labels):
+        exponent = self.ruler_exponent(dimension)
+        if exponent and labels:
+            scale = 10. ** exponent
+            labels = tuple(format(tick / scale, ".12g") for tick in ticks)
+        return ticks, labels
+
+    def display_ticks(self, dimension, rect=None):
+        if dimension == "x":
+            intervals = 10 if rect is None else max(2, min(10, round((rect.width() - 50) / 53)))
+            ticks, labels = self.spec.x_ticks, self.spec.x_tick_labels
+            logarithmic, bounds = self.spec.log_x, self.viewport[:2]
+        else:
+            intervals = 5
+            if rect is not None:
+                metrics = G.QFontMetricsF(self.tick_font(G.QFont(G.QGuiApplication.font())))
+                ticks_height = max(18, metrics.height() + 6) if self.display_ticks("x", rect)[1] else 5
+                height = rect.height() - self.title_margin(rect.width()) - self.x_label_margin() - ticks_height
+                if self.spec.pixel_fonts and 6 * metrics.height() <= height < 14 * metrics.height():
+                    # Native UIAxes keep a five-interval density across ordinary
+                    # compact chart heights before switching to a finer ruler.
+                    intervals = 5
+                else:
+                    spacing = max(25, metrics.height() * 1.5)
+                    intervals = max(2, min(10, floor(height / spacing)))
+            if dimension == "right":
+                ruler = self.spec.right_y
+                if ruler.automatic:
+                    default_ticks = automatic_log_ticks if ruler.logarithmic else automatic_linear_ticks
+                    return self.scaled_tick_labels("right", *default_ticks(*(self.right_viewport or ruler.limits), intervals))
+                return self.scaled_tick_labels("right", ruler.ticks, ruler.labels)
+            ticks, labels = self.spec.y_ticks, self.spec.y_tick_labels
+            logarithmic, bounds = self.spec.log_y, self.viewport[2:]
+        if dimension in self.spec.automatic_rulers:
+            default_ticks = automatic_log_ticks if logarithmic else automatic_linear_ticks
+            return self.scaled_tick_labels(dimension, *default_ticks(*bounds, intervals))
+        if logarithmic and ticks:
+            usable = [index for index, tick in enumerate(ticks) if isfinite(tick) and tick > 0]
+            return (tuple(log10(ticks[index]) for index in usable),
+                    tuple(labels[index] for index in usable if index < len(labels)))
+        return self.scaled_tick_labels(dimension, ticks, labels)
+
     def available_area(self, rect, metrics):
-        right_margin = 76 if self.spec.colorbar else 18
+        if (metrics is None or self.spec.tick_font_size is not None or self.spec.tick_font_name is not None
+                or rect.width() < 150):
+            metrics = G.QFontMetricsF(self.tick_font(G.QFont(G.QGuiApplication.font()), rect))
+        x_ticks, x_labels = self.display_ticks("x", rect) if self.spec.axes_visible else ((), ())
+        y_ticks, y_labels = self.display_ticks("y", rect) if self.spec.axes_visible else ((), ())
+        left = right = 5
+        lo, hi = self.viewport[:2]
+        width = max(0, rect.width() - 10)
+        for value, label in zip(x_ticks, x_labels):
+            if lo <= value <= hi:
+                offset = width * (value - lo) / (hi - lo)
+                half_text = metrics.horizontalAdvance(label) / 2
+                left = max(left, 1 + half_text - offset)
+                right = max(right, 1 + half_text - (width - offset))
         if self.spec.right_y is not None:
             ruler = self.spec.right_y
-            label_width = self.y_tick_width(metrics, ruler.labels, ruler.tick_rotation)
-            right_margin = max(48, 26 + label_width) + ruler.title.count("\n") * max(16, round((ruler.label_size or 0) * 4 / 3))
-        legend_bottom = 0
-        if self.spec.legend and self.spec.legend_location.endswith("outside"):
-            if self.spec.legend_font_size is not None:
-                font = G.QFont(G.QGuiApplication.font())
-                font.setPointSizeF(self.spec.legend_font_size)
-                legend_metrics = G.QFontMetricsF(font)
+            tick_width = self.y_tick_width(metrics, self.display_ticks("right", rect)[1], ruler.tick_rotation)
+            right = max(right, 6 + tick_width + 18 * bool(ruler.title)
+                        + ruler.title.count("\n") * max(16, round(self.font_pixels(ruler.label_size or 0))))
+        colorbar = self.spec.colorbar
+        bar_left = bar_right = bar_top = bar_bottom = 0
+        if colorbar and colorbar.location.endswith("outside"):
+            extent = colorbar.outside_extent()
+            if colorbar.location == "westoutside":
+                bar_left = extent
+            elif colorbar.location == "eastoutside":
+                bar_right = extent
+            elif colorbar.location == "northoutside":
+                bar_top = extent
             else:
-                legend_metrics = metrics or G.QFontMetricsF(G.QGuiApplication.font())
+                bar_bottom = extent
+        legend_left = legend_right = legend_top = legend_bottom = 0
+        if self.spec.legend and self.spec.legend_location.endswith("outside"):
+            legend_metrics = G.QFontMetricsF(self.legend_font(G.QFont(G.QGuiApplication.font())))
             _, _, widths, heights = self.legend_layout(rect, legend_metrics)
             if self.spec.legend_location == "southoutside":
-                legend_bottom = sum(heights) + 16
+                legend_bottom = sum(heights) + 10
+            elif self.spec.legend_location == "northoutside":
+                legend_top = sum(heights) + 10
+            elif self.spec.legend_location == "westoutside":
+                legend_left = sum(widths) + 8
             else:
-                right_margin += sum(widths) + 8
-        title_lines = max(1, len(self.spec.title.splitlines()))
-        y_margin = max(48, 26 + self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation))
-        y_margin += self.label_extra("y_label") + self.spec.y_label.count("\n") * self.label_spacing("y_label")
-        if self.spec.y_axis_location == "right":
-            left_margin = 18
-            right_margin += y_margin
-        else:
-            left_margin = y_margin
+                legend_right = sum(widths) + 8
+        top = self.title_margin(rect.width())
+        bottom = 5
+        if (self.spec.raster is not None and y_labels and not x_labels and rect.width() < 150
+                and not self.spec.title and not self.instruction):
+            top = max(top, 20)
+            bottom = 8
+        if not self.spec.axes_visible and self.spec.raster is not None:
+            # MATLAB retains the ruler inset even when an image hides its axes.
+            left = 17.4
+            ratio = self.plot_aspect()
+            image_width = max(0, rect.width() - left - right - bar_left - bar_right - legend_left - legend_right)
+            if ratio is not None and rect.height() - image_width / ratio >= 2 * top:
+                top = 5
+        if self.spec.axes_visible:
+            y_margin = 5
+            if y_labels:
+                y_margin += self.y_tick_width(metrics, y_labels, self.spec.y_tick_rotation)
+            if self.spec.y_label:
+                y_margin += 18 + self.label_extra("y_label") + self.spec.y_label.count("\n") * self.label_spacing("y_label")
+            if self.spec.y_axis_location == "right":
+                right = max(right, y_margin)
+            else:
+                left = max(left, y_margin)
+            if x_labels:
+                bottom = max(20 if self.spec.log_x else 18, metrics.height() + 6) + self.tick_rotation_space(metrics, rect)
+            bottom += self.x_label_margin()
+            if self.spec.x_axis_location == "top":
+                top += bottom - 5
+                bottom = 5
+            if y_labels:
+                low, high = self.viewport[2:]
+                height = max(0, rect.height() - 10)
+                padding = metrics.height() / 2
+                for tick, label in zip(y_ticks, y_labels):
+                    if label and low <= tick <= high:
+                        distance = (tick - low) / (high - low) * height
+                        if self.spec.reverse_y:
+                            distance = height - distance
+                        top = max(top, padding - (height - distance))
+                        bottom = max(bottom, padding - distance)
+            if self.ruler_exponent("y") or self.ruler_exponent("right"):
+                top = max(top, ceil(metrics.height()) + 6)
+            if self.ruler_exponent("x"):
+                if self.spec.x_axis_location == "top":
+                    top += ceil(metrics.height())
+                else:
+                    bottom += ceil(metrics.height())
+            if self.spec.tick_direction in ("out", "both"):
+                extension = self.spec.tick_length * max(width, rect.height() - 10)
+                if self.spec.boxed or self.spec.x_axis_location == "top":
+                    top = max(top, extension + 4)
+                if bottom > 5:
+                    bottom += extension
+                if self.spec.y_axis_location == "left":
+                    left += extension
+                    if self.spec.boxed and self.spec.right_y is None:
+                        right = max(right, extension + 4)
+                else:
+                    right += extension
+                    if self.spec.boxed:
+                        left = max(left, extension + 4)
         if not self.spec.colorbar and self.spec.right_y is None and self.spec.y_axis_location == "left" and not self.spec.legend:
-            right_margin = min(right_margin, max(4, rect.width() - left_margin - 12))
-        top = 24 + 16 * (title_lines - 1) + title_lines * self.label_extra("title")
-        bottom = 42 if self.spec.x_tick_labels else 24
-        bottom += (self.label_extra("x_label") + self.tick_rotation_space(metrics)
-                   + self.spec.x_label.count("\n") * self.label_spacing("x_label"))
-        if self.spec.x_axis_location == "top":
-            top += bottom - 12
-            bottom = 12
-        return C.QRectF(rect).adjusted(left_margin, top, -right_margin, -bottom - legend_bottom)
+            right = min(right, max(4, rect.width() - left - 12))
+        return C.QRectF(rect).adjusted(left + bar_left + legend_left, top + bar_top + legend_top,
+                                      -right - bar_right - legend_right, -bottom - bar_bottom - legend_bottom)
 
-    def tick_rotation_space(self, metrics):
+    def tick_rotation_space(self, metrics, rect=None):
         if not metrics or not self.spec.x_tick_rotation:
             return 0
-        width = max((metrics.horizontalAdvance(label) for label in self.spec.x_tick_labels), default=0)
+        width = max((metrics.horizontalAdvance(label) for label in self.display_ticks("x", rect)[1]), default=0)
         return width * abs(sin(radians(self.spec.x_tick_rotation)))
+
+    def plot_aspect(self):
+        if self.spec.equal_data_units or self.spec.data_aspect is not None:
+            left, right, bottom, top = self.viewport
+            data_x, data_y = self.spec.data_aspect or (1., 1.)
+            return ((right - left) / data_x) / ((top - bottom) / data_y)
+        return self.spec.box_aspect
 
     def plot_area(self, rect, metrics=None):
         area = self.available_area(rect, metrics)
         if area.width() <= 0 or area.height() <= 0:
             return area
-        box_ratio = self.spec.box_aspect
-        if self.spec.equal_data_units or self.spec.data_aspect is not None:
-            left, right, bottom, top = self.viewport
-            data_x, data_y = self.spec.data_aspect or (1., 1.)
-            box_ratio = ((right - left) / data_x) / ((top - bottom) / data_y)
+        box_ratio = self.plot_aspect()
         if box_ratio is None:
             return area
+        manual_box = self.spec.box_aspect is not None
+        if manual_box and self.spec.axes_visible and self.spec.tick_font_size is not None:
+            tick_size = self.font_pixels(self.spec.tick_font_size)
+            if self.display_ticks("y", rect)[1]:
+                clearance = min(area.width() / 4, round(.18 * tick_size))
+                if self.spec.y_axis_location == "right":
+                    area.setRight(area.right() - clearance)
+                else:
+                    area.setLeft(area.left() + clearance)
+            if not self.spec.title:
+                area.setTop(min(area.bottom(), area.top() + round(.08 * tick_size)))
+            if not self.spec.x_label:
+                area.setBottom(max(area.top(), area.bottom() - round(.18 * tick_size)))
         height = min(area.height(), area.width() / box_ratio)
         width = height * box_ratio
         center = area.center()
-        return C.QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
+        if (manual_box and self.spec.colorbar is None
+                and not (self.spec.legend and self.spec.legend_location.endswith("outside"))):
+            # Fit at the pane center when the fixed box leaves space for
+            # its own labels, and shift only if an inset would be crossed.
+            origin = rect.center().x() - width / 2
+            x = min(max(origin, area.left()), area.right() - width)
+        else:
+            x = center.x() - width / 2
+        return C.QRectF(x, center.y() - height / 2, width, height)
 
-    def paint_axis_marks(self, painter, area):
+    def paint_axis_marks(self, painter, area, rect=None):
         painter.save()
         if self.spec.axis_stroke_width is not None:
             pen = painter.pen()
-            pen.setWidthF(self.spec.axis_stroke_width)
+            pen.setWidthF(self.spec.axis_stroke_width * POINTS_TO_PIXELS)
             painter.setPen(pen)
         x_pen = axis_pen(painter.pen(), self.spec.x_color)
         y_pen = axis_pen(painter.pen(), self.spec.y_color)
-        if self.spec.boxed and self.spec.x_color is None and self.spec.y_color is None:
-            painter.drawRect(area)
-        else:
-            painter.setPen(x_pen)
-            if self.spec.boxed or self.spec.x_axis_location == "top":
-                painter.drawLine(area.topLeft(), area.topRight())
-            if self.spec.boxed or self.spec.x_color is not None and self.spec.x_axis_location == "bottom":
-                painter.drawLine(area.bottomLeft(), area.bottomRight())
-            painter.setPen(y_pen)
-            if self.spec.boxed or self.spec.y_axis_location == "right":
-                painter.drawLine(area.topRight(), area.bottomRight())
-            if self.spec.boxed or self.spec.y_color is not None and self.spec.y_axis_location == "left":
-                painter.drawLine(area.topLeft(), area.bottomLeft())
+        painter.setPen(x_pen)
+        if self.spec.boxed or self.spec.x_axis_location == "top":
+            painter.drawLine(area.topLeft(), area.topRight())
+        if self.spec.boxed or self.spec.x_axis_location == "bottom":
+            painter.drawLine(area.bottomLeft(), area.bottomRight())
+        painter.setPen(y_pen)
+        if self.spec.boxed or self.spec.y_axis_location == "right":
+            painter.drawLine(area.topRight(), area.bottomRight())
+        if self.spec.boxed or self.spec.y_axis_location == "left":
+            painter.drawLine(area.topLeft(), area.bottomLeft())
         left, right, bottom, top = self.viewport
         x_top = self.spec.x_axis_location == "top"
         y_right = self.spec.y_axis_location == "right"
@@ -434,19 +853,27 @@ class PlotView:
             x_side = -1 if x_top else 1
             y_side = 1 if y_right else -1
             painter.setPen(x_pen)
-            for tick in self.spec.x_ticks:
+            for tick in self.display_ticks("x", rect)[0]:
                 if left <= tick <= right:
                     x = area.left() + (tick - left) / (right - left) * area.width()
                     painter.drawLine(C.QPointF(x, x_edge + x_side * inward),
                                      C.QPointF(x, x_edge + x_side * outward))
+                    if self.spec.boxed:
+                        far_edge = area.bottom() if x_top else area.top()
+                        painter.drawLine(C.QPointF(x, far_edge - x_side * inward),
+                                         C.QPointF(x, far_edge - x_side * outward))
             painter.setPen(y_pen)
-            for tick in self.spec.y_ticks:
+            for tick in self.display_ticks("y", rect)[0]:
                 if bottom <= tick <= top:
                     fraction = (tick - bottom) / (top - bottom)
                     y = (area.top() + fraction * area.height() if self.spec.reverse_y
                          else area.bottom() - fraction * area.height())
                     painter.drawLine(C.QPointF(y_edge + y_side * inward, y),
                                      C.QPointF(y_edge + y_side * outward, y))
+                    if self.spec.boxed and self.spec.right_y is None:
+                        far_edge = area.left() if y_right else area.right()
+                        painter.drawLine(C.QPointF(far_edge - y_side * inward, y),
+                                         C.QPointF(far_edge - y_side * outward, y))
         painter.restore()
 
     @staticmethod
@@ -467,28 +894,31 @@ class PlotView:
         painter.drawText(C.QPointF(x, (metrics.ascent() - metrics.descent()) / 2), label)
         painter.restore()
 
-    def paint_right_y(self, painter, area):
+    def paint_right_y(self, painter, area, rect):
         ruler = self.spec.right_y
         painter.save()
         painter.setPen(axis_pen(painter.pen(), ruler.color))
         painter.drawLine(area.topRight(), area.bottomRight())
         bottom, top = self.right_viewport or ruler.limits
         metrics = painter.fontMetrics()
-        for tick, label in zip(ruler.ticks, ruler.labels, strict=True):
+        ticks, labels = self.display_ticks("right", rect)
+        for index, tick in enumerate(ticks):
             if bottom <= tick <= top:
                 point = self.point_position(area, self.viewport[1], tick, True)
                 painter.drawLine(point, point + C.QPointF(4, 0))
-                self.paint_y_tick_label(painter, point + C.QPointF(7, 0), label, ruler.tick_rotation, right=True)
-        width = self.y_tick_width(metrics, ruler.labels, ruler.tick_rotation)
-        painter.translate(area.right() + width + 13, area.top())
+                if index < len(labels):
+                    self.paint_y_tick_label(painter, point + C.QPointF(7, 0), labels[index], ruler.tick_rotation, right=True)
+        width = self.y_tick_width(metrics, labels, ruler.tick_rotation)
+        painter.translate(area.right() + width + 13, area.center().y())
         painter.rotate(90)
         self.apply_label_font(painter, ruler.label_size, ruler.label_font, self.spec.tick_font_name)
-        spacing = max(16, round((ruler.label_size or 0) * 4 / 3))
+        spacing = max(16, round(self.font_pixels(ruler.label_size or 0)))
         for index, line in enumerate(ruler.title.split("\n")):
-            painter.drawText(0, -3 - index * spacing, line)
+            x = -painter.fontMetrics().horizontalAdvance(line) / 2
+            painter.drawText(C.QPointF(x, -3 - index * spacing), line)
         painter.restore()
 
-    def paint_grid(self, painter, area):
+    def paint_grid(self, painter, area, rect=None):
         left, right, bottom, top = self.viewport
         for axis, low, high in (("x", left, right), ("y", bottom, top)):
             spec = self.spec
@@ -499,13 +929,15 @@ class PlotView:
             if not (major_enabled or minor_enabled):
                 continue
             logarithmic = spec.log_x if axis == "x" else spec.log_y
-            ticks = spec.x_ticks if axis == "x" else spec.y_ticks
-            major = tuple(log10(tick) for tick in ticks if tick > 0) if logarithmic else ticks
-            anchors = major or tuple(np.linspace(low, high, 6))
+            major, _ = self.display_ticks(axis, rect)
+            anchors = major or (() if logarithmic else tuple(np.linspace(low, high, 6)))
             if minor_enabled:
                 ticks = getattr(spec, f"{axis}_minor_ticks")
                 if ticks:
                     minor = tuple(log10(tick) for tick in ticks if tick > 0) if logarithmic else ticks
+                elif logarithmic:
+                    minor = (tuple(decade + log10(k) for decade in range(floor(low), ceil(high)) for k in range(2, 10))
+                             if isfinite(low) and isfinite(high) and high - low < 32 else ())
                 else:
                     minor = tuple(start + (end - start) * subdivision / 5
                                   for start, end in zip(anchors, anchors[1:]) for subdivision in range(1, 5))
@@ -528,10 +960,12 @@ class PlotView:
                 y = self.point_position(area, low, tick).y()
                 painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
 
-    def title_text(self, area, metrics):
+    def title_text(self, area, metrics, instruction_height):
         dx, dy = self.spec.label_pixel_offsets.get("title", (0, 0))
-        for index, title in enumerate(self.spec.title.splitlines()):
-            x, y = 16, 20 + self.label_extra("title")
+        lines = self.spec.title.splitlines()
+        step = self.title_spacing()
+        for index, title in enumerate(lines):
+            x, y = 16, area.top() - 5 - instruction_height - (len(lines) - 1) * step
             alignment = self.spec.title_alignment
             if self.spec.title_position is not None:
                 relative_x, relative_y, _ = self.spec.title_position
@@ -542,21 +976,86 @@ class PlotView:
                 x = {"left": area.left(), "center": area.center().x(), "right": area.right()}[alignment]
             width = metrics.horizontalAdvance(title)
             x -= {"center": .5, "right": 1}.get(alignment, 0) * width
-            y += (16 + self.label_extra("title")) * index
+            y += step * index
             yield C.QPointF(x + dx, y - dy), title
 
-    def axis_label_position(self, area, metrics, role):
+    def axis_label_position(self, area, metrics, role, rect=None):
         dx, dy = self.spec.label_pixel_offsets.get(role, (0, 0))
         if role == "x_label":
-            offset = ((36 if self.spec.x_tick_labels else 17)
-                      + self.tick_rotation_space(metrics) + self.label_extra(role))
+            offset = ((32 if self.display_ticks("x", rect)[1] else 16)
+                      + self.tick_rotation_space(metrics, rect) + self.label_extra(role))
             y = area.top() - offset if self.spec.x_axis_location == "top" else area.bottom() + offset
-            return area.left() + dx, y - dy, 0
+            return area.center().x() + dx, y - dy, 0
         extra = self.label_extra(role)
         if self.spec.y_axis_location == "right":
-            width = self.y_tick_width(metrics, self.spec.y_tick_labels, self.spec.y_tick_rotation)
-            return area.right() + 18 + width + extra + dx, area.top() - dy, 90
-        return 15 + extra + dx, area.bottom() - dy, -90
+            width = self.y_tick_width(metrics, self.display_ticks("y", rect)[1], self.spec.y_tick_rotation)
+            return area.right() + 13 + width + extra + dx, area.center().y() - dy, 90
+        x = 15 + extra + dx
+        if self.spec.legend and self.spec.legend_location == "westoutside":
+            width = self.y_tick_width(metrics, self.display_ticks("y", rect)[1], self.spec.y_tick_rotation)
+            x = area.left() - width - 13 - extra + dx
+        return x, area.center().y() - dy, -90
+
+    @staticmethod
+    def paint_markers(painter, points, appearance, color, width):
+        edge = G.QColor.fromRgbF(*appearance.marker_edge) if appearance.marker_edge else color
+        painter.setPen(G.QPen(edge, width))
+        painter.setBrush(G.QBrush(G.QColor.fromRgbF(*appearance.marker_face))
+                         if appearance.marker_face else C.Qt.BrushStyle.NoBrush)
+        radius = appearance.marker_size * POINTS_TO_PIXELS / 2
+        for point in points:
+            if appearance.marker == ".":
+                painter.setBrush(edge)
+                painter.drawEllipse(point, radius / 3, radius / 3)
+            elif appearance.marker == "x":
+                for direction in (-1, 1):
+                    offset = C.QPointF(radius, direction * radius)
+                    painter.drawLine(point - offset, point + offset)
+            elif appearance.marker == "s":
+                painter.drawRect(C.QRectF(point.x() - radius, point.y() - radius, 2 * radius, 2 * radius))
+            else:
+                painter.drawEllipse(point, radius, radius)
+        painter.setBrush(C.Qt.BrushStyle.NoBrush)
+
+    def legend_box(self, area, rect, width, height, samples):
+        location = self.spec.legend_location
+        if location in ("northoutside", "southoutside"):
+            x = max(rect.left() + 4, min(area.center().x() - width / 2, rect.right() - width - 4))
+            y = rect.top() + 8 if location == "northoutside" else rect.bottom() - height - 8
+            return C.QRectF(x, y, width, height)
+        if location in ("eastoutside", "northeastoutside", "westoutside"):
+            if location == "westoutside":
+                x = rect.left() + 4
+            else:
+                bar = self.spec.colorbar
+                x = area.right() + 8 + (bar.outside_extent() if bar and bar.location == "eastoutside" else 0)
+            y = area.top() + 4 if location == "northeastoutside" else area.center().y() - height / 2
+            return C.QRectF(x, y, width, height)
+        inset = 12  # Native corner legends inset from the plot box.
+        left, right = area.left() + inset, area.right() - width - inset
+        top, bottom = area.top() + inset, area.bottom() - height - inset
+        if location != "best":
+            x = left if "west" in location else right if "east" in location else (left + right) / 2
+            y = top if "north" in location else bottom if "south" in location else (top + bottom) / 2
+            return C.QRectF(x, y, width, height)
+        center = (top + bottom) / 2
+        step = area.height() / 5
+        # Native automatic legends can sit between the edge and center.
+        # Prefer the center against nearly horizontal data; with a varying
+        # trace, start one horizontal band above it.
+        ordinates = [point.y() for points in samples for point in points if area.contains(point)]
+        flat = not ordinates or max(ordinates) - min(ordinates) <= area.height() / 20
+        upper, lower = max(top, center - step), min(bottom, center + step)
+        levels = (center, upper, lower, top, bottom) if flat else (upper, center, lower, top, bottom)
+        columns = (right, left, (left + right) / 2)
+        boxes = [C.QRectF(x, y, width, height) for x in columns for y in levels]
+        overlaps = [0] * len(boxes)
+        for points in samples:
+            envelopes = [C.QRectF(a, b).normalized().adjusted(-1, -1, 1, 1) for a, b in zip(points, points[1:])]
+            for index, box in enumerate(boxes):
+                overlaps[index] += sum(box.contains(point) for point in points)
+                overlaps[index] += sum(box.intersects(bounds) for bounds in envelopes)
+        return boxes[min(range(len(boxes)), key=overlaps.__getitem__)]
 
     def paint(self, painter, rect):
         area = self.plot_area(rect, painter.fontMetrics())
@@ -566,20 +1065,30 @@ class PlotView:
             painter.fillRect(area, G.QColor.fromRgbF(*self.spec.background))
         painter.save()
         self.label_font(painter, "title")
-        for anchor, title in self.title_text(area, painter.fontMetrics()):
+        instruction_height = self.instruction_height(rect.width())
+        for anchor, title in self.title_text(area, painter.fontMetrics(), instruction_height):
             painter.drawText(anchor, title)
+        if self.instruction:
+            painter.setFont(self.instruction_font())
+            bounds = C.QRectF(rect.left() + 4, area.top() - instruction_height - 2,
+                              max(1, rect.width() - 8), instruction_height)
+            flags = int(C.Qt.AlignmentFlag.AlignHCenter) | int(C.Qt.TextFlag.TextWordWrap)
+            painter.drawText(bounds, flags, self.instruction)
         painter.restore()
         if self.spec.axes_visible:
             painter.save()
-            painter.setFont(self.tick_font(painter.font()))
+            painter.setFont(self.tick_font(painter.font(), rect))
             left, right, bottom, top = self.viewport
             x_top = self.spec.x_axis_location == "top"
             y_right = self.spec.y_axis_location == "right"
-            x_tick_baseline = area.top() - 6 if x_top else area.bottom() + 16
-            y_tick_anchor = area.right() + 6 if y_right else area.left() - 6
+            extension = (self.spec.tick_length * max(area.width(), area.height())
+                         if self.spec.tick_direction in ("out", "both") else 0)
+            x_tick_baseline = (area.top() - 4 - extension if x_top else
+                               area.bottom() + max(14, painter.fontMetrics().ascent() + 4) + extension)
+            y_tick_anchor = area.right() + 6 + extension if y_right else area.left() - 6 - extension
             tick_pen = painter.pen()
             painter.setPen(axis_pen(tick_pen, self.spec.x_color))
-            for tick, label in zip(self.spec.x_ticks, self.spec.x_tick_labels):
+            for tick, label in zip(*self.display_ticks("x", rect)):
                 if left <= tick <= right:
                     x = area.left() + (tick - left) * area.width() / (right - left)
                     width = painter.fontMetrics().horizontalAdvance(label)
@@ -593,39 +1102,43 @@ class PlotView:
                         painter.drawText(C.QPointF(x - width / 2, x_tick_baseline), label)
             metrics = painter.fontMetrics()
             painter.setPen(axis_pen(tick_pen, self.spec.y_color))
-            for tick, label in zip(self.spec.y_ticks, self.spec.y_tick_labels):
+            for tick, label in zip(*self.display_ticks("y", rect)):
                 if bottom <= tick <= top:
                     fraction = (tick - bottom) / (top - bottom)
                     y = (area.top() + area.height() * fraction if self.spec.reverse_y
                          else area.bottom() - area.height() * fraction)
                     self.paint_y_tick_label(painter, C.QPointF(y_tick_anchor, y), label,
                                             self.spec.y_tick_rotation, right=y_right)
+            self.paint_ruler_exponents(painter, area, x_tick_baseline, tick_pen)
             painter.restore()
             for role, color in (("x_label", self.spec.x_color), ("y_label", self.spec.y_color)):
                 painter.save()
                 painter.setPen(axis_pen(painter.pen(), color))
                 self.label_font(painter, role)
-                x, y, angle = self.axis_label_position(area, metrics, role)
+                x, y, angle = self.axis_label_position(area, metrics, role, rect)
                 painter.translate(x, y)
                 painter.rotate(angle)
-                for offset, line in self.axis_label_lines(role):
-                    painter.drawText(C.QPointF(0, offset), line)
+                for point, line in self.axis_label_lines(role, painter.fontMetrics()):
+                    painter.drawText(point, line)
                 painter.restore()
             if self.spec.axes_layer == "bottom":
-                self.paint_axis_marks(painter, area)
+                self.paint_axis_marks(painter, area, rect)
             if self.spec.right_y is not None:
-                self.paint_right_y(painter, area)
+                self.paint_right_y(painter, area, rect)
         if self.spec.colorbar:
-            self.paint_colorbar(painter, area)
+            self.paint_colorbar(painter, area, rect)
         painter.save()
         painter.setClipRect(area.adjusted(-1, -1, 1, 1))
         if self.spec.axes_visible:
-            self.paint_grid(painter, area)
+            self.paint_grid(painter, area, rect)
         left, right, bottom, top = self.viewport
         def line_color(index):
             if index < len(self.spec.lines) and self.spec.lines[index].color is not None:
                 return G.QColor.fromRgbF(*self.spec.lines[index].color)
             return G.QColor(DEFAULT_STAGE_LINE_COLORS[index % len(DEFAULT_STAGE_LINE_COLORS)])
+
+        find_legend_position = bool(self.spec.legend) and self.spec.legend_location == "best"
+        legend_samples = []
 
         styles = {"-": C.Qt.PenStyle.SolidLine, "--": C.Qt.PenStyle.DashLine,
                   ":": C.Qt.PenStyle.DotLine, "-.": C.Qt.PenStyle.DashDotLine,
@@ -649,7 +1162,7 @@ class PlotView:
                     bounds = C.QRectF(position(x0, y0), position(x1, y1)).normalized()
                     painter.fillRect(bounds, G.QColor.fromRgbF(*color, item.alpha))
                     if item.edge is not None:
-                        painter.setPen(G.QPen(G.QColor.fromRgbF(*item.edge), item.edge_width))
+                        painter.setPen(G.QPen(G.QColor.fromRgbF(*item.edge), item.edge_width * POINTS_TO_PIXELS))
                         painter.drawRect(bounds)
                 if item.baseline["LineStyle"] == "-":
                     painter.setPen(G.QColor("#555555"))
@@ -665,7 +1178,7 @@ class PlotView:
                     points.extend(position(x, y) for x, y in ordered)
                     points.append(position(ordered[-1][0], item.base))
                     painter.setPen(C.Qt.PenStyle.NoPen if item.edge is None
-                                   else G.QPen(G.QColor.fromRgbF(*item.edge), item.width))
+                                   else G.QPen(G.QColor.fromRgbF(*item.edge), item.width * POINTS_TO_PIXELS))
                     painter.setBrush(G.QColor.fromRgbF(*item.color, item.alpha))
                     painter.drawPolygon(G.QPolygonF(points))
                     painter.setBrush(C.Qt.BrushStyle.NoBrush)
@@ -685,7 +1198,7 @@ class PlotView:
             if not line.visible:
                 continue
             color = line_color(index)
-            width = line.width or self.spec.line_width
+            width = (line.width or self.spec.line_width) * POINTS_TO_PIXELS
             appearance = line.appearance
             pen = G.QPen(color, width, styles[appearance.style])
             for first, last in self.spec.bars(line):
@@ -694,38 +1207,23 @@ class PlotView:
                 end = self.point_position(area, *last, line.right_axis)
                 painter.drawLine(start, end)
                 if line.cap_size:
-                    half = line.cap_size / 2
+                    half = line.cap_size * POINTS_TO_PIXELS / 2
                     shift = C.QPointF(half, 0) if first[0] == last[0] else C.QPointF(0, half)
                     painter.drawLine(end - shift, end + shift)
             for segment in self.spec.segments(line):
                 points = [self.point_position(area, x, y, line.right_axis) for x, y in segment]
+                if find_legend_position:
+                    stride = ceil(len(points) / 128)
+                    legend_samples.append(points[::stride] + points[-1:] if stride > 1 else points)
                 painter.setPen(pen)
                 if len(points) == 1:
                     painter.drawPoint(points[0])
                 else:
                     painter.drawPolyline(G.QPolygonF(points))
                 if appearance.marker:
-                    edge = G.QColor.fromRgbF(*appearance.marker_edge) if appearance.marker_edge else color
-                    painter.setPen(G.QPen(edge, width))
-                    painter.setBrush(G.QBrush(G.QColor.fromRgbF(*appearance.marker_face))
-                                     if appearance.marker_face else C.Qt.BrushStyle.NoBrush)
-                    radius = appearance.marker_size / 2
-                    for point in points:
-                        if appearance.marker == ".":
-                            painter.setBrush(edge)
-                            painter.drawEllipse(point, radius / 3, radius / 3)
-                        elif appearance.marker == "x":
-                            for direction in (-1, 1):
-                                offset = C.QPointF(radius, direction * radius)
-                                painter.drawLine(point - offset, point + offset)
-                        elif appearance.marker == "s":
-                            painter.drawRect(C.QRectF(point.x() - radius, point.y() - radius,
-                                                       2 * radius, 2 * radius))
-                        else:
-                            painter.drawEllipse(point, radius, radius)
-                    painter.setBrush(C.Qt.BrushStyle.NoBrush)
+                    self.paint_markers(painter, points, appearance, color, width)
                 elif self.spec.marker_size:
-                    radius = self.spec.marker_size / 2
+                    radius = self.spec.marker_size * POINTS_TO_PIXELS / 2
                     for point in points:
                         painter.drawEllipse(point, radius, radius)
         for guide in self.spec.guides:
@@ -734,7 +1232,7 @@ class PlotView:
             if logarithmic and guide.value <= 0:
                 continue
             coordinate = log10(guide.value) if logarithmic else guide.value
-            painter.setPen(G.QPen(G.QColor.fromRgbF(*guide.color), guide.width, styles[guide.style]))
+            painter.setPen(G.QPen(G.QColor.fromRgbF(*guide.color), guide.width * POINTS_TO_PIXELS, styles[guide.style]))
             metrics = painter.fontMetrics()
             label_width = metrics.horizontalAdvance(guide.label)
             if vertical:
@@ -809,70 +1307,141 @@ class PlotView:
                                            baseline + index * metrics.lineSpacing()), line)
             painter.restore()
         if self.spec.axes_visible and self.spec.axes_layer == "top":
-            self.paint_axis_marks(painter, area)
+            self.paint_axis_marks(painter, area, rect)
         if self.spec.legend:
             painter.save()
-            if self.spec.legend_font_size is not None:
-                font = painter.font()
-                font.setPointSizeF(self.spec.legend_font_size)
-                painter.setFont(font)
+            painter.setFont(self.legend_font(painter.font()))
             metrics = painter.fontMetrics()
-            labels, positions, widths, heights = self.legend_layout(rect, metrics)
-            width, height = sum(widths), metrics.height()
-            location = self.spec.legend_location
-            colorbar_gap = 66 if self.spec.colorbar else 8
-            if location == "southoutside":
-                x = max(rect.left() + 8, min(area.center().x() - width / 2, rect.right() - width - 8))
-                y = rect.bottom() - sum(heights) - 16
-            else:
-                x = (area.right() + colorbar_gap if location in ("eastoutside", "northeastoutside")
-                     else area.right() - width - 4)
-                y = area.top() + 4
-            box = C.QRectF(x, y, width, sum(heights) + 8)
+            legend_space = rect if self.spec.legend_location.endswith("outside") else area
+            labels, positions, widths, heights = self.legend_layout(legend_space, metrics)
+            height = metrics.height()
+            box = self.legend_box(area, rect, sum(widths), sum(heights) + 2, legend_samples)
             painter.setClipRect(box)
-            painter.fillRect(box, G.QColor("#ffffff"))
-            painter.setPen(G.QColor("#161616"))
             if self.spec.legend_box:
+                painter.fillRect(box, G.QColor("#ffffff"))
+                painter.setPen(G.QColor("#161616"))
                 painter.drawRect(box.adjusted(0, 0, -1, -1))
+            token_width, _ = self.legend_token_pixels()
             for index, ((row, column), label_lines) in enumerate(zip(positions, labels, strict=True)):
                 x = box.left() + sum(widths[:column])
-                y = box.top() + 4 + sum(heights[:row])
+                y = box.top() + 1 + sum(heights[:row])
                 line_index = index if self.spec.legend_order is None else self.spec.legend_order[index]
                 symbol = self.spec.legend_symbols[index] if self.spec.legend_symbols else None
-                marker_width = min(20, widths[column] - 6)
+                marker_width = min(token_width, max(0, widths[column] - 16))
+                label_x = x + marker_width + 10
+                marker_y = y + heights[row] / 2
                 if isinstance(symbol, GraphicsPatch):
                     color = G.QColor.fromRgbF(*symbol.color, symbol.alpha)
-                    painter.fillRect(C.QRectF(x + 5, y + height / 4, marker_width, height / 2), color)
+                    painter.fillRect(C.QRectF(x + 5, marker_y - height / 4, marker_width, height / 2), color)
                 else:
                     if isinstance(symbol, AxesGuide):
-                        pen = G.QPen(G.QColor.fromRgbF(*symbol.color), symbol.width, styles[symbol.style])
+                        pen = G.QPen(G.QColor.fromRgbF(*symbol.color), symbol.width * POINTS_TO_PIXELS, styles[symbol.style])
                     else:
-                        line_width = self.spec.lines[line_index].width if line_index < len(self.spec.lines) else None
-                        pen = G.QPen(line_color(line_index), line_width or self.spec.line_width)
+                        trace = self.spec.lines[line_index] if line_index < len(self.spec.lines) else None
+                        width = ((trace.width if trace else None) or self.spec.line_width) * POINTS_TO_PIXELS
+                        pen = G.QPen(line_color(line_index), width,
+                                     styles[trace.appearance.style] if trace else C.Qt.PenStyle.SolidLine)
                     painter.setPen(pen)
-                    painter.drawLine(C.QPointF(x + 5, y + height / 2),
-                                     C.QPointF(x + 5 + marker_width, y + height / 2))
+                    painter.drawLine(C.QPointF(x + 5, marker_y),
+                                     C.QPointF(x + 5 + marker_width, marker_y))
+                    if symbol is None and trace is not None and trace.appearance.marker:
+                        point = C.QPointF(x + 5 + marker_width / 2, marker_y)
+                        self.paint_markers(painter, (point,), trace.appearance, pen.color(), pen.widthF())
                 painter.setPen(G.QColor("#161616"))
+                y = marker_y - len(label_lines) * height / 2
                 for label in label_lines:
-                    display = metrics.elidedText(label, C.Qt.TextElideMode.ElideRight, max(0, round(widths[column] - 35)))
-                    painter.drawText(C.QPointF(x + 30, y + metrics.ascent()), display)
+                    text_width = max(0, round(x + widths[column] - label_x - 6))
+                    display = metrics.elidedText(label, C.Qt.TextElideMode.ElideRight, text_width)
+                    painter.drawText(C.QPointF(label_x, y + metrics.ascent()), display)
                     y += height
             painter.restore()
 
+        self.paint_data_tips(painter, rect, area)
 
-    def paint_colorbar(self, painter, area):
-        ramp, limits, label = self.spec.colorbar
-        bounds = C.QRectF(area.right() + 10, area.top(), 12, area.height())
-        painter.drawImage(bounds, ramp)
-        painter.drawRect(bounds)
-        for fraction in (0, 0.5, 1):
-            value = limits[1] + fraction * (limits[0] - limits[1])
-            y = bounds.top() + fraction * bounds.height()
-            painter.drawText(C.QPointF(bounds.right() + 5, y + 4), f"{value:g}")
+    def paint_ruler_exponents(self, painter, area, x_tick_baseline, pen):
+        superscript = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+        metrics = painter.fontMetrics()
+        for dimension in ("x", "y", "right"):
+            exponent = self.ruler_exponent(dimension)
+            if not exponent:
+                continue
+            label = "×10" + str(exponent).translate(superscript)
+            width = metrics.horizontalAdvance(label)
+            if dimension == "x":
+                side = -1 if self.spec.x_axis_location == "top" else 1
+                x, y = area.right() - width, x_tick_baseline + side * metrics.height()
+                color = self.spec.x_color
+            else:
+                right = dimension == "right" or self.spec.y_axis_location == "right"
+                x = area.right() - width if right else area.left()
+                y = area.top() - 4
+                color = self.spec.right_y.color if dimension == "right" else self.spec.y_color
+            painter.setPen(axis_pen(pen, color))
+            painter.drawText(C.QPointF(x, y), label)
+
+    def paint_colorbar(self, painter, area, rect):
+        bar = self.spec.colorbar
         painter.save()
-        painter.translate(bounds.right() + 52, bounds.bottom())
-        painter.rotate(-90)
-        painter.drawText(C.QRectF(0, -12, bounds.height(), 16), C.Qt.AlignmentFlag.AlignCenter, label)
+        painter.setFont(bar.font())
+        metrics = G.QFontMetricsF(painter.font())
+        thickness = (max(12, min(22, area.width() * .09)) if not bar.horizontal else 20)
+        outside = bar.location.endswith("outside")
+        offset = 10 if outside else max(10, bar.outside_extent() - thickness - 7)
+        if bar.horizontal:
+            above = bar.location.startswith("north")
+            if outside and self.spec.axes_visible and above == (self.spec.x_axis_location == "top"):
+                if self.display_ticks("x", rect)[1]:
+                    offset += max(18, metrics.height() + 6) + self.tick_rotation_space(metrics, rect)
+                offset += self.x_label_margin()
+            y = (area.top() - offset - thickness if outside else area.top() + offset) if above else (
+                 area.bottom() + offset if outside else area.bottom() - offset - thickness)
+            bounds = C.QRectF(area.left(), y, area.width(), thickness)
+            extent = bounds.width()
+        else:
+            left = bar.location.startswith("west")
+            if outside and self.spec.axes_visible and left == (self.spec.y_axis_location == "left"):
+                if labels := self.display_ticks("y", rect)[1]:
+                    offset += self.y_tick_width(metrics, labels, self.spec.y_tick_rotation)
+                if self.spec.y_label:
+                    offset += 18 + self.label_extra("y_label")
+            x = (area.left() - offset - thickness if outside else area.left() + offset) if left else (
+                 area.right() + offset if outside else area.right() - offset - thickness)
+            bounds = C.QRectF(x, area.top(), thickness, area.height())
+            extent = bounds.height()
+        painter.drawImage(bounds, bar.ramp)
+        painter.setPen(G.QPen(G.QColor("#212121"), .5))
+        painter.drawRect(bounds)
+        label_width = 0
+        low, high = bar.limits
+        for value, label in bar.labels_for_extent(extent, metrics):
+            if not low <= value <= high:
+                continue
+            fraction = (value - low) / (high - low)
+            width = metrics.horizontalAdvance(label)
+            label_width = max(label_width, width)
+            if bar.horizontal:
+                side = -1 if above else 1
+                x = bounds.left() + fraction * bounds.width()
+                y = bounds.top() if above else bounds.bottom()
+                painter.drawLine(C.QPointF(x, y), C.QPointF(x, y - 5 * side))
+                y += -4 if above else metrics.ascent() + 4
+                painter.drawText(C.QPointF(x - width / 2, y), label)
+            else:
+                side = -1 if left else 1
+                y = bounds.bottom() - fraction * bounds.height()
+                x = bounds.left() if left else bounds.right()
+                painter.drawLine(C.QPointF(x, y), C.QPointF(x - 5 * side, y))
+                x += -width - 4 if left else 4
+                painter.drawText(C.QPointF(x, y + (metrics.ascent() - metrics.descent()) / 2), label)
+        if bar.label:
+            if bar.horizontal:
+                y = bounds.top() - metrics.height() - 6 if above else bounds.bottom() + metrics.height() + 6
+                painter.drawText(C.QPointF(bounds.center().x() - metrics.horizontalAdvance(bar.label) / 2, y), bar.label)
+            else:
+                x = bounds.left() - label_width - 8 if left else bounds.right() + label_width + metrics.height() + 8
+                painter.translate(x, bounds.center().y())
+                painter.rotate(-90)
+                painter.drawText(C.QPointF(-metrics.horizontalAdvance(bar.label) / 2, 0), bar.label)
         painter.restore()
 
 
@@ -882,11 +1451,21 @@ def raster_spec(axis):
     if axis.colorbar is not None:
         if axis.indexed_raster is None or axis.indexed_raster[1] is None or axis.colormap is None:
             raise Unsupported("A linked colorbar requires a scaled image and an explicit colormap")
-        label = axis.colorbar.label["String"]
+        handle = axis.colorbar
+        label = handle.label["String"]
         if not isinstance(label, str):
             raise Unsupported("Colorbar label must be scalar text")
-        ramp = qt_image(image_pixels(axis.colormap[::-1, None, :]))
-        colorbar = (ramp, axis.indexed_raster[1], label)
+        data_limits = axis.indexed_raster[1]
+        limits = data_limits if handle.limits is None else handle.limits
+        palette = axis.colormap
+        if limits != data_limits:
+            ratio = (np.linspace(*limits, 512) - data_limits[0]) / (data_limits[1] - data_limits[0])
+            steps = (np.clip(ratio, 0, 1) * len(palette)).astype(int).clip(max=len(palette) - 1)
+            palette = palette[steps]
+        horizontal = handle.location.startswith(("north", "south"))
+        pixels = palette[None, :, :] if horizontal else palette[::-1, None, :]
+        colorbar = PlotColorbar(qt_image(image_pixels(pixels)), limits, label, handle.location, handle.ticks,
+                               handle.labels, handle.font_size, handle.font_name)
     return qt_image(raster) if raster is not None else None, colorbar
 
 
@@ -900,12 +1479,17 @@ def fit(spec):
         if isinstance(item, GraphicsBar):
             points.extend((point, False) for x0, x1, y0, y1, _ in item.rectangles()
                           for point in ((x0, y0), (x1, y1)))
-    if not points:
-        return (*(spec.x_domain or (0, 1)), *(spec.y_domain or (0, 1)))
-
+    default_x = (-1, 0) if spec.log_x else (0, 1)
+    default_y = (-1, 0) if spec.log_y else (0, 1)
     xs = [x for (x, _), _ in points]
     ys = [y for (_, y), right in points if not right]
-    return (*(spec.x_domain or padded_plot_bounds(xs)), *(spec.y_domain or (padded_plot_bounds(ys) if ys else (0, 1))))
+    def auto_bounds(values, log, default):
+        if not values:
+            return default
+        return padded_plot_bounds(values) if log else tick_aligned_bounds(min(values), max(values))
+
+    return (*(spec.x_domain or auto_bounds(xs, spec.log_x, default_x)),
+            *(spec.y_domain or auto_bounds(ys, spec.log_y, default_y)))
 
 
 def paint_order(axis):
@@ -978,12 +1562,16 @@ def staged_plot_spec(axis):
     bars = [item for item in axis.paint_order if isinstance(item, GraphicsBar)]
     if bars and ((log_x or log_y) or any(item.baseline["LineStyle"] not in ("-", "none") for item in bars)):
         raise Unsupported("Bar plots require linear axes and a solid or hidden baseline")
-    if (log_x and axis.x_tick_labels) or (log_y and axis.y_tick_labels):
-        raise Unsupported("Custom logarithmic tick labels are not linked")
     x_ticks, x_labels = graphics_tick_labels(axis, "x")
     y_ticks, y_labels = graphics_tick_labels(axis, "y", "left")
+    if axis.x_tick_label_mode is None and not x_labels:
+        x_labels = tuple(format(tick, "g") for tick in x_ticks)
     if axis.y_tick_label_mode is None and not y_labels:
         y_labels = tuple(format(tick, "g") for tick in y_ticks)
+    automatic_rulers = tuple(dimension for dimension in ("x", "y")
+        if axis.axes_visible and not getattr(axis, f"{dimension}_ticks")
+        and not getattr(axis, f"{dimension}_ticks_manual")
+        and getattr(axis, f"{dimension}_tick_label_mode") != "manual")
     empty_data = all(isinstance(item, AxesAnnotation) or isinstance(item, GraphicsLine) and not len(item.x)
                      for item in axis.paint_order)
     if empty_data and raster is None and axis.axes_visible and not (log_x or log_y):
@@ -1002,7 +1590,7 @@ def staged_plot_spec(axis):
         if log_right and right_y.y_bounds is None:
             coordinates = [log10(y) for line in axis.vectors if line.y_side == "right"
                            for y in line.y if isfinite(y) and y > 0]
-            bounds = padded_plot_bounds(coordinates) if coordinates else (0, 1)
+            bounds = padded_plot_bounds(coordinates) if coordinates else (-1, 0)
         else:
             bounds = transformed_domain(graphics_get_limits(axis, "y_bounds", "right"), log_right)
         raw_ticks = right_y.y_ticks
@@ -1018,7 +1606,9 @@ def staged_plot_spec(axis):
             raise Unsupported("Right Y ticks require finite coordinates and matching labels")
         right_ruler = PlotYRuler(tuple(bounds), log_right, right_y.reverse_y, ticks, labels, right_y.y_label,
                                 right_y.y_color, right_y.label_sizes.get("y_label"), right_y.y_tick_rotation,
-                                right_y.label_fonts.get("y_label", {}).copy())
+                                right_y.label_fonts.get("y_label", {}).copy(),
+                                automatic=not right_y.y_ticks and not right_y.y_ticks_manual
+                                and right_y.y_tick_label_mode != "manual")
     labels, legend_order, legend_symbols = axis.legend, None, ()
     if axis.legend_handles is not None:
         indices = {line: index for index, line in enumerate(axis.vectors)}
@@ -1035,6 +1625,18 @@ def staged_plot_spec(axis):
             legend_symbols = legend_symbols[::-1]
             legend_order = (tuple(range(len(labels) - 1, -1, -1))
                             if legend_order is None else legend_order[::-1])
+    ruler_exponents = {}
+    for dimension, role, side, state in (("x", "x", "left", axis), ("y", "y", "left", axis),
+                                         ("right", "y", "right", right_y)):
+        if state is None or getattr(state, f"{role}_scale") != "linear":
+            continue
+        ticks = getattr(state, f"{role}_ticks")
+        ticks_hidden = getattr(state, f"{role}_ticks_manual") and not ticks
+        if not ticks_hidden and getattr(state, f"{role}_tick_label_mode") != "manual":
+            ruler = axis.rulers.get((role.upper(), side))
+            ruler_exponents[dimension] = ruler.exponent if ruler is not None else None
+    x_bounds = tuple(graphics_get_limits(axis, "x_bounds")) if bars else axis.x_bounds
+    y_bounds = tuple(graphics_get_limits(axis, "y_bounds", "left")) if bars else axis.y_bounds
     return PlotSpec(axis.title, axis.x_label, axis.y_label, axis.grid,
                        tuple(Line.from_vectors(line.x, line.y, color=line.color, width=line.width,
                                                appearance=line.appearance, visible=line.visible,
@@ -1043,13 +1645,15 @@ def staged_plot_spec(axis):
                                                if line.data_tip_template else (), right_axis=line.y_side == "right")
                              for line in axis.vectors),
                        axis.line_width, labels, log_x=log_x, log_y=log_y,
-                       x_domain=transformed_domain(axis.x_bounds, log_x),
-                       y_domain=transformed_domain(axis.y_bounds, log_y), legend_order=legend_order,
+                       x_domain=transformed_domain(x_bounds, log_x),
+                       y_domain=transformed_domain(y_bounds, log_y), legend_order=legend_order,
                        legend_location=axis.legend_location, legend_box=axis.legend_box,
                        legend_orientation=axis.legend_handle.orientation if axis.legend_handle is not None else "vertical",
                        legend_columns=axis.legend_handle.columns if axis.legend_handle is not None else None,
                        legend_symbols=legend_symbols,
                        legend_font_size=axis.legend_handle.font_size if axis.legend_handle is not None else None,
+                       legend_font_name=axis.legend_handle.font_name if axis.legend_handle is not None else "Helvetica",
+                       legend_token_size=axis.legend_handle.item_token_size if axis.legend_handle is not None else (30, 18),
                        annotations=tuple(replace(note, owner=None) for note in axis.annotations),
                        equal_data_units=axis.equal_data_units,
                        data_aspect=axis.data_aspect_ratio[:2] if axis.data_aspect_mode == "manual" else None,
@@ -1065,6 +1669,7 @@ def staged_plot_spec(axis):
                        x_minor_grid=axis.x_minor_grid, y_minor_grid=axis.y_minor_grid,
                        x_minor_ticks=axis.x_minor_ticks, y_minor_ticks=axis.y_minor_ticks, x_ticks=x_ticks, x_tick_labels=x_labels, x_tick_rotation=axis.x_tick_rotation,
                        x_axis_location=axis.x_axis_location, y_axis_location=axis.y_axis_location,
+                       automatic_rulers=automatic_rulers, ruler_exponents=ruler_exponents,
                        y_tick_rotation=axis.y_tick_rotation, y_ticks=y_ticks, y_tick_labels=y_labels,
                        label_sizes=axis.label_sizes.copy(),
                        label_fonts={**{name: settings.copy() for name, settings in axis.label_fonts.items()},
@@ -1072,11 +1677,12 @@ def staged_plot_spec(axis):
                        title_alignment=axis.title_alignment or "center", title_position=axis.title_position,
                        label_pixel_offsets=axis.label_pixel_offsets.copy(),
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
-                       tick_length=axis.tick_lengths[0] if axis.tick_lengths is not None else 0,
+                       pixel_fonts=axis.figure is None,
+                       tick_length=axis.tick_lengths[0] if axis.tick_lengths is not None else .01,
                        tick_direction=axis.tick_direction,
-                       axes_layer=axis.axes_layer, axis_stroke_width=axis.axis_stroke_width,
+                       axes_layer=axis.axes_layer, axis_stroke_width=axis["LineWidth"],
                        default_interactivity=axis.default_interactivity, interactions=axis.interactions, right_y=right_ruler,
-                       x_color=axis.x_color, y_color=axis.y_color)
+                       x_color=axis.x_color or (.15, .15, .15), y_color=axis.y_color or (.15, .15, .15))
 
 
 def axes_geometry_for_measurement(axis):
@@ -1097,7 +1703,7 @@ def axes_geometry_for_measurement(axis):
 def axes_tight_inset(axis):
     """Space reserved by the Qt renderer, in left, bottom, right, top order."""
     rectangle, font = axes_geometry_for_measurement(axis)
-    view = PlotView(staged_plot_spec(axis), None, ())
+    view = PlotView.prepare(None, staged_plot_spec(axis), None)
     area = view.available_area(rectangle, G.QFontMetrics(font))
     return np.asarray([area.left() - rectangle.left(), rectangle.bottom() - area.bottom(),
                        rectangle.right() - area.right(), area.top() - rectangle.top()])
@@ -1119,20 +1725,20 @@ def axes_label_measurement(label):
     label_metrics = G.QFontMetrics(view.styled_label_font(
         G.QFont(font), view.spec.label_sizes.get(role), view.spec.label_fonts.get(role, {}), view.spec.tick_font_name))
     if role == "title":
-        lines = list(view.title_text(area, label_metrics))
+        lines = list(view.title_text(area, label_metrics, 0))
         anchor = lines[0][0]
         bounds = C.QRectF()
         for point, line in lines:
             if line:
                 bounds = bounds.united(C.QRectF(label_metrics.tightBoundingRect(line)).translated(point))
     else:
-        x, y, angle = view.axis_label_position(area, G.QFontMetrics(view.tick_font(G.QFont(font))), role)
+        x, y, angle = view.axis_label_position(area, G.QFontMetrics(view.tick_font(G.QFont(font))), role, rectangle)
         anchor = C.QPointF(x, y)
         transform = G.QTransform().translate(x, y).rotate(angle)
         bounds = C.QRectF()
-        for offset, line in view.axis_label_lines(role):
+        for point, line in view.axis_label_lines(role, label_metrics):
             if line:
-                ink = C.QRectF(label_metrics.tightBoundingRect(line)).translated(0, offset)
+                ink = C.QRectF(label_metrics.tightBoundingRect(line)).translated(point)
                 bounds = bounds.united(transform.mapRect(ink))
     position = np.asarray([anchor.x() - area.left(), area.bottom() - anchor.y(), 0])
     extent = (np.zeros(4) if bounds.isEmpty() else
@@ -1149,11 +1755,8 @@ def plot_geometry(widget_ref):
         rect = C.QRectF(widget.rect())
         if inner:
             # MATLAB InnerPosition is the allocated plot rectangle before an aspect constraint.
-            layout = PlotSpec(axis.title, legend=axis.legend, legend_location=axis.legend_location,
-                              legend_orientation=axis.legend_handle.orientation if axis.legend_handle else "vertical",
-                              legend_columns=axis.legend_handle.columns if axis.legend_handle else None,
-                              colorbar=bool(axis.colorbar))
-            rect = PlotView(layout, None, ()).available_area(rect, widget.fontMetrics())
+            view = PlotView.prepare(None, staged_plot_spec(axis), None)
+            rect = view.available_area(rect, widget.fontMetrics())
         if frame is not None:
             parent = widget.window() if frame == "window" else widget.parentWidget()
             if parent is not None:
@@ -1176,7 +1779,12 @@ def resize_plot(axis):
         if axis.resize_callback is not None:
             axis.resize_callback.function(axis, {})
         spec = staged_plot_spec(axis)
+        default = view.default_viewport or fit(view.spec)
+        original_x, original_y = view.viewport[:2], view.viewport[2:]
         view.spec, view.viewport = spec, fit(spec)
+        x_default = view.viewport[:2] if original_x == default[:2] else default[:2]
+        y_default = view.viewport[2:] if original_y == default[2:] else default[2:]
+        view.default_viewport = (*x_default, *y_default)
         view.right_viewport = spec.right_y.limits if spec.right_y is not None else None
     return resize
 
@@ -1219,7 +1827,7 @@ def renderer_for_callback(callback, node, palette=None):
         values = config.get(key, [])
         if isinstance(values, str):
             values = [values]
-        return values or [""] * len(node["AxisIds"])
+        return values or (node["AxisIds"] if key == "AxisTitles" else [""] * len(node["AxisIds"]))
 
     defaults = dict(zip(node["AxisIds"], zip(labels("AxisTitles"), labels("XLabels"), labels("YLabels"), strict=True),
                         strict=True))
