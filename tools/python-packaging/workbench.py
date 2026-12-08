@@ -1667,13 +1667,22 @@ class Workbench(W.QWidget):
             return layout
         layout = W.QHBoxLayout(widget) if direction == "horizontal" else W.QVBoxLayout(widget)
         layout.setSpacing(spacing)
+        owner = self.parents.get(node["Id"])
+        compact_form = (node["Kind"] == "group" and direction == "horizontal" and owner
+                        and owner["Kind"] == "workspacePage" and not owner["Configuration"]["Heading"]
+                        and declared and all(child["Kind"] == "button" or
+                                             child["Kind"] == "field" and child["Configuration"]["Kind"] in
+                                             ("choice", "numeric", "text") for child in declared))
+        compact_padding = self.layout_policy.get("WorkspaceGroupVerticalInset", 4)
+        compact_height = 0
         if node["Kind"] == "group":
-            owner = self.parents.get(node["Id"])
             workspace_row = (direction == "horizontal" and owner and owner["Kind"] == "workspacePage"
                              and owner["Configuration"]["Heading"] and not self.grows(node["Id"]))
             if workspace_row:
-                layout.setContentsMargins(0, 4, 0, 4)
+                layout.setContentsMargins(0, compact_padding, 0, compact_padding)
                 layout.setSpacing(self.layout_policy.get("ButtonGap", 8))
+            elif compact_form:
+                layout.setContentsMargins(0, compact_padding, 0, compact_padding)
             else:
                 layout.setContentsMargins(0, 0, 0, 0)
         else:
@@ -1682,6 +1691,14 @@ class Workbench(W.QWidget):
         widths = config.get("ColumnWidths") or [None] * len(children)
         for child, width in zip(children, widths, strict=True):
             component = self.build(child)
+            if compact_form:
+                # MATLAB pads the controls inside the existing row height.
+                compact_height = max(compact_height, component.minimumHeight())
+                component.setMinimumHeight(max(0, component.minimumHeight() - 2 * compact_padding))
+                if self.nodes[child]["Kind"] == "field":
+                    field = self.controls[child]
+                    field.setMinimumHeight(max(0, field.minimumHeight() - 2 * compact_padding))
+                    field.setSizePolicy(field.sizePolicy().horizontalPolicy(), W.QSizePolicy.Policy.Expanding)
             table_row = direction != "horizontal" and node["Kind"] != "workspacePage" and len(children) > 1 and (
                 self.nodes[child]["Kind"] == "dataTable")
             if table_row:
@@ -1696,6 +1713,8 @@ class Workbench(W.QWidget):
                 layout.addWidget(component, weight)
             else:
                 add_layout_column(layout, component, width)
+        if compact_form:
+            widget.setFixedHeight(compact_height)
         return layout
 
     def grows(self, node_id):
@@ -2327,7 +2346,15 @@ class Workbench(W.QWidget):
                 caption.setFixedHeight(22)
             elif not slider_entry:
                 # MATLAB uses the compact rail label width on styled form rows.
-                caption.setFixedWidth(min(policy.get("FormLabelWidth", 145), 112))
+                caption_width = min(policy.get("FormLabelWidth", 145), policy.get("StyledFormLabelWidth", 112))
+                owner = self.parents.get(node["Id"])
+                if (owner and owner["Kind"] == "group" and owner["Configuration"]["Layout"] == "horizontal"
+                        and len(owner["ChildIds"]) > 1):
+                    label_units = len(config["Label"].encode("utf-16-le")) // 2
+                    minimum = policy.get("InlineFormLabelMinWidth", 44)
+                    text_width = policy.get("InlineFormLabelCharacterWidth", 8) * label_units
+                    caption_width = min(caption_width, max(minimum, text_width))
+                caption.setFixedWidth(caption_width)
             row.addWidget(caption, 1 if slider_entry else 0)
             if slider and not (label_on_top or slider_entry):
                 caption.setVisible(bool(config["Label"]))

@@ -131,6 +131,22 @@ for app, entry in manifest["apps"].items():
                     reset = controls.findChild(W.QPushButton, "resetFrequency")
                     assert recommend.y() == 4 and recommend.height() == policy["ButtonHeight"]
                     assert reset.x() - recommend.x() - recommend.width() == policy["ButtonGap"]
+                if app == "mark10_monitor" and page == "recordingPage":
+                    qt.processEvents()
+                    window.render(image)
+                    row = rendered.findChild(W.QWidget, "analysisTimeControls")
+                    start = window.controls["analysisStart"]
+                    end = window.controls["analysisEnd"]
+                    reset = row.findChild(W.QPushButton, "resetTimeRange")
+                    caption = row.findChild(W.QLabel, "analysisEnd_label")
+                    inset = policy["WorkspaceGroupVerticalInset"]
+                    assert row.height() == policy["ButtonHeight"]
+                    for control in (start, end, reset):
+                        bounds = (width, control.objectName(), control.size().toTuple())
+                        assert control.height() == row.height() - 2 * inset, bounds
+                        assert control.mapTo(row, origin).y() == inset, bounds
+                    expected_width = policy["InlineFormLabelCharacterWidth"] * len(caption.text())
+                    assert caption.width() == expected_width < policy["StyledFormLabelWidth"]
                 if app == "eis" and page == "customPage":
                     panel = rendered.findChild(W.QScrollArea, "customView")
                     qt.processEvents()
@@ -161,7 +177,10 @@ for app, entry in manifest["apps"].items():
         config = node["Configuration"]
         if node["Kind"] == "field" and config["Kind"] in ("choice", "numeric", "text"):
             field = window.controls[node["Id"]]
-            assert field.minimumHeight() >= document["layoutPolicy"]["FieldHeight"], (app, node["Id"])
+            minimum_height = policy["FieldHeight"]
+            if app == "mark10_monitor" and node["Id"] in ("analysisStart", "analysisEnd"):
+                minimum_height -= 2 * policy["WorkspaceGroupVerticalInset"]
+            assert field.minimumHeight() >= minimum_height, (app, node["Id"])
         if node["Kind"] != "slider":
             continue
         slider = window.controls[node["Id"]]
