@@ -799,7 +799,12 @@ class PlotView:
                 if self.spec.raster is None or not self.spec.pixel_fonts or self.spec.y_label:
                     y_margin += 2
             if self.spec.y_label:
-                y_margin += 18 + self.label_extra("y_label") + self.spec.y_label.count("\n") * self.label_spacing("y_label")
+                single_workbench_axis = (not estimate_horizontal and self.spec.pixel_fonts and self.spec.raster is None
+                                         and self.spec.right_y is None and self.spec.box_aspect is None
+                                         and self.spec.y_axis_location == "left"
+                                         and self.spec.label_sizes.get("y_label", 12) <= 12)
+                label_space = 15 if single_workbench_axis else 18
+                y_margin += label_space + self.label_extra("y_label") + self.spec.y_label.count("\n") * self.label_spacing("y_label")
             if self.spec.y_axis_location == "right":
                 right = max(right, y_margin)
             else:
