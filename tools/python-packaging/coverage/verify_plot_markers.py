@@ -17,7 +17,7 @@ from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
 from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, LineAppearance, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find, graphics_legend, graphics_plot, graphics_scatter
 from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
-from workbench import Axis, Unsupported, add_layout_column, plot_image
+from workbench import Axis, Unsupported, add_layout_column, plot_image, workbench_font
 
 with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
     Path(folder, "markerProbe.m").write_text(
@@ -1653,6 +1653,36 @@ for bounds, width, expected in horizontal_cases:
     labels = ruler.display_ticks("x", C.QRect(0, 0, width, 158))[1]
     assert len(labels) == expected and labels[0] == "0" and labels[-1] == "1", labels
 print("PASS horizontal tick density accounts for side labels and plot width")
+
+
+# Native sparse automatic rulers retain the next finer numeric inset.
+previous_workbench_font = application.font()
+application.setFont(workbench_font())
+compact, wide = C.QRectF(0, 0, 348, 164), C.QRectF(0, 0, 518, 243)
+cases = (
+    ((.03969139498, .06611298538), (.04, .05, .06), True),
+    ((17.37610016, 17.87505615), (17.4, 17.6, 17.8), False),
+)
+for limits, expected_ticks, sparse in cases:
+    sized = compact if sparse else C.QRectF(0, 0, 740, 154)
+    for logarithmic_x in (False, True):
+        viewport = (0, 3, *limits) if logarithmic_x else (1, 1000, *limits)
+        common = dict(pixel_fonts=True, log_x=logarithmic_x, x_label="Frequency", y_label="Value")
+        auto = PlotView(PlotSpec("Signal", **common, automatic_rulers=frozenset({"x", "y"})), None, viewport)
+        ticks, labels = auto.display_ticks("y", sized)
+        assert len(ticks) == len(expected_ticks), (limits, ticks)
+        assert all(abs(a - b) < 1e-8 for a, b in zip(ticks, expected_ticks, strict=True))
+        fixed = PlotView(PlotSpec("Signal", **common, y_ticks=ticks, y_tick_labels=labels,
+                                  automatic_rulers=frozenset({"x"})), None, viewport)
+        left = auto.plot_area(sized).left()
+        fixed_left = fixed.plot_area(sized).left()
+        if sparse:
+            assert left == auto.plot_area(wide).left(), (logarithmic_x, left, auto.plot_area(wide).left())
+            assert 4 <= left - fixed_left <= 10, (limits, left, fixed_left)
+        else:
+            assert left == fixed_left, (limits, left, fixed_left)
+print("PASS sparse automatic Y labels reserve their finer label width in both horizontal scales")
+application.setFont(previous_workbench_font)
 small = GraphicsAxis()
 small["YLim"] = [0, .001]
 view = PlotView.prepare(None, staged_plot_spec(small), 0)

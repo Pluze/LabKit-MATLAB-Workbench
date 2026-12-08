@@ -861,7 +861,17 @@ class PlotView:
         if has_ruler_space:
             y_margin = 5
             if y_labels:
-                y_margin += self.y_tick_width(metrics, y_labels, self.spec.y_tick_rotation)
+                width_labels = y_labels
+                if (2 <= len(y_ticks) < 5 and y_ticks[1] > y_ticks[0] and self.spec.pixel_fonts
+                        and self.spec.raster is None and not self.spec.log_y and "y" in self.spec.automatic_rulers
+                        and rect.height() - top - self.x_label_margin() >= 6 * metrics.height()):
+                    # Adjacent rounded intervals (1, 2, 5) differ by at most 2.5.
+                    # Native sparse rulers reserve the next finer label width.
+                    low, high = self.viewport[2:]
+                    intervals = 2.5 * (high - low) / (y_ticks[1] - y_ticks[0])
+                    _, finer_labels = self.scaled_tick_labels("y", *automatic_linear_ticks(low, high, intervals))
+                    width_labels = (*y_labels, *finer_labels)
+                y_margin += self.y_tick_width(metrics, width_labels, self.spec.y_tick_rotation)
                 if self.spec.raster is None or not self.spec.pixel_fonts or self.spec.y_label:
                     y_margin += 2
             if self.spec.y_label:
