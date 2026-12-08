@@ -1586,6 +1586,11 @@ for visible in (False, True):
                           axes_visible=visible, equal_data_units=True)
     image_view = PlotView(image_spec, None, (0, 96, 0, 72),
                           instruction="Click to select a point or drag an area.")
+    assert image_view.instruction_font().pixelSize() == 13
+    sample = G.QImage(16, 16, G.QImage.Format.Format_RGB32)
+    with G.QPainter(sample) as painter:
+        image_view.label_font(painter, "title")
+        assert painter.font().pixelSize() == image_view.instruction_font().pixelSize()
     image_area = image_view.plot_area(image_frame)
     expected_center = (image_frame.height() / 2) + (0 if visible else 5)
     assert np.isclose(image_area.center().y(), expected_center), image_area

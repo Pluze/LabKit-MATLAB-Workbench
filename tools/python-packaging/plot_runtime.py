@@ -575,8 +575,14 @@ class PlotView:
         painter.setFont(self.styled_label_font(painter.font(), size, settings, default_family))
 
     def label_font(self, painter, name):
-        self.apply_label_font(painter, self.spec.label_sizes.get(name),
-                              self.spec.label_fonts.get(name, {}), self.spec.tick_font_name)
+        size = self.spec.label_sizes.get(name)
+        if size is None and name == "title" and self.spec.pixel_fonts:
+            size = self.workbench_title_size()
+        self.apply_label_font(painter, size, self.spec.label_fonts.get(name, {}), self.spec.tick_font_name)
+
+    def workbench_title_size(self):
+        # Native UIAxes size titles and interaction subtitles from the ruler font.
+        return 1.1 * (self.spec.tick_font_size or 12)
 
     def tick_font(self, font, rect=None):
         if self.spec.tick_font_name is not None:
@@ -597,10 +603,9 @@ class PlotView:
                 font.setPixelSize(max(8, floor(current * limit / text_width)))
         return font
 
-    @staticmethod
-    def instruction_font():
-        font = G.QFont("Helvetica")
-        font.setPixelSize(12)
+    def instruction_font(self):
+        font = G.QFont(self.spec.tick_font_name or "Helvetica")
+        font.setPixelSize(round(self.workbench_title_size()) if self.spec.pixel_fonts else 12)
         return font
 
     def instruction_height(self, width):
@@ -790,7 +795,9 @@ class PlotView:
         if has_ruler_space:
             y_margin = 5
             if y_labels:
-                y_margin += 2 + self.y_tick_width(metrics, y_labels, self.spec.y_tick_rotation)
+                y_margin += self.y_tick_width(metrics, y_labels, self.spec.y_tick_rotation)
+                if self.spec.raster is None or not self.spec.pixel_fonts or self.spec.y_label:
+                    y_margin += 2
             if self.spec.y_label:
                 y_margin += 18 + self.label_extra("y_label") + self.spec.y_label.count("\n") * self.label_spacing("y_label")
             if self.spec.y_axis_location == "right":
