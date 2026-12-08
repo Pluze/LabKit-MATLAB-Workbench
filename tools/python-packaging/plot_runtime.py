@@ -1189,6 +1189,16 @@ class PlotView:
         upper, lower = max(top, center - step), min(bottom, center + step)
         if outside_plot_box:
             levels = (top, bottom, upper, lower, center)
+            if (self.spec.pixel_fonts and area.width() >= width + 2 * inset
+                    and area.height() < height + 2 * inset <= rect.height()):
+                # A vertically constrained UIAxes can use either outer band.
+                # Leave room for the X label before preferring the lower one.
+                upper_band = rect.top() + max(4, rect.height() / 6 - height / 2 + 4)
+                lower_band = rect.bottom() - height - max(4, rect.height() / 8 - height / 2 + 4)
+                if rect.height() / 2 >= 2 * height + self.x_label_margin():
+                    levels = (lower_band, upper_band, upper, lower, center)
+                else:
+                    levels = (upper_band, lower_band, upper, lower, center)
         else:
             levels = (center, upper, lower, top, bottom) if flat else (upper, center, lower, top, bottom)
             if len(self.spec.legend) == 1 and len(samples) == 1:

@@ -1378,6 +1378,17 @@ assert plot_box.width() < 50 and legend_width > 150
 assert narrow_legend.display_ticks("x", narrow_frame)[0] == (0., .5, 1.)
 print("PASS narrow plot boxes keep full legend labels and fewer horizontal tick labels")
 
+wide_legend = PlotView(PlotSpec("Aspect constrained", box_aspect=14, pixel_fonts=True,
+                                x_label="Time", legend=("First", "Second", "Third", "Fourth", "Fifth")),
+                       None, (0, 14, 0, 1))
+for pane_height, lower_preferred in ((286, False), (376, True)):
+    pane = C.QRectF(0, 0, 364, pane_height)
+    plot_box = wide_legend.plot_area(pane)
+    legend_box = wide_legend.legend_box(plot_box, pane, 83, 68, [])
+    assert not legend_box.intersects(plot_box)
+    assert (legend_box.center().y() > pane.center().y()) == lower_preferred
+print("PASS shallow plot boxes move automatic legends to the lower band in a tall pane")
+
 
 # Native best placement is chosen for the live view without moving each
 # time the user zooms. A clipboard render must not replace that placement.
