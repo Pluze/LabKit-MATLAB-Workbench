@@ -1476,6 +1476,25 @@ for coordinates, permutation, upper in (
 print("PASS native scatter legend corners are independent of marker order")
 
 
+# A solid native diagonal has partially covered edge pixels. Keep the plot
+# painter's default render hints so the trace path must enable smoothing itself.
+canvas = G.QImage(180, 120, G.QImage.Format.Format_RGBX8888)
+for vertices, smoothed in (([.3, .76], True),
+                           (np.linspace(.3, .76, 360), False),
+                           ([.1, .9] * 80, False)):
+    canvas.fill(G.QColor("white"))
+    trace = Line.from_vectors(np.linspace(.15, .82, len(vertices)), vertices, color=(.2, .4, .8), width=1.15)
+    view = PlotView(PlotSpec("", lines=(trace,), axes_visible=False), None, (0, 1, 0, 1))
+    with G.QPainter(canvas) as painter:
+        assert not painter.testRenderHint(G.QPainter.RenderHint.Antialiasing)
+        view.paint(painter, canvas.rect())
+        assert not painter.testRenderHint(G.QPainter.RenderHint.Antialiasing)
+    image = np.frombuffer(canvas.bits(), dtype=np.uint8).reshape(120, 180, 4)
+    partial = (image[:, :, 0] > 70) & (image[:, :, 0] < 235) & (image[:, :, 2] > image[:, :, 0])
+    assert (np.count_nonzero(partial) > 50) == smoothed
+print("PASS sparse trace smoothing preserves the dense rendering path and caller's painter")
+
+
 # At device scale 1.5, native 6 pt and 12 pt dots are about 4 and 8 image
 # pixels wide at each tested line width. A connecting stroke is a separate shape.
 for size, diameter in ((6, 4), (12, 8)):

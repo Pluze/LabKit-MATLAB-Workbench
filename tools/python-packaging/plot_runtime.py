@@ -1,6 +1,7 @@
 """Shared Qt plotting and prepared viewport updates."""
 from dataclasses import dataclass, field, replace
 from functools import partial
+from itertools import pairwise
 from math import ceil, cos, floor, hypot, isfinite, log10, radians, sin
 import re
 from weakref import ref
@@ -1638,8 +1639,17 @@ class PlotView:
                     half = line.cap_size * POINTS_TO_PIXELS / 2
                     shift = C.QPointF(half, 0) if first[0] == last[0] else C.QPointF(0, half)
                     painter.drawLine(end - shift, end + shift)
+            painter.save()
+            antialias = G.QPainter.RenderHint.Antialiasing
+            smooth = painter.testRenderHint(antialias)
+            allow_smoothing = not smooth and len(line.x) <= area.width()
             for segment in self.spec.segments(line):
                 points = [self.point_position(area, x, y, line.right_axis) for x, y in segment]
+                if allow_smoothing:
+                    # Short but steeply oscillating traces can overdraw the same rows many times.
+                    travel = sum(abs(last.x() - first.x()) + abs(last.y() - first.y())
+                                 for first, last in pairwise(points))
+                    painter.setRenderHint(antialias, travel <= 4 * (area.width() + area.height()))
                 if find_legend_position:
                     if appearance.style != "none":
                         stride = ceil(len(points) / 128)
@@ -1666,6 +1676,7 @@ class PlotView:
                         for point in visible_points:
                             painter.drawEllipse(point, radius, radius)
                     painter.restore()
+            painter.restore()
         for guide in self.spec.guides:
             vertical = guide.dimension == "x"
             right_ruler = self.spec.right_y if not vertical and guide.y_side == "right" else None
