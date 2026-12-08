@@ -828,16 +828,21 @@ end
     assert not axis.held and axis.line_width == original.width and not bracket.handle_visible
     assert label.message == "*" and label.font_size == 16 and label.bold
     view = PlotView(staged_plot_spec(axis), None, (0, 3, 0, 5))
-    image.fill(G.QColor("white"))
-    with G.QPainter(image) as painter:
-        view.paint(painter, image.rect())
     area = view.plot_area(image.rect())
     center = round(area.center().x())
-    bracket_y = round(area.bottom() - .8 * area.height())
-    assert any(image.pixelColor(center, row) == G.QColor("black")
-               for row in range(bracket_y - 1, bracket_y + 2))
-    assert any(image.pixelColor(x, y) != G.QColor("white")
-               for x in range(center - 5, center + 6) for y in range(bracket_y - 25, bracket_y - 6))
+    for phase in (0., .25, .5, .75):
+        image.fill(G.QColor("white"))
+        with G.QPainter(image) as painter:
+            painter.translate(0, phase)
+            view.paint(painter, image.rect())
+        bracket_y = round(area.bottom() - .8 * area.height() + phase)
+        # A 1.2 pt stroke can cover several pixels without any of them
+        # becoming entirely black. Count ink at the expected stroke.
+        beam = [image.pixelColor(center, row) for row in range(bracket_y - 1, bracket_y + 2)]
+        assert all(pixel.red() == pixel.green() == pixel.blue() for pixel in beam)
+        assert sum(1 - pixel.redF() for pixel in beam) >= 1., (phase, beam)
+        assert any(image.pixelColor(x, y) != G.QColor("white")
+                   for x in range(center - 5, center + 6) for y in range(bracket_y - 25, bracket_y - 6))
     axis["Visible"] = "off"
     assert not staged_plot_spec(axis).axes_visible
     axis["Visible"] = "on"
