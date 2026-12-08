@@ -242,7 +242,7 @@ for app, entry in manifest["apps"].items():
         slider.triggerAction(W.QAbstractSlider.SliderAction.SliderSingleStepAdd)
         assert len(changes) == count + 1, (app, changes)
         if app == "batch_crop":
-            from PySide6.QtTest import QTest
+            from PySide6.QtTest import QSignalSpy
 
             entry = window.findChild(W.QDoubleSpinBox, slider_id + "_entry")
             count = len(changes)
@@ -251,7 +251,8 @@ for app, entry in manifest["apps"].items():
             entry.stepBy(1)
             assert len(changes) == count + 1, changes
             latest = entry.value()
-            QTest.qWait(250)
+            committed = QSignalSpy(window.committed)
+            assert committed.wait(2500), changes
             assert changes[count:] == [latest - entry.singleStep() * 2, latest], changes
     assert window.close(), app
     qt.processEvents()
