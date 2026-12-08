@@ -1595,6 +1595,11 @@ for visible in (False, True):
     wide_area = image_view.plot_area(wide_frame)
     assert wide_area.top() >= image_view.title_margin(wide_frame.width())
     assert np.isclose(wide_area.width() / wide_area.height(), 4 / 3)
+    assert np.isclose(wide_area.center().x(), wide_frame.width() / 2)
+source_raster = PlotSpec("", raster=raster, pixel_fonts=True, equal_data_units=True,
+                         automatic_rulers=("x", "y"))
+image_view = PlotView(source_raster, None, (.5, 8.5, .5, 6.5))
+assert image_view.display_ticks("y", C.QRect(0, 0, 998, 780))[0] == (1., 2., 3., 4., 5., 6.)
 print("PASS image subtitles preserve fixed-aspect fit and point geometry as pane size changes")
 
 

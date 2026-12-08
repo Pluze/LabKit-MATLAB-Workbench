@@ -688,7 +688,9 @@ class PlotView:
                         # shifted range can expose fewer labels at the same step.
                         max_ticks = max(4, capacity)
                     else:
-                        intervals = min(12, capacity)
+                        # Image rulers retain native density as the pixel
+                        # viewport grows. Line charts use the extra height.
+                        intervals = min(10 if self.spec.raster is not None else 12, capacity)
                 else:
                     spacing = max(25, metrics.height() * 1.5)
                     intervals = max(2, min(10, floor(height / spacing)))
@@ -884,18 +886,19 @@ class PlotView:
         height = min(area.height(), area.width() / box_ratio)
         width = height * box_ratio
         center = area.center()
-        if (manual_box and self.spec.colorbar is None
+        centered_box = manual_box or self.spec.raster is not None
+        if (centered_box and self.spec.colorbar is None
                 and not (self.spec.legend and self.spec.legend_location.endswith("outside"))):
-            # Fit at the pane center when the fixed box leaves space for
-            # its own labels, and shift only if an inset would be crossed.
+            # Center fixed boxes and height-limited images in their pane
+            # whenever the full box clears the ruler insets.
             offset = 0.
-            if (self.spec.pixel_fonts and self.reserves_ruler_space() and self.spec.right_y is None
+            if (manual_box and self.spec.pixel_fonts and self.reserves_ruler_space() and self.spec.right_y is None
                     and self.spec.tick_font_size is not None and self.display_ticks("y", rect)[1]):
                 # Large UIAxes tick labels shift the centered box slightly
                 # toward the unobstructed side of its Y ruler.
                 side = -1 if self.spec.y_axis_location == "right" else 1
                 offset = side * max(0., self.font_pixels(self.spec.tick_font_size) - 30) * .4
-            origin = rect.center().x() - width / 2 + offset
+            origin = rect.left() + (rect.width() - width) / 2 + offset
             x = min(max(origin, area.left()), area.right() - width)
         else:
             x = center.x() - width / 2
