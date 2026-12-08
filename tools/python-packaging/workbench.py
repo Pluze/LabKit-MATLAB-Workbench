@@ -1417,7 +1417,7 @@ class Workbench(W.QWidget):
             }}
             QPushButton:hover:enabled, QPushButton:focus:enabled {{ border-color: {colors['Primary']}; }}
             QPushButton:pressed:enabled {{ background: {colors['Line']}; }}
-            QPushButton:disabled {{ color: {colors['Muted']}; border-color: #c4c9ce; }}
+            QPushButton:disabled {{ color: #a7b0b9; border-color: #c4c9ce; }}
             QLineEdit, QDoubleSpinBox, QPlainTextEdit, QListWidget {{
                 background: {colors['Surface']}; border: 1px solid #7d7d7d;
             }}
@@ -2079,6 +2079,7 @@ class Workbench(W.QWidget):
                     layout.setContentsMargins(8, 0, 8, 8)
                     layout.setSpacing(8)
                     title = W.QLabel(panel_title)
+                    title.setObjectName(node_id + "_title")
                     title.setFixedHeight(title_height)
                     title.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
                     layout.addWidget(title)

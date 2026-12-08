@@ -196,7 +196,8 @@ def prepare_snapshot(workbench, operations, renderers):
                 planned.append((1, label, lambda label=label, value=value: label.setVisible(bool(value))))
             planned.append((1, label, lambda label=label, value=value: label.setText(value)))
         elif kind == "enabled" and wrapper is not None and type(value) is bool:
-            planned.append((1, wrapper, lambda wrapper=wrapper, value=value: wrapper.setEnabled(value)))
+            control = widget if node["Kind"] == "dataTable" else wrapper
+            planned.append((1, control, lambda control=control, value=value: control.setEnabled(value)))
         elif kind in ("filePaths", "fileItemStatuses") and wrapper is not None:
             listing = wrapper.findChild(W.QListWidget)
             if listing is None:

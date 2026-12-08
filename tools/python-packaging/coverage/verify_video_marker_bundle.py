@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import av
 import numpy as np
 from PySide6 import QtCore as C, QtTest
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from apps.video_marker.compiled import ENTRIES
 from declared_runtime import declared_window
@@ -55,6 +55,9 @@ with TemporaryDirectory(prefix="LabKit Video Marker ") as directory:
 
     window = make_window()
     try:
+        table = window.controls["keypointTable"]
+        title = window.findChild(QLabel, "keypointTable_title")
+        assert table.isEnabled() and title is not None and title.isEnabled()
         window.findChild(QPushButton, "useSkeletonPreset").click()
         assert not window.status.text(), window.status.text()
         action = window.findChild(QPushButton, "videoFile_ChooseLabel")
@@ -62,6 +65,7 @@ with TemporaryDirectory(prefix="LabKit Video Marker ") as directory:
         action.click()
         assert not window.status.text(), window.status.text()
         assert len(window.state["project"]["inputs"]["sources"]) == 1
+        assert not table.isEnabled() and title.isEnabled()
         assert window.state["session"]["cache"]["frameIndex"] == 1
         window.findChild(QPushButton, "nextFrame").click()
         assert not window.status.text(), window.status.text()
