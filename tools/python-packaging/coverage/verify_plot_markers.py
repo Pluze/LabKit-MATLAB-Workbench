@@ -1448,6 +1448,26 @@ assert np.isclose(area.width() / area.height(), 1.5)
 print("PASS manual data aspect follows viewport while a fixed plot-box aspect stays constant")
 
 
+# The native instruction is a subtitle of the image axes. In a
+# width-limited pane, unused height accommodates it without moving the image.
+image_frame = C.QRect(0, 0, 700, 601)
+for visible in (False, True):
+    image_spec = PlotSpec("Selection", raster=raster, pixel_fonts=True,
+                          axes_visible=visible, equal_data_units=True)
+    image_view = PlotView(image_spec, None, (0, 96, 0, 72),
+                          instruction="Click to select a point or drag an area.")
+    image_area = image_view.plot_area(image_frame)
+    expected_center = (image_frame.height() / 2) + (0 if visible else 5)
+    assert np.isclose(image_area.center().y(), expected_center), image_area
+    assert np.isclose(image_area.width() / image_area.height(), 4 / 3)
+    assert image_view.point_position(image_area, 48, 36) == image_area.center()
+    wide_frame = C.QRect(0, 0, 1080, 660)
+    wide_area = image_view.plot_area(wide_frame)
+    assert wide_area.top() >= image_view.title_margin(wide_frame.width())
+    assert np.isclose(wide_area.width() / wide_area.height(), 4 / 3)
+print("PASS image subtitles preserve fixed-aspect fit and point geometry as pane size changes")
+
+
 
 
 

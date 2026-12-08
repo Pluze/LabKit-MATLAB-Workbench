@@ -859,7 +859,17 @@ class PlotView:
             x = min(max(origin, area.left()), area.right() - width)
         else:
             x = center.x() - width / 2
-        return C.QRectF(x, center.y() - height / 2, width, height)
+        y = center.y() - height / 2
+        if (self.spec.raster is not None and self.spec.pixel_fonts and self.instruction
+                and self.spec.colorbar is None and not self.spec.legend):
+            # A native subtitle follows the fixed-aspect image. It should
+            # reserve room when the image fills the pane, but not push a
+            # shorter image down into otherwise unused space.
+            image_center = rect.top() + rect.height() / 2
+            if not self.spec.axes_visible:
+                image_center += 5
+            y = min(max(image_center - height / 2, area.top()), area.bottom() - height)
+        return C.QRectF(x, y, width, height)
 
     def paint_axis_marks(self, painter, area, rect=None):
         painter.save()
