@@ -1865,13 +1865,19 @@ class Workbench(W.QWidget):
         label = W.QLabel(title)
         label.setObjectName(node["Id"] + ".heading")
         label.setTextFormat(C.Qt.TextFormat.PlainText)
-        label.setWordWrap(True)
+        in_controls = self.is_control_node(node["Id"])
+        label.setWordWrap(not in_controls)
         caption = title == title.upper()
         group = node["Kind"] == "group"
         font = label.font()
         font.setPixelSize(11 if caption else 12 if group else 16)
         font.setBold(caption or not group)
         label.setFont(font)
+        if in_controls:
+            label.setSizePolicy(W.QSizePolicy.Policy.Ignored, label.sizePolicy().verticalPolicy())
+            label.setContentsMargins(0, 6 if caption else 4 if group else 8, 0, 0)
+            if caption:
+                label.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
         return label
 
     def panel_title(self, node):
