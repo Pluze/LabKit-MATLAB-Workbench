@@ -8,7 +8,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from link_matlab import link
 from matlab_subset import GraphicsAxis, graphics_clear, graphics_delete, graphics_find, graphics_find_all, graphics_guide, graphics_plot, is_graphics
-from plot_runtime import PlotSpec, PlotView, staged_plot_spec
+from plot_runtime import Line, PlotSpec, PlotView, staged_plot_spec
 from workbench import Axis
 
 axis = GraphicsAxis()
@@ -315,3 +315,30 @@ for dx, dy in ((-3, -3), (-3, 3), (3, -3), (3, 3)):
     assert np.any(red_ink(patch))
 assert not red_ink(pixels[y, round(area.center().x())])
 print("PASS red cross markers without connecting line")
+
+
+# A native 37-point label sits about 18 pixels below the line sample.
+# For a two-line label, native glyph rows are spaced 59 pixels apart.
+legend_size = 37
+legend_trace = Line.from_vectors([0, 1], [0, 0], color=(1, 0, 0), width=1.5)
+for legend_label in ("HHH", "HHH\nHHH"):
+    legend_image = G.QImage(460, 240, G.QImage.Format.Format_RGBA8888)
+    legend_image.fill(G.QColor("white"))
+    legend_view = PlotView.prepare(None, PlotSpec(
+        "", lines=(legend_trace,), axes_visible=False, x_domain=(0, 1), y_domain=(0, 1),
+        legend=(legend_label,), legend_location="northeast", legend_box=False, legend_font_size=legend_size,
+    ), 0)
+    with G.QPainter(legend_image) as painter:
+        legend_view.paint(painter, legend_image.rect())
+    pixels = np.frombuffer(legend_image.bits(), np.uint8).reshape(240, 460, 4)[:180, :, :3]
+    red, green, blue = pixels.transpose(2, 0, 1)
+    symbol_rows = np.nonzero((red > 170) & (green < 80) & (blue < 80))[0]
+    text_rows = np.flatnonzero(((red < 100) & (green < 100) & (blue < 100)).any(axis=1))
+    symbol_center = (symbol_rows.min() + symbol_rows.max()) / 2
+    lines = np.split(text_rows, np.flatnonzero(np.diff(text_rows) > 1) + 1)
+    assert len(lines) == len(legend_label.splitlines())
+    baseline = sum(line[-1] for line in lines) / len(lines)
+    assert abs(baseline - symbol_center - legend_size / 2) <= 2
+    if len(lines) == 2:
+        assert abs(lines[1][-1] - lines[0][-1] - 59) <= 2
+print("PASS single and multiline legend labels match the native baseline and spacing")

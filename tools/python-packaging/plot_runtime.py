@@ -521,18 +521,20 @@ class PlotView:
                      for index in range(count)]
         widths = [0] * columns
         heights = [0] * rows
-        # The token height constrains the symbol, not the row. Native legend
-        # rows follow the point-sized label even with very tall tokens.
-        font_size = self.legend_font(G.QFont(G.QGuiApplication.font())).pointSizeF()
-        row_height = max(metrics.height(), 1.55 * font_size + .75)
+        line_height = self.legend_line_height(metrics)
         for (row, column), lines in zip(positions, labels, strict=True):
             width = ceil(max(metrics.horizontalAdvance(line) for line in lines) + token_width + 17)
             widths[column] = max(widths[column], width)
-            heights[row] = max(heights[row], row_height + (len(lines) - 1) * metrics.height())
+            heights[row] = max(heights[row], len(lines) * line_height)
         side = self.spec.legend_location in ("eastoutside", "westoutside", "northeastoutside")
         maximum = rect.width() * .45 if side else rect.width() - 8
         scale = min(1, max(0, maximum) / sum(widths))
         return labels, positions, [width * scale for width in widths], heights
+
+    def legend_line_height(self, metrics):
+        # Native legend lines follow the label point size independently of token height.
+        font_size = self.legend_font(G.QFont(G.QGuiApplication.font())).pointSizeF()
+        return max(metrics.height(), 1.55 * font_size + .75)
 
     def legend_token_pixels(self):
         return tuple(size * POINTS_TO_PIXELS for size in self.spec.legend_token_size)
@@ -1507,6 +1509,8 @@ class PlotView:
                 legend_space = self.available_area(rect, None)
             labels, positions, widths, heights = self.legend_layout(legend_space, metrics)
             height = metrics.height()
+            line_height = self.legend_line_height(metrics)
+            font_size = painter.font().pointSizeF()
             size = (sum(widths), sum(heights) + 2)
             key = (C.QRectF(rect), size)
             previous = self.best_legend_layout if retain_legend and location == "best" else None
@@ -1549,12 +1553,13 @@ class PlotView:
                         point = C.QPointF(x + 5 + marker_width / 2, marker_y)
                         self.paint_markers(painter, (point,), trace.appearance, pen.color(), pen.widthF())
                 painter.setPen(G.QColor("#161616"))
-                y = marker_y - len(label_lines) * height / 2
+                # The native baseline is half the legend point size below the symbol center.
+                baseline = marker_y + (font_size - (len(label_lines) - 1) * line_height) / 2
                 for label in label_lines:
                     text_width = max(0, round(x + widths[column] - label_x - 6))
                     display = metrics.elidedText(label, C.Qt.TextElideMode.ElideRight, text_width)
-                    painter.drawText(C.QPointF(label_x, y + metrics.ascent()), display)
-                    y += height
+                    painter.drawText(C.QPointF(label_x, baseline), display)
+                    baseline += line_height
             painter.restore()
 
         self.paint_data_tips(painter, rect, area)
