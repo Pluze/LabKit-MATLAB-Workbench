@@ -1,4 +1,4 @@
-function archive = runPythonPackageBuild(root, apps, target, report)
+function archive = runPythonPackageBuild(root, apps, target, report, saveFolder)
 %RUNPYTHONPACKAGEBUILD Run the fixed Python build CLI on a worker.
 % Only the process command crosses the worker boundary. The client owns UI
 % updates and keeps the request and log alive until the process has exited.
@@ -32,11 +32,13 @@ end
 request = fullfile(stage, "python-package.json");
 log = fullfile(stage, "build.log");
 result = fullfile(stage, "result.json");
-output = fullfile(root, "artifacts", "deployment");
+if saveFolder == ""
+    saveFolder = string(tempname(fullfile(root, "artifacts", "deployment")));
+end
 labkit.app.internal.launcher.writePythonPackageRequest(apps, target, request);
 args = [uv, "run", "--locked", "--project", tool, "python", "-E", "-s", "-B", ...
     fullfile(tool, "package_labkit_app.py"), "--request", request, ...
-    "--output-dir", string(tempname(output)), "--auto-profile", "--preflight", "--progress", ...
+    "--output-dir", saveFolder, "--no-clobber", "--auto-profile", "--preflight", "--progress", ...
     "--result-file", result];
 status = runProcess(args, log, environment, report, "Python build");
 if status ~= 0 || ~isfile(result)

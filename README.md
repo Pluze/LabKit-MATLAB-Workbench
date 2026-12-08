@@ -15,9 +15,9 @@ One MATLAB codebase serves both runtime targets. MATLAB runs Apps natively. The 
 
 | What you have | MATLAB | Python |
 | --- | --- | --- |
-| Source checkout | Open the root in MATLAB and run `labkit_launcher`. | From the root run `./launch.sh` on macOS or Linux, or `./launch.ps1` in Windows PowerShell. |
+| Source checkout | Open the root in MATLAB and run `labkit_launcher`. | In the root folder, double-click `launch.command` on macOS or `launch.cmd` on Windows. On Linux, use **Run** on `launch.sh` if your file manager offers it. |
 | Just a Launcher | Download [`labkit_launcher.m`](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m), open its folder in MATLAB, and run `labkit_launcher`. | When a release lists both `launcher.py` and a Python Build ZIP, download and run `launcher.py` with Python 3.11+. For first-time setup without Python, put the matching shell script from that release's source archive beside it. If these assets are absent, use the current source checkout. |
-| An archive | Extract **Source code (zip)** or your MATLAB App ZIP. Open the extracted root in MATLAB and run `labkit_launcher`. | Extract the Python Build, App, or Runtime ZIP and run its root `launch.sh` or `launch.ps1`. |
+| An archive | Extract **Source code (zip)** or your MATLAB App ZIP. Open the extracted root in MATLAB and run `labkit_launcher`. | Extract the complete Python Build, App, or Runtime ZIP and open the launcher in its root folder. |
 
 Native Apps require Base MATLAB R2022b or later. The shell entry prepares Python and uv on first use when needed. Run it with `--prepare` to set up without opening an App. A Runtime ZIP uses its included Python and dependencies. Use `--list` to see available Python Apps. The portable build prepares its locked environment on first use. A checkout builds the selected App on demand and reuses a matching build afterward. [Release assets](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest) · [Setup and platform requirements](docs/use/README.md)
 

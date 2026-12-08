@@ -9,7 +9,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
 from graphics_raster import image_pixels, qt_image
-from matlab_subset import AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, mapped_raster, is_graphics
+from matlab_subset import AxesAnnotation, AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, padded_plot_bounds, mapped_raster, is_graphics
 from matlab_values import RendererFactory
 from workbench import Axis, Unsupported
 
@@ -118,8 +118,8 @@ class PlotSpec:
     background: tuple | None = None
     x_grid: bool | None = None
     y_grid: bool | None = None
-    grid_alpha: float = .28
-    minor_grid_alpha: float = .25
+    grid_alpha: float = .15
+    minor_grid_alpha: float = .15
     x_minor_grid: bool = False
     y_minor_grid: bool = False
     x_minor_ticks: tuple = ()
@@ -370,8 +370,8 @@ class PlotView:
             left_margin = y_margin
         if not self.spec.colorbar and self.spec.right_y is None and self.spec.y_axis_location == "left" and not self.spec.legend:
             right_margin = min(right_margin, max(4, rect.width() - left_margin - 12))
-        top = 30 + 16 * (title_lines - 1) + title_lines * self.label_extra("title")
-        bottom = 56 if self.spec.x_tick_labels else 37
+        top = 24 + 16 * (title_lines - 1) + title_lines * self.label_extra("title")
+        bottom = 42 if self.spec.x_tick_labels else 24
         bottom += (self.label_extra("x_label") + self.tick_rotation_space(metrics)
                    + self.spec.x_label.count("\n") * self.label_spacing("x_label"))
         if self.spec.x_axis_location == "top":
@@ -509,12 +509,12 @@ class PlotView:
                 else:
                     minor = tuple(start + (end - start) * subdivision / 5
                                   for start, end in zip(anchors, anchors[1:]) for subdivision in range(1, 5))
-                pen = G.QPen(G.QColor.fromRgbF(.16, .19, .23, spec.minor_grid_alpha))
+                pen = G.QPen(G.QColor.fromRgbF(.1294, .1294, .1294, spec.minor_grid_alpha))
                 pen.setStyle(C.Qt.PenStyle.DotLine)
                 painter.setPen(pen)
                 self.paint_grid_lines(painter, area, axis, low, high, minor)
             if major_enabled:
-                painter.setPen(G.QColor.fromRgbF(.16, .19, .23, spec.grid_alpha))
+                painter.setPen(G.QColor.fromRgbF(.1294, .1294, .1294, spec.grid_alpha))
                 self.paint_grid_lines(painter, area, axis, low, high, anchors)
 
     def paint_grid_lines(self, painter, area, axis, low, high, ticks):
@@ -984,6 +984,15 @@ def staged_plot_spec(axis):
     y_ticks, y_labels = graphics_tick_labels(axis, "y", "left")
     if axis.y_tick_label_mode is None and not y_labels:
         y_labels = tuple(format(tick, "g") for tick in y_ticks)
+    empty_data = all(isinstance(item, AxesAnnotation) or isinstance(item, GraphicsLine) and not len(item.x)
+                     for item in axis.paint_order)
+    if empty_data and raster is None and axis.axes_visible and not (log_x or log_y):
+        if not axis.x_ticks_manual and axis.x_tick_label_mode is None and not x_ticks:
+            x_ticks = tuple(np.linspace(*graphics_get_limits(axis, "x_bounds"), 11))
+            x_labels = tuple(format(tick, "g") for tick in x_ticks)
+        if not axis.y_ticks_manual and axis.y_tick_label_mode is None and not y_ticks:
+            y_ticks = tuple(np.linspace(*graphics_get_limits(axis, "y_bounds", "left"), 6))
+            y_labels = tuple(format(tick, "g") for tick in y_ticks)
     right_y = axis.right_y
     right_ruler = None
     if right_y is not None:
@@ -996,7 +1005,9 @@ def staged_plot_spec(axis):
             bounds = padded_plot_bounds(coordinates) if coordinates else (0, 1)
         else:
             bounds = transformed_domain(graphics_get_limits(axis, "y_bounds", "right"), log_right)
-        raw_ticks = right_y.y_ticks or tuple(np.linspace(*bounds, 5))
+        raw_ticks = right_y.y_ticks
+        if not raw_ticks and not right_y.y_ticks_manual:
+            raw_ticks = tuple(np.linspace(*bounds, 5))
         if log_right and right_y.y_ticks and any(tick <= 0 for tick in raw_ticks):
             raise Unsupported("Logarithmic right Y ticks must be positive")
         ticks = tuple(log10(tick) for tick in raw_ticks) if log_right and right_y.y_ticks else raw_ticks
@@ -1047,15 +1058,18 @@ def staged_plot_spec(axis):
                        guides=tuple(axis.guides), paint_order=paint_order(axis),
                        raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
-                       background=axis.background, x_grid=axis.x_grid, y_grid=axis.y_grid,
+                       background=axis.background,
+                       x_grid=False if axis.x_ticks_manual and not x_ticks else axis.x_grid,
+                       y_grid=False if axis.y_ticks_manual and not y_ticks else axis.y_grid,
                        grid_alpha=axis.grid_alpha, minor_grid_alpha=axis.minor_grid_alpha,
                        x_minor_grid=axis.x_minor_grid, y_minor_grid=axis.y_minor_grid,
                        x_minor_ticks=axis.x_minor_ticks, y_minor_ticks=axis.y_minor_ticks, x_ticks=x_ticks, x_tick_labels=x_labels, x_tick_rotation=axis.x_tick_rotation,
                        x_axis_location=axis.x_axis_location, y_axis_location=axis.y_axis_location,
                        y_tick_rotation=axis.y_tick_rotation, y_ticks=y_ticks, y_tick_labels=y_labels,
                        label_sizes=axis.label_sizes.copy(),
-                       label_fonts={name: settings.copy() for name, settings in axis.label_fonts.items()},
-                       title_alignment=axis.title_alignment, title_position=axis.title_position,
+                       label_fonts={**{name: settings.copy() for name, settings in axis.label_fonts.items()},
+                                    "title": {"FontWeight": "bold", **axis.label_fonts.get("title", {})}},
+                       title_alignment=axis.title_alignment or "center", title_position=axis.title_position,
                        label_pixel_offsets=axis.label_pixel_offsets.copy(),
                        tick_font_name=axis.tick_font_name, tick_font_size=axis.tick_font_size,
                        tick_length=axis.tick_lengths[0] if axis.tick_lengths is not None else 0,

@@ -1,18 +1,24 @@
 # LabKit Python App archive
 
-Extract the entire ZIP. In its root folder run `./launch.sh` on macOS or Linux, or `./launch.ps1` in Windows PowerShell. Pick an App from the menu. Pass `--prepare` to set up the environment without opening an App. Preserve executable permissions when extracting on macOS and Linux.
+Extract the entire ZIP and open the new folder.
+
+- **macOS** — double-click `launch.command`.
+- **Windows** — double-click `launch.cmd`. On managed computers, the organization’s Windows script policy still applies.
+- **Linux** — use **Run** on `launch.sh` if your file manager offers executable-script launch.
+
+If there is one App, it opens directly. If there are several, choose the one you want from the LabKit dialog. First setup may take a few minutes. Keep the `app` folder beside the launchers.
 
 An archive containing `app/runtime/` uses its included Python and dependencies and can start offline. Use the platform shown in `manifest.json`.
 
 A portable archive prepares uv, Python, and locked dependencies as needed. First setup needs internet access if the local cache is empty. The shell launcher works without a preinstalled Python, Conda, or uv. Ubuntu requires the Qt system libraries. A portable package with MAT object support may need a C compiler on Ubuntu ARM64 to prepare its pinned dependency. MATLAB, MATLAB Runtime, and an original LabKit checkout are unnecessary.
 
-On macOS, Gatekeeper can block a quarantined embedded interpreter from a locally built Runtime ZIP. Use the portable ZIP for the same App selection when macOS reports this restriction.
+If macOS blocks the bundled interpreter, the macOS ARM64 Runtime archive prepares managed Python for the same Apps. This first setup requires internet if the dependencies are uncached.
 
 Keep `app/` beside the entry points when moving the archive. The files have the following roles.
 
 ```text
 LabKit Python …/
-├── launcher.py, launch.sh, launch.ps1
+├── launch.command, launch.cmd, launch.sh, launch.ps1, launcher.py
 ├── README.md, manifest.json
 └── app/
     ├── apps/
@@ -22,7 +28,7 @@ LabKit Python …/
     │       └── assets/                when used by this App
     ├── labkit/                        shared Python implementation
     ├── LICENSES/                      dependency notices and versions
-    ├── pyproject.toml, uv.lock, .python-version   portable archives
+    ├── pyproject.toml, uv.lock, .python-version   portable and macOS Runtime archives
     ├── .venv/                         created on a portable archive's first run
     └── runtime/                       embedded Runtime archives
 ```

@@ -361,7 +361,8 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         decoded = json.loads(manifest)
         assert set(decoded["apps"]) == {"cic", "selection_fixture"}
         root_entries = {name.split("/")[1] for name in bundle.namelist()}
-        assert root_entries == {"app", "manifest.json", "launcher.py", "launch.sh", "launch.ps1", "README.md"}
+        assert root_entries == {"app", "manifest.json", "launcher.py", "launch.sh", "launch.command", "launch.cmd",
+                                "launch.ps1", "README.md"}
         assert any(name.endswith("/file_paths_runtime.py") for name in bundle.namelist())
         expected, entries, _ = compile_payload([repository / "apps" / "electrochem" / "cic", app])
         verify_compiled_payload(decoded, expected, entries)
@@ -377,6 +378,14 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         embedded = dict(decoded, embeddedRuntime={}, payloadSha256={
             name: digest for name, digest in payload.items() if name not in uv_files})
         verify_compiled_payload(embedded, expected, entries)
+        macos_runtime = dict(embedded, embeddedRuntime={"target": "macos-arm64"})
+        verify_compiled_payload(dict(macos_runtime, payloadSha256=payload), expected, entries)
+        try:
+            verify_compiled_payload(macos_runtime, expected, entries)
+        except ValueError as error:
+            assert "differs from the release source" in str(error)
+        else:
+            raise AssertionError("Release verification accepted a macOS runtime without its fallback lock")
         try:
             verify_compiled_payload(dict(embedded, payloadSha256=payload), expected, entries)
         except ValueError as error:

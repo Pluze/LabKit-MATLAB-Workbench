@@ -145,6 +145,9 @@ def prepare_snapshot(workbench, operations, renderers):
                 raise Unsupported(f"Unsupported Snapshot text target: {target}")
             if node["Kind"] == "plotArea":
                 planned.append((1, label, lambda label=label, value=value: label.setVisible(bool(value))))
+            if node["Kind"] == "fileList" and not (
+                    node["Configuration"]["SelectionMode"] == "single" and node["Configuration"]["MaxFiles"] == 1):
+                planned.append((1, label, lambda label=label, value=value: label.setVisible(bool(value))))
             planned.append((1, label, lambda label=label, value=value: label.setText(value)))
         elif kind == "enabled" and wrapper is not None and type(value) is bool:
             planned.append((1, wrapper, lambda wrapper=wrapper, value=value: wrapper.setEnabled(value)))
@@ -167,7 +170,8 @@ def prepare_snapshot(workbench, operations, renderers):
             statuses = statuses or [""] * len(paths)
             labels = _file_labels(paths, statuses)
 
-            def update_files(listing=listing, paths=paths, statuses=statuses, labels=labels, current=current):
+            def update_files(listing=listing, paths=paths, statuses=statuses, labels=labels, current=current,
+                             wrapper=wrapper, target=target, configuration=node["Configuration"]):
                 if current != paths:
                     listing.clear()
                     for path in paths:
@@ -178,6 +182,17 @@ def prepare_snapshot(workbench, operations, renderers):
                     item = listing.item(index)
                     item.setText(label)
                     item.setData(status_role, status)
+                if configuration["SelectionMode"] == "single" and configuration["MaxFiles"] == 1:
+                    label = wrapper.findChild(W.QLabel, target + "_status")
+                    label.setText(labels[0] if paths else configuration["EmptyText"])
+                    label.setToolTip(paths[0] if paths else "")
+                else:
+                    listing.setVisible(bool(paths))
+                    wrapper.findChild(W.QLabel, target + "_empty").setVisible(not paths)
+                    wrapper.findChild(W.QWidget, target + "_selectionActions").setVisible(bool(paths))
+                    count = wrapper.findChild(W.QLabel, target + "_count")
+                    if count is not None:
+                        count.setText("1 file" if len(paths) == 1 else f"{len(paths)} files")
 
             planned.append((0, listing, update_files))
         elif kind == "listSelection" and wrapper is not None:

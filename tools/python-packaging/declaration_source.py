@@ -413,6 +413,13 @@ class DeclarationEvaluator:
             if not (scalar_text or scalar_real):
                 fail(node, "declaration", "equality requires comparable scalar values")
             return (left == right) == (node.t_op.value == "==")
+        if isinstance(node, a.Binary_Operation) and node.t_op.value == "/":
+            row = self.expression(source, scope, node.n_lhs)
+            scale = self.expression(source, scope, node.n_rhs)
+            if (isinstance(row, list) and all(type(item) in (int, float) for item in row)
+                    and type(scale) in (int, float) and scale):
+                return [item / scale for item in row]
+            fail(node, "declaration", "row division requires numeric values and a nonzero scalar")
         if isinstance(node, a.Binary_Operation) and node.t_op.value == ".^":
             left = self.expression(source, scope, node.n_lhs)
             right = self.expression(source, scope, node.n_rhs)

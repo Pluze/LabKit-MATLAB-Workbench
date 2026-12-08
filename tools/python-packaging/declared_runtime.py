@@ -82,6 +82,8 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
             W.QMessageBox.information(window, title, message)
 
     window = None
+    session_log = []
+
     def log(severity, event, message, category, audience, exception, attributes):
         levels = {"trace": logging.DEBUG, "debug": logging.DEBUG, "info": logging.INFO,
                   "warning": logging.WARNING, "error": logging.ERROR, "critical": logging.CRITICAL}
@@ -90,6 +92,7 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
             diagnostic += f" ({exception['identifier']}: {exception['message']})"
         if attributes:
             diagnostic += " " + json.dumps(attributes, ensure_ascii=False, separators=(",", ":"))
+        session_log.append((severity, diagnostic))
         logging.getLogger("labkit.app").log(levels[severity], "%s", diagnostic,
                                             extra={"labkit_attributes": attributes})
 
@@ -114,7 +117,7 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
                      for node in document["nodes"] if node["Kind"] == "plotArea"}
         prepare_view = presenter(entries, file_panels, renderers, document["definition"]["Title"])
         window = Workbench(document, handlers, initial_state=state, prepare_view=prepare_view, file_panels=file_panels,
-                           close_resources=context.close_resources, interaction_entries=entries)
+                           close_resources=context.close_resources, interaction_entries=entries, session_log=session_log)
         context.post_event = window.posted.emit
         start = entries.get("lifecycle.OnStart")
         if start is not None:

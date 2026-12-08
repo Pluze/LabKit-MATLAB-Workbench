@@ -21,10 +21,15 @@ if [ -d app/runtime ]; then
     if [ "$(uname -s)" = Darwin ] &&
         /usr/bin/xattr -p com.apple.quarantine "$python" >/dev/null 2>&1 &&
         /usr/bin/codesign -dv "$python" 2>&1 | /usr/bin/grep -qx 'Signature=adhoc'; then
-        printf '%s\n' 'macOS has quarantined this embedded Python. Use the portable LabKit archive for this selection.' >&2
-        exit 126
+        if [ ! -f app/.python-version ] || [ ! -f app/pyproject.toml ] || [ ! -f app/uv.lock ]; then
+            printf '%s\n' 'macOS has quarantined this embedded Python. Use the portable LabKit archive for this selection.' >&2
+            exit 126
+        fi
+        printf '%s\n' 'macOS has quarantined the embedded Python. Preparing managed Python for this archive. First setup may need internet access.' >&2
+        set -- --managed-runtime "$@"
+    else
+        exec "$python" -E -s -B launcher.py --prepared "$@"
     fi
-    exec "$python" -E -s -B launcher.py --prepared "$@"
 fi
 
 [ -f launcher.py ] || fail 'Place this script beside launcher.py or start from the root of the extracted LabKit ZIP.'

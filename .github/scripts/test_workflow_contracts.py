@@ -301,6 +301,8 @@ class WorkflowContracts(unittest.TestCase):
             (["+labkit/+app/Definition.m"], Scope("full", "linked", True)),
             (["+labkit/+rhs/indexFile.m", app], Scope("focused", "linked", True)),
             (["tools/docs/renderLabKitDocs.m"], Scope("focused", "none", True)),
+            (["+labkit/+app/+internal/+native/lightAppearance.m"], Scope("full", "full", True)),
+            (["tools/docs/assets/labkit-perspective.svg"], Scope("focused", "full", True)),
             (["tools/codecheck/runCodecheckReport.m"], Scope("focused")),
             (["tests/specs/labkit/rhs/RhsFacadeSpec.m"], Scope("focused")),
             (["tests/+testfixtures/example.m"], Scope("full")),
