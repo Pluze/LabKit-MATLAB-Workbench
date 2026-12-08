@@ -1675,7 +1675,13 @@ class PlotView:
             painter.save()
             antialias = G.QPainter.RenderHint.Antialiasing
             smooth = painter.testRenderHint(antialias)
-            allow_smoothing = not smooth and len(line.x) <= area.width()
+            # Qt rasterizes a solid stroke of at most one device pixel with
+            # a fast path, even when a waveform contains many samples.
+            thin_stroke = (width <= pixel_width and appearance.style == "-"
+                           and not appearance.marker and not self.spec.marker_size)
+            if thin_stroke:
+                painter.setRenderHint(antialias)
+            allow_smoothing = not (smooth or thin_stroke) and len(line.x) <= area.width()
             for segment in self.spec.segments(line):
                 points = [self.point_position(area, x, y, line.right_axis) for x, y in segment]
                 if allow_smoothing:
