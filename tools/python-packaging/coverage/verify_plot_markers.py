@@ -1673,6 +1673,53 @@ assert spec.tick_length == .035
 print("PASS bidirectional ticks use the 2-D length fraction")
 
 
+# Native minor marks are half-length in each configured tick direction.
+for dimension, direction, reverse, boxed in (
+    ("X", "in", False, False), ("X", "out", False, False),
+    ("X", "both", False, True), ("Y", "in", False, False),
+    ("Y", "out", True, False), ("Y", "both", True, True),
+):
+    ax = GraphicsAxis()
+    ax[dimension + "Scale"] = "log"
+    ax[dimension + "Lim"] = [1, 1000]
+    ax[dimension + "Tick"] = [1, 10, 100, 1000]
+    ax["TickLength"] = [0.05, 0.05]
+    ax["TickDir"] = direction
+    if dimension == "Y" and reverse:
+        ax["YAxisLocation"] = "right"
+        ax["YDir"] = "reverse"
+    ax["Box"] = "on" if boxed else "off"
+    ax[dimension + "Color"] = [0., 0., 0.]
+    for enabled in (None, False, True):
+        if enabled is not None:
+            ax[dimension + "MinorTick"] = "on" if enabled else "off"
+        assert (ax[dimension + "MinorTick"] == "on") == (enabled is not False)
+        view = PlotView.prepare(None, staged_plot_spec(ax), 1)
+        canvas = G.QImage(550, 410, G.QImage.Format.Format_RGB32)
+        canvas.fill(G.QColor("white"))
+        with G.QPainter(canvas) as painter:
+            area = view.plot_area(canvas.rect(), painter.fontMetrics())
+            view.paint_axis_marks(painter, area)
+        extent = view.spec.tick_length * max(area.width(), area.height())
+        location = log10(2)
+        mid = view.point_position(area, location, location)
+        full = view.point_position(area, 1, 1)
+        def ink(tick, offset):
+            if dimension == "X":
+                return min(canvas.pixelColor(round(tick.x()) + shift, round(area.bottom()) + offset).red()
+                           for shift in (-1, 0, 1)) < 170
+            edge = area.right() if reverse else area.left()
+            return min(canvas.pixelColor(round(edge) + offset, round(tick.y()) + shift).red()
+                       for shift in (-1, 0, 1)) < 170
+        sign = -1 if dimension == "Y" and not reverse else 1
+        directions = (-1, 1) if direction == "both" else (-1,) if direction == "in" else (1,)
+        for side in directions:
+            assert ink(full, side * sign * round(.75 * extent)), (dimension, direction)
+            assert not ink(mid, side * sign * round(.75 * extent)), (dimension, direction)
+            assert ink(mid, side * sign * round(.25 * extent)) == (enabled is not False), (dimension, direction, enabled)
+print("PASS native minor ticks automatically render half length and honor explicit off")
+
+
 # Native UIAxes keep the far margins of the box as the labelled sides
 # make room for outward ticks. Resizing must preserve that distinction.
 outward = GraphicsAxis()

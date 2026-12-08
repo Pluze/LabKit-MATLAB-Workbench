@@ -159,7 +159,7 @@ def read_legacy_line(axis, values):
 def read_legacy_axes(figure, node):
     _, values, children, special = legacy_node(node, "axes")
     require_legacy_properties(values, "Units Position Tag Title XLabel YLabel ZLabel XScale YScale YDir "
-                             "Box Visible Layer XGrid YGrid ZGrid XMinorGrid YMinorGrid ZMinorGrid GridAlpha MinorGridAlpha TickDir XTickLabelRotation YTickLabelRotation ZTickLabelRotation "
+                             "Box Visible Layer XGrid YGrid ZGrid XMinorGrid YMinorGrid ZMinorGrid XMinorTick YMinorTick GridAlpha MinorGridAlpha TickDir XTickLabelRotation YTickLabelRotation ZTickLabelRotation "
                              "TickLabelInterpreter XAxisLocation YAxisLocation FontSize FontName LineWidth XLim YLim XTick YTick ZTick "
                              "TickLength XTickLabel YTickLabel ZTickLabel Color XColor YColor ZColor ColorOrder ColorOrderIndex DataAspectRatio DataAspectRatioMode PlotBoxAspectRatio PlotBoxAspectRatioMode View Colormap CLim ZLim")
     if "Position" in values:
@@ -205,7 +205,7 @@ def read_legacy_axes(figure, node):
             raise Unsupported(f"Editable FIG import does not link {kind}")
     axis.held = False
     for name in ("XScale", "YScale", "YDir", "Box", "Visible", "Layer", "XGrid", "YGrid",
-                 "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "GridAlpha", "MinorGridAlpha", "TickDir", "XTickLabelRotation", "YTickLabelRotation", "ZTickLabelRotation", "TickLabelInterpreter", "FontSize",
+                 "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "XMinorTick", "YMinorTick", "GridAlpha", "MinorGridAlpha", "TickDir", "XTickLabelRotation", "YTickLabelRotation", "ZTickLabelRotation", "TickLabelInterpreter", "FontSize",
                  "FontName", "LineWidth", "XAxisLocation", "YAxisLocation"):
         if name in values:
             axis[name] = scalar(values, name, None)
@@ -355,7 +355,7 @@ def read_hidden_figure(path, visibility):
         axis["TickLabelInterpreter"] = scalar(source_axes, "TickLabelInterpreter_I", "tex")
         if "Color_I" in source_axes:
             axis["Color"] = legacy_color(source_axes["Color_I"])
-        for name in ("Box", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "GridAlpha", "MinorGridAlpha"):
+        for name in ("Box", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "XMinorTick", "YMinorTick", "GridAlpha", "MinorGridAlpha"):
             if f"{name}_I" in source_axes:
                 axis[name] = scalar(source_axes, f"{name}_I", None)
         for name in ("DataAspectRatio", "PlotBoxAspectRatio"):

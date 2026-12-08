@@ -158,6 +158,8 @@ class PlotSpec:
     minor_grid_alpha: float = .15
     x_minor_grid: bool = False
     y_minor_grid: bool = False
+    x_minor_tick: bool | None = None
+    y_minor_tick: bool | None = None
     x_minor_ticks: tuple = ()
     y_minor_ticks: tuple = ()
     x_ticks: tuple = ()
@@ -1062,27 +1064,27 @@ class PlotView:
             x_side = -1 if x_top else 1
             y_side = 1 if y_right else -1
             painter.setPen(x_pen)
-            for tick in self.display_ticks("x", rect)[0]:
+            for tick, scale in self.ruler_marks("x", rect):
                 if left <= tick <= right:
                     x = area.left() + (tick - left) / (right - left) * area.width()
-                    painter.drawLine(C.QPointF(x, x_edge + x_side * inward),
-                                     C.QPointF(x, x_edge + x_side * outward))
+                    painter.drawLine(C.QPointF(x, x_edge + x_side * inward * scale),
+                                     C.QPointF(x, x_edge + x_side * outward * scale))
                     if self.spec.boxed:
                         far_edge = area.bottom() if x_top else area.top()
-                        painter.drawLine(C.QPointF(x, far_edge - x_side * inward),
-                                         C.QPointF(x, far_edge - x_side * outward))
+                        painter.drawLine(C.QPointF(x, far_edge - x_side * inward * scale),
+                                         C.QPointF(x, far_edge - x_side * outward * scale))
             painter.setPen(y_pen)
-            for tick in self.display_ticks("y", rect)[0]:
+            for tick, scale in self.ruler_marks("y", rect):
                 if bottom <= tick <= top:
                     fraction = (tick - bottom) / (top - bottom)
                     y = (area.top() + fraction * area.height() if self.spec.reverse_y
                          else area.bottom() - fraction * area.height())
-                    painter.drawLine(C.QPointF(y_edge + y_side * inward, y),
-                                     C.QPointF(y_edge + y_side * outward, y))
+                    painter.drawLine(C.QPointF(y_edge + y_side * inward * scale, y),
+                                     C.QPointF(y_edge + y_side * outward * scale, y))
                     if self.spec.boxed and self.spec.right_y is None:
                         far_edge = area.left() if y_right else area.right()
-                        painter.drawLine(C.QPointF(far_edge - y_side * inward, y),
-                                         C.QPointF(far_edge - y_side * outward, y))
+                        painter.drawLine(C.QPointF(far_edge - y_side * inward * scale, y),
+                                         C.QPointF(far_edge - y_side * outward * scale, y))
         painter.restore()
 
     @staticmethod
@@ -1127,6 +1129,28 @@ class PlotView:
             painter.drawText(C.QPointF(x, -3 - index * spacing), line)
         painter.restore()
 
+    def ruler_marks(self, dimension, rect):
+        major, _ = self.display_ticks(dimension, rect)
+        yield from ((tick, 1.) for tick in major)
+        minor_enabled = getattr(self.spec, dimension + "_minor_tick")
+        if minor_enabled is None:
+            minor_enabled = self.spec.log_x if dimension == "x" else self.spec.log_y
+        if minor_enabled:
+            yield from ((tick, .5) for tick in self.minor_tick_values(dimension, major) if tick not in major)
+
+    def minor_tick_values(self, dimension, major):
+        is_x = dimension == "x"
+        logarithmic = self.spec.log_x if is_x else self.spec.log_y
+        ticks = self.spec.x_minor_ticks if is_x else self.spec.y_minor_ticks
+        if ticks:
+            return tuple(log10(tick) for tick in ticks if tick > 0) if logarithmic else ticks
+        if logarithmic:
+            low, high = self.viewport[:2] if is_x else self.viewport[2:]
+            return (tuple(decade + log10(k) for decade in range(floor(low), ceil(high)) for k in range(2, 10))
+                    if isfinite(low) and isfinite(high) and high - low < 32 else ())
+        return tuple(start + (end - start) * step / 5
+                     for start, end in zip(major, major[1:]) for step in range(1, 5))
+
     def paint_grid(self, painter, area, rect=None):
         left, right, bottom, top = self.viewport
         width = (self.spec.axis_stroke_width or .75) * POINTS_TO_PIXELS
@@ -1142,15 +1166,7 @@ class PlotView:
             major, _ = self.display_ticks(axis, rect)
             anchors = major or (() if logarithmic else tuple(np.linspace(low, high, 6)))
             if minor_enabled:
-                ticks = getattr(spec, f"{axis}_minor_ticks")
-                if ticks:
-                    minor = tuple(log10(tick) for tick in ticks if tick > 0) if logarithmic else ticks
-                elif logarithmic:
-                    minor = (tuple(decade + log10(k) for decade in range(floor(low), ceil(high)) for k in range(2, 10))
-                             if isfinite(low) and isfinite(high) and high - low < 32 else ())
-                else:
-                    minor = tuple(start + (end - start) * subdivision / 5
-                                  for start, end in zip(anchors, anchors[1:]) for subdivision in range(1, 5))
+                minor = self.minor_tick_values(axis, anchors)
                 transform = painter.deviceTransform()
                 pixel_width = 1 / hypot(transform.m11(), transform.m12())
                 color = G.QColor.fromRgbF(.1294, .1294, .1294, spec.minor_grid_alpha)
@@ -2017,6 +2033,7 @@ def staged_plot_spec(axis):
                        y_grid=False if axis.y_ticks_manual and not y_ticks else axis.y_grid,
                        grid_alpha=axis.grid_alpha, minor_grid_alpha=axis.minor_grid_alpha,
                        x_minor_grid=axis["XMinorGrid"] == "on", y_minor_grid=axis["YMinorGrid"] == "on",
+                       x_minor_tick=axis["XMinorTick"] == "on", y_minor_tick=axis["YMinorTick"] == "on",
                        x_minor_ticks=axis.x_minor_ticks, y_minor_ticks=axis.y_minor_ticks, x_ticks=x_ticks, x_tick_labels=x_labels, x_tick_rotation=axis.x_tick_rotation,
                        x_axis_location=axis.x_axis_location, y_axis_location=axis.y_axis_location,
                        automatic_rulers=automatic_rulers, ruler_exponents=ruler_exponents,
@@ -2222,6 +2239,8 @@ def renderer_for_callback(callback, node, palette=None):
                 stage.x_minor_grid = previous.x_minor_grid
                 stage.y_minor_grid = previous.y_minor_grid
                 stage.z_minor_grid = previous.z_minor_grid
+                stage.x_minor_tick = previous.x_minor_tick
+                stage.y_minor_tick = previous.y_minor_tick
             if palette is not None:
                 stage.color_order = palette.copy()
             if stacked:

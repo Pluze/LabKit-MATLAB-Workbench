@@ -395,7 +395,7 @@ class GraphicsAxis(GraphicsHandle):
     properties = frozenset({
         "Layout", "Toolbar", "NextPlot", "Clipping", "ClippingStyle", "Interactions", "XAxis", "YAxis", "ZAxis", "XLim", "YLim", "XLimMode", "YLimMode", "SizeChangedFcn", "XScale", "YScale",
         "XDir", "YDir", "ZDir", "ZScale", "ZLim", "CLim", "ZTick", "XTickLabel", "YTickLabel", "XTickLabelMode", "YTickLabelMode", "ZTickLabel", "ZTickLabelRotation", "YTickLabelRotation", "TickLabelInterpreter", "XAxisLocation", "YAxisLocation", "XLabel", "YLabel", "ZLabel", "Title", "Legend", "Colorbar", "XTick", "YTick",
-        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "TightInset", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
+        "Children", "Box", "Visible", "XGrid", "YGrid", "ZGrid", "XMinorGrid", "YMinorGrid", "ZMinorGrid", "XMinorTick", "YMinorTick", "MinorGridAlpha", "Layer", "TickDir", "GridAlpha", "FontName", "FontSize", "Tag", "XTickLabelRotation", "Type", "LineWidth", "TickLength", "TightInset", "Color", "XColor", "YColor", "ZColor", "ColorOrder", "ColorOrderIndex", "DataAspectRatio", "DataAspectRatioMode", "PlotBoxAspectRatio", "PlotBoxAspectRatioMode",
     })
     title: str = ""
     title_alignment: str | None = field(default=None, kw_only=True)
@@ -454,6 +454,8 @@ class GraphicsAxis(GraphicsHandle):
     x_minor_grid: bool | None = None
     y_minor_grid: bool | None = None
     z_minor_grid: bool = False
+    x_minor_tick: bool | None = None
+    y_minor_tick: bool | None = None
     x_minor_ticks: tuple = ()
     y_minor_ticks: tuple = ()
     x_ticks: tuple = ()
@@ -537,6 +539,12 @@ class GraphicsAxis(GraphicsHandle):
                 minor_grid = (getattr(self, dimension.lower() + "_scale") == "log"
                               and self[dimension + "Grid"] == "on")
             return Text("on" if minor_grid else "off")
+        if property_name in ("XMinorTick", "YMinorTick"):
+            dimension = property_name[0].lower()
+            minor_tick = getattr(self, dimension + "_minor_tick")
+            if minor_tick is None:
+                minor_tick = getattr(self, dimension + "_scale") == "log"
+            return Text("on" if minor_tick else "off")
         if property_name == "MinorGridAlpha":
             return self.minor_grid_alpha
         if property_name in ("Layer", "TickDir", "GridAlpha"):
@@ -692,6 +700,8 @@ class GraphicsAxis(GraphicsHandle):
                           "YMinorGrid": "y_minor_grid", "ZMinorGrid": "z_minor_grid",
                           "Box": "boxed", "Visible": "axes_visible"}[property_name]
             setattr(self, field_name, value == "on")
+        elif property_name in ("XMinorTick", "YMinorTick") and value in ("on", "off"):
+            setattr(self, property_name[0].lower() + "_minor_tick", value == "on")
         elif property_name == "XAxisLocation" and value in ("bottom", "top"):
             self.x_axis_location = str(value)
         elif property_name == "YAxisLocation" and value in ("left", "right"):
