@@ -6,10 +6,10 @@ date: 2026-12-07
 type: fix
 compatibility: compatible
 component: labkit.app | 3.7.4 -> 3.7.5
-component: response_review_stats | 1.9.1 -> 1.9.2
-component: figure_studio | 0.12.1 -> 0.12.2
-component: flir_thermal | 1.9.1 -> 1.9.2
-component: mark10_monitor | 2.4.1 -> 2.4.2
+component: labkit_ResponseReviewStats_app | 1.9.1 -> 1.9.2
+component: labkit_FigureStudio_app | 0.12.1 -> 0.12.2
+component: labkit_FLIRThermal_app | 1.9.1 -> 1.9.2
+component: labkit_Mark10Monitor_app | 2.4.1 -> 2.4.2
 component: labkit.image | 2.0.5 -> 2.1.0
 component: labkit.thermal | 1.1.5 -> 1.2.0
 component: labkit_launcher | 2.4.3 -> 2.4.4
