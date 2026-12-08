@@ -83,9 +83,9 @@ ANCHOR_RUNTIME_ENTRIES = {
     "runtime.anchorCurve": "labkit.app.interaction.interpolateAnchorPath",
     "runtime.insertAnchor": "labkit.app.internal.interaction.addOrInsertAnchor",
 }
-# Public data and scientific facades may link their generic MATLAB source.
+PLOT_STYLE_ROLE = "runtime.adjustPlotStyle"
+PLOT_STYLE_SOURCE = SDK_ROOT / "+labkit" / "+app" / "+internal" / "+native" / "private" / "applyAxesStyleCommand.m"
 # App SDK calls cross the target runtime boundary unless explicitly shared.
-SOURCE_FACADES = frozenset({"biosignal", "dta", "image", "mark10", "nidmm", "rhs", "thermal"})
 SHARED_SOURCE_SYMBOLS = frozenset({
     "labkit.app.interaction.interpolateAnchorPath",
     "labkit.app.interaction.scaleBarGeometry",
@@ -103,11 +103,12 @@ PRIVATE_ADAPTERS = {
 }
 
 
-def is_shared_source_symbol(name):
+def is_shared_source_symbol(name, find_source):
     parts = name.split(".")
     return (name in SHARED_SOURCE_SYMBOLS
-            or (len(parts) == 3 and parts[0] == "labkit" and parts[1] in SOURCE_FACADES
-                and parts[2] != "version"))
+            or (len(parts) == 3 and parts[0] == "labkit" and parts[1] not in {"app", "contract"}
+                and parts[2] != "version"
+                and find_source(f"labkit.{parts[1]}.version", (SDK_ROOT,)) is not None))
 
 
 def linked_runtime_references(tree, source_functions):
@@ -210,10 +211,14 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         public[entry] = schedule(entry, source, entry.rsplit(".", 1)[-1])[0]
 
     for role in runtime_entries:
-        symbol = ANCHOR_RUNTIME_ENTRIES[role]
-        source = find_source(symbol, (SDK_ROOT,))
-        if source is None:
-            raise TranslationError(f"Missing interaction runtime source: {symbol}")
+        if role == PLOT_STYLE_ROLE:
+            source = PLOT_STYLE_SOURCE
+            symbol = source.stem
+        else:
+            symbol = ANCHOR_RUNTIME_ENTRIES[role]
+            source = find_source(symbol, (SDK_ROOT,))
+        if source is None or not source.is_file():
+            raise TranslationError(f"Missing SDK runtime source: {symbol}")
         public[role] = schedule(symbol, source, symbol.rsplit(".", 1)[-1])[0]
 
     while pending:
@@ -230,7 +235,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                     require_facade(node, name, required_facades, "link")
                 if name in facade_links:
                     return facade_links[name]
-                if is_shared_source_symbol(name):
+                if is_shared_source_symbol(name, find_source):
                     dependency = find_source(name, (SDK_ROOT,))
                     if dependency is not None:
                         return schedule(name, dependency, name.rsplit(".", 1)[-1], slot)

@@ -1,6 +1,8 @@
 """Run a declaration whose lifecycle and event entries were compiled together."""
 import json
 import logging
+from time import perf_counter
+
 import numpy as np
 
 from PySide6 import QtWidgets as W
@@ -11,6 +13,7 @@ from callback_runtime import CallbackContext
 from snapshot_contract import Snapshot, snapshot_operation
 from plot_runtime import renderer_for_callback
 from snapshot_runtime import prepare_snapshot
+from session_log import SessionLog
 from workbench import Workbench, bind_callback, binding
 
 
@@ -72,7 +75,8 @@ def presenter(entries, file_panels, renderers, base_title):
     return prepare
 
 
-def declared_window(document, entries, *, notice=None, picker=None, dialog=None):
+def declared_window(document, entries, *, notice=None, picker=None, dialog=None,
+                    initial_input=None, open_plot_in_studio=None):
     def deliver(kind, message, title):
         if notice is not None:
             notice(kind, message, title)
@@ -81,18 +85,21 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
         else:
             W.QMessageBox.information(window, title, message)
 
+    started = perf_counter()
     window = None
-    session_log = []
+    session_log = SessionLog()
+    session_log.record("info", "session.started", "Session started.", "runtime.lifecycle")
 
     def log(severity, event, message, category, audience, exception, attributes):
         levels = {"trace": logging.DEBUG, "debug": logging.DEBUG, "info": logging.INFO,
                   "warning": logging.WARNING, "error": logging.ERROR, "critical": logging.CRITICAL}
+        if not session_log.record(severity, event, message, category, audience, exception, attributes):
+            return
         diagnostic = f"{event} [{category}/{audience}] {message}"
         if exception is not None:
             diagnostic += f" ({exception['identifier']}: {exception['message']})"
         if attributes:
             diagnostic += " " + json.dumps(attributes, ensure_ascii=False, separators=(",", ":"))
-        session_log.append((severity, diagnostic))
         logging.getLogger("labkit.app").log(levels[severity], "%s", diagnostic,
                                             extra={"labkit_attributes": attributes})
 
@@ -100,7 +107,8 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
                               inform=lambda message, title: deliver("inform", message, title))
     try:
         create_state = entries.get("lifecycle.CreateState")
-        state = {} if create_state is None else create_state(context, np.array([]))
+        initial = np.array([]) if initial_input is None else initial_input
+        state = {} if create_state is None else create_state(context, initial)
         handlers = {}
         for node in document["nodes"]:
             for signal in node["Signals"]:
@@ -117,11 +125,14 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
                      for node in document["nodes"] if node["Kind"] == "plotArea"}
         prepare_view = presenter(entries, file_panels, renderers, document["definition"]["Title"])
         window = Workbench(document, handlers, initial_state=state, prepare_view=prepare_view, file_panels=file_panels,
-                           close_resources=context.close_resources, interaction_entries=entries, session_log=session_log)
+                           close_resources=context.close_resources, interaction_entries=entries,
+                           session_log=session_log, open_plot_in_studio=open_plot_in_studio)
         context.post_event = window.posted.emit
         start = entries.get("lifecycle.OnStart")
         if start is not None:
             window.start(start, context)
+        session_log.record("debug", "startup.completed", "Initialized workbench.", "startup", "developer",
+                           duration_seconds=perf_counter() - started)
     except Exception:
         if window is not None:
             window.close()

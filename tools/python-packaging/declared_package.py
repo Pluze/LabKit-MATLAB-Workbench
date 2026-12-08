@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 from ast_probe import TranslationError
-from link_matlab import ANCHOR_RUNTIME_ENTRIES, link_declaration
+from link_matlab import ANCHOR_RUNTIME_ENTRIES, PLOT_STYLE_ROLE, link_declaration
 from target.bundle_manifest import app_entrypoints
 
 NODE_KINDS = {"workbench", "tab", "workspace", "workspacePage", "group", "section",
@@ -32,11 +32,15 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
         ref = definition.pop(role, None)
         if ref:
             references.append({**ref, "owner": f"lifecycle.{role}"})
+    if definition["Entrypoint"] == "labkit_FigureStudio_app":
+        references.append({"owner": "launcher.PlotHandoff", "kind": "simple",
+                           "symbol": "figure_studio.launchRequest", "file": "+figure_studio/launchRequest.m"})
     seen = {node["Id"] for node in runtime["nodes"]}
     if len(seen) != len(runtime["nodes"]):
         raise TranslationError(f"{app}: duplicate layout node")
     seen_axes = set()
     use_anchor_runtime = False
+    use_plot_runtime = False
     for node in runtime["nodes"]:
         kind, node_id = node["Kind"], node["Id"]
         config = node["Configuration"]
@@ -56,6 +60,7 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
             config["PathFilter"] = role
         renderer = node.get("Renderer")
         if kind == "plotArea":
+            use_plot_runtime = True
             if (not renderer or renderer.get("unlinked") or config["Layout"] not in ("single", "stack", "pair")):
                 raise TranslationError(f"{app}: unsupported renderer or plot layout {node_id}")
             role = f"renderer.{node_id}"
@@ -106,10 +111,13 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
     definitions = list(Path(source_root).glob("+*/definition.m"))
     metadata = {key: definition[key] for key in (
         "AppId", "AppVersion", "Entrypoint", "Title", "DisplayName", "Family", "Updated") if key in definition}
+    runtime_entries = tuple(ANCHOR_RUNTIME_ENTRIES) if use_anchor_runtime else ()
+    if use_plot_runtime:
+        runtime_entries += (PLOT_STYLE_ROLE,)
     generated, closure = link_declaration(
         references, source_root, [source_root], source_files=source_files,
         target_references=target_references, parsed_sources=parsed_sources,
-        runtime_entries=ANCHOR_RUNTIME_ENTRIES if use_anchor_runtime else (),
+        runtime_entries=runtime_entries,
         required_facades=required_facades,
         app_assets=(app_folder, source_root, assets) if assets is not None else None,
         definition_metadata=(definitions[0].resolve(), metadata) if len(definitions) == 1 else None)

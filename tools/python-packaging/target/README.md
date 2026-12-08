@@ -6,6 +6,8 @@ Extract the entire ZIP and open the new folder.
 - **Windows** — double-click `launch.cmd`. On managed computers, the organization’s Windows script policy still applies.
 - **Linux** — use **Run** on `launch.sh` if your file manager offers executable-script launch.
 
+If the macOS entry does not open from Finder, run `/bin/sh ./launch.command` in Terminal from this folder. You can also type `/bin/sh` followed by a space, drag `launch.command` into Terminal, and press Return.
+
 If there is one App, it opens directly. If there are several, choose the one you want from the LabKit dialog. First setup may take a few minutes. Keep the `app` folder beside the launchers.
 
 An archive containing `app/runtime/` uses its included Python and dependencies and can start offline. Use the platform shown in `manifest.json`.

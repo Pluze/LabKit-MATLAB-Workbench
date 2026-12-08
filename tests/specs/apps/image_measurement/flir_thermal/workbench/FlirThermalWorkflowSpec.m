@@ -6,6 +6,7 @@ classdef FlirThermalWorkflowSpec < matlab.unittest.TestCase
             folder = testCase.applyFixture( ...
                 matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
             project = testfixtures.flir_thermal.project(string(folder));
+            project.parameters.palette = "parula";
             sourcePaths = labkit.app.source.paths(project.inputs.sources);
             backend = struct("chooseOutputFolder", @(~) labkit.app.dialog.Choice(folder), ...
                 "alert", @(~, ~) []);
@@ -16,6 +17,10 @@ classdef FlirThermalWorkflowSpec < matlab.unittest.TestCase
                 journal);
             cleanup = onCleanup(@() runtime.close());
             figureValue = runtime.figureHandle();
+            testCase.verifyEqual(runtime.State.project.parameters.palette, "viridis");
+            palette = findall(figureValue, "Tag", "palette");
+            testCase.verifyEqual(string(palette.Items), ...
+                ["turbo", "iron", "hot", "viridis", "gray"]);
 
             runtime.applyFileSelection("thermalFiles", sourcePaths, 2);
             runtime.invokeAction("previousImage");

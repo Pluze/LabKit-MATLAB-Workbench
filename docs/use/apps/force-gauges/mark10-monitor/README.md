@@ -15,7 +15,7 @@ Use **Monitor** for live readings and **Settings** for gauge settings. To analyz
 
 ## Connect, Monitor, And Export
 
-Run `labkit_Mark10Monitor_app`, choose **Refresh Ports**, select the serial port, and choose **Connect**. Connection only opens and probes the device; choose **Start Monitoring** to begin live reads. **Stop Monitoring** stops reads while keeping the serial connection open. Starting each monitoring run clears the preceding in-memory run and resets both live plots once, including the independent travel and force Y axes. It then retains every sample attempt while updating the plots; ordinary in-range refreshes preserve the current view. Choose **Export CSV + LOG + MAT** to save that retained run; no separate recording mode is required.
+Run `labkit_Mark10Monitor_app`, choose **Refresh Ports**, select the serial port, and choose **Connect**. Port names appear in sorted order. Refresh lists endpoints without opening them. Connection only opens and probes the device; choose **Start Monitoring** to begin live reads. **Stop Monitoring** stops reads while keeping the serial connection open. Starting each monitoring run clears the preceding in-memory run and resets both live plots once, including the independent travel and force Y axes. It then retains every sample attempt while updating the plots; ordinary in-range refreshes preserve the current view. Choose **Export CSV + LOG + MAT** to save that retained run; no separate recording mode is required.
 
 While connected and not monitoring, **Read Once** requests one synchronized force/travel sample and updates only **Live Readout**. It does not start a run, append to the monitoring buffer, or change export eligibility.
 

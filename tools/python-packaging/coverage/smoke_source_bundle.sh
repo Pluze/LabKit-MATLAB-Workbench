@@ -188,6 +188,25 @@ first_app=$(printf '%s\n' "$listed" | awk 'NR == 1 { print $1 }')
     CONDA_PREFIX="$stage/fake-conda" UV_NO_SYNC=1 UV_PYTHON=wrong \
     UV_PROJECT_ENVIRONMENT="$stage/foreign-env" PYTHONPATH="$stage" sh "$bundle/launch.sh" "$first_app")
 test -f "$bundle/app/.venv/pyvenv.cfg"
+if [ "$(uname -s)" = Darwin ]; then
+    echo "Verifying macOS startup with a Finder-hidden Qt plug-in"
+    plugin=$(find "$bundle/app/.venv/lib" -name libqoffscreen.dylib -print -quit)
+    test -f "$plugin"
+    cp -p "$plugin" "$stage/hidden-qt-cache"
+    chflags hidden "$stage/hidden-qt-cache"
+    ln -f "$stage/hidden-qt-cache" "$plugin"
+    LABKIT_GUI_TEST_MODE=hidden QT_QPA_PLATFORM=offscreen sh "$bundle/launch.sh" "$first_app"
+    python3 - "$plugin" "$stage/hidden-qt-cache" <<'PYTHON'
+from pathlib import Path
+import stat
+import sys
+
+installed, cache = map(Path, sys.argv[1:])
+assert not installed.stat().st_flags & stat.UF_HIDDEN
+assert cache.stat().st_flags & stat.UF_HIDDEN
+assert installed.read_bytes() == cache.read_bytes()
+PYTHON
+fi
 test ! -e "$stage/foreign-env"
 test ! -e "$bundle/ambient-imported"
 if [ "$suite" = release ]; then

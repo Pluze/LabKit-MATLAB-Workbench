@@ -17,7 +17,7 @@ Keep experimental data, projects, and exported results in a user-owned folder. F
 ## With One Launcher
 
 - **MATLAB.** Download [`labkit_launcher.m`](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m). Open its folder in Base MATLAB, run `labkit_launcher`, and follow the installation prompts.
-- **Python.** Check the [release assets](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases). If the same release offers `launcher.py` and a Python Build ZIP, download `launcher.py` and run it with Python 3.11 or later. It retrieves and verifies the matching build, then reuses the installed copy. If the computer has no Python, copy `launch.sh` or `launch.ps1` from the same release's source archive beside `launcher.py` and start with the shell script. A release without those assets can run the native MATLAB Apps from its source ZIP. To use the current Python Launcher in that case, start from a checkout.
+- **Python.** In the [release assets](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases), download **LabKit-Python-Launcher.zip**. Extract it and double-click `launch.command` on macOS or `launch.cmd` on Windows. On Linux, use the file manager’s **Run** action on `launch.sh` where available. First use needs internet access to prepare Python and verify the official build. Later starts reuse the installed build. If the release has no Python assets, start with a current source checkout.
 
 See [Upgrade or roll back LabKit](upgrade.md) for selecting a release or checking for updates.
 
@@ -30,13 +30,21 @@ See [Upgrade or roll back LabKit](upgrade.md) for selecting a release or checkin
 | Portable Python Build or App ZIP | Run the root shell launcher. It prepares a locked environment for the compiled Apps. |
 | Python Runtime ZIP | Run the root shell launcher on the platform named in the manifest. It uses the included Python and dependencies and can start offline. Preserve executable permissions on macOS and Linux. |
 
-Python archives include startup instructions and `manifest.json`. In new archives, `app/apps/` holds one folder per App, `app/labkit/` holds the shared Python runtime code, and a portable archive's `app/pyproject.toml` and `app/uv.lock` define its environment. Keep `app/` beside the root files when moving the archive. Use `--check` to verify its files or `--version` for its release and source revision. If macOS blocks the embedded interpreter, current macOS ARM64 Runtime archives automatically prepare a managed Python environment for the same Apps. This needs internet on first use.
+Python archives include startup instructions and `manifest.json`. In new archives, `app/apps/` holds one folder per App, `app/labkit/` holds the shared Python runtime code, and a portable archive's `app/pyproject.toml` and `app/uv.lock` define its environment. Keep `app/` beside the root files when moving the archive. Use `--check` to verify its files or `--version` for its release and source revision. If macOS blocks the embedded interpreter, current macOS ARM64 Runtime archives automatically prepare a managed Python environment for the same Apps. This needs internet on first use. The launcher also repairs Finder-hidden Qt plug-ins in the archive runtime before opening an App.
+
+If the macOS entry does not open from Finder, open Terminal in the extracted folder and run the same launcher with the system shell.
+
+```sh
+/bin/sh ./launch.command
+```
+
+You can also type `/bin/sh` followed by a space, drag `launch.command` from Finder into Terminal, and press Return. The shell can read the entry even when a ZIP extractor drops its execute permission. The launcher uses your account's existing permissions and prepares the App's environment.
 
 ## Requirements
 
 Python use requires no MATLAB installation, MATLAB Runtime, or license. On supported hosts the shell launcher can prepare a locked environment without preinstalled Python, Conda, or uv. First setup needs internet access and standard shell tools. On macOS and Linux the download requires curl or wget, tar, and sha256sum or shasum. The launcher can reuse the release-tested uv on PATH or install it, along with its managed Python, under `~/.labkit/`. Set `LABKIT_LAUNCHER_HOME` to choose a different writable folder. The system Python and active Conda environment keep their settings. On older archives that require direct Python startup, use Python 3.11 or later. Archive verification workflows cover macOS ARM64, Ubuntu ARM64, Ubuntu x86-64, and Windows x64. Runtime ZIPs work on the platform named in their manifest. Linux also needs desktop Qt libraries. Ubuntu ARM64 may require a C toolchain for a portable archive with MAT object support. Check the App guide for hardware and codec requirements.
 
-Python Apps use the same MATLAB App layout declarations and LabKit's light workbench palette. Controls appear in the sidebar and named workspace views appear in the header. Drag a divider to resize the sidebar or its sections. A narrow workspace can use a view selector to keep all views available.
+Python Apps use the same MATLAB App layout declarations and LabKit's light workbench palette. Controls appear in the sidebar and named workspace views appear in the header. Drag a divider to resize the sidebar or its sections. A narrow workspace can use a view selector to keep all views available. Plot editing shows the current instruction above the data. When a slider includes a numeric field, use its arrows or type a value for precise changes. Right-click a zoomable plot to choose which axes respond to the mouse wheel. An automatic legend stays in place while you zoom or pan. It can change position when you resize the pane. Click a sample to pin its data tip. Hold **Shift** while clicking to compare several samples.
 
 ## Package Python Apps
 

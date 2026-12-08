@@ -6,12 +6,12 @@ import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from PySide6 import QtCore as C, QtWidgets as W
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from apps.ttest_wizard.compiled import ENTRIES
 from declared_runtime import declared_window
 from matlab_subset import Choice, GraphicsBar, GraphicsPatch
-from workbench import Axis
+from workbench import Axis, TableValueDelegate
 
 app = W.QApplication([])
 with TemporaryDirectory(prefix="LabKit T-Test workflow ") as directory:
@@ -52,8 +52,33 @@ with TemporaryDirectory(prefix="LabKit T-Test workflow ") as directory:
         table.selectionModel().select(selection, C.QItemSelectionModel.SelectionFlag.ClearAndSelect)
 
     try:
+        source_table = window.findChild(W.QTableWidget, "sourceGrid")
+        analysis_table = window.findChild(W.QTableWidget, "dataTable")
+        assert not source_table.verticalHeader().isHidden()
+        assert analysis_table.verticalHeader().isHidden()
+        assert analysis_table.alternatingRowColors()
+        assert analysis_table.rowViewportPosition(3) - analysis_table.rowViewportPosition(0) == 70
+        source_panel, analysis_panel = source_table.parentWidget(), analysis_table.parentWidget()
+        for height in (720, 721):
+            window.resize(1100, height)
+            window.layout().setGeometry(window.rect())
+            app.processEvents()
+            assert not window.grab().isNull() and not window.isVisible()
+            upper, lower = source_panel.height(), analysis_panel.height()
+            assert source_panel.y() < analysis_panel.y() and lower - upper in (0, 1), (upper, lower)
         click("sourceFile_ChooseLabel")
-        choose("sourceSheet", sheet)
+        worksheet = window.controls["sourceSheet"]
+        caption = window.findChild(W.QLabel, "sourceSheet_label")
+        assert worksheet.isEnabled() == caption.isEnabled() == (worksheet.count() > 1)
+        if worksheet.isEnabled():
+            choose("sourceSheet", sheet)
+        else:
+            assert worksheet.currentText() == sheet
+            assert caption.palette().color(G.QPalette.ColorGroup.Disabled, caption.foregroundRole()).name() == "#a7b0b9"
+        item = source_table.item(1, 0)
+        assert float(item.text()) == 1.2
+        assert item.textAlignment() & C.Qt.AlignmentFlag.AlignRight
+        assert item.data(TableValueDelegate.NUMBER_DISPLAY) == "1.2000"
         select(0, 4)
         click("captureGroup")
         select(1, 5)

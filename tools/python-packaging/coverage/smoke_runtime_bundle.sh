@@ -97,6 +97,14 @@ if [ "$(uname -s)" = Darwin ]; then
     test -x "$bundle/launch.command"
     "${clean[@]}" UV_OFFLINE=0 LABKIT_GUI_TEST_MODE=hidden "$bundle/launch.command" "${expected_apps[0]}"
     test -f "$bundle/app/.venv/pyvenv.cfg"
-    "${clean[@]}" LABKIT_GUI_TEST_MODE=hidden "$bundle/launch.command" "${expected_apps[0]}"
+    # A trusted archive can also use the system shell when its entry lacks the execute bit.
+    /usr/bin/xattr -w com.apple.quarantine "$quarantine" "$bundle/launch.command"
+    chmod a-x "$bundle/launch.command"
+    (
+        cd "$bundle"
+        "${clean[@]}" LABKIT_GUI_TEST_MODE=hidden /bin/sh ./launch.command "${expected_apps[0]}"
+    )
+    test ! -x "$bundle/launch.command"
+    test "$(/usr/bin/xattr -p com.apple.quarantine "$bundle/launch.command")" = "$quarantine"
     test "$(/usr/bin/xattr -p com.apple.quarantine "$bundled_python")" = "$quarantine"
 fi

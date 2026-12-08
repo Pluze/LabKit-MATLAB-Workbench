@@ -25,23 +25,30 @@ end
 
 function state = initial(~, ~)
 state = struct("project", struct("gain", 1), ...
-    "session", struct("timeSeconds", [], "forceN", [], "impulseNs", []));
+    "session", struct("timeSeconds", [], "forceN", [], "impulseNs", [], "plotRequest", 0));
 end
 """,
     "+force_impulse/+workbench/buildLayout.m": """function layout = buildLayout()
 input = labkit.app.layout.field("gain", Kind="numeric", Label="Gain", ...
     Limits=[0.1 10], Bind="project.gain");
 run = labkit.app.layout.button("integrate", "Integrate", @force_impulse.analysisRun.integrate);
+preview = labkit.app.layout.button("separatePlot", "Open plot", @openPlot);
 result = labkit.app.layout.dataTable("result", Title="Impulse (N s)");
-plot = labkit.app.layout.plotArea("force", @force_impulse.analysisRun.draw);
-layout = labkit.app.layout.workbench({input, run, result}, ...
+plot = labkit.app.layout.plotArea("force", @force_impulse.analysisRun.draw, ScrollZoomAxes="x");
+layout = labkit.app.layout.workbench({input, run, preview, result}, ...
     Workspace=labkit.app.layout.workspace(plot));
+end
+
+function applicationState = openPlot(applicationState, ~)
+applicationState.session.plotRequest = applicationState.session.plotRequest + 1;
 end
 """,
     "+force_impulse/+workbench/present.m": """function view = present(applicationState)
 session = applicationState.session;
 view = labkit.app.view.Snapshot().tableData("result", session.impulseNs, ...
-    Columns="Impulse (N s)").renderPlot("force", struct("timeSeconds", session.timeSeconds, "forceN", session.forceN));
+    Columns="Impulse (N s)").renderPlot("force", ...
+    struct("timeSeconds", session.timeSeconds, "forceN", session.forceN), ...
+    WindowRequest=session.plotRequest);
 end
 """,
     "+force_impulse/+analysisRun/integrate.m": """function applicationState = integrate(applicationState, ~)
@@ -73,19 +80,25 @@ end
 """,
 }
 PROBE = """
+import json
 import sys
 
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication, QPushButton, QTableWidget
 from launcher import ROOT, decode_manifest, open_app
 from workbench import Axis
 
 app = QApplication([])
 manifest = decode_manifest((ROOT / "manifest.json").read_bytes())
-window = open_app(manifest["apps"][sys.argv[2]])
+entry = manifest["apps"][sys.argv[2]]
+declaration = json.loads((ROOT / entry["declaration"]).read_text(encoding="utf-8"))
+window = open_app(entry)
 try:
     table = window.findChild(QTableWidget, "result")
     assert table.rowCount() == 0
     gain = window.controls["gain"]
+    assert gain.minimumHeight() == declaration["layoutPolicy"]["FieldHeight"]
     assert gain.value() == float(sys.argv[5])
     gain.setValue(3)
     gain.editingFinished.emit()
@@ -104,6 +117,33 @@ try:
         assert window.state["session"]["peakN"] == peak
     assert tuple(line.y) == (0, peak, 0)
     assert tuple(line.x) == (0, spacing, 2 * spacing)
+    # The render revision remains unchanged between empty and populated states.
+    left, right, bottom, top = axis.plot_view.viewport
+    assert left <= 0 and right >= 2 * spacing and bottom <= 0 and top >= peak
+    center = axis.plot_view.plot_area(axis.rect(), axis.fontMetrics()).center()
+    wheel = QWheelEvent(center, center, QPoint(), QPoint(0, 120), Qt.MouseButton.NoButton,
+                        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+    app.sendEvent(axis, wheel)
+    zoomed = axis.plot_view.viewport
+    assert wheel.isAccepted() and zoomed[:2] != (left, right) and zoomed[2:] == (bottom, top)
+    window.findChild(QPushButton, "integrate").click()
+    assert axis.plot_view.viewport == zoomed
+    axis.restore_plot_limits()
+    assert axis.plot_view.viewport == (left, right, bottom, top)
+    assert axis.plot_view.spec.title == "main"
+    preview = window.findChild(QPushButton, "separatePlot")
+    preview.click()
+    request, dialog = window.auxiliary_plots["force"]
+    assert request == 1 and not dialog.isVisible()
+    auxiliary_axis, = dialog.findChildren(Axis)
+    assert auxiliary_axis.plot_view.spec.title == "" and auxiliary_axis.scroll_zoom == "xy"
+    assert tuple(auxiliary_axis.plot_view.spec.lines[0].y) == (0, peak, 0)
+    dialog.reject()
+    window.findChild(QPushButton, "integrate").click()
+    assert window.auxiliary_plots["force"] == (1, None)
+    preview.click()
+    request, reopened = window.auxiliary_plots["force"]
+    assert request == 2 and reopened is not dialog and not reopened.isVisible()
     assert not window.isVisible()
 finally:
     window.close()
@@ -136,7 +176,8 @@ def check_extracted(output, expected, *, app_id="force_impulse", peak=6, spacing
     assert manifest["apps"][app_id]["dependencyGroups"] == ["mat"]
     subprocess.run([sys.executable, "-c", PROBE, str(expected), app_id, str(peak), str(spacing),
                     str(initial_gain), "metrics" if metrics else "impulse"],
-                   cwd=extracted, env={**os.environ, "PYTHONPATH": "", "QT_QPA_PLATFORM": "offscreen"}, check=True)
+                   cwd=extracted, env={**os.environ, "PYTHONPATH": "", "QT_QPA_PLATFORM": "offscreen",
+                                       "LABKIT_GUI_TEST_MODE": "hidden"}, check=True)
     return manifest
 
 
@@ -181,7 +222,7 @@ def write_checklist(app, *, interactive):
         encoding="utf-8")
     definition = package / "definition.m"
     source = """function app = definition()
-status = labkit.app.layout.statusPanel("alignment", Text="Check the reference marker.");
+status = labkit.app.layout.statusPanel("alignment", Title="Reference", Text="Check the reference marker.");
 workbench = labkit.app.layout.workbench({status});
 app = labkit.app.Definition(Entrypoint="labkit_AlignmentChecklist_app", ...
     AppId="alignment_checklist", Title="Alignment Checklist", Family="Calibration", ...
@@ -216,7 +257,7 @@ def verify_checklist(root):
         extracted, = (path for path in output.iterdir() if path.is_dir())
         probe = """
 import sys
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QPushButton
 from launcher import ROOT, decode_manifest, open_app
 
 qt = QApplication([])
@@ -227,7 +268,16 @@ for _ in range(2):
     window = open_app(entry)
     try:
         assert window.state == {} and not window.isVisible()
-        assert window.findChild(QLabel, "alignment").text() == "Check the reference marker."
+        status = window.findChild(QPlainTextEdit, "alignment")
+        assert status.isReadOnly() and status.toPlainText() == "Check the reference marker."
+        assert window.findChild(QLabel, "alignment.heading").text() == "Reference"
+        status.selectAll()
+        assert status.textCursor().hasSelection()
+        sample = chr(0x1f600) * 10
+        status.setPlainText(sample)
+        assert status.heightForWidth(120) + status.vertical_inset() == 74
+        status.selectAll()
+        assert status.textCursor().selectedText() == sample
         if sys.argv[1] == "interactive":
             button = window.findChild(QPushButton, "confirm")
             button.click()

@@ -4,7 +4,7 @@ from select import select
 from threading import Thread, Event
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import csv
 import json
 import os
@@ -15,10 +15,12 @@ import sys
 import numpy as np
 from serial import Serial, SerialException
 from serial.tools.list_ports_common import ListPortInfo
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QListWidget, QPushButton, QTabWidget
 from callback_runtime import Choice
 from declared_runtime import declared_window
+from workbench import Axis
 
+os.environ["LABKIT_GUI_TEST_MODE"] = "hidden"
 application = QApplication([])
 
 def run_worker(device, root, output):
@@ -93,6 +95,42 @@ def run_worker(device, root, output):
                 state = playback_window.state["session"]["playback"]
             assert state["cursor"] == len(rows) and not state["playing"], (state, playback_window.status.text())
             print("PASS same MAT recording reopens and runs through original workbench playback")
+            diagnostic = playback_window.findChild(QPushButton, "openAnalysisDiagnostics")
+            assert diagnostic.isEnabled()
+            diagnostic.click()
+            request, dialog = playback_window.auxiliary_plots["diagnosticPlot"]
+            assert request == 1 and not dialog.isVisible()
+            assert "Analysis Diagnostics" in dialog.windowTitle()
+            axes = dialog.findChildren(Axis)
+            assert len(axes) == 2 and all(axis.plot_view is not None for axis in axes)
+            dialog.reject()
+            assert playback_window.auxiliary_plots["diagnosticPlot"] == (1, None)
+            playback_window.findChild(QPushButton, "resetRecording").click()
+            assert playback_window.auxiliary_plots["diagnosticPlot"] == (1, None)
+            diagnostic.click()
+            request, reopened = playback_window.auxiliary_plots["diagnosticPlot"]
+            assert request == 2 and reopened is not dialog and not reopened.isVisible()
+            print("PASS packaged Mark-10 diagnostics open, stay closed through a refresh and reopen on request")
+            workspace = next(tabs for tabs in playback_window.findChildren(QTabWidget)
+                             if tabs is not playback_window.pages)
+            current = workspace.currentIndex()
+            clipboard = Mock()
+            with patch.object(QApplication, "clipboard", return_value=clipboard):
+                playback_window.copy_plots()
+                assert not clipboard.setImage.call_args.args[0].isNull()
+                chooser = playback_window.copy_selected_plots()
+                assert not chooser.isVisible()
+                choices = chooser.findChild(QListWidget)
+                assert choices.count() > 2
+                for index in range(choices.count()):
+                    choices.item(index).setSelected(index in (0, choices.count() - 1))
+                buttons = chooser.findChild(QDialogButtonBox)
+                buttons.button(QDialogButtonBox.StandardButton.Ok).click()
+                image = clipboard.setImage.call_args.args[0]
+                assert image.width() == round(1000 * 150 / 96)
+                assert image.height() == round(350 * 150 / 96)
+            assert workspace.currentIndex() == current
+            print("PASS packaged Mark-10 renders current and cross-page plot selection to the clipboard canvas")
         finally:
             playback_window.close()
         assert not notices, notices
@@ -101,6 +139,9 @@ def run_worker(device, root, output):
 
 def simulate(bundle, output):
     master, slave = pty.openpty()
+    # Darwin can report PTY readiness even after the slave flushes the data.
+    # The simulated peer must be able to observe stop without a blocking read.
+    os.set_blocking(master, False)
     device_name = os.ttyname(slave)
     stop = Event()
     errors, received = [], []
@@ -113,7 +154,13 @@ def simulate(bundle, output):
                 readable, _, _ = select([master], [], [], .05)
                 if not readable:
                     continue
-                for byte in os.read(master, 4096):
+                try:
+                    chunk = os.read(master, 4096)
+                except BlockingIOError:
+                    continue
+                if not chunk:
+                    break
+                for byte in chunk:
                     char = bytes((byte,))
                     if char == b"/":
                         gauge = True

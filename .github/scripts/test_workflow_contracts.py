@@ -26,6 +26,27 @@ def action_steps(job, action):
 
 
 class WorkflowContracts(unittest.TestCase):
+    def test_standalone_python_launcher_archive_preserves_tagged_entry_points(self):
+        prefix = "LabKit Python Launcher/"
+        entries = ("launcher.py", "launch.command", "launch.sh", "launch.cmd", "launch.ps1")
+        executable = {"launch.command", "launch.sh"}
+        with tempfile.TemporaryDirectory() as staging:
+            archive = Path(staging) / "LabKit-Python-Launcher.zip"
+            command = ["bash", ".github/scripts/build_python_launcher_asset.sh", "HEAD", str(archive)]
+            subprocess.run(command, cwd=ROOT, check=True)
+            first = archive.read_bytes()
+            subprocess.run(command, cwd=ROOT, check=True)
+            self.assertEqual(archive.read_bytes(), first)
+            with ZipFile(archive) as bundled:
+                self.assertEqual(set(bundled.namelist()), {prefix, prefix + "README.md",
+                                                          *(prefix + name for name in entries)})
+                self.assertIn(b"First use requires internet access", bundled.read(prefix + "README.md"))
+                for name in entries:
+                    reference = subprocess.check_output(["git", "show", f"HEAD:{name}"], cwd=ROOT)
+                    self.assertEqual(bundled.read(prefix + name), reference)
+                    mode = stat.S_IMODE(bundled.getinfo(prefix + name).external_attr >> 16)
+                    self.assertEqual(bool(mode & 0o111), name in executable)
+
     def test_ci_gate_requires_scheduled_jobs_to_succeed(self):
         # Execute the actual gate over controlled GitHub outcomes. Removing a
         # failure check must fail this test, independent of names/formatting.
@@ -101,7 +122,8 @@ class WorkflowContracts(unittest.TestCase):
         tag_index = next(i for i, step in enumerate(steps) if step["name"] == "Push validated tag")
         self.assertLess(verify_index, tag_index)
         self.assertNotIn("if", verify)
-        self.assertIn("launcher.py", steps[tag_index - 1]["run"])
+        self.assertIn("build_python_launcher_asset.sh", steps[tag_index - 1]["run"])
+        self.assertIn("LabKit-Python-Launcher.zip", steps[tag_index + 1]["run"])
         verifier_action = "./.github/actions/verify-python-release"
         self.assertEqual(verify["uses"], verifier_action)
         self.assertEqual(verify["with"], {"version": assets["with"]["version"],

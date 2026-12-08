@@ -1,6 +1,6 @@
 function state = refreshPorts(state, ~)
 %REFRESHPORTS Refresh serial choices without probing or opening devices.
-ports = reshape(labkit.mark10.ports(), 1, []);
+ports = reshape(sort(labkit.mark10.ports()), 1, []);
 state.session.connection.ports = ports;
 if isempty(ports)
     state.session.connection.selectedPort = "";

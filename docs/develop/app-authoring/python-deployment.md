@@ -9,7 +9,9 @@ summary: Author and check LabKit MATLAB App source for optional Python deploymen
 
 [Development index](../README.md) | [App development](app-development.md) | [Architecture](architecture.md) | [Release process](../release.md)
 
-Use the same MATLAB App source for the MATLAB and Python targets. The Python compiler evaluates the product declaration, translates reachable App-owned code, and links shared implementations of LabKit SDK and scientific capabilities.
+Use the same MATLAB App source for the MATLAB and Python targets. The builder evaluates the current MATLAB declarations and translates reachable App functions and supported source-linked LabKit functions. Register new scientific facades with the MATLAB requirements check and declare a compatible range in the App. The Python linker discovers each facade through its MATLAB version metadata. The archive records the declaration hash and the hashes of linked SDK source files. The resulting Python is an App payload built from the selected source closure.
+
+The Python runtime renders the shared layout and appearance declarations, dispatches callbacks, and supplies platform services such as dialogs, graphics, and device access. After changing a formula, label, or layout value within the supported contract, rebuild the App to pick up the MATLAB source change. A new control, graphics behavior, or language construct can require new target support. Check the exact calls with preflight, then compare a representative interaction and result in the rebuilt archive against MATLAB.
 
 ## Source contract
 
@@ -59,3 +61,5 @@ For an interactive check, use **Package Checked** with a Python target in the MA
 ## Verify behavior in the delivery environment
 
 Build the same selection without `--check-source --each` and extract the ZIP outside the source tree. Run `launcher.py --check` with the intended Python or pass `--check` to the included platform script. Open the App through the same root entry without that flag. For a scientific workflow, compare representative inputs, parameter changes, errors, and exports with the MATLAB run. Check field names, units, shapes, and values. Use independent reference results when validating a scientific computation. For release archives, use the native platform rehearsal described in the [release process](../release.md).
+
+Check the extracted App against the native MATLAB window in the light appearance at a comfortable width and a narrower width. Exercise view changes, data loading, validation and recovery, and any editing the App exposes. Compare which controls are available, how plots and legends fit, and what happens after a resize, a cancelled edit, or a reopened project. For interactive plots, check the committed selection and the visible instructions as well as the exported data.

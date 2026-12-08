@@ -2,6 +2,19 @@ classdef ImageFacadeSpec < matlab.unittest.TestCase
     %IMAGEFACADEPEC Specify public image file and conversion behavior.
 
     methods (Test, TestTags = {'Contract:source', 'Env:headless'})
+        function resamplesViridisWithStableEndpoints(testCase)
+            reference = labkit.image.viridis(256);
+            testCase.verifySize(reference, [256 3]);
+            testCase.verifyEqual(reference(1,:), [.267004 .004874 .329415]);
+            testCase.verifyEqual(reference(end,:), [.993248 .906157 .143936]);
+            threeColors = labkit.image.viridis(3);
+            testCase.verifyEqual(threeColors, ...
+                [reference(1,:); mean(reference(128:129,:), 1); reference(end,:)], ...
+                AbsTol=1e-12);
+            testCase.verifyError(@() labkit.image.viridis(1), ...
+                "labkit:image:InvalidColormapSize");
+        end
+
         function linearlyResizesSingletonAxesWithoutLosingClass(testCase)
             [row, scale] = labkit.image.resizeToFit(uint8([0 100]), ...
                 MaxHeight=2, MaxWidth=4, AllowUpscale=true);

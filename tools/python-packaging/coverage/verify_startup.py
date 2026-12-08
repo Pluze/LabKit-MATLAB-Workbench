@@ -92,7 +92,7 @@ with TemporaryDirectory(prefix="LabKit startup ") as folder:
         window = declared_window(document, entries, notice=lambda *args: order.append(args))
         try:
             assert window.project["count"] == 1
-            assert window.findChild(W.QLabel, "status").text() == "1"
+            assert window.findChild(W.QPlainTextEdit, "status").toPlainText() == "1"
             assert window.controls["target"].count() == 2
             assert window.controls["target"].currentText() == "Second"
             frame = window.controls["frame"]
@@ -106,6 +106,18 @@ with TemporaryDirectory(prefix="LabKit startup ") as folder:
             else:
                 raise AssertionError("Accepted a value outside the proposed limits")
             assert (frame.minimum(), frame.maximum(), frame.value()) == (3, 12, 8)
+            window.request_close()
+            prompt = window.close_prompt
+            assert not prompt.isHidden() and not window.isVisible() and not marker.exists()
+            assert prompt.size().width() == 430 and prompt.size().height() == 156
+            buttons = {button.text(): button for button in prompt.findChildren(W.QPushButton)}
+            buttons["Cancel"].click()
+            assert window.close_prompt is None and not marker.exists() and window.project["count"] == 1
+            window.request_close()
+            close = next(button for button in window.close_prompt.findChildren(W.QPushButton)
+                         if button.text() == "Close app")
+            close.click()
+            assert marker.read_text() == "cleaned"
         finally:
             window.close()
         assert marker.read_text() == "cleaned"

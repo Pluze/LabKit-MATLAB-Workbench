@@ -21,7 +21,19 @@ classdef ResponseReviewWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("baselineWindowSec", [0 .003]);
             runtime.applyControlValue("noiseWindowSec", [0 .003]);
             runtime.invokeAction("loadMetrics");
-            runtime.applyControlValue("preview", "Aligned");
+            plotPanel = findall(figureValue, "Tag", "preview");
+            preview = findall(plotPanel, "-isa", "matlab.ui.control.UIAxes");
+            testCase.assertNumElements(preview, 1);
+            testCase.verifyEqual(preview.XTick, [1 2]);
+            mode = findall(figureValue, "Tag", "preview.viewMode");
+            testCase.assertNumElements(mode, 1);
+            mode.Value = "Aligned";
+            mode.ValueChangedFcn(mode, []);
+            drawnow;
+            testCase.verifyEqual(string(preview.XTickLabelMode), "auto");
+            testCase.verifyEqual(preview.XTickLabelRotation, 0);
+            ticksInView = preview.XTick >= preview.XLim(1) & preview.XTick <= preview.XLim(2);
+            testCase.verifyGreaterThan(nnz(ticksInView), 1);
             runtime.invokeAction("chooseOutputFolder");
             runtime.invokeAction("exportMetrics");
 
@@ -30,7 +42,7 @@ classdef ResponseReviewWorkflowSpec < matlab.unittest.TestCase
             testCase.verifyGreaterThan( ...
                 runtime.State.session.cache.plotViewRevision, 0);
             testCase.verifyEqual(runtime.State.session.view.previewMode, "Aligned");
-            testCase.verifyNotEmpty(findall(figureValue, "Tag", "preview").Children);
+            testCase.verifyNotEmpty(preview.Children);
             exportedPath = fullfile(folder, "response_review_metrics.csv");
             testCase.verifyTrue(isfile(exportedPath));
             exported = readtable(exportedPath);

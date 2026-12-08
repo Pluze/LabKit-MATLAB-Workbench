@@ -1,5 +1,6 @@
 """Check packaged radiometric values, palette selection, and file exports."""
 
+from copy import deepcopy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,16 +21,23 @@ document = json.loads(Path("apps/flir_thermal/declaration.json").read_text(encod
 with TemporaryDirectory(prefix="LabKit FLIR export ") as directory:
     output = Path(directory)
     notices = []
-    window = declared_window(document, ENTRIES, picker=lambda *_: [str(source)],
+    initial = declared_window(document, ENTRIES, notice=lambda *args: notices.append(args))
+    legacy_project = deepcopy(initial.state["project"])
+    initial.close()
+    legacy_project["parameters"]["palette"] = "parula"
+    window = declared_window(document, ENTRIES, initial_input=legacy_project, picker=lambda *_: [str(source)],
                              dialog=lambda *_: Choice(str(output)), notice=lambda *args: notices.append(args))
     try:
+        assert window.state["project"]["parameters"]["palette"] == "viridis"
         choose = window.findChild(QPushButton, "thermalFiles_ChooseLabel")
         choose.click()
+        assert not window.status.text() and not notices, (window.status.text(), notices)
         item = window.state["session"]["cache"]["currentItem"]
         np.testing.assert_array_equal(item["raw"], np.arange(18000, 18600, 100).reshape(2, 3))
         np.testing.assert_allclose(item["temperatureC"], native_celsius, rtol=0, atol=1e-10)
         control = window.controls["palette"]
-        assert [control.itemText(index) for index in range(control.count())] == ["turbo", "iron", "hot", "gray"]
+        assert [control.itemText(index) for index in range(control.count())] == ["turbo", "iron", "hot", "viridis", "gray"]
+        assert control.currentText() == "viridis"
         control.setCurrentText("iron")
         control.textActivated.emit("iron")
         assert window.state["project"]["parameters"]["palette"] == "iron"

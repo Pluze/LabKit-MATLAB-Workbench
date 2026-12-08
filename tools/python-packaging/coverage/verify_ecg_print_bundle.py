@@ -72,6 +72,10 @@ with (TemporaryDirectory(prefix="LabKit ECG Print ") as directory,
         start.editingFinished.emit()
         np.testing.assert_allclose(window.state["project"]["parameters"]["roiStart"], original, atol=1e-12)
         click("analyze")
+        window.resize(880, 680)
+        window.layout().setGeometry(window.rect())
+        window.render(QtGui.QPixmap(window.size()))
+        assert (window.width(), window.height()) == (880, 680), window.minimumSizeHint()
         cache = window.state["session"]["cache"]
         result = cache["ecgNext"]
         assert result["ok"] and np.size(result["rPeaks"]) == 41

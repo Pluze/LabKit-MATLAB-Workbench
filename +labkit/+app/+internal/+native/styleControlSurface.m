@@ -28,9 +28,11 @@ switch control.Type
             control.HorizontalAlignment = "left";
             grid = control.Parent;
             if numel(grid.ColumnWidth) == 2 && isnumeric(grid.ColumnWidth{1}) && strlength(string(control.Text)) > 0
-                width = 112;
+                policy = labkit.app.internal.native.NativeAdapterValues.layoutPolicy();
+                width = policy.StyledFormLabelWidth;
                 if isprop(grid.Parent, "ColumnWidth") && numel(grid.Parent.ColumnWidth) > 1
-                    width = min(width, max(44, 8 * strlength(string(control.Text))));
+                    width = min(width, max(policy.InlineFormLabelMinWidth, ...
+                        policy.InlineFormLabelCharacterWidth * strlength(string(control.Text))));
                 end
                 grid.ColumnWidth{1} = width;
                 grid.UserData.FormLabelWidth = width;

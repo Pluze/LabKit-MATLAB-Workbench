@@ -36,7 +36,8 @@ function buildTree(obj)
             if node.Kind == "group" && ~controlSubtree(k) && ...
                     obj.groupLayout(node) == "horizontal" && ~obj.isGrowableTabChild(node)
                 content = obj.contentParent(node.Id);
-                content.Padding = [0 4 0 4];
+                inset = policy.WorkspaceGroupVerticalInset;
+                content.Padding = [0 inset 0 inset];
                 content.ColumnSpacing = policy.ButtonGap;
             end
             if node.Kind == "statusPanel" && node.Configuration.Presentation == "label"
@@ -99,8 +100,9 @@ function fitPlotControls(figureHandle,split,grid,options,widths)
     policy = labkit.app.internal.native.NativeAdapterValues.layoutPolicy();
     width = figureHandle.Position(3) - split.ColumnWidth{1} - split.ColumnWidth{2} - 2 * policy.OuterInset;
     stacked = isscalar(grid.ColumnWidth);
-    if width < 760
-        heights = {max(340,figureHandle.Position(4)-420),250};
+    if width < policy.PlotOptionsStackBreakpoint
+        heights = {max(policy.PlotStackMinimumHeight, ...
+            figureHandle.Position(4) - policy.PlotStackWindowReserve), policy.PlotOptionsStackHeight};
         if stacked
             if ~isequal(grid.RowHeight, heights)
                 grid.RowHeight = heights;

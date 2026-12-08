@@ -327,6 +327,9 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
             if embedded is not None:
                 runtime_hashes = {}
                 for path in sorted(embedded.rglob("*")):
+                    # Finder can change these files after archive extraction.
+                    if path.name == ".DS_Store":
+                        continue
                     if not path.is_file():
                         if path.is_symlink():
                             raise ValueError(f"Unsupported bundled runtime link: {path.name}")

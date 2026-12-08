@@ -427,19 +427,32 @@ function value = interactionInstruction(spec)
     if strlength(value) > 0
         return;
     end
-    kind = lower(spec.Kind);
-    mode = lower(string(optionValue(spec.Options, 'mode', 'curve')));
-    if kind == "pairedanchors"
-        value = "Click each preview in matching order; drag points to refine; use Undo to remove a pair.";
-    elseif any(kind == ["scalebarreference", "scalebar"])
-        value = "Double-click two reference endpoints; drag either endpoint to refine.";
-    elseif kind == "anchors" && mode == "points"
-        value = "Click blank image space to add points; drag points to refine; use Undo or Clear to remove.";
-    elseif kind == "anchors"
-        value = "Double-click blank image space to add; drag a point to move; double-click a point to delete.";
-    elseif kind == "pointslots"
-        value = "Click blank image space to place the selected marker; drag a marker to refine its position.";
+    instructions = defaultInteractionInstructions();
+    switch lower(spec.Kind)
+        case "pairedanchors"
+            value = instructions.pairedAnchors;
+        case {"scalebarreference", "scalebar"}
+            value = instructions.scaleReference;
+        case "anchors"
+            mode = lower(string(optionValue(spec.Options, 'mode', 'curve')));
+            if mode == "points"
+                value = instructions.anchorPoints;
+            else
+                value = instructions.anchorPath;
+            end
+        case "pointslots"
+            value = instructions.pointSlots;
     end
+end
+
+function instructions = defaultInteractionInstructions()
+%DEFAULTINTERACTIONINSTRUCTIONS Framework-owned plot gesture guidance.
+    instructions = struct( ...
+        "pairedAnchors", "Click each preview in matching order; drag points to refine; use Undo to remove a pair.", ...
+        "scaleReference", "Double-click two reference endpoints; drag either endpoint to refine.", ...
+        "anchorPoints", "Click blank image space to add points; drag points to refine; use Undo or Clear to remove.", ...
+        "anchorPath", "Double-click blank image space to add; drag a point to move; double-click a point to delete.", ...
+        "pointSlots", "Click blank image space to place the selected marker; drag a marker to refine its position.");
 end
 
 function editor = createIntervalEditor(runtime, spec, onChanged, onScroll)

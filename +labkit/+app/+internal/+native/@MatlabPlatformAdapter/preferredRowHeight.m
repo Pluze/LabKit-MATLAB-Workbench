@@ -81,14 +81,14 @@ function height = preferredRowHeight(obj, node)
                     policy.GroupChromeHeight;
                 owner = obj.owningNode(node.Id);
                 if ~isempty(owner) && owner.Kind == "workspacePage" && owner.Configuration.Heading ~= ""
-                    height = height + 8;
+                    height = height + 2 * policy.WorkspaceGroupVerticalInset;
                 end
             elseif layout == "horizontal"
                 height = max(childHeights, [], "omitnan") + ...
                     policy.GroupChromeHeight;
                 owner = obj.owningNode(node.Id);
                 if ~isempty(owner) && owner.Kind == "workspacePage" && owner.Configuration.Heading ~= ""
-                    height = height + 8;
+                    height = height + 2 * policy.WorkspaceGroupVerticalInset;
                 end
             else
                 chrome = policy.SectionChromeHeight;

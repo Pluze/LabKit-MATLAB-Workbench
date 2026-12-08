@@ -14,9 +14,12 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from ast_probe import ParsedSources
-from bundle_runtime import PYTHON, RUNTIME_UV_VERSION, locked_distributions, locked_versions, runtime_uv_command
+from bundle_runtime import (
+    PYTHON, RUNTIME_UV_VERSION, locked_distributions, locked_versions,
+    runtime_entrypoint, runtime_uv_command,
+)
 from declaration_plan import source_plan
-from link_matlab import FacadeLink
+from link_matlab import FacadeLink, link
 from matlab_source import SourceResolutionError, resolve_source
 from package_labkit_app import build_package, check_public_sources, compile_payload, compile_selection, main
 from verify_release import verify_compiled_payload
@@ -94,6 +97,28 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         else:
             raise AssertionError("Expected a source-case diagnostic for a misspelt package")
     assert resolve_source("mixedcase.absent", [root]) is None
+
+    sdk = (root / "fixture SDK").resolve()
+    facade = sdk / "+labkit" / "+fixture_library"
+    facade.mkdir(parents=True)
+    (facade / "version.m").write_text(
+        'function info = version()\n'
+        'info = labkit.contract.versionInfo("fixture_library", "1.0.0", ">=1 <2", "stable", "Fixture");\n'
+        'end\n', encoding="utf-8",
+    )
+    facade_source = facade / "doubleValue.m"
+    facade_source.write_text("function out = doubleValue(value)\nout = 2*value;\nend\n", encoding="utf-8")
+    (root / "fixtureLibraryCaller.m").write_text(
+        "function out = fixtureLibraryCaller()\nout = labkit.fixture_library.doubleValue(3);\nend\n",
+        encoding="utf-8",
+    )
+    linked_sources = set()
+    with patch("link_matlab.SDK_ROOT", sdk):
+        code, _ = link(["fixtureLibraryCaller"], [root], source_files=linked_sources)
+    scope = {}
+    exec(code, scope)
+    assert scope["ENTRIES"]["fixtureLibraryCaller"]() == 6
+    assert facade_source in linked_sources
 
     source = root / "snapshotProbe.m"
     original_bytes = b"function out = snapshotProbe()\r\nout = 1;\r\nend\r\n"
@@ -509,6 +534,7 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
     )
     assert launch_damaged.returncode == 2
     assert "Invalid payload fingerprint: app/apps/selection_fixture/compiled.py" in launch_damaged.stderr
+    assert "usage:" not in launch_damaged.stderr
     second = root / "second"
     env = {**environment, "LABKIT_PRIVATE_APP_ROOTS": str(independent / "apps")}
     build("--app", public_command, "--app", command, output=second, env=env)
@@ -608,10 +634,17 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
 
     request.write_text(json.dumps(request_data), encoding="utf-8")
     third = root / "third"
-    preflight = build("--request", str(request), "--preflight", "--progress", output=third)
+    build_result = root / "Package result.json"
+    preflight = subprocess.run([sys.executable, "-B", str(repository / "launcher.py"),
+                                "--package-request", str(request), "--output-dir", str(third),
+                                "--result-file", str(build_result)],
+                               cwd=root, env=dict(environment, UV_NO_SYNC="1"),
+                               check=True, capture_output=True, text=True)
     assert preflight.stdout.count(" — passed") == 2
     assert preflight.stdout.rindex(" — passed") < preflight.stdout.index("Translating and linking selected")
     requested_zip, = third.glob("*.zip")
+    recorded_archive = Path(json.loads(build_result.read_text(encoding="utf-8"))["archive"])
+    assert recorded_archive.resolve() == requested_zip.resolve()
     assert first_zip.read_bytes() == requested_zip.read_bytes()
     direct_zip, _ = build_package([repository / "apps/electrochem/cic", app],
                                   output_dir=root / "direct build")
@@ -636,6 +669,29 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
     assert direct_zip.read_bytes() == original_zip
     with ZipFile(direct_zip) as bundle:
         assert any(name.endswith("/file_stream_runtime.py") for name in bundle.namelist())
+    def staged_runtime_with_finder_metadata(_project, staging, *, version, **_options):
+        interpreter = staging / runtime_entrypoint(version, "macos-arm64")
+        interpreter.parent.mkdir(parents=True)
+        interpreter.write_bytes(b"Fixture interpreter")
+        site = staging / "runtime" / "site-packages"
+        site.mkdir()
+        (site / ".DS_Store").write_bytes(b"Mutable Finder metadata")
+        return staging / "runtime", site
+
+    with (patch("package_labkit_app.runtime_target", return_value=("macos-arm64", "macos-aarch64-none")),
+          patch("package_labkit_app.prepare_runtime", side_effect=staged_runtime_with_finder_metadata),
+          patch("package_labkit_app.locked_distributions", return_value={})):
+        runtime_zip, _ = build_package([repository / "apps/electrochem/cic"], with_runtime=True,
+                                       output_dir=root / "runtime metadata fixture")
+    with ZipFile(runtime_zip) as bundle:
+        members = bundle.namelist()
+        manifest_file, = (name for name in members if name.endswith("/manifest.json"))
+        runtime = json.loads(bundle.read(manifest_file))["embeddedRuntime"]
+        assert runtime["payloadSha256"] == {
+            runtime["entrypoint"]: sha256(b"Fixture interpreter").hexdigest(),
+        }
+        assert not any(name.endswith("/.DS_Store") for name in members)
+
     error = build("--request", str(request), "--app", public_command, output=third, valid=False)
     assert "supplies both the App selection and target" in error.stderr
     request_data["apps"][1]["command"] = "labkit_MovedFixture_app"
@@ -852,7 +908,8 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
         app_manifest = json.loads(bundle.read(prefix + "manifest.json"))["apps"]["selection_fixture"]
         facade = "+labkit/+image/fileDialogFilter.m"
-        facade_files = (facade, "+labkit/+app/version.m", "+labkit/+dta/version.m", "+labkit/+image/version.m")
+        plot_tools = "+labkit/+app/+internal/+native/private/applyAxesStyleCommand.m"
+        facade_files = (facade, plot_tools, "+labkit/+app/version.m", "+labkit/+dta/version.m", "+labkit/+image/version.m")
         assert app_manifest["sdkSourceSha256"] == {
             name: sha256((repository / name).read_bytes()).hexdigest() for name in facade_files}
         declaration = json.loads(bundle.read(prefix + "app/apps/selection_fixture/declaration.json"))

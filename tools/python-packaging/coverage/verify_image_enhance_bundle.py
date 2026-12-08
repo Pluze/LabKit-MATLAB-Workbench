@@ -45,6 +45,8 @@ with TemporaryDirectory(prefix="LabKit enhancement export ") as folder:
 
     try:
         click("sourceImages_ChooseLabel")
+        files = window.findChild(W.QWidget, "sourceImages")
+        assert files.height() == window.layout_policy["FileListNoStatusHeight"], files.height()
         assert window.state["session"]["cache"]["item"]["image"].shape == (54, 72, 3)
         checkbox = window.controls["batchMode"]
         if checkbox.isChecked():

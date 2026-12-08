@@ -45,8 +45,14 @@ with TemporaryDirectory(prefix="LabKit Response Review ") as directory:
                 assert not window.status.text(), window.status.text()
             np.testing.assert_array_equal(window.state["project"]["parameters"][name], [0., .003])
         click("loadMetrics")
-        window.controls["preview"].textActivated.emit("Aligned")
-        assert not window.status.text(), window.status.text()
+        selector = window.controls["preview"]
+        selector.setCurrentText("Aligned")
+        selector.textActivated.emit("Aligned")
+        assert selector.currentText() == "Aligned" and not window.status.text(), window.status.text()
+        assert "x" in axis.plot_view.spec.automatic_rulers
+        assert axis.plot_view.spec.x_tick_rotation == 0
+        ticks, _ = axis.plot_view.display_ticks("x")
+        assert len(ticks) > 1 and all(0 <= tick <= .02 for tick in ticks), ticks
         assert len(axis.plot_view.spec.lines) == 2
         assert axis.plot_view.spec.legend_location == "northeastoutside"
         click("chooseOutputFolder")

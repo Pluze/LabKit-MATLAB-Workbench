@@ -1,7 +1,9 @@
 """Synchronous raw-byte serial transport for linked MATLAB code."""
 import os
+import sys
 from math import isfinite
 from numbers import Real
+from pathlib import Path
 
 import numpy as np
 
@@ -57,7 +59,15 @@ def list_ports(mode):
     if mode not in ("all", "available"):
         raise Unsupported("serialportlist requires all or available")
     # Enumeration never opens hardware. Open-time checks own busy and inaccessible devices.
-    return np.asarray(sorted({port.device for port in comports()}), dtype=str)[None, :]
+    devices = {port.device for port in comports()}
+    if sys.platform == "darwin":
+        # PySerial reports the callout node. MATLAB also exposes its dial-in alias.
+        for device in tuple(devices):
+            if device.startswith("/dev/cu."):
+                dial_in = "/dev/tty." + device.removeprefix("/dev/cu.")
+                if Path(dial_in).is_char_device():
+                    devices.add(dial_in)
+    return np.asarray(sorted(devices), dtype=str)[None, :]
 
 
 def read_bytes(port, count, precision):

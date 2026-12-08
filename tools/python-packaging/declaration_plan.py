@@ -109,7 +109,9 @@ def workbench_presentation():
     assignment, = (node for node in function.n_body.l_statements
                    if isinstance(node, m_ast.Simple_Assignment_Statement) and str(node.n_lhs) == "policy")
     layout = evaluator.expression(source, {}, assignment.n_rhs)
-    return appearance, layout
+    instructions = evaluator.function(native / "private/reconcileInteractions.m",
+                                      "defaultInteractionInstructions")
+    return appearance, layout, instructions
 
 
 def source_plan(source_root, commit, *, source_files=None, parsed_sources=None):
@@ -127,7 +129,7 @@ def source_plan(source_root, commit, *, source_files=None, parsed_sources=None):
     requirements = definition.get("Requirements", {})
     definition["Requirements"] = {"type": "labkit.requirements", "facades": [
         {"facade": name, "range": version} for name, version in requirements.items()]}
-    appearance, layout = workbench_presentation()
+    appearance, layout, _ = workbench_presentation()
     return {"schema": 1, "commit": commit, "definition": definition, "graphicsPalette": PALETTE,
             "appearance": appearance, "layoutPolicy": layout, "nodes": layout_nodes(workbench)}
 
@@ -233,7 +235,14 @@ def layout_nodes(layout):
                            code="invalid-layout-options", symbol=symbol)
         if "Layout" not in options:
             config["Layout"] = "stack" if len(axes) > 1 else "single"
-        config["ScrollZoomAxes"] = config["ScrollZoomAxes"] or ["xy"] * len(axes)
+        scroll_zoom = config["ScrollZoomAxes"] or ["xy"] * len(axes)
+        if isinstance(scroll_zoom, str):
+            scroll_zoom = [scroll_zoom]
+        if (not isinstance(scroll_zoom, list) or len(scroll_zoom) != len(axes)
+                or any(mode not in ("xy", "x", "y") for mode in scroll_zoom)):
+            reject_options(options, "ScrollZoomAxes requires an x, y, or xy mode for each axis",
+                           code="invalid-layout-options", symbol=symbol)
+        config["ScrollZoomAxes"] = scroll_zoom
         config["Interactions"] = [interaction_plan(item, axes) for item in config["Interactions"]]
     elif kind == "button":
         config["Label"] = values["label"]
@@ -306,8 +315,9 @@ def interaction_plan(item, axes):
     color = style.get("color", [1, 1, 0])
     width = style.get("lineWidth", 1.5)
     instruction = options.get("Instruction", "")
-    if not instruction and kind == "scaleReference":
-        instruction = "Double-click two reference endpoints. Drag either endpoint to refine."
+    if instruction == "":
+        _, _, instructions = workbench_presentation()
+        instruction = instructions.get(kind, "")
     background = options.get("OnBackgroundPressed")
     scroll = options.get("OnScrolled")
     selection = options.get("OnSelectionChanged")

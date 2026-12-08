@@ -65,7 +65,15 @@ scope = {}
 exec(code, scope)
 axis = GraphicsAxis()
 bars = scope["ENTRIES"]["barProbe"](axis)
-assert list(bars.rectangles()) == [(0, 3, .75, 1.25, (1, 0, 0)), (0, -4, 1.75, 2.25, (0, 0, 1))]
+assert list(bars.rectangles()) == [((0, 3, .75, 1.25), (1, 0, 0), None),
+                                  ((0, -4, 1.75, 2.25), (0, 0, 1), None)]
+bars["FaceColor"] = "none"
+bars["EdgeColor"] = "flat"
+assert list(bars.rectangles()) == [((0, 3, .75, 1.25), None, (1, 0, 0)),
+                                  ((0, -4, 1.75, 2.25), None, (0, 0, 1))]
+bars["FaceColor"] = "flat"
+bars["EdgeColor"] = "none"
+
 assert axis.y_ticks == (1, 2) and axis.y_tick_labels == ("A", "B")
 
 with TemporaryDirectory(prefix="LabKit mixed legend ") as folder:
@@ -101,11 +109,12 @@ end
     image.fill(G.QColor("white"))
     painter = G.QPainter(image)
     area = view.plot_area(image.rect(), painter.fontMetrics())
-    font = painter.font()
-    font.setPointSizeF(8)
-    height = G.QFontMetricsF(font).height()
+    metrics = G.QFontMetricsF(view.legend_font(painter.font()))
+    _, _, widths, heights = view.legend_layout(image.rect(), metrics)
+    box = view.legend_box(area, image.rect(), sum(widths), sum(heights) + 2, ())
+    assert box.center().y() == area.center().y()
     view.paint(painter, image.rect())
     painter.end()
-    swatch = image.pixelColor(round(area.right() + 17), round(area.top() + 8 + height / 2))
+    swatch = image.pixelColor(round(box.left() + 10), round(box.top() + 1 + heights[0] / 2))
     assert 190 <= swatch.red() <= 192 and swatch.green() == swatch.red() and swatch.blue() == 255
 print("PASS compiled mixed legend order, alpha, line style and point size")

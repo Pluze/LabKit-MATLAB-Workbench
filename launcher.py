@@ -28,6 +28,7 @@ RELEASE_API = "https://api.github.com/repos/Pluze/LabKit-MATLAB-Workbench/releas
 REPOSITORY = "https://github.com/Pluze/LabKit-MATLAB-Workbench"
 RELEASE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 UV_VERSION = "0.13.10"
+STUDIO_COMMAND = "labkit_FigureStudio_app"
 
 
 def decode_manifest(contents):
@@ -97,10 +98,15 @@ def prepare_bundle(manifest, app, *, all_apps=False, managed_runtime=False):
     env["UV_PROJECT_ENVIRONMENT"] = str(PAYLOAD / ".venv")
     version = (PAYLOAD / ".python-version").read_text(encoding="ascii").strip()
     command = [uv, "run", "--project", str(PAYLOAD), "--locked", "--python", version]
+    apps = manifest["apps"]
     if all_apps:
-        entries = manifest["apps"].values()
+        entries = apps.values()
+    elif app:
+        # The in-process plot handoff uses the same locked environment as
+        # the selected App. Prepare Studio only when the archive includes it.
+        entries = (apps[name] for name in dict.fromkeys((app, "figure_studio")) if name in apps)
     else:
-        entries = (manifest["apps"][app],) if app else ()
+        entries = ()
     groups = sorted({group for info in entries for group in info["dependencyGroups"]})
     if "mat-objects" in groups:
         if runtime_platform() == "linux-arm64":
@@ -239,11 +245,12 @@ def builder_command(commands, arguments=()):
              *(flag for command in commands for flag in ("--app", command)), *arguments], env)
 
 
-def cached_input(source):
+def cached_input(sources):
     from package_labkit_app import source_commit
 
     digest = sha256(source_commit().encode())
-    for base in (source, ROOT / "+labkit", BUILDER):
+    for base in (*sources, ROOT / "+labkit", BUILDER):
+        digest.update(base.name.encode() + b"\0")
         for directory, folders, files in os.walk(base):
             folders[:] = sorted(folder for folder in folders
                                 if not folder.startswith(".") and folder != "__pycache__")
@@ -258,22 +265,30 @@ def cached_input(source):
     return digest.hexdigest()
 
 
-def source_build(command, source):
+def source_build(command, source, *, studio=None):
+    sources = (source,) if studio is None else (source, studio)
+    commands = (command,) if studio is None else (command, STUDIO_COMMAND)
     cache = LABKIT_HOME / "builds"
     cache.mkdir(parents=True, exist_ok=True)
-    fingerprint = cached_input(source)
+    fingerprint = cached_input(sources)
     installed = cache / fingerprint
     if (installed / "manifest.json").is_file():
         say(f"Using the existing build for {command}.")
         return installed
     with TemporaryDirectory(dir=cache, prefix=".build-") as staging:
         stage = Path(staging)
-        builder, env = builder_command([command], ["--output-dir", str(stage)])
-        subprocess.run(builder, cwd=ROOT, env=env, check=True)
+        builder, env = builder_command(commands, ["--output-dir", str(stage)])
+        try:
+            subprocess.run(builder, cwd=ROOT, env=env, check=True)
+        except subprocess.CalledProcessError:
+            if studio is None:
+                raise
+            say("Figure Studio could not be prepared with this App. Building the selected App on its own.")
+            return source_build(command, source)
         archive, = stage.glob("*.zip")
         folder = extract_bundle(archive, stage)
         verify_build(folder)
-        if fingerprint != cached_input(source):
+        if fingerprint != cached_input(sources):
             raise ValueError("The source changed during the build. Run the Launcher again.")
         try:
             folder.rename(installed)
@@ -401,12 +416,46 @@ def source_window(candidates, compatible):
     return window
 
 
-def show_source_window(candidates, compatible):
-    from PySide6 import QtWidgets as W
+def workbench_application():
+    from PySide6 import QtCore as C, QtWidgets as W
+
+    prefix = Path(sys.prefix).resolve()
+    environments = (PAYLOAD / ".venv", PAYLOAD / "runtime", ROOT / "artifacts" / "python-build-env")
+    if sys.platform == "darwin" and prefix in environments:
+        plugins = Path(C.QLibraryInfo.path(C.QLibraryInfo.LibraryPath.PluginsPath)).resolve()
+        if plugins.is_relative_to(prefix):
+            reveal_qt_plugins(plugins)
 
     app = W.QApplication([])
     app.setStyle("Fusion")
     app.setPalette(app.style().standardPalette())
+    return app
+
+
+def reveal_qt_plugins(plugins):
+    # Qt's discovery ignores plug-ins with the Finder hidden flag. A macOS
+    # copy from a hidden cache can preserve that flag even in a new environment.
+    for directory, _, files in os.walk(plugins):
+        for path in (Path(directory), *(Path(directory) / name for name in files)):
+            metadata = path.lstat()
+            if stat.S_ISLNK(metadata.st_mode) or not metadata.st_flags & stat.UF_HIDDEN:
+                continue
+            flags = metadata.st_flags & ~stat.UF_HIDDEN
+            if stat.S_ISREG(metadata.st_mode) and metadata.st_nlink > 1:
+                # Detach an installed hard link without modifying its cache entry.
+                with TemporaryDirectory(dir=path.parent) as staging:
+                    copy = Path(staging) / path.name
+                    subprocess.run(["/bin/cp", "-p", str(path), str(copy)], check=True)
+                    os.chflags(copy, flags)
+                    copy.replace(path)
+            else:
+                os.chflags(path, flags, follow_symlinks=False)
+
+
+def show_source_window(candidates, compatible):
+    from PySide6 import QtWidgets as W
+
+    app = workbench_application()
     window = source_window(candidates, compatible)
     if os.environ.get("LABKIT_GUI_TEST_MODE") == "hidden":
         if not window.findChild(W.QListWidget, "sourceApps").count():
@@ -424,6 +473,13 @@ def run_source(args):
     if args.prepare:
         uv, env = builder_environment()
         return subprocess.call([uv, "sync", "--locked", "--project", str(BUILDER)], cwd=ROOT, env=env)
+
+    if args.package_request:
+        command, env = builder_command((), [
+            "--request", str(args.package_request.resolve()), "--preflight", "--no-clobber",
+            "--output-dir", str(args.output_dir.resolve()), "--result-file", str(args.result_file.resolve()),
+        ])
+        return subprocess.call(command, cwd=ROOT, env=env)
 
     candidates, compatible = source_catalog()
     from package_labkit_app import app_sources, source_commit
@@ -457,18 +513,38 @@ def run_source(args):
             command.append("--with-runtime")
         return subprocess.call(command, cwd=ROOT, env=env)
     source, = app_sources([args.app], candidates)
-    build = source_build(args.app, source)
+    studio_candidates = candidates.get(STUDIO_COMMAND, ())
+    studio = next(iter(studio_candidates)) if len(studio_candidates) == 1 else None
+    if studio == source or studio not in compatible:
+        studio = None
+    build = source_build(args.app, source, studio=studio)
     manifest = json.loads((build / "manifest.json").read_bytes())
-    app_id, = manifest["apps"]
-    return launch_bundle(build, [app_id])
-def open_app(app_info):
+    matches = []
+    for app_id, info in manifest["apps"].items():
+        definition = json.loads((build / info["declaration"]).read_bytes())["definition"]
+        if definition["Entrypoint"].casefold() == args.app.casefold():
+            matches.append(app_id)
+    if len(matches) != 1:
+        raise ValueError(f"The prepared build does not identify the selected App: {args.app}")
+    return launch_bundle(build, matches)
+
+
+def open_app(app_info, *, open_plot_in_studio=None, studio_plot=None):
     """Create an App window in the current Qt application."""
     from PySide6 import QtWidgets as W
     from declared_runtime import declared_window
+    from matlab_values import Cell
 
     document = json.loads((ROOT / app_info["declaration"]).read_text(encoding="utf-8"))
     compiled = import_module(app_info["module"])
-    window = declared_window(document, compiled.ENTRIES)
+    initial_input = None
+    if studio_plot is not None:
+        handoff = compiled.ENTRIES.get("launcher.PlotHandoff")
+        if handoff is None:
+            raise ValueError("This Figure Studio build cannot import a workbench plot.")
+        initial_input, _ = handoff(Cell(("axes", studio_plot)), _m_nargout=2)
+    window = declared_window(document, compiled.ENTRIES, initial_input=initial_input,
+                             open_plot_in_studio=open_plot_in_studio)
     _, _, width, height = document.get("layoutPolicy", {}).get("InitialFigurePosition", (0, 0, 1440, 900))
     screen = W.QApplication.primaryScreen()
     if screen:
@@ -478,6 +554,27 @@ def open_app(app_info):
     return window
 
 
+def studio_plot_opener(apps):
+    """Open editable plots using the Figure Studio already in this archive."""
+    from PySide6 import QtCore as C
+
+    studio_windows = set()
+
+    def open_plot_in_studio(plot):
+        studio = apps.get("figure_studio")
+        if studio is None:
+            raise ValueError("Figure Studio is not available in this LabKit installation.")
+        editor = open_app(studio, open_plot_in_studio=open_plot_in_studio, studio_plot=plot)
+        editor.setAttribute(C.Qt.WidgetAttribute.WA_DeleteOnClose)
+        studio_windows.add(editor)
+        editor.destroyed.connect(lambda: studio_windows.discard(editor))
+        if os.environ.get("LABKIT_GUI_TEST_MODE") != "hidden":
+            editor.show()
+        return editor
+
+    return open_plot_in_studio
+
+
 def run_bundle(args):
     from bundle_manifest import MANIFEST_NAME, verify_payload
     try:
@@ -485,7 +582,7 @@ def run_bundle(args):
     except (OSError, ValueError) as error:
         raise ValueError(f"Cannot read bundle manifest: {error}") from error
     apps = manifest["apps"]
-    if args.package or args.update or args.release or args.with_runtime or args.output_dir:
+    if args.package or args.package_request or args.update or args.release or args.with_runtime or args.output_dir:
         raise ValueError("Packaging and updates are available from the source or standalone Launcher")
     if args.app and args.app not in apps:
         raise ValueError(f"App is not in this build: {args.app}. Use --list to see available Apps.")
@@ -517,9 +614,7 @@ def run_bundle(args):
 
     from PySide6 import QtWidgets as W
 
-    app = W.QApplication([])
-    app.setStyle("Fusion")
-    app.setPalette(app.style().standardPalette())
+    app = workbench_application()
     selected = args.app
     if selected is None and len(apps) == 1:
         selected, = apps
@@ -538,7 +633,7 @@ def run_bundle(args):
         selected = choices[choice]
     if args.pick:
         return prepare_bundle(manifest, selected, managed_runtime=args.managed_runtime)
-    window = open_app(apps[selected])
+    window = open_app(apps[selected], open_plot_in_studio=studio_plot_opener(apps))
     if os.environ.get("LABKIT_GUI_TEST_MODE") == "hidden":
         window.close()
         print(f"Opened and closed {selected} with the Launcher in hidden mode.")
@@ -555,6 +650,8 @@ def main():
     action.add_argument("--version", action="store_true", help="show build provenance")
     action.add_argument("--check", action="store_true", help="check the extracted build fingerprints")
     action.add_argument("--package", nargs="+", metavar="APP", help="package one or more source Apps")
+    action.add_argument("--package-request", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--result-file", type=Path, help=argparse.SUPPRESS)
     action.add_argument("--prepare", action="store_true", help="prepare the build environment or all bundled Apps")
     parser.add_argument("--with-runtime", action="store_true", help="include host-matched Python")
     parser.add_argument("--output-dir", type=Path, help="choose a folder for the archive")
@@ -569,14 +666,20 @@ def main():
         parser.error("Expected a release tag in vX.Y.Z form")
     if args.prepare and args.app:
         parser.error("--prepare sets up all Apps. Run it without an App ID")
-    if args.app and args.package or not args.package and (args.with_runtime or args.output_dir):
-        parser.error("Use --with-runtime or --output-dir with --package, without a positional App")
+    package = args.package or args.package_request
+    if (args.app and package or args.with_runtime and not args.package
+            or args.output_dir and not package):
+        parser.error("Packaging options require a package action without a positional App")
+    if args.package_request and not (args.output_dir and args.result_file):
+        parser.error("Use --package-request together with --output-dir and --result-file")
+    if args.result_file and not args.package_request:
+        parser.error("Use --result-file with --package-request")
     try:
         if (ROOT / "manifest.json").is_file():
             return run_bundle(args)
         if (BUILDER / "package_labkit_app.py").is_file() and (ROOT / "apps").is_dir():
             return run_source(args)
-        if args.package:
+        if package:
             raise ValueError("Use the Launcher from a LabKit source checkout to package Apps.")
         folder = official_build(args.release, args.update)
         flags = [name for name in ("--list", "--version", "--check", "--prepare") if getattr(args, name[2:])]
@@ -588,7 +691,7 @@ def main():
             print(error.stderr, file=sys.stderr)
         parser.exit(error.returncode or 1, f"LabKit command failed (exit {error.returncode}).\n")
     except ValueError as error:
-        parser.error(str(error))
+        parser.exit(2, f"LabKit: {error}\n")
     except (OSError, KeyError, EOFError, BadZipFile) as error:
         parser.exit(1, f"LabKit: {error}\n")
 

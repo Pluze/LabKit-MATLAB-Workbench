@@ -11,7 +11,7 @@ summary: Use GUI-free image file IO, conversion, preview sizing, and common enha
 
 `labkit.image.*` provides GUI-free image file IO, conversion, preview sizing, and common enhancement operations. App-specific registration, measurement, ROI, matching, and export workflows build on these functions.
 
-`labkit.image.version()` returns image-library version and compatibility information used by App `definition.m` requirement declarations.
+`labkit.image.version()` returns image-library version and compatibility information used by App `definition.m` requirement declarations. `labkit.image.viridis(levels)` returns the same CC0 Viridis RGB palette in MATLAB and compiled Apps.
 
 ## Common Calls
 

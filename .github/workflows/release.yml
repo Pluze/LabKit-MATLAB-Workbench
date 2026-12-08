@@ -119,10 +119,10 @@ jobs:
           git tag --annotate "$RELEASE_TAG" "$RELEASE_SHA" \
             --message "LabKit MATLAB Workbench ${RELEASE_TAG}"
           mkdir -p "artifacts/release/${RELEASE_TAG}"
-          for entry in labkit_launcher.m launcher.py; do
-            git show "${RELEASE_TAG}:$entry" > "artifacts/release/${RELEASE_TAG}/$entry"
-            cmp "$entry" "artifacts/release/${RELEASE_TAG}/$entry"
-          done
+          git show "${RELEASE_TAG}:labkit_launcher.m" > "artifacts/release/${RELEASE_TAG}/labkit_launcher.m"
+          cmp labkit_launcher.m "artifacts/release/${RELEASE_TAG}/labkit_launcher.m"
+          bash .github/scripts/build_python_launcher_asset.sh "$RELEASE_TAG" \
+            "artifacts/release/${RELEASE_TAG}/LabKit-Python-Launcher.zip"
           git archive "$RELEASE_TAG" README.md labkit_launcher.m launcher.py launch.sh launch.command launch.cmd launch.ps1 | tar -t
 
       - name: Push validated tag
@@ -138,7 +138,7 @@ jobs:
           mapfile -t python_assets < "$RUNNER_TEMP/labkit-python-release-assets.txt"
           test "${#python_assets[@]}" -eq 1
           assets=("artifacts/release/${RELEASE_TAG}/labkit_launcher.m"
-                  "artifacts/release/${RELEASE_TAG}/launcher.py"
+                  "artifacts/release/${RELEASE_TAG}/LabKit-Python-Launcher.zip"
                   "${python_assets[0]}")
           gh release create "$RELEASE_TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
