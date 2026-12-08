@@ -30,6 +30,8 @@ try {
     }
     Push-Location -LiteralPath $stage
     try {
+        & "$bundle/launch.ps1" --prepare
+        if ($LASTEXITCODE -ne 0) { throw "Embedded runtime preparation failed" }
         & "$bundle/launch.ps1" --check
         if ($LASTEXITCODE -ne 0) { throw "Packaged launcher integrity check failed" }
         $listed = & "$bundle/launch.ps1" --list

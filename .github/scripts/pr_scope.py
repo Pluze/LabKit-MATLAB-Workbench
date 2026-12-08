@@ -55,7 +55,7 @@ def path_scope(path):
             return "none", "source", False
         # Runtime modules, distribution, lockfiles, bundle targets and launch scripts.
         return "none", "full", False
-    if path == "launcher.py":
+    if path in ("launcher.py", "launch.sh", "launch.ps1"):
         return "none", "full", False
     if path == "README.md" or path.startswith("docs/"):
         return "none", "none", True

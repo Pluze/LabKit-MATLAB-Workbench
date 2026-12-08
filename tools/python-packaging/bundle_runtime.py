@@ -1,16 +1,19 @@
 """Assemble a host-matched runtime using uv's Python and lock."""
 import csv
 from importlib.metadata import Distribution, PackageNotFoundError, distribution
+import json
 import os
 from pathlib import Path
 import platform
 import shutil
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import tomllib
 
 PYTHON = "3.14.4"
 MAT_OBJECTS_PYTHON = "3.13.18"
+RUNTIME_UV_VERSION = "0.13.10"
 HOST_TARGETS = {
     ("Darwin", "arm64"): ("macos-arm64", "macos-aarch64-none"),
     ("Linux", "aarch64"): ("linux-arm64", "linux-aarch64-gnu"),
@@ -134,6 +137,33 @@ def runtime_target():
     return HOST_TARGETS[host]
 
 
+def runtime_uv_command(uv, python_request):
+    """Select a uv catalog that can provision the exact embedded interpreter."""
+    query = ["python", "list", python_request, "--only-downloads", "--output-format", "json"]
+
+    def has_download(command):
+        result = subprocess.run([*command, *query], capture_output=True, text=True, check=False)
+        if result.returncode != 0:
+            return False, result.stderr.strip()
+        return any(entry["key"] == python_request for entry in json.loads(result.stdout)), ""
+
+    command = [uv]
+    available, _ = has_download(command)
+    if available:
+        return command
+
+    print(f"System uv has no download for {python_request}. Preparing LabKit's uv {RUNTIME_UV_VERSION} in the uv cache.",
+          flush=True)
+    command = [uv, "tool", "run", "--from", f"uv=={RUNTIME_UV_VERSION}", "uv"]
+    available, detail = has_download(command)
+    if not available:
+        explanation = f" {detail}" if detail else ""
+        raise ValueError(f"Unable to find the embedded Python download for {python_request} using uv "
+                         f"{RUNTIME_UV_VERSION}. Check network access or make a compatible uv available "
+                         f"on PATH, then retry.{explanation}")
+    return command
+
+
 def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON):
     target, uv_platform = runtime_target()
     uv = shutil.which("uv")
@@ -142,7 +172,9 @@ def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON
     executable = f"python{version.rsplit('.', 1)[0]}"
     managed = staging / "managed"
     python_request = f"cpython-{version}-{uv_platform}"
-    subprocess.run([uv, "python", "install", python_request, "--no-bin", "--install-dir", str(managed)], check=True)
+    command = runtime_uv_command(uv, python_request)
+    subprocess.run([*command, "python", "install", python_request, "--no-bin", "--install-dir", str(managed)],
+                   check=True)
     interpreter = managed / python_request
     runtime = staging / "runtime"
     interpreter.rename(runtime)
@@ -157,7 +189,7 @@ def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON
     requirements = staging / "requirements.txt"
     group_options = [argument for group in groups for argument in ("--group", group)]
     with requirements.open("wb") as stream:
-        subprocess.run([uv, "export", "--locked", "--no-dev", "--no-emit-project", *group_options],
+        subprocess.run([*command, "export", "--locked", "--no-dev", "--no-emit-project", *group_options],
                        cwd=project, stdout=stream, check=True)
     wheel_policy = ["--only-binary", ":all:"]
     if target == "linux-arm64" and "mat-objects" in groups:
@@ -165,7 +197,7 @@ def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON
         wheel_policy = ["--no-binary", "mat-io"]
         wheel_policy += [option for name in locked_names if name != "mat-io"
                          for option in ("--only-binary", name)]
-    subprocess.run([uv, "pip", "install", "--python", str(python), "--target", str(site_packages),
+    subprocess.run([*command, "pip", "install", "--python", str(python), "--target", str(site_packages),
                     "--require-hashes", *wheel_policy, "-r", str(requirements)], cwd=project, check=True)
     # Wheel entry scripts are unused and may contain staging-relative shebangs.
     script_folders = [name for name in ("bin", "Scripts") if (site_packages / name).is_dir()]
@@ -181,11 +213,47 @@ def prepare_runtime(project, staging, *, locked_names, groups=(), version=PYTHON
     return runtime, site_packages
 
 
+def macos_dylib_id(dylib):
+    # The managed macOS ARM64 interpreter contains a thin, little-endian Mach-O.
+    with dylib.open("rb") as stream:
+        header = stream.read(32)
+        if len(header) != 32 or header[:4] != b"\xcf\xfa\xed\xfe":
+            raise ValueError(f"Unexpected Mach-O header in {dylib.name}")
+        command_count, commands_size = struct.unpack_from("<II", header, 16)
+        if commands_size > dylib.stat().st_size - len(header):
+            raise ValueError(f"Truncated Mach-O load commands in {dylib.name}")
+        commands = stream.read(commands_size)
+    offset = 0
+    for _ in range(command_count):
+        if offset + 8 > len(commands):
+            break
+        command, size = struct.unpack_from("<II", commands, offset)
+        if size < 8 or offset + size > len(commands):
+            break
+        if command == 0xD and size >= 24:  # LC_ID_DYLIB
+            name_offset, = struct.unpack_from("<I", commands, offset + 8)
+            if 24 <= name_offset < size:
+                name, separator, _ = commands[offset + name_offset:offset + size].partition(b"\0")
+                if separator:
+                    return name
+            break
+        offset += size
+    raise ValueError(f"Missing Mach-O install name in {dylib.name}")
+
+
 def normalize_interpreter(runtime, original_prefix, target, executable):
     if target == "macos-arm64":
         dylib = runtime / "lib" / f"lib{executable}.dylib"
-        subprocess.run(["install_name_tool", "-id", f"@rpath/lib{executable}.dylib", str(dylib)], check=True)
-        subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(dylib)], check=True)
+        relative_id = f"@rpath/{dylib.name}"
+        # uv may rewrite the original relative ID when Apple developer tools are installed.
+        if macos_dylib_id(dylib) != relative_id.encode():
+            try:
+                subprocess.run(["install_name_tool", "-id", relative_id, str(dylib)], check=True)
+                subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", str(dylib)],
+                               check=True)
+            except (FileNotFoundError, subprocess.CalledProcessError) as error:
+                raise ValueError("Could not make the embedded macOS Python relocatable. "
+                                 "Verify that Apple's command-line developer tools are available.") from error
     configs = sorted((runtime / "lib" / executable).glob("_sysconfigdata_*.py"))
     if not configs:
         raise ValueError("Bundled Python installation is missing sysconfig data")

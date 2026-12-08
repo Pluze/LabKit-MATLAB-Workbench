@@ -7,6 +7,7 @@ $previousEnvironment = $env:UV_PROJECT_ENVIRONMENT
 $previousPythonPath = $env:PYTHONPATH
 $previousQtPlatform = $env:QT_QPA_PLATFORM
 $previousBytecodeSetting = $env:PYTHONDONTWRITEBYTECODE
+$previousLauncherHome = $env:LABKIT_LAUNCHER_HOME
 try {
     $foreignEnvironment = Join-Path $stage "build-env"
     $env:UV_PROJECT_ENVIRONMENT = $foreignEnvironment
@@ -57,8 +58,22 @@ try {
     Set-Content -LiteralPath "$stage/sitecustomize.py" -Value 'open("ambient-imported", "w").close()'
     Push-Location -LiteralPath $stage
     try {
-        & "$bundle/launch.ps1" --check
-        if ($LASTEXITCODE -ne 0) { throw "Packaged launcher integrity check failed" }
+        $env:LABKIT_LAUNCHER_HOME = Join-Path $stage "launcher-home"
+        $env:PATH = (New-Item -ItemType Directory -Path "$stage/shell-path").FullName
+        try {
+            foreach ($name in @("python", "py", "uv", "conda")) {
+                if (Get-Command $name -CommandType Application -ErrorAction SilentlyContinue) {
+                    throw "$name leaked onto the test PATH"
+                }
+            }
+            & "$bundle/launch.ps1" --check
+            if ($LASTEXITCODE -ne 0 -or
+                -not (Test-Path -LiteralPath "$env:LABKIT_LAUNCHER_HOME/bin/uv.exe")) {
+                throw "Clean PATH bootstrap or packaged launcher integrity check failed"
+            }
+        } finally {
+            $env:PATH = $previousPath
+        }
         $listed = & "$bundle/launch.ps1" --list
         $listedIds = @($listed | ForEach-Object { ($_ -split ' ', 2)[0] })
         if ($LASTEXITCODE -ne 0 -or ($listedIds -join ',') -ne 'chrono_overlay,cic,dic_preprocess,vt_resistance') {
@@ -71,6 +86,7 @@ try {
         & "$bundle/launch.ps1" --prepare
         if ($LASTEXITCODE -ne 0) { throw "Packaged launcher environment setup failed" }
         if ($env:UV_PROJECT_ENVIRONMENT -ne $foreignEnvironment -or
+            (Test-Path Env:UV_NO_PROJECT) -or
             -not (Test-Path -LiteralPath "$bundle/app/.venv/pyvenv.cfg") -or
             (Test-Path -LiteralPath "$bundle/ambient-imported")) {
             throw "Packaged launcher did not isolate its environment or restore the caller's environment"
@@ -137,5 +153,6 @@ try {
     $env:PYTHONPATH = $previousPythonPath
     $env:QT_QPA_PLATFORM = $previousQtPlatform
     $env:PYTHONDONTWRITEBYTECODE = $previousBytecodeSetting
+    $env:LABKIT_LAUNCHER_HOME = $previousLauncherHome
     Remove-Item -LiteralPath $stage -Recurse -Force
 }

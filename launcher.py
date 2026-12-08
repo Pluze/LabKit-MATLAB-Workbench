@@ -50,16 +50,20 @@ def say(message):
 def uv_environment():
     env = os.environ.copy()
     env.pop("UV_NO_SYNC", None)
+    binary = "uv.exe" if os.name == "nt" else "uv"
+    cached_uv = LABKIT_HOME / "bin" / binary
     uv = shutil.which("uv")
+    if not uv and cached_uv.is_file():
+        uv = str(cached_uv)
     if not uv:
         user_bin = Path.home() / ".local" / "bin"
-        candidate = user_bin / ("uv.exe" if os.name == "nt" else "uv")
+        candidate = user_bin / binary
         if candidate.is_file():
             uv = str(candidate)
     if not uv:
         folder = LABKIT_HOME / f"uv-{UV_VERSION}"
         scripts = folder / ("Scripts" if os.name == "nt" else "bin")
-        candidate = scripts / ("uv.exe" if os.name == "nt" else "uv")
+        candidate = scripts / binary
         if not candidate.is_file():
             say(f"Preparing uv {UV_VERSION} in {folder} (requires internet access).")
             subprocess.run([sys.executable, "-m", "venv", str(folder)], check=True)
@@ -220,9 +224,14 @@ def source_catalog():
     return candidates, compatible
 
 
-def builder_command(commands, arguments=()):
+def builder_environment():
     uv, env = uv_environment()
     env["UV_PROJECT_ENVIRONMENT"] = str(ROOT / "artifacts" / "python-build-env")
+    return uv, env
+
+
+def builder_command(commands, arguments=()):
+    uv, env = builder_environment()
     return ([uv, "run", "--project", str(BUILDER), "--locked", "python", "-E", "-s", "-B",
              str(BUILDER / "package_labkit_app.py"), "--auto-profile", "--progress",
              *(flag for command in commands for flag in ("--app", command)), *arguments], env)
@@ -242,8 +251,8 @@ def cached_input(source):
                 digest.update(relative.encode() + b"\0")
                 with path.open("rb") as stream:
                     digest.update(file_digest(stream, "sha256").digest())
-    digest.update((ROOT / "launcher.py").read_bytes())
-    digest.update((ROOT / "LICENSE").read_bytes())
+    for filename in ("launcher.py", "launch.sh", "launch.ps1", "LICENSE"):
+        digest.update((ROOT / filename).read_bytes())
     return digest.hexdigest()
 
 
@@ -288,13 +297,15 @@ def choose_items(options, *, multiple=False):
 
 
 def run_source(args):
+    if args.release or args.update:
+        raise ValueError("This source folder is managed separately. Use a standalone Launcher for official updates.")
+    if args.prepare:
+        uv, env = builder_environment()
+        return subprocess.call([uv, "sync", "--locked", "--project", str(BUILDER)], cwd=ROOT, env=env)
+
     candidates, compatible = source_catalog()
     from package_labkit_app import app_sources, source_commit
 
-    if args.prepare:
-        raise ValueError("--prepare applies to prebuilt archives. Choose a source App to build and open it.")
-    if args.release or args.update:
-        raise ValueError("This source folder is managed separately. Use a standalone Launcher for official updates.")
     verified = [(next(iter(folders)).name, command)
                 for command, folders in sorted(candidates.items())
                 if len(folders) == 1 and next(iter(folders)) in compatible]
@@ -360,11 +371,12 @@ def run_bundle(args):
         raise ValueError("Packaging and updates are available from the source or standalone Launcher")
     if args.app and args.app not in apps:
         raise ValueError(f"App is not in this build: {args.app}. Use --list to see available Apps.")
+    if args.prepare and "embeddedRuntime" in manifest:
+        verify_payload(manifest, lambda name: (ROOT / name).open("rb"), include_runtime=False)
+        print("This archive includes its Python environment.")
+        return 0
     if not (args.check or args.list or args.version or args.prepared):
         verify_payload(manifest, lambda name: (ROOT / name).open("rb"), include_runtime=False)
-        if args.prepare and "embeddedRuntime" in manifest:
-            print("This archive includes its Python environment.")
-            return 0
         return prepare_bundle(manifest, args.app, all_apps=args.prepare)
     if args.check or not (args.list or args.version):
         count = verify_payload(manifest, lambda name: (ROOT / name).open("rb"),
@@ -419,7 +431,7 @@ def main():
     action.add_argument("--version", action="store_true", help="show build provenance")
     action.add_argument("--check", action="store_true", help="check the extracted build fingerprints")
     action.add_argument("--package", nargs="+", metavar="APP", help="package one or more source Apps")
-    action.add_argument("--prepare", action="store_true", help="prepare all bundled Apps for offline use")
+    action.add_argument("--prepare", action="store_true", help="prepare the build environment or all bundled Apps")
     parser.add_argument("--with-runtime", action="store_true", help="include host-matched Python")
     parser.add_argument("--output-dir", type=Path, help="choose a folder for the archive")
     parser.add_argument("--update", action="store_true", help="check and install the latest official build")

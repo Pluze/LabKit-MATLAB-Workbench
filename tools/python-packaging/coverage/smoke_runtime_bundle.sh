@@ -52,6 +52,8 @@ clean=(env -i PATH=/usr/bin:/bin HOME="$stage/empty home" QT_QPA_PLATFORM=offscr
             if command -v "$command" >/dev/null 2>&1; then exit 1; fi
         done
     '
+    "${clean[@]}" sh "$bundle/launch.sh" --prepare
+    test ! -e "$stage/empty home/.labkit"
     "${clean[@]}" sh "$bundle/launch.sh" --check
     listed=$("${clean[@]}" sh "$bundle/launch.sh" --list)
     verify_packaged_list "$listed" "${expected_apps[@]}"

@@ -123,7 +123,7 @@ jobs:
             git show "${RELEASE_TAG}:$entry" > "artifacts/release/${RELEASE_TAG}/$entry"
             cmp "$entry" "artifacts/release/${RELEASE_TAG}/$entry"
           done
-          git archive "$RELEASE_TAG" README.md labkit_launcher.m launcher.py | tar -t
+          git archive "$RELEASE_TAG" README.md labkit_launcher.m launcher.py launch.sh launch.ps1 | tar -t
 
       - name: Push validated tag
         env:
