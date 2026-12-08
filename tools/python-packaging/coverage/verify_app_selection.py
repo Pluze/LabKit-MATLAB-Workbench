@@ -609,10 +609,17 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
 
     request.write_text(json.dumps(request_data), encoding="utf-8")
     third = root / "third"
-    preflight = build("--request", str(request), "--preflight", "--progress", output=third)
+    build_result = root / "Package result.json"
+    preflight = subprocess.run([sys.executable, "-B", str(repository / "launcher.py"),
+                                "--package-request", str(request), "--output-dir", str(third),
+                                "--result-file", str(build_result)],
+                               cwd=root, env=dict(environment, UV_NO_SYNC="1"),
+                               check=True, capture_output=True, text=True)
     assert preflight.stdout.count(" — passed") == 2
     assert preflight.stdout.rindex(" — passed") < preflight.stdout.index("Translating and linking selected")
     requested_zip, = third.glob("*.zip")
+    recorded_archive = Path(json.loads(build_result.read_text(encoding="utf-8"))["archive"])
+    assert recorded_archive.resolve() == requested_zip.resolve()
     assert first_zip.read_bytes() == requested_zip.read_bytes()
     direct_zip, _ = build_package([repository / "apps/electrochem/cic", app],
                                   output_dir=root / "direct build")

@@ -474,6 +474,13 @@ def run_source(args):
         uv, env = builder_environment()
         return subprocess.call([uv, "sync", "--locked", "--project", str(BUILDER)], cwd=ROOT, env=env)
 
+    if args.package_request:
+        command, env = builder_command((), [
+            "--request", str(args.package_request.resolve()), "--preflight", "--no-clobber",
+            "--output-dir", str(args.output_dir.resolve()), "--result-file", str(args.result_file.resolve()),
+        ])
+        return subprocess.call(command, cwd=ROOT, env=env)
+
     candidates, compatible = source_catalog()
     from package_labkit_app import app_sources, source_commit
 
@@ -575,7 +582,7 @@ def run_bundle(args):
     except (OSError, ValueError) as error:
         raise ValueError(f"Cannot read bundle manifest: {error}") from error
     apps = manifest["apps"]
-    if args.package or args.update or args.release or args.with_runtime or args.output_dir:
+    if args.package or args.package_request or args.update or args.release or args.with_runtime or args.output_dir:
         raise ValueError("Packaging and updates are available from the source or standalone Launcher")
     if args.app and args.app not in apps:
         raise ValueError(f"App is not in this build: {args.app}. Use --list to see available Apps.")
@@ -643,6 +650,8 @@ def main():
     action.add_argument("--version", action="store_true", help="show build provenance")
     action.add_argument("--check", action="store_true", help="check the extracted build fingerprints")
     action.add_argument("--package", nargs="+", metavar="APP", help="package one or more source Apps")
+    action.add_argument("--package-request", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--result-file", type=Path, help=argparse.SUPPRESS)
     action.add_argument("--prepare", action="store_true", help="prepare the build environment or all bundled Apps")
     parser.add_argument("--with-runtime", action="store_true", help="include host-matched Python")
     parser.add_argument("--output-dir", type=Path, help="choose a folder for the archive")
@@ -657,14 +666,20 @@ def main():
         parser.error("Expected a release tag in vX.Y.Z form")
     if args.prepare and args.app:
         parser.error("--prepare sets up all Apps. Run it without an App ID")
-    if args.app and args.package or not args.package and (args.with_runtime or args.output_dir):
-        parser.error("Use --with-runtime or --output-dir with --package, without a positional App")
+    package = args.package or args.package_request
+    if (args.app and package or args.with_runtime and not args.package
+            or args.output_dir and not package):
+        parser.error("Packaging options require a package action without a positional App")
+    if args.package_request and not (args.output_dir and args.result_file):
+        parser.error("Use --package-request together with --output-dir and --result-file")
+    if args.result_file and not args.package_request:
+        parser.error("Use --result-file with --package-request")
     try:
         if (ROOT / "manifest.json").is_file():
             return run_bundle(args)
         if (BUILDER / "package_labkit_app.py").is_file() and (ROOT / "apps").is_dir():
             return run_source(args)
-        if args.package:
+        if package:
             raise ValueError("Use the Launcher from a LabKit source checkout to package Apps.")
         folder = official_build(args.release, args.update)
         flags = [name for name in ("--list", "--version", "--check", "--prepare") if getattr(args, name[2:])]
