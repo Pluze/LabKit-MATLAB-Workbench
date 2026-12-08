@@ -67,9 +67,20 @@ try:
         except NumericalError:
             continue
         raise AssertionError(invalid)
+    widget.setRowCount(30)
+    window.resize(1100, 720)
+    window.layout().setGeometry(window.rect())
+    window.render(G.QPixmap(window.size()))
+    bar = widget.verticalScrollBar()
+    assert bar.maximum() > 0
+    options = W.QStyleOptionSlider()
+    bar.initStyleOption(options)
+    thumb = bar.style().subControlRect(W.QStyle.ComplexControl.CC_ScrollBar, options,
+                                      W.QStyle.SubControl.SC_ScrollBarSlider, bar)
+    assert thumb.top() == widget.horizontalHeader().height(), thumb
 finally:
     window.close()
-print("PASS actual Gait dataTable declaration, typed Qt event, snapshot restoration and empty selection")
+print("PASS actual Gait dataTable declaration, typed Qt event, snapshot restoration and scrollbar below headings")
 
 table = WorkbenchTable()
 names = ["Short", "Long scientific measurement", "Value"]

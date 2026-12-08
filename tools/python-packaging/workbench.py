@@ -1048,6 +1048,8 @@ class TableValueDelegate(W.QStyledItemDelegate):
 class WorkbenchTable(W.QTableWidget):
     """Give native-sized table headings room and scroll overflowing columns."""
 
+    HEADER_HEIGHT = 27
+
     def __init__(self, preferred_height=None):
         super().__init__()
         self.preferred_height = preferred_height
@@ -1451,8 +1453,8 @@ class Workbench(W.QWidget):
             QWidget#workbenchControlPane QScrollBar#workbenchControlScroll::handle:vertical {{
                 margin-left: 4px; margin-right: 3px;
             }}
-            QTableWidget QScrollBar:vertical {{ width: 15px; }}
-            QTableWidget QScrollBar::handle:vertical {{ margin-right: 7px; }}
+            QTableWidget QScrollBar:vertical {{ width: 15px; margin-top: {WorkbenchTable.HEADER_HEIGHT}px; }}
+            QTableWidget QScrollBar::handle:vertical {{ margin-left: 4px; margin-right: 3px; }}
             QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
             QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
             QSlider::groove:horizontal {{ height: 5px; border: 0; background: #bfbfbf; }}
@@ -2055,7 +2057,7 @@ class Workbench(W.QWidget):
                 """)
                 header = widget.horizontalHeader()
                 header.setDefaultAlignment(C.Qt.AlignmentFlag.AlignLeft | C.Qt.AlignmentFlag.AlignVCenter)
-                header.setFixedHeight(27)
+                header.setFixedHeight(WorkbenchTable.HEADER_HEIGHT)
                 font.setBold(True)
                 header.setFont(font)
                 row_header = widget.verticalHeader()
@@ -2090,14 +2092,22 @@ class Workbench(W.QWidget):
                     palette = widget.palette()
                     palette.setColor(G.QPalette.ColorRole.Window, G.QColor("#f5f5f5"))
                     widget.setPalette(palette)
-                    layout.setContentsMargins(8, 0, 8, 8)
-                    layout.setSpacing(8)
+                    caption_inset = 8 if sidebar_title else 0
+                    layout.setContentsMargins(caption_inset, 0, caption_inset, caption_inset)
+                    layout.setSpacing(8 if sidebar_title else 0)
                     title = W.QLabel(panel_title)
                     title.setObjectName(node_id + "_title")
                     title.setFixedHeight(title_height)
                     title.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
                     layout.addWidget(title)
-                    layout.addWidget(table, 1)
+                    if sidebar_title:
+                        layout.addWidget(table, 1)
+                    else:
+                        title.setStyleSheet("color: #212121; padding-left: 2px; border: 0; border-bottom: 1px solid #7d7d7d;")
+                        table_inset = W.QVBoxLayout()
+                        table_inset.setContentsMargins(8, 8, 8, 8)
+                        table_inset.addWidget(table)
+                        layout.addLayout(table_inset, 1)
             case "fileList":
                 widget = self.build_file_panel(node)
             case "button":
