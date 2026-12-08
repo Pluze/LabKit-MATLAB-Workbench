@@ -2161,6 +2161,11 @@ class Workbench(W.QWidget):
             source_actions.addWidget(choose)
         listing = W.QListWidget()
         listing.setObjectName(node_id + "_list")
+        listing.setStyleSheet("""
+            QListWidget::item { min-height: 19px; padding-left: 3px; }
+            QListWidget::item:!selected { color: #212121; }
+            QListWidget::item:selected:!active { background: #bfbfbf; color: #212121; }
+        """)
         modes = W.QAbstractItemView.SelectionMode
         multiple = config["SelectionMode"] == "multiple"
         listing.setSelectionMode(modes.ExtendedSelection if multiple else modes.SingleSelection)
