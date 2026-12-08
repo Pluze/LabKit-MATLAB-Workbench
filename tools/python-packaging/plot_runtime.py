@@ -724,18 +724,22 @@ class PlotView:
         else:
             intervals = 5
             if rect is not None:
-                metrics = G.QFontMetricsF(self.tick_font(G.QFont(G.QGuiApplication.font())))
+                font = self.tick_font(G.QFont(G.QGuiApplication.font()))
+                metrics = G.QFontMetricsF(font)
+                # Workbench sizes are declared in logical pixels. Use that size
+                # for density even when the platform font has taller ascenders.
+                label_size = font.pixelSize() if self.spec.pixel_fonts and font.pixelSize() > 0 else metrics.height()
                 ticks_height = max(18, metrics.height() + 6) if self.display_ticks("x", rect)[1] else 5
                 height = rect.height() - self.title_margin(rect.width()) - self.x_label_margin() - ticks_height
-                if self.spec.pixel_fonts and height >= 4 * metrics.height():
-                    capacity = round(height / max(24, metrics.height() * 1.65))
+                if self.spec.pixel_fonts and height >= 4 * label_size:
+                    capacity = round(height / max(24, label_size * 1.65))
                     # Count visible labels after rounding the step, including
                     # both endpoints when the range is exactly step-aligned.
                     max_ticks = max(4, capacity)
-                    if height < 12 * metrics.height():
-                        intervals = 4 if height < 6 * metrics.height() else 5
+                    if height < 12 * label_size:
+                        intervals = 4 if height < 6 * label_size else 5
                     else:
-                        density_limit = 11 if height >= 20 * metrics.height() else 9
+                        density_limit = 11 if height >= 20 * label_size else 9
                         intervals = min(10 if self.spec.raster is not None else density_limit, capacity)
                 else:
                     spacing = max(25, metrics.height() * 1.5)
