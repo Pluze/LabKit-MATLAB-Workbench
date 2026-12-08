@@ -872,9 +872,14 @@ class PlotView:
         if box_ratio is None:
             return area
         manual_box = self.spec.box_aspect is not None
+        tick_size = self.font_pixels(self.spec.tick_font_size or 0)
+        large_box_rulers = (manual_box and self.spec.pixel_fonts and self.reserves_ruler_space()
+                            and not self.spec.title and not self.instruction and tick_size >= 30
+                            and rect.width() > rect.height() * box_ratio
+                            and self.spec.x_axis_location == "bottom" and self.spec.right_y is None
+                            and bool(self.display_ticks("x", rect)[1]) and bool(self.display_ticks("y", rect)[1]))
         if manual_box and self.reserves_ruler_space() and self.spec.tick_font_size is not None:
-            tick_size = self.font_pixels(self.spec.tick_font_size)
-            if self.display_ticks("y", rect)[1]:
+            if not large_box_rulers and self.display_ticks("y", rect)[1]:
                 clearance = min(area.width() / 4, round(.18 * tick_size))
                 if self.spec.y_axis_location == "right":
                     area.setRight(area.right() - clearance)
@@ -884,12 +889,16 @@ class PlotView:
                 if (self.spec.pixel_fonts and not self.instruction and self.spec.x_axis_location == "bottom"
                         and self.display_ticks("x", rect)[1]
                         and not self.ruler_exponent("y") and not self.ruler_exponent("right")):
-                    top = rect.top() + max(16, .53 * tick_size)
+                    title_gap = .58 * tick_size - 1.5 if large_box_rulers else .53 * tick_size
+                    top = rect.top() + max(16, title_gap)
                 else:
                     top = area.top() + round(.08 * tick_size)
                 area.setTop(min(area.bottom(), top))
             if not self.spec.x_label:
-                area.setBottom(max(area.top(), area.bottom() - round(.18 * tick_size)))
+                bottom = area.bottom() - round(.18 * tick_size)
+                if large_box_rulers:
+                    bottom = min(bottom, rect.top() + rect.height() - 1.4 * tick_size)
+                area.setBottom(max(area.top(), bottom))
         image_subtitle = (self.spec.raster is not None and self.spec.pixel_fonts and self.instruction
                           and self.spec.colorbar is None and not self.spec.legend)
         fitted_image = (image_subtitle and self.spec.axes_visible and not manual_box
@@ -914,7 +923,14 @@ class PlotView:
             # Center fixed boxes and height-limited images in their pane
             # whenever the full box clears the ruler insets.
             offset = 0.
-            if (manual_box and self.spec.pixel_fonts and self.reserves_ruler_space() and self.spec.right_y is None
+            if large_box_rulers:
+                # Move the box away from ruler labels that extend past the
+                # side margins of the initial aspect-constrained placement.
+                natural_margin = max(0., (rect.width() - rect.height() * box_ratio) / 2)
+                left = max(0., area.left() - rect.left() - natural_margin)
+                right = max(0., rect.left() + rect.width() - area.right() - natural_margin)
+                offset = (left - right) / 2
+            elif (manual_box and self.spec.pixel_fonts and self.reserves_ruler_space() and self.spec.right_y is None
                     and self.spec.tick_font_size is not None and self.display_ticks("y", rect)[1]):
                 # Large UIAxes tick labels shift the centered box slightly
                 # toward the unobstructed side of its Y ruler.

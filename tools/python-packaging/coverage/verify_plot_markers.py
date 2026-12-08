@@ -1575,6 +1575,16 @@ aspect_axis["PlotBoxAspectRatio"] = [3, 2, 1]
 view = PlotView(staged_plot_spec(aspect_axis), None, (0, 8, 0, 2))
 area = view.plot_area(rect)
 assert np.isclose(area.width() / area.height(), 1.5)
+wide_x = tuple(np.arange(1, 5.01, .5))
+wide_y = tuple(np.arange(0, 3.01, .5))
+large_rulers = PlotSpec("", box_aspect=36 / 29, pixel_fonts=True, tick_font_size=42.28,
+                        tick_font_name="Helvetica", x_ticks=wide_x, y_ticks=wide_y,
+                        x_tick_labels=tuple(f"{value:g}" for value in wide_x),
+                        y_tick_labels=tuple(f"{value:g}" for value in wide_y))
+view = PlotView(large_rulers, None, (1, 5, 0, 3))
+ruler_box = view.plot_area(C.QRect(0, 0, 890, 681))
+assert ruler_box.center().x() > 445 + 12
+assert np.isclose(ruler_box.width() / ruler_box.height(), 36 / 29)
 print("PASS manual data aspect follows viewport while a fixed plot-box aspect stays constant")
 
 
