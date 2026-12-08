@@ -115,6 +115,14 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
         equal_axes.click()
         assert not window.status.text()
         assert window.state["session"]["cache"]["plotViewRevision"] == revision + 1
+        pivot = plot_options.layout_policy["PlotOptionsStackBreakpoint"]
+        overhead = window.width() - plot_options.width()
+        for panel_width in (pivot - 1, pivot, pivot - 1):
+            window.resize(overhead + panel_width, 720)
+            window.layout().setGeometry(window.rect())
+            application.processEvents()
+            assert not window.grab().isNull() and plot_options.width() == panel_width
+            assert plot_options.stacked == (panel_width < pivot)
     finally:
         window.close()
     # Range and size oracles from the same synthetic scan in native UIAxes.
