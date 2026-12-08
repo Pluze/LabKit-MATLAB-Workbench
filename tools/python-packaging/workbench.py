@@ -766,13 +766,19 @@ class RailButton(W.QPushButton):
         super().resizeEvent(event)
         font = workbench_font(bold=self.bold_label or self.property("role") == "header-action")
         label = self.text().replace("&&", "&")
-        available = self.contentsRect().width() - 12
+        available = (self.file_label_rect().width() if self.allow_wrap
+                     else self.contentsRect().width() - 12)
         while G.QFontMetrics(font).horizontalAdvance(label) > available and font.pixelSize() > 8:
             if self.wrapped_label(label, font, available):
                 break
             font.setPixelSize(font.pixelSize() - 1)
         if font != self.font():
             self.setFont(font)
+
+    def file_label_rect(self):
+        option = W.QStyleOptionButton()
+        self.initStyleOption(option)
+        return self.style().subElementRect(W.QStyle.SubElement.SE_PushButtonContents, option, self)
 
     def wrapped_label(self, label, font, available):
         metrics = G.QFontMetrics(font)
@@ -785,10 +791,11 @@ class RailButton(W.QPushButton):
         return ""
 
     def paintEvent(self, event):
-        label = self.text().replace("&&", "&")
-        available = self.contentsRect().width() - 12
-        if self.allow_wrap and self.fontMetrics().horizontalAdvance(label) > available:
-            wrapped = self.wrapped_label(label, self.font(), available)
+        if self.allow_wrap:
+            label = self.text().replace("&&", "&")
+            available = self.file_label_rect().width()
+            wrapped = (self.wrapped_label(label, self.font(), available)
+                       if self.fontMetrics().horizontalAdvance(label) > available else "")
             if wrapped:
                 option = W.QStyleOptionButton()
                 self.initStyleOption(option)
