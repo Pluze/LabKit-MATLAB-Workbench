@@ -65,7 +65,15 @@ scope = {}
 exec(code, scope)
 axis = GraphicsAxis()
 bars = scope["ENTRIES"]["barProbe"](axis)
-assert list(bars.rectangles()) == [(0, 3, .75, 1.25, (1, 0, 0)), (0, -4, 1.75, 2.25, (0, 0, 1))]
+assert list(bars.rectangles()) == [((0, 3, .75, 1.25), (1, 0, 0), None),
+                                  ((0, -4, 1.75, 2.25), (0, 0, 1), None)]
+bars["FaceColor"] = "none"
+bars["EdgeColor"] = "flat"
+assert list(bars.rectangles()) == [((0, 3, .75, 1.25), None, (1, 0, 0)),
+                                  ((0, -4, 1.75, 2.25), None, (0, 0, 1))]
+bars["FaceColor"] = "flat"
+bars["EdgeColor"] = "none"
+
 assert axis.y_ticks == (1, 2) and axis.y_tick_labels == ("A", "B")
 
 with TemporaryDirectory(prefix="LabKit mixed legend ") as folder:

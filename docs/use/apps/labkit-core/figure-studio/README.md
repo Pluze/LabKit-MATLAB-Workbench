@@ -19,7 +19,7 @@ From the launcher, select **Figure Studio** and choose **Open Selected App**. Fr
 labkit_FigureStudio_app
 ```
 
-A LabKit plot can also send its current axes directly through **Send this plot to Studio** in the plot context menu, or through the Studio button on a standalone popout. That handoff embeds a serializable snapshot and starts with the calibrated **LabKit figure** preset. Loading a `.fig` file retains **FIG default** as an alternative source-presentation baseline.
+A LabKit plot can also send its current axes directly through **Send this plot to Studio** in the plot context menu, or through the Studio button on a standalone popout. That handoff embeds a serializable snapshot and starts with the calibrated **LabKit figure** preset. In a Python archive containing Figure Studio and the source App, use **Send this plot to Studio** to open the same editor with the source plot’s current view limits. Resizing the preview updates its display scale and keeps those limits and the canvas settings. Loading a `.fig` file retains **FIG default** as an alternative source-presentation baseline.
 
 ## Load Figures And Build A Multi-Panel Layout
 

@@ -93,7 +93,22 @@ class GraphicsHandle:
     def __deepcopy__(self, memo):
         return self
 
+    def __getitem__(self, key):
+        if key == "Type" and (kind := graphics_type(self)):
+            return Text(kind)
+        if hasattr(self, "owner"):
+            if key == "Parent":
+                return self.owner if self.owner is not None else np.array([])
+            if key == "Visible":
+                return Text("on" if getattr(self, "visible", True) else "off")
+            if key == "HandleVisibility":
+                return Text("on" if getattr(self, "handle_visible", True) else "off")
+        raise Unsupported(f"Unlinked graphics property {key}")
+
     def __setitem__(self, key, value):
+        if key == "Visible" and hasattr(self, "visible") and value in ("on", "off"):
+            self.visible = value == "on"
+            return
         if not passive_graphics_property(self, key) or value != {"HitTest": "off", "PickableParts": "none"}[key]:
             raise Unsupported(f"Unlinked graphics property assignment {key}")
 
@@ -905,7 +920,7 @@ class GraphicsImage(GraphicsHandle):
         raise Unsupported(f"Unlinked image property: {name}")
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(eq=False)
 class AxesAnnotation(GraphicsHandle):
     x: float
     y: float
@@ -924,11 +939,58 @@ class AxesAnnotation(GraphicsHandle):
     font_name: str | None = None
     rotation: float = 0
     clipping: bool = True
+    display_name: str = ""
+    visible: bool = True
+
+    properties = frozenset({"String", "Position", "Units", "Color", "FontSize", "FontName",
+                            "FontWeight", "Tag", "Rotation", "HorizontalAlignment", "VerticalAlignment",
+                            "DisplayName"})
+
+    def __getitem__(self, key):
+        if key == "FontSize":
+            return self.font_size if self.font_size is not None else self.owner["FontSize"]
+        if key == "FontName":
+            return Text(self.font_name) if self.font_name is not None else self.owner["FontName"]
+        values = {"String": Text(self.message), "Position": np.asarray([self.x, self.y, 0.]),
+                  "Units": Text(self.units), "Color": np.asarray(self.color),
+                  "FontWeight": Text("bold" if self.bold else "normal"), "Tag": Text(self.tag),
+                  "Rotation": self.rotation, "HorizontalAlignment": Text(self.horizontal),
+                  "VerticalAlignment": Text(self.vertical), "DisplayName": Text(self.display_name)}
+        return values[key] if key in values else super().__getitem__(key)
+
+    def __setitem__(self, key, value):
+        if key == "Position":
+            point = np.asarray(value, dtype=float).ravel()
+            if len(point) not in (2, 3) or not np.isfinite(point).all() or len(point) == 3 and point[2]:
+                raise NumericalError("Text position requires finite 2-D coordinates")
+            self.x, self.y = map(float, point[:2])
+        elif key == "String" and isinstance(message := graphics_text_lines(value), str):
+            self.message = message
+        elif key == "FontSize":
+            self.font_size = graphics_font_size(value)
+        elif key == "FontName" and isinstance(value, str) and value:
+            self.font_name = value
+        elif key == "FontWeight" and value in ("normal", "bold"):
+            self.bold = value == "bold"
+        elif key == "Color":
+            self.color = graphics_rgb(value)
+        elif key == "HorizontalAlignment" and value in ("left", "center", "right"):
+            self.horizontal = value
+        elif key == "VerticalAlignment" and value in ("top", "middle", "bottom", "baseline"):
+            self.vertical = value
+        elif key == "Rotation" and isinstance(value, Real) and isfinite(value):
+            self.rotation = value
+        elif key == "HandleVisibility" and value in ("on", "off"):
+            self.handle_visible = value == "on"
+        else:
+            super().__setitem__(key, value)
 
 
 @dataclass(eq=False)
 class AxesGuide(GraphicsHandle):
-    properties = frozenset({"Label", "DisplayName", "HandleVisibility", "Tag", "LabelOrientation"})
+    properties = frozenset({"Label", "DisplayName", "Tag", "LabelOrientation", "Value",
+                            "InterceptAxis", "Color", "LineStyle", "LineWidth",
+                            "LabelHorizontalAlignment", "LabelVerticalAlignment"})
 
     owner: GraphicsAxis
     dimension: str
@@ -953,9 +1015,10 @@ class AxesGuide(GraphicsHandle):
             return Text(self.display_name)
         if key == "Tag":
             return Text(self.tag)
-        if key == "HandleVisibility":
-            return Text("on" if self.handle_visible else "off")
-        raise Unsupported(f"Unlinked reference line property {key}")
+        values = {"Value": self.value, "InterceptAxis": Text(self.dimension),
+                  "Color": np.asarray(self.color), "LineStyle": Text(self.style), "LineWidth": self.width,
+                  "LabelHorizontalAlignment": Text(self.horizontal), "LabelVerticalAlignment": Text(self.vertical)}
+        return values[key] if key in values else super().__getitem__(key)
 
     def __setitem__(self, key, value):
         if key == "LabelOrientation" and isinstance(value, str) and value in ("aligned", "horizontal"):
@@ -1048,7 +1111,8 @@ def data_tip_row(label, value):
 class GraphicsLine(GraphicsHandle):
     properties = frozenset({
         "DataTipTemplate", "XData", "YData", "DisplayName", "Tag", "Visible",
-        "HandleVisibility", "LineWidth", "LineStyle", "Marker", "MarkerSize", "Type", "Parent",
+        "HandleVisibility", "LineWidth", "LineStyle", "Marker", "MarkerSize", "Type", "Parent", "Color",
+        "CapSize", "YNegativeDelta", "YPositiveDelta", "XNegativeDelta", "XPositiveDelta",
     })
     x: list
     y: list
@@ -1061,6 +1125,7 @@ class GraphicsLine(GraphicsHandle):
     display_name: str = ""
     visible: bool = True
     error_arms: tuple = ()
+    error_deltas: tuple = ()
     cap_size: float | None = None
     data_tip_template: dict | None = None
     y_side: str = "left"
@@ -1071,11 +1136,22 @@ class GraphicsLine(GraphicsHandle):
     def __getitem__(self, name):
         if name == "Parent":
             return self.owner if self.owner is not None else np.array([])
+        if name == "Color":
+            if self.color is not None:
+                return np.asarray(self.color)
+            palette = graphics_color_order(self.owner)
+            return np.asarray(palette[(self.color_order_slot or 0) % len(palette)])
         if name == "DataTipTemplate":
             if self.data_tip_template is None:
                 rows = DataTipRows((DataTipRow("X", tuple(self.x)), DataTipRow("Y", tuple(self.y))))
                 self.data_tip_template = {"DataTipRows": rows}
             return self.data_tip_template
+        delta_names = ("YNegativeDelta", "YPositiveDelta", "XNegativeDelta", "XPositiveDelta")
+        if self.cap_size is not None and name in (*delta_names, "CapSize"):
+            if name == "CapSize":
+                return self.cap_size
+            index = delta_names.index(name)
+            return np.asarray(self.error_deltas[index] if index < len(self.error_deltas) else ())
         values = {
             "XData": self.x, "YData": self.y, "DisplayName": Text(self.display_name), "Tag": Text(self.tag),
             "Type": Text(graphics_type(self)),
@@ -1092,6 +1168,11 @@ class GraphicsLine(GraphicsHandle):
     def __setitem__(self, name, value):
         if name in ("XData", "YData", "LineWidth", "Marker", "MarkerSize"):
             graphics_set_lines(self, name, value)
+        elif name == "Color":
+            self.color = graphics_rgb(value)
+            self.color_order_slot = None
+        elif name == "CapSize" and self.cap_size is not None and isinstance(value, Real) and isfinite(value) and value >= 0:
+            self.cap_size = float(value)
         elif name in ("DisplayName", "Tag") and isinstance(value, str):
             setattr(self, "display_name" if name == "DisplayName" else "tag", value)
         elif name in ("Visible", "HandleVisibility") and value in ("on", "off"):
@@ -1102,9 +1183,10 @@ class GraphicsLine(GraphicsHandle):
             super().__setitem__(name, value)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(eq=False)
 class GraphicsPatch(GraphicsHandle):
-    properties = frozenset({"DisplayName", "Tag"})
+    properties = frozenset({"DisplayName", "Tag", "XData", "YData", "FaceColor", "FaceAlpha", "EdgeColor",
+                            "LineWidth"})
     owner: GraphicsAxis
     x: tuple
     y: tuple
@@ -1114,13 +1196,42 @@ class GraphicsPatch(GraphicsHandle):
     edge: tuple | None = None
     display_name: str = ""
     tag: str = ""
+    width: float = .5
+    visible: bool = True
 
     def __getitem__(self, key):
         if key == "DisplayName":
             return Text(self.display_name)
         if key == "Tag":
             return Text(self.tag)
+        if key in ("XData", "YData"):
+            return np.asarray(self.x if key == "XData" else self.y)
+        if key == "FaceColor":
+            return np.asarray(self.color)
+        if key == "FaceAlpha":
+            return self.alpha
+        if key == "EdgeColor":
+            return Text("none") if self.edge is None else np.asarray(self.edge)
+        if key == "LineWidth":
+            return self.width
         return super().__getitem__(key)
+
+    def __setitem__(self, key, value):
+        if key in ("XData", "YData"):
+            self.x, self.y = patch_coordinates(value if key == "XData" else self.x,
+                                               value if key == "YData" else self.y)
+        elif key == "FaceColor":
+            self.color = graphics_rgb(value)
+        elif key == "EdgeColor":
+            self.edge = None if isinstance(value, str) and value == "none" else graphics_rgb(value)
+        elif key == "FaceAlpha" and isinstance(value, Real) and 0 <= value <= 1:
+            self.alpha = value
+        elif key == "LineWidth":
+            self.width, _ = graphics_line_sizes(value, 1)
+        elif key == "HandleVisibility" and value in ("on", "off"):
+            self.handle_visible = value == "on"
+        else:
+            super().__setitem__(key, value)
 
 
 @dataclass(frozen=True, eq=False)
@@ -1140,7 +1251,7 @@ class GraphicsSurface(GraphicsHandle):
             return self.colors.copy()
         if key == "DisplayName":
             return self.display_name
-        raise Unsupported(f"Unlinked surface property: {key}")
+        return super().__getitem__(key)
 
 
 def graphics_surface(axis, x, y, z, colors, *pairs):
@@ -1168,6 +1279,8 @@ def graphics_view(axis, azimuth, elevation):
 
 @dataclass(eq=False)
 class GraphicsArea(GraphicsHandle):
+    properties = frozenset({"XData", "YData", "BaseValue", "FaceColor", "FaceAlpha",
+                            "EdgeColor", "LineWidth", "DisplayName"})
     owner: GraphicsAxis
     x: tuple
     y: tuple
@@ -1182,9 +1295,10 @@ class GraphicsArea(GraphicsHandle):
     def __getitem__(self, key):
         if key in ("XData", "YData"):
             return np.asarray(self.x if key == "XData" else self.y)
-        if key == "BaseValue":
-            return self.base
-        raise Unsupported(f"Unlinked area property {key}")
+        values = {"BaseValue": self.base, "FaceColor": np.asarray(self.color), "FaceAlpha": self.alpha,
+                  "EdgeColor": Text("none") if self.edge is None else np.asarray(self.edge),
+                  "LineWidth": self.width, "DisplayName": Text(self.display_name)}
+        return values[key] if key in values else super().__getitem__(key)
 
 
 def graphics_area(axis, x, y, *options):
@@ -1224,44 +1338,92 @@ def graphics_area(axis, x, y, *options):
 
 @dataclass(eq=False)
 class GraphicsBar(GraphicsHandle):
-    properties = frozenset({"BaseLine"})
+    properties = frozenset({"BaseLine", "XData", "YData", "CData", "FaceColor", "FaceAlpha",
+                            "EdgeColor", "LineWidth", "BarWidth", "BaseValue", "Horizontal", "DisplayName"})
     owner: GraphicsAxis
     x: tuple
     y: tuple
     width: float
     spacing: float
     face: str | tuple
-    edge: tuple | None
+    edge: str | tuple | None
     alpha: float
     edge_width: float = 1.
     colors: tuple = ()
     handle_visible: bool = True
     baseline: dict = field(default_factory=lambda: {"LineStyle": "-"})
     horizontal: bool = False
+    display_name: str = ""
+    base: float = 0.
+    visible: bool = True
 
     def __getitem__(self, key):
         if key == "BaseLine":
             return self.baseline
-        raise Unsupported(f"Unlinked bar property {key}")
+        values = {"XData": np.asarray(self.x), "YData": np.asarray(self.y),
+                  "CData": np.asarray(self.colors), "FaceAlpha": self.alpha, "BaseValue": self.base,
+                  "DisplayName": Text(self.display_name),
+                  "FaceColor": Text(self.face) if isinstance(self.face, str) else np.asarray(self.face),
+                  "EdgeColor": (Text(self.edge or "none") if self.edge is None or isinstance(self.edge, str)
+                                else np.asarray(self.edge)),
+                  "LineWidth": self.edge_width, "BarWidth": self.width / self.spacing,
+                  "Horizontal": Text("on" if self.horizontal else "off")}
+        return values[key] if key in values else super().__getitem__(key)
 
     def __setitem__(self, key, value):
-        if key != "CData":
-            return super().__setitem__(key, value)
-        colors = np.asarray(value)
-        if colors.shape != (len(self.x), 3):
-            raise Unsupported("Bar CData requires one RGB row per bar")
-        if colors.dtype in (np.dtype("uint8"), np.dtype("uint16")):
-            colors = colors / np.iinfo(colors.dtype).max
-        self.colors = tuple(graphics_rgb(color) for color in colors)
+        if key == "CData":
+            colors = np.asarray(value)
+            if colors.shape != (len(self.x), 3):
+                raise Unsupported("Bar CData requires one RGB row per bar")
+            if colors.dtype in (np.dtype("uint8"), np.dtype("uint16")):
+                colors = colors / np.iinfo(colors.dtype).max
+            self.colors = tuple(graphics_rgb(color) for color in colors)
+        elif key in ("XData", "YData"):
+            x, y = graphics_line_vectors(value if key == "XData" else self.x,
+                                         value if key == "YData" else self.y)
+            ordered = np.sort(x)
+            if not np.isfinite(ordered).all() or len(set(ordered)) != len(ordered):
+                raise NumericalError("Bar positions must be distinct and finite")
+            if self.colors and len(x) != len(self.colors):
+                raise Unsupported("Bar coordinates require matching color rows")
+            spacing = float(np.min(np.diff(ordered))) if len(ordered) >= 2 else 1.
+            self.width *= spacing / self.spacing
+            self.spacing = spacing
+            self.x, self.y = tuple(x), tuple(y)
+        elif key == "DisplayName" and isinstance(value, str):
+            self.display_name = value
+        elif key == "HandleVisibility" and value in ("on", "off"):
+            self.handle_visible = value == "on"
+        elif key == "Horizontal" and value in ("on", "off"):
+            self.horizontal = value == "on"
+        elif key == "FaceColor":
+            self.face = str(value) if isinstance(value, str) and value in ("flat", "none") else graphics_rgb(value)
+        elif key == "EdgeColor":
+            if isinstance(value, str) and value in ("flat", "none"):
+                self.edge = "flat" if value == "flat" else None
+            else:
+                self.edge = graphics_rgb(value)
+        elif key == "FaceAlpha" and isinstance(value, Real) and 0 <= value <= 1:
+            self.alpha = value
+        elif key == "BarWidth" and isinstance(value, Real) and 0 < value <= 1:
+            self.width = value * self.spacing
+        elif key == "BaseValue" and isinstance(value, Real) and isfinite(value):
+            self.base = value
+        elif key == "LineWidth":
+            self.edge_width, _ = graphics_line_sizes(value, 1)
+        else:
+            super().__setitem__(key, value)
 
     def rectangles(self):
         half = self.width / 2
         for index, (x, y) in enumerate(zip(self.x, self.y, strict=True)):
             if np.isfinite(y):
-                color = self.colors[index] if self.face == "flat" and self.colors else self.face
-                color = (0.066, .443, .745) if color == "flat" else color
-                bounds = (0, y, x - half, x + half) if self.horizontal else (x - half, x + half, 0, y)
-                yield (*bounds, color)
+                mapped = self.colors[index] if self.colors else (.066, .443, .745)
+                face = mapped if self.face == "flat" else None if self.face == "none" else self.face
+                edge = mapped if self.edge == "flat" else self.edge
+                bounds = ((self.base, y, x - half, x + half) if self.horizontal
+                          else (x - half, x + half, self.base, y))
+                yield bounds, face, edge
 
 
 def passive_graphics_property(handle, key):
@@ -1282,8 +1444,13 @@ def graphics_has_property(handle, key):
             return handle.geometry is not None or handle.pixel_position is not None
         if key == "innerposition":
             return handle.geometry is not None
+    if isinstance(handle, GraphicsLine) and handle.cap_size is None and key in (
+            "capsize", "ynegativedelta", "ypositivedelta", "xnegativedelta", "xpositivedelta"):
+        return False
     if isinstance(handle, GraphicsHandle):
         return (any(key == name.casefold() for name in handle.properties)
+                or key == "type" and bool(graphics_type(handle))
+                or key in ("parent", "visible", "handlevisibility") and hasattr(handle, "owner")
                 or passive_graphics_property(handle, {"hittest": "HitTest", "pickableparts": "PickableParts"}.get(key)))
     return False
 
@@ -1345,8 +1512,9 @@ def graphics_bar(axis, values, *options, horizontal=False):
     face = settings.get("FaceColor", "flat")
     edge = settings.get("EdgeColor", "none")
     alpha = settings.get("FaceAlpha", 1)
-    if settings.get("HitTest", "off") != "off" or "DisplayName" in settings:
-        raise Unsupported("Bar hit testing and legend metadata are outside the linked subset")
+    display_name = settings.get("DisplayName", "")
+    if settings.get("HitTest", "off") != "off" or not isinstance(display_name, str):
+        raise Unsupported("Bar requires passive hit testing and a scalar DisplayName")
     edge_width, _ = graphics_line_sizes(settings.get("LineWidth", 1), 1)
     if not isinstance(alpha, Real) or not 0 <= alpha <= 1:
         raise NumericalError("Bar FaceAlpha must be between zero and one")
@@ -1355,48 +1523,58 @@ def graphics_bar(axis, values, *options, horizontal=False):
     if not axis.held:
         graphics_clear(axis)
     bar = GraphicsBar(axis, tuple(xs), tuple(ys), float(width), spacing, face, edge, float(alpha),
-                      edge_width, horizontal=horizontal)
+                      edge_width, horizontal=horizontal, display_name=display_name)
     axis.paint_order.append(bar)
     return bar
 
 
-def graphics_patch(axis, x, y, color, *options):
+def patch_coordinates(x, y):
+    xs, ys = graphics_line_vectors(x, y)
+    if len(xs) < 3 or not np.isfinite(xs).all() or not np.isfinite(ys).all():
+        raise Unsupported("Patch requires at least three finite polygon coordinates")
+    return tuple(xs), tuple(ys)
+
+
+def graphics_patch(axis, *arguments):
     axis = graphics_axis(axis)
+    if arguments and isinstance(arguments[0], str) and arguments[0] in ("XData", "YData"):
+        options = arguments
+        x = y = MISSING
+        color = graphics_series_color(axis)
+    elif len(arguments) >= 3:
+        x, y, color, *options = arguments
+    else:
+        raise Unsupported("Patch requires polygon coordinates and a face color")
     names = options[::2]
-    if (len(options) % 2 or any(not isinstance(name, str) or name not in
-            ("FaceAlpha", "EdgeColor", "HandleVisibility", "HitTest", "PickableParts", "DisplayName", "Tag") for name in names)
+    permitted = {"XData", "YData", "FaceColor", "FaceAlpha", "EdgeColor", "LineWidth",
+                 "HandleVisibility", "HitTest", "PickableParts", "DisplayName", "Tag"}
+    if (len(options) % 2 or any(not isinstance(name, str) or name not in permitted for name in names)
             or len(set(names)) != len(names)):
         raise Unsupported("Unsupported or duplicate patch option")
     settings = dict(zip(names, options[1::2], strict=True))
     if settings.get("HitTest", "off") != "off" or settings.get("PickableParts", "none") != "none":
         raise Unsupported("Only noninteractive staged patches are linked")
-    if settings.get("EdgeColor") != "none":
-        raise Unsupported("Only edge-free patches are linked")
     visibility = settings.get("HandleVisibility", "on")
     if not isinstance(visibility, str) or visibility not in ("on", "off"):
         raise Unsupported("Patch HandleVisibility requires on or off")
     alpha = settings.get("FaceAlpha", 1.)
     if not isinstance(alpha, Real) or not np.isfinite(alpha) or not 0 <= alpha <= 1:
         raise NumericalError("Patch FaceAlpha must be between zero and one")
-    coordinates = [np.asarray(value) for value in (x, y)]
-    if any(item.dtype.kind not in "iuf" or item.ndim not in (1, 2)
-           or (item.ndim == 2 and 1 not in item.shape)
-           or item.size < 3 or not np.all(np.isfinite(item)) for item in coordinates):
-        raise Unsupported("Patch requires finite polygon coordinate vectors")
-    xs, ys = (tuple(item.ravel(order="F").tolist()) for item in coordinates)
-    if len(xs) != len(ys):
-        raise NumericalError("Patch coordinate vectors must have equal length")
-    face = graphics_rgb(color)
+    xs, ys = patch_coordinates(settings.get("XData", x), settings.get("YData", y))
+    face = graphics_rgb(settings.get("FaceColor", color))
     if face is None:
         raise Unsupported("Patch requires a solid RGB face color")
+    border = settings.get("EdgeColor", "none")
+    edge = None if isinstance(border, str) and border == "none" else graphics_rgb(border)
+    width, _ = graphics_line_sizes(settings.get("LineWidth", .5), 1)
     display_name = settings.get("DisplayName", "")
     tag = settings.get("Tag", "")
     if not isinstance(display_name, str) or not isinstance(tag, str):
         raise Unsupported("Patch DisplayName and Tag require scalar text")
-    patch = GraphicsPatch(axis, xs, ys, face, float(alpha), visibility == "on", display_name=display_name, tag=tag)
+    patch = GraphicsPatch(axis, xs, ys, face, float(alpha), visibility == "on", edge=edge,
+                         display_name=display_name, tag=tag, width=width)
     axis.paint_order.append(patch)
     return patch
-
 
 def graphics_stack(handles, position):
     values = handles if isinstance(handles, GraphicsHandles) else [handles]
@@ -2066,6 +2244,7 @@ def graphics_errorbar(axis, x, y, lower, *options):
             arms.append(((x_value, y_value), end))
     line = graphics_plot(axis, x, y, *chain.from_iterable(pairs))
     line.error_arms = tuple(arms)
+    line.error_deltas = tuple(tuple(np.asarray(delta).ravel(order="F")) for delta in deltas)
     line.cap_size = float(cap_size)
     return line
 
@@ -2163,6 +2342,8 @@ def graphics_type(handle):
         return "colorbar"
     if isinstance(handle, GraphicsArea):
         return "area"
+    if isinstance(handle, GraphicsBar):
+        return "bar"
     if isinstance(handle, GraphicsBoxChart):
         return "boxchart"
     if isinstance(handle, GraphicsPanel):
@@ -2321,10 +2502,16 @@ def graphics_find_all(root, *options):
 def graphics_find(root, *options, include_hidden=False):
     operation = "findall" if include_hidden else "findobj"
     if isinstance(root, StagedFigure):
-        if len(options) != 2 or any(not isinstance(value, str) for value in options) or (
-                options[0].lower(), options[1].lower()) != ("type", "axes"):
-            raise Unsupported(f"{operation} on a staged figure requires a Type=axes query")
-        return GraphicsHandles(reversed(root.axes))
+        if len(options) != 2 or any(not isinstance(value, str) for value in options) or options[0].lower() != "type":
+            raise Unsupported(f"{operation} on a staged figure requires a Type query")
+        kind = options[1].lower()
+        if kind == "axes":
+            return GraphicsHandles(reversed(root.axes))
+        if kind in ("legend", "colorbar"):
+            property_name = "legend_handle" if kind == "legend" else "colorbar"
+            return GraphicsHandles(handle for axis in reversed(root.axes)
+                                   if (handle := getattr(axis, property_name)) is not None)
+        raise Unsupported(f"Unlinked staged figure graphics type {kind!r}")
     direct = (len(options) >= 2 and isinstance(options[0], str) and options[0] == "-depth"
               and isinstance(options[1], Real) and options[1] == 0)
     if direct:
@@ -2341,7 +2528,7 @@ def graphics_find(root, *options, include_hidden=False):
                 or not isinstance(options[index + 1], str)):
             raise Unsupported(f"{operation} requires supported graphics property clauses")
         expected = options[index + 1]
-        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "scatter", "boxchart", "errorbar", "image", "text", "surface", "constantline", "rectangle"):
+        if key.lower() == "type" and expected.lower() not in ("line", "patch", "area", "bar", "scatter", "boxchart", "errorbar", "image", "text", "surface", "constantline", "rectangle"):
             raise Unsupported(f"Unlinked {operation} graphics type {expected!r}")
         if key.lower() == "handlevisibility" and expected not in ("on", "off"):
             raise Unsupported(f"{operation} HandleVisibility requires on or off")
@@ -2369,7 +2556,7 @@ def graphics_find(root, *options, include_hidden=False):
 
     matches_query = (item for item in candidates
                      if isinstance(item, (GraphicsAxis, GraphicsImage, GraphicsLine, GraphicsPatch, GraphicsArea,
-                                          GraphicsBoxChart, AxesAnnotation, AxesGuide, GraphicsSurface))
+                                          GraphicsBar, GraphicsBoxChart, AxesAnnotation, AxesGuide, GraphicsSurface))
                      and (property_query or not isinstance(item, GraphicsAxis))
                      and (include_hidden or getattr(item, "handle_visible", True))
                      and any(all(matches(item, *clause) for clause in group) for group in predicates))
@@ -2470,7 +2657,7 @@ def bar_plot_bounds(bars, dimension):
             continue
         if (dimension == 0) != bar.horizontal:
             padding = .8 * bar.spacing + bar.width / 2
-            axis_limits.extend((min(bar.x) - padding, max(bar.x) + padding))
+            axis_limits.extend((0., min(bar.x) - padding, max(bar.x) + padding))
         else:
             values.extend(value for value in bar.y if isfinite(value))
     if len(values) > 1:
@@ -2933,13 +3120,13 @@ def graphics_axis_mode(axis, mode):
 
 def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
                 horizontal="center", background=None, margin=0, handle_visible=True, bold=False,
-                tag="", font_size=None, font_name=None, rotation=0, clipping=True):
+                tag="", font_size=None, font_name=None, rotation=0, clipping=True, display_name=""):
     x, y = (item.item() if isinstance(item, np.ndarray) and item.size == 1 else item for item in (x, y))
     if not isinstance(message, str) or not all(isinstance(value, Real) and np.isfinite(value) for value in (x, y)):
         raise NumericalError("Expected scalar text and finite axes coordinates")
     item = AxesAnnotation(float(x), float(y), str(message), color, vertical,
                           units, horizontal, background, margin, handle_visible, bold, axis, tag,
-                          font_size, font_name, rotation, clipping)
+                          font_size, font_name, rotation, clipping, display_name)
     axis.annotations.append(item)
     axis.paint_order.append(item)
     return item
@@ -2949,7 +3136,7 @@ def graphics_annotation(axis, x, y, message, *pairs):
     axis = graphics_axis(axis)
     message = graphics_text_lines(message)
     supported = {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter",
-                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "FontName", "Rotation", "Tag"}
+                 "Color", "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "FontName", "Rotation", "Tag", "DisplayName"}
     names = pairs[::2]
     if (len(pairs) % 2 or any(not isinstance(key, str) or key not in supported for key in names)
             or len(set(names)) != len(names)):
@@ -2961,6 +3148,7 @@ def graphics_annotation(axis, x, y, message, *pairs):
     interpreter = options.get("Interpreter", "tex")
     weight = options.get("FontWeight", "normal")
     tag = options.get("Tag", "")
+    display_name = options.get("DisplayName", "")
     family = options.get("FontName", axis.tick_font_name)
     size = options.get("FontSize", axis.tick_font_size)
     rotation = options.get("Rotation", 0)
@@ -2969,7 +3157,8 @@ def graphics_annotation(axis, x, y, message, *pairs):
         raise NumericalError("Axes text FontName must be nonempty scalar text")
     if not isinstance(rotation, Real) or not np.isfinite(rotation):
         raise NumericalError("Axes text Rotation must be a finite scalar")
-    if (not isinstance(tag, str) or weight not in ("normal", "bold") or units not in ("data", "normalized")
+    if (not isinstance(tag, str) or not isinstance(display_name, str)
+            or weight not in ("normal", "bold") or units not in ("data", "normalized")
             or horizontal not in ("left", "center", "right")
             or vertical not in ("top", "middle", "bottom", "baseline")
             or options.get("HandleVisibility", "on") not in ("on", "off")
@@ -2992,7 +3181,8 @@ def graphics_annotation(axis, x, y, message, *pairs):
     return _annotation(axis, x, y, message, color, vertical, units=units, horizontal=horizontal,
                        background=background, margin=float(margin),
                        handle_visible=options.get("HandleVisibility", "on") == "on", bold=weight == "bold", tag=tag,
-                       font_size=size, font_name=family, rotation=float(rotation), clipping=clipping == "on")
+                       font_size=size, font_name=family, rotation=float(rotation), clipping=clipping == "on",
+                       display_name=display_name)
 
 
 def graphics_show_message(axis, message, *pairs):
@@ -3013,10 +3203,8 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
-    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsAxis, GraphicsPanel, GraphicsImage, GraphicsLine,
-                          GraphicsPatch, GraphicsSurface, GraphicsLegend, GraphicsLabel, AxesGuide, NumericRuler,
-                          GraphicsPlaceholder, GraphicsHandles, AxesAnnotation, AnonymousFunction, NestedFunction,
-                          Choice, RuntimeHandle, StagedFigure, MatlabMap, InputParser)):
+    if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsHandle, GraphicsHandles,
+                          AnonymousFunction, NestedFunction, Choice, RuntimeHandle, MatlabMap, InputParser)):
         return value
     if isinstance(value, (Timetable, SecondsDuration)):
         return clone(value)
@@ -3337,7 +3525,8 @@ def string_array(value):
     if isinstance(value, (Real, np.bool_)):
         return Text(format_argument_string(value))
     if isinstance(value, Cell):
-        values = cell_spread(value)
+        values = [item.item() if isinstance(item, np.ndarray) and item.size == 1 else item
+                  for item in cell_spread(value)]
         if not all(isinstance(item, str) for item in values):
             raise Unsupported("string currently converts only cells of scalar text")
         return np.asarray(values, dtype=str).reshape(value.shape, order="F")
@@ -3719,6 +3908,8 @@ def array_fun(function, *inputs, _outputs=1, **named):
         raise Unsupported("arrayfun input count must match the function")
 
     def elements(array):
+        if isinstance(array, GraphicsHandles):
+            return array.shape, array
         if isinstance(array, StructVector):
             return matlab_shape(array), array
         if isinstance(array, dict) and not isinstance(array, Table):
@@ -3987,9 +4178,7 @@ def is_append(key, length):
 def assign_scalar_field(record, key, value):
     if record is MISSING:
         record = {}
-    if isinstance(record, (AxesAnnotation, GraphicsLine)) and key == "HitTest" and value == "off":
-        return record
-    if not isinstance(record, (dict, AxesGuide, GraphicsAxis, GraphicsPanel, GraphicsBar, GraphicsImage, GraphicsColorbar, GraphicsLegend, GraphicsLabel, GraphicsLine, NumericRuler, StagedFigure, RuntimeHandle, InputParser)):
+    if not isinstance(record, (dict, GraphicsHandle, RuntimeHandle, InputParser)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
     record[key] = clone(value)
     return record
@@ -4927,6 +5116,10 @@ def reshape(value, *dimensions):
         if 1 in result.shape or not result.size:
             return Cell(result.ravel(order="F"), shape=result.shape)
         return CellRows(result.tolist(), shape=result.shape)
+    if isinstance(value, GraphicsHandles):
+        if result.ndim != 2 or 1 not in result.shape and result.shape != (0, 0):
+            raise Unsupported("reshape links row and column graphics vectors")
+        return GraphicsHandles(value, column=result.shape[1] == 1, empty_square=result.shape == (0, 0))
     return result
 
 
@@ -5978,6 +6171,8 @@ def make_cell(*dimensions):
 
 
 def num_to_cell(value):
+    if isinstance(value, GraphicsHandles):
+        return Cell(value, shape=value.shape)
     data = np.asarray(value)
     if isinstance(value, TableColumn) and data.ndim == 1:
         data = data[:, None]

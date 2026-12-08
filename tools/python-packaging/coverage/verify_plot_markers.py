@@ -564,7 +564,7 @@ for mode, labels, counts in (("Counts", ("Events", "Trains", "Metrics", "Issues"
     # Native MATLAB leaves category margins around the outer bars and starts the numeric ruler at zero.
     np.testing.assert_allclose(view.viewport, [-.2, len(counts) + 1.2, 0, max(counts)])
     rectangles = list(bars.rectangles())
-    assert [(left, right, bottom, top) for left, right, bottom, top, _ in rectangles] == [
+    assert [bounds for bounds, _, _ in rectangles] == [
         (index - .4, index + .4, 0, count) for index, count in enumerate(counts, start=1)
     ]
     image.fill(G.QColor("white"))
@@ -577,7 +577,7 @@ for mode, labels, counts in (("Counts", ("Events", "Trains", "Metrics", "Issues"
     left, right, bottom, top = view.viewport
     x = round(area.left() + area.width() * (1 - left) / (right - left))
     y = round(area.bottom() - area.height() * (1 - bottom) / (top - bottom))
-    *_, first_color = rectangles[0]
+    _, first_color, _ = rectangles[0]
     assert image.pixelColor(x, y).rgba() == G.QColor.fromRgbF(*first_color).rgba()
 wrapper.close()
 print("PASS actual compiled Nerve Response Analysis counts and issues bars")

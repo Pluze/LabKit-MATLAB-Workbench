@@ -1,5 +1,6 @@
 """Shared Qt plotting and prepared viewport updates."""
 from dataclasses import dataclass, field, replace
+from functools import partial
 from math import ceil, cos, floor, isfinite, log10, radians, sin
 import re
 from weakref import ref
@@ -1185,18 +1186,19 @@ class PlotView:
 
         for item in self.spec.paint_order or range(len(self.spec.lines)):
             if isinstance(item, GraphicsBar):
-                for x0, x1, y0, y1, color in item.rectangles():
+                for (x0, x1, y0, y1), face, edge in item.rectangles():
                     bounds = C.QRectF(position(x0, y0), position(x1, y1)).normalized()
-                    painter.fillRect(bounds, G.QColor.fromRgbF(*color, item.alpha))
-                    if item.edge is not None:
-                        painter.setPen(G.QPen(G.QColor.fromRgbF(*item.edge), item.edge_width * POINTS_TO_PIXELS))
+                    if face is not None:
+                        painter.fillRect(bounds, G.QColor.fromRgbF(*face, item.alpha))
+                    if edge is not None:
+                        painter.setPen(G.QPen(G.QColor.fromRgbF(*edge), item.edge_width * POINTS_TO_PIXELS))
                         painter.drawRect(bounds)
                 if item.baseline["LineStyle"] == "-":
                     painter.setPen(G.QColor("#555555"))
                     if item.horizontal:
-                        painter.drawLine(position(0, bottom), position(0, top))
+                        painter.drawLine(position(item.base, bottom), position(item.base, top))
                     else:
-                        painter.drawLine(position(left, 0), position(right, 0))
+                        painter.drawLine(position(left, item.base), position(right, item.base))
                 continue
             if isinstance(item, GraphicsArea):
                 if item.x:
@@ -1216,7 +1218,7 @@ class PlotView:
                 points = [position(log10(x) if self.spec.log_x else x, log10(y) if self.spec.log_y else y)
                           for x, y in zip(item.x, item.y, strict=True)]
                 painter.setPen(C.Qt.PenStyle.NoPen if item.edge is None
-                               else G.QPen(G.QColor.fromRgbF(*item.edge)))
+                               else G.QPen(G.QColor.fromRgbF(*item.edge), item.width * POINTS_TO_PIXELS))
                 painter.setBrush(G.QColor.fromRgbF(*item.color, item.alpha))
                 painter.drawPolygon(G.QPolygonF(points))
                 painter.setBrush(C.Qt.BrushStyle.NoBrush)
@@ -1513,7 +1515,7 @@ def fit(spec):
             points.extend((point, False) for point in zip(item.x, item.y, strict=True))
             points.append(((item.x[0], item.base), False))
         if isinstance(item, GraphicsBar):
-            points.extend((point, False) for x0, x1, y0, y1, _ in item.rectangles()
+            points.extend((point, False) for (x0, x1, y0, y1), _, _ in item.rectangles()
                           for point in ((x0, y0), (x1, y1)))
     xs = [x for (x, _), _ in points]
     ys = [y for (_, y), right in points if not right]
@@ -1530,7 +1532,8 @@ def paint_order(axis):
     return tuple(indices[item] if isinstance(item, GraphicsLine) else item
                  for child in axis.paint_order
                  for item in (child.parts if isinstance(child, GraphicsBoxChart) else (child,))
-                 if isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea)))
+                 if isinstance(item, (GraphicsLine, GraphicsPatch, GraphicsBar, GraphicsArea))
+                 and (isinstance(item, GraphicsLine) or getattr(item, "visible", True)))
 
 
 def prepare_axes(axes, specs, revision, *, toolbar_axes=()):
@@ -1687,7 +1690,7 @@ def staged_plot_spec(axis):
                        legend_font_size=axis.legend_handle.font_size if axis.legend_handle is not None else None,
                        legend_font_name=axis.legend_handle.font_name if axis.legend_handle is not None else "Helvetica",
                        legend_token_size=axis.legend_handle.item_token_size if axis.legend_handle is not None else (30, 18),
-                       annotations=tuple(replace(note, owner=None) for note in axis.annotations),
+                       annotations=tuple(replace(note, owner=None) for note in axis.annotations if note.visible),
                        equal_data_units=axis.equal_data_units,
                        data_aspect=axis.data_aspect_ratio[:2] if axis.data_aspect_mode == "manual" else None,
                        box_aspect=(axis.plot_box_aspect_ratio[0] / axis.plot_box_aspect_ratio[1]
@@ -1800,6 +1803,21 @@ def plot_geometry(widget_ref):
                                    rect.width(), rect.height()])
         return np.asarray([rect.x(), rect.y(), rect.width(), rect.height()])
     return geometry
+
+
+def graphics_at_view(stage, widget):
+    """Snapshot the current view before the MATLAB-authored Studio handoff."""
+    view = widget.plot_view
+    spec = view.spec
+    x = view.viewport[:2]
+    y = view.viewport[2:]
+    right = stage.right_y
+    if right is not None:
+        bounds = view.right_viewport or spec.right_y.limits
+        right = replace(right, y_bounds=tuple(10 ** bound for bound in bounds) if spec.right_y.logarithmic else bounds)
+    return replace(stage, x_bounds=tuple(10 ** bound for bound in x) if spec.log_x else x,
+                   y_bounds=tuple(10 ** bound for bound in y) if spec.log_y else y, right_y=right,
+                   labels={}, rulers={}, resize_callback=None)
 
 
 def resize_plot(axis):
@@ -1917,6 +1935,7 @@ def renderer_for_callback(callback, node, palette=None):
         def commit():
             apply()
             for name, stage in staging.items():
+                axes[name].graphics_snapshot = partial(graphics_at_view, stage)
                 if stack is not None:
                     widget = axes[name]
                     stretch = stage.layout.end - stage.layout.row + 1 if hidden else 0

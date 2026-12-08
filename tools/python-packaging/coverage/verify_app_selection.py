@@ -852,7 +852,8 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
         prefix = bundle.namelist()[0].split("/", 1)[0] + "/"
         app_manifest = json.loads(bundle.read(prefix + "manifest.json"))["apps"]["selection_fixture"]
         facade = "+labkit/+image/fileDialogFilter.m"
-        facade_files = (facade, "+labkit/+app/version.m", "+labkit/+dta/version.m", "+labkit/+image/version.m")
+        plot_tools = "+labkit/+app/+internal/+native/private/applyAxesStyleCommand.m"
+        facade_files = (facade, plot_tools, "+labkit/+app/version.m", "+labkit/+dta/version.m", "+labkit/+image/version.m")
         assert app_manifest["sdkSourceSha256"] == {
             name: sha256((repository / name).read_bytes()).hexdigest() for name in facade_files}
         declaration = json.loads(bundle.read(prefix + "app/apps/selection_fixture/declaration.json"))

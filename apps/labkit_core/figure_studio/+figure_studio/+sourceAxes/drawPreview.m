@@ -118,14 +118,22 @@ if ~logical(style.previewScale)
 end
 setappdata(ax, 'labkitFigureStudioPreviewStyle', style);
 setappdata(ax, 'labkitFigureStudioPreviewSize', previewPixelSize(ax));
-if ~isappdata(ax, 'labkitFigureStudioPreviewResizeInstalled')
-    try
-        ax.SizeChangedFcn = @(src, ~) ...
-            figure_studio.sourceAxes.refreshPreviewScale(src);
-        setappdata(ax, 'labkitFigureStudioPreviewResizeInstalled', true);
-    catch
-    end
+if isappdata(ax, 'labkitFigureStudioPreviewResizeInstalled')
+    return;
 end
+if isprop(ax, 'SizeChangedFcn')
+    ax.SizeChangedFcn = @(src, ~) ...
+        figure_studio.sourceAxes.refreshPreviewScale(src);
+else
+    panel = ancestor(ax, 'uipanel');
+    if isempty(panel)
+        return;
+    end
+    panel.AutoResizeChildren = 'off';
+    panel.SizeChangedFcn = @(~, ~) ...
+        figure_studio.sourceAxes.refreshPreviewScale(ax);
+end
+setappdata(ax, 'labkitFigureStudioPreviewResizeInstalled', true);
 end
 
 function size = previewPixelSize(ax)

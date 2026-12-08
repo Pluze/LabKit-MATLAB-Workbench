@@ -72,7 +72,8 @@ def presenter(entries, file_panels, renderers, base_title):
     return prepare
 
 
-def declared_window(document, entries, *, notice=None, picker=None, dialog=None):
+def declared_window(document, entries, *, notice=None, picker=None, dialog=None,
+                    initial_input=None, open_plot_in_studio=None):
     def deliver(kind, message, title):
         if notice is not None:
             notice(kind, message, title)
@@ -100,7 +101,8 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
                               inform=lambda message, title: deliver("inform", message, title))
     try:
         create_state = entries.get("lifecycle.CreateState")
-        state = {} if create_state is None else create_state(context, np.array([]))
+        initial = np.array([]) if initial_input is None else initial_input
+        state = {} if create_state is None else create_state(context, initial)
         handlers = {}
         for node in document["nodes"]:
             for signal in node["Signals"]:
@@ -117,7 +119,8 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None)
                      for node in document["nodes"] if node["Kind"] == "plotArea"}
         prepare_view = presenter(entries, file_panels, renderers, document["definition"]["Title"])
         window = Workbench(document, handlers, initial_state=state, prepare_view=prepare_view, file_panels=file_panels,
-                           close_resources=context.close_resources, interaction_entries=entries, session_log=session_log)
+                           close_resources=context.close_resources, interaction_entries=entries,
+                           session_log=session_log, open_plot_in_studio=open_plot_in_studio)
         context.post_event = window.posted.emit
         start = entries.get("lifecycle.OnStart")
         if start is not None:

@@ -6,6 +6,8 @@ date: 2026-12-07
 type: fix
 compatibility: compatible
 component: labkit.app | 3.7.4 -> 3.7.5
+component: figure_studio | 0.12.1 -> 0.12.2
+component: labkit_launcher | 2.4.3 -> 2.4.4
 ```
 
 ## Why
@@ -14,7 +16,7 @@ A compiled App could open in the light workbench while an action was clipped, a 
 
 ## What changed
 
-The Python workbench follows the native layout more closely as sections resize and controls update. Paired slider and numeric controls commit changes together. Plot editing uses the native default instructions. The mouse wheel follows the declared zoom direction and offers a separate choice for each Y axis in dual-axis plots. Clicking a sample pins its data tip for comparison. Plot renderers can open and update an auxiliary window through the existing request counter. Loaded plots refresh automatic limits and preserve manual navigation until the view is reset. Axis labels, legends, raster scales, and table selection follow the corresponding native presentation more closely.
+The Python workbench follows the native layout more closely as sections resize and controls update. Paired slider and numeric controls commit changes together. Numeric controls use MATLAB’s short display format and retain full precision while editing and committing values. Plot editing uses the native default instructions. The mouse wheel follows the declared zoom direction and offers a separate choice for each Y axis in dual-axis plots. Clicking a sample pins its data tip for comparison. Plot renderers can open and update an auxiliary window through the existing request counter. Loaded plots refresh automatic limits and preserve manual navigation until the view is reset. Axis labels, legends, raster scales, and table selection follow the corresponding native presentation more closely. When the same archive includes Figure Studio, the Python plot context menu transfers the current plot and view limits into its MATLAB-authored editor. Figure Studio refreshes preview font and stroke sizes after the native plot pane resizes.
 
 ## Impact
 

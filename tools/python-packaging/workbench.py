@@ -5,7 +5,7 @@ from decimal import Decimal
 from functools import partial
 import logging
 import os
-from math import ceil
+from math import ceil, isfinite
 from pathlib import Path
 
 import numpy as np
@@ -57,13 +57,24 @@ def binding(state, path):
     return parent, leaf
 
 
+def workbench_font(pixel_size=12, *, bold=False):
+    font = G.QFont()
+    font.setFamilies(["Helvetica", "Arial"])
+    font.setPixelSize(pixel_size)
+    font.setBold(bold)
+    return font
+
+
 class PrecisionInput(W.QDoubleSpinBox):
     stepped = C.Signal()
 
     def __init__(self, display_format="", *, stepper=False):
         super().__init__()
-        self.display_format = display_format
-        self.setDecimals(12)
+        self.display_format = display_format or "%11.4g"
+        self.editing_value = False
+        self.number_validator = G.QDoubleValidator(self)
+        self.number_validator.setNotation(G.QDoubleValidator.Notation.ScientificNotation)
+        self.setDecimals(323)
         self.setKeyboardTracking(False)
         if not stepper:
             self.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons)
@@ -76,14 +87,32 @@ class PrecisionInput(W.QDoubleSpinBox):
             self.stepped.emit()
 
     def textFromValue(self, value):
-        if self.display_format:
-            return self.display_format % value
-        text = super().textFromValue(value)
-        locale = self.locale()
-        decimal_point = locale.decimalPoint()
-        if decimal_point in text:
-            text = text.rstrip(locale.zeroDigit()).removesuffix(decimal_point)
-        return text
+        if self.editing_value:
+            return self.locale().toString(float(value), "g", 17)
+        return (self.display_format % value).strip()
+
+    def valueFromText(self, text):
+        if not self.editing_value and text == self.textFromValue(self.value()):
+            return self.value()
+        value, ok = self.locale().toDouble(text)
+        return value if ok and isfinite(value) and self.minimum() <= value <= self.maximum() else self.value()
+
+    def validate(self, text, cursor):
+        if not self.editing_value and text == self.textFromValue(self.value()):
+            return G.QValidator.State.Acceptable, text, cursor
+        self.number_validator.setLocale(self.locale())
+        self.number_validator.setRange(self.minimum(), self.maximum(), self.decimals())
+        return self.number_validator.validate(text, cursor)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.editing_value = True
+        self.lineEdit().setText(self.textFromValue(self.value()))
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.editing_value = False
+        self.lineEdit().setText(self.textFromValue(self.value()))
 
 
 def readonly_text(value):
@@ -102,9 +131,7 @@ class ReadonlyField(W.QPlainTextEdit):
         self.policy = policy
         self.max_lines = max_lines
         self.font_size = policy.get("ReadonlyFontSize", 12)
-        font = self.font()
-        font.setPixelSize(self.font_size)
-        self.setFont(font)
+        self.setFont(workbench_font(self.font_size))
         self.setReadOnly(True)
         self.setHorizontalScrollBarPolicy(C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setWordWrapMode(G.QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
@@ -205,14 +232,20 @@ def plot_image(panels, resolution):
     return image
 
 
+_detached_plots = set()
+
+
 class Axis(W.QWidget):
-    def __init__(self, title, scroll_zoom="xy"):
+    def __init__(self, title, scroll_zoom="xy", *, open_plot_in_studio=None, adjust_plot_style=None):
         super().__init__()
         self.title = title
         self.scroll_zoom = scroll_zoom
         self._wheel_mode = None
         self.series = None
         self.plot_view = None
+        self.graphics_snapshot = None
+        self.open_plot_in_studio = open_plot_in_studio
+        self.adjust_plot_style = adjust_plot_style
         self.pan_origin = None
         self.tip_origin = None
         self.pan_enabled = True
@@ -399,6 +432,116 @@ class Axis(W.QWidget):
         self._wheel_mode = initial if initial in choices else next(iter(choices))
         return self._wheel_mode
 
+    def open_detached_plot(self):
+        from matlab_subset import (AxesGuide, GraphicsHandles, GraphicsLine, GraphicsPatch, close_figure,
+                                   copy_graphics_object, graphics_legend, staged_figure)
+        from plot_runtime import PlotView, graphics_at_view, staged_plot_spec
+
+        snapshot = self.graphics_snapshot(self)
+        if snapshot.right_y is not None:
+            message = ("Editable standalone copying cannot preserve both Y axes. "
+                       "Use Copy this plot or Send this plot to Studio instead.")
+            if os.environ.get("LABKIT_GUI_TEST_MODE") == "hidden":
+                raise Unsupported(message)
+            W.QMessageBox.warning(self, "Open axes in new figure", message)
+            return
+        figure = staged_figure(Visible="off")
+        copied = copy_graphics_object(snapshot, figure)
+        if copied.raster_handle is None:
+            copied.data_aspect_mode = "auto"
+            copied.plot_box_aspect_mode = "auto"
+        else:
+            copied.equal_data_units = True
+        named = GraphicsHandles(item for item in copied.paint_order
+                                if (name := getattr(item, "display_name", "")) and not name.startswith("_")
+                                and getattr(item, "handle_visible", True)
+                                and isinstance(item, (GraphicsLine, GraphicsPatch, AxesGuide)))
+        if named:
+            graphics_legend(copied, named)
+
+        dialog = W.QDialog()
+        dialog.setObjectName("labkitAxesPopout")
+        dialog.setWindowTitle(snapshot.title or "LabKit Plot")
+        dialog.setAttribute(C.Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setFont(self.font())
+        palette = self.palette()
+        palette.setColor(G.QPalette.ColorRole.Window, G.QColor("white"))
+        palette.setColor(G.QPalette.ColorRole.Text, G.QColor("#212121"))
+        dialog.setPalette(palette)
+        layout = W.QVBoxLayout(dialog)
+        layout.setContentsMargins(12, 0, 12, 8)
+        layout.setSpacing(8)
+        toolbar = W.QHBoxLayout()
+        toolbar.setSpacing(0)
+        layout.addLayout(toolbar)
+        axis = Axis(snapshot.title, open_plot_in_studio=self.open_plot_in_studio,
+                    adjust_plot_style=self.adjust_plot_style)
+        axis.graphics_snapshot = partial(graphics_at_view, copied)
+        layout.addWidget(axis, 1)
+
+        def redraw():
+            current = axis.plot_view
+            spec = staged_plot_spec(copied)
+            if current is not None:
+                current.spec = spec
+            else:
+                axis.plot_view = PlotView.prepare(None, spec, None)
+            axis.position_toolbar()
+            axis.update()
+
+        def add_tool(label, callback):
+            button = W.QPushButton(label)
+            toolbar.addWidget(button, 1)
+            button.clicked.connect(callback)
+            return button
+
+        adjust_style = self.adjust_plot_style
+
+        def adjust(command):
+            adjust_style(copied, command, _m_nargout=0)
+            redraw()
+
+        if adjust_style is not None:
+            for label, kind in (("Font", "font"), ("Line", "line"), ("Axes", "axes"), ("Grid", "grid")):
+                add_tool(f"{label} +", partial(adjust, kind + "Increase"))
+                add_tool(f"{label} -", partial(adjust, kind + "Decrease"))
+
+        def rotate_ticks():
+            copied["XTickLabelRotation"] = 0. if copied.x_tick_rotation else 45.
+            rotation.setText("X labels -" if copied.x_tick_rotation else "X labels /")
+            redraw()
+
+        rotation = add_tool("X labels -" if copied.x_tick_rotation else "X labels /", rotate_ticks)
+        rotation.setToolTip("Switch X-axis tick labels between angled and horizontal.")
+        add_tool("Send to Studio", axis.send_to_studio)
+        dialog.resize(max(650, self.width()), max(420, self.height()))
+        layout.setGeometry(dialog.rect())
+        redraw()
+        axis.set_toolbar_visible(True)
+        _detached_plots.add(dialog)
+
+        def release():
+            close_figure(figure)
+            _detached_plots.discard(dialog)
+
+        dialog.finished.connect(release)
+        if os.environ.get("LABKIT_GUI_TEST_MODE") != "hidden":
+            dialog.show()
+        return dialog
+
+    def send_to_studio(self):
+        if self.graphics_snapshot is None:
+            return
+        try:
+            if self.open_plot_in_studio is None:
+                raise Unsupported("Figure Studio is not available in this LabKit installation.")
+            return self.open_plot_in_studio(self.graphics_snapshot(self))
+        except (OSError, ValueError, MatlabUnsupported) as error:
+            if os.environ.get("LABKIT_GUI_TEST_MODE") != "hidden":
+                W.QMessageBox.warning(self, "Figure Studio", str(error))
+            else:
+                raise
+
     def plot_menu(self, tip=None):
         menu = W.QMenu(self)
         if tip is not None:
@@ -408,8 +551,12 @@ class Axis(W.QWidget):
                     view.pinned_tips = tuple(pinned for pinned in view.pinned_tips if pinned != tip)
                     self.update()
             menu.addAction("Delete Data Tip", remove_tip)
+        if self.graphics_snapshot is not None:
+            menu.addAction("Open axes in new figure", self.open_detached_plot)
         menu.addAction("Copy this plot", lambda: W.QApplication.clipboard().setImage(
             plot_image([(self, C.QRectF(self.rect()))], 300)))
+        if self.graphics_snapshot is not None:
+            menu.addAction("Send this plot to Studio", self.send_to_studio)
         owner = self.window()
         if isinstance(owner, Workbench):
             menu.addAction("Copy selected plots...", owner.copy_selected_plots)
@@ -506,7 +653,7 @@ class Axis(W.QWidget):
         painter.end()
 
 
-def create_plot_axes(node):
+def create_plot_axes(node, open_plot_in_studio, adjust_plot_style):
     names = node["AxisIds"]
     config = node["Configuration"]
     titles = config.get("AxisTitles") or names
@@ -517,7 +664,8 @@ def create_plot_axes(node):
         zoom_modes = [zoom_modes]
     axes = {}
     for name, title, zoom in zip(names, titles, zoom_modes, strict=True):
-        axis = Axis(title, zoom)
+        axis = Axis(title, zoom, open_plot_in_studio=open_plot_in_studio,
+                    adjust_plot_style=adjust_plot_style)
         axis.setObjectName(name)
         axes[name] = axis
     return axes
@@ -537,14 +685,12 @@ class RailButton(W.QPushButton):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        font = self.font()
-        base = W.QApplication.font("QPushButton")
-        font.setPointSizeF(base.pointSizeF())
+        font = workbench_font(bold=True)
         label = self.text().replace("&&", "&")
         available = self.contentsRect().width() - 16
-        while G.QFontMetrics(font).horizontalAdvance(label) > available and font.pointSizeF() > 8:
-            font.setPointSizeF(font.pointSizeF() - 1)
-        if font.pointSizeF() != self.font().pointSizeF():
+        while G.QFontMetrics(font).horizontalAdvance(label) > available and font.pixelSize() > 8:
+            font.setPixelSize(font.pixelSize() - 1)
+        if font != self.font():
             self.setFont(font)
 
 
@@ -581,11 +727,7 @@ class PageNavigation(W.QWidget):
             if sidebar:
                 button.setFixedHeight(32)
             else:
-                font = G.QFont()
-                font.setFamilies(["Helvetica", "Arial"])
-                font.setPixelSize(12)
-                font.setBold(True)
-                button.setFont(font)
+                button.setFont(workbench_font(bold=True))
                 button.setFixedSize(button.fontMetrics().horizontalAdvance(title) + 10, 30)
             button.clicked.connect(lambda _checked=False, index=index: self.select(index))
             grid.addWidget(button, index // columns, index % columns)
@@ -809,7 +951,7 @@ class Workbench(W.QWidget):
 
     def __init__(self, document, handlers, *, initial_state, source_picker=None, prepare_view=None,
                  manage_sources=False, file_panels=None, close_resources=None, interaction_entries=None,
-                 session_log=None):
+                 session_log=None, open_plot_in_studio=None):
         super().__init__()
         if document["schema"] != 1:
             raise Unsupported("Unknown experiment declaration schema")
@@ -822,6 +964,7 @@ class Workbench(W.QWidget):
         self.file_panels = file_panels
         self.session_log = session_log if session_log is not None else []
         self.close_resources = close_resources
+        self.open_plot_in_studio = open_plot_in_studio
         self._closed = False
         self.close_prompt = None
         self.closing_confirmed = False
@@ -850,10 +993,7 @@ class Workbench(W.QWidget):
         header_top = policy.get("HeaderTopInset", 16)
         header_height = policy.get("HeaderContentHeight", 30)
         header_gap = policy.get("HeaderBottomGap", 11)
-        font = G.QFont()
-        font.setFamilies(["Helvetica", "Arial"])
-        font.setPixelSize(12)
-        self.setFont(font)
+        self.setFont(workbench_font())
         if appearance:
             self.use_appearance(appearance)
 
@@ -1195,7 +1335,8 @@ class Workbench(W.QWidget):
             layout = W.QGridLayout(dialog)
             layout.setContentsMargins(10, 10, 10, 10)
             layout.setSpacing(8)
-            axes = create_plot_axes(node)
+            axes = create_plot_axes(node, self.open_plot_in_studio,
+                                    self.interaction_entries.get("runtime.adjustPlotStyle"))
             columns = min(2, len(axes))
             for index, axis in enumerate(axes.values()):
                 layout.addWidget(axis, index // columns, index % columns)
@@ -1600,7 +1741,8 @@ class Workbench(W.QWidget):
                 axes_layout.setContentsMargins(0, 0, 0, 0)
                 axes_layout.setSpacing(12 if config["Layout"] == "pair" else 2)
                 layout.addWidget(axes_host, 1)
-                axes = create_plot_axes(node)
+                axes = create_plot_axes(node, self.open_plot_in_studio,
+                                        self.interaction_entries.get("runtime.adjustPlotStyle"))
                 widths = (config.get("ColumnWidths") if config["Layout"] == "pair" else None) or [None] * len(axes)
                 for axis, width in zip(axes.values(), widths, strict=True):
                     if config["Layout"] == "pair":

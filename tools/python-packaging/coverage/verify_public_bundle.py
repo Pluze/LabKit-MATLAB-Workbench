@@ -11,12 +11,17 @@ from zipfile import ZipFile
 from package_labkit_app import public_app_candidates
 
 TOOL = Path(__file__).resolve().parents[1]
-PROBE = """
+PROBE = r"""
 import json
+from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
+import numpy as np
+
 sys.path.insert(0, "..")
 from PySide6 import QtCore, QtGui, QtWidgets as W
-from launcher import ROOT, decode_manifest, open_app
+from launcher import ROOT, decode_manifest, open_app, studio_plot_opener
+from workbench import Axis
 
 qt = W.QApplication([])
 qt.setStyle("Fusion")
@@ -191,6 +196,77 @@ for app, entry in manifest["apps"].items():
     assert window.close(), app
     qt.processEvents()
     print(f"PASS hidden public App light appearance and declared navigation: {app}", flush=True)
+
+if {"ttest_wizard", "figure_studio"} <= manifest["apps"].keys():
+    # Exercise the real archive action and the MATLAB-authored Figure Studio
+    # startup path. Substitute only selection of the synthetic input file.
+    windows = []
+    open_studio = studio_plot_opener(manifest["apps"])
+    def transfer(snapshot):
+        editor = open_studio(snapshot)
+        windows.append(editor)
+
+    ttest = open_app(manifest["apps"]["ttest_wizard"], open_plot_in_studio=transfer)
+    with TemporaryDirectory(prefix="LabKit cross-App plot ") as directory:
+        observations = Path(directory) / "observations.csv"
+        observations.write_text("Reference,Treatment\n1.2,1.8\n1.4,1.7\n1.3,2\n1.5,1.9\n,1.6\n", encoding="utf-8")
+        ttest.file_panels.picker = lambda _: [str(observations)]
+        ttest.findChild(W.QPushButton, "sourceFile_ChooseLabel").click()
+        table = ttest.findChild(W.QTableWidget, "sourceGrid")
+        for column, last_row in ((0, 4), (1, 5)):
+            chosen = QtCore.QItemSelection(table.model().index(1, column), table.model().index(last_row, column))
+            table.selectionModel().select(chosen, QtCore.QItemSelectionModel.SelectionFlag.ClearAndSelect)
+            ttest.findChild(W.QPushButton, "captureGroup").click()
+        ttest.findChild(W.QPushButton, "runComparisons").click()
+        assert ttest.project["results"]["current"][0]["ok"]
+        axis = ttest.findChild(W.QWidget, "resultPlot").findChild(Axis, "main")
+        axis.plot_view.zoom(.5, .5, 1)
+        viewport = axis.plot_view.viewport
+        menu = axis.plot_menu()
+        next(action for action in menu.actions() if action.text() == "Send this plot to Studio").trigger()
+        studio, = windows
+        assert not studio.isVisible()
+        imported = studio.state["session"]["cache"]
+        assert imported["currentSource"] == "Imported plot"
+        plot = imported["plotData"]
+        np.testing.assert_allclose(plot["axes"]["xLim"], viewport[:2])
+        np.testing.assert_allclose(plot["axes"]["yLim"], viewport[2:])
+        assert {"bar", "errorbar", "line", "text"} <= {item["type"] for item in plot["objects"]}
+        next(action for action in menu.actions() if action.text() == "Open axes in new figure").trigger()
+        detached, = (widget for widget in qt.topLevelWidgets() if widget.objectName() == "labkitAxesPopout")
+        copied = detached.findChild(Axis)
+        assert not detached.isVisible()
+        np.testing.assert_allclose(copied.plot_view.viewport, viewport)
+        base_font = copied.graphics_snapshot(copied)["FontSize"]
+        original_font = axis.graphics_snapshot(axis)["FontSize"]
+        tools = {button.text(): button for button in detached.findChildren(W.QPushButton)}
+        tools["Font +"].click()
+        assert copied.graphics_snapshot(copied)["FontSize"] == base_font + 1
+        assert axis.graphics_snapshot(axis)["FontSize"] == original_font
+        assert ttest.close()
+        tools["Axes +"].click()
+        assert copied.plot_view.spec.axis_stroke_width > axis.plot_view.spec.axis_stroke_width
+        assert detached.close()
+        # The Studio session remains usable after the source workbench closes.
+        studio.resize(1100, 720)
+        studio.layout().setGeometry(studio.rect())
+        image = QtGui.QPixmap(studio.size())
+        studio.render(image)
+        assert not image.isNull() and studio.state["session"]["cache"]["currentSource"] == "Imported plot"
+        numeric = studio.controls["xMin"]
+        previous = numeric.value()
+        assert numeric.text() == format(previous, ".4g")
+        qt.sendEvent(numeric, QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn))
+        assert float(numeric.text()) == previous
+        literal = "5.833333333334561e-1"
+        numeric.lineEdit().setText(literal)
+        qt.sendEvent(numeric, QtGui.QFocusEvent(QtCore.QEvent.Type.FocusOut))
+        assert numeric.value() == float(literal)
+        assert float(studio.project["annotations"]["limitOverrides"]["xLim"][0]) == float(literal)
+        assert numeric.text() == format(float(literal), ".4g")
+        assert studio.close()
+    print("PASS extracted archive transfers the plotted data and viewport to an independent Figure Studio")
+    print("PASS packaged numeric field presents native precision and submits the full scientific-notation value")
 """
 
 
@@ -207,7 +283,7 @@ def verify():
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         assert len(manifest["apps"]) == expected_count, (expected_count, sorted(manifest["apps"]))
 
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1")
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", LABKIT_GUI_TEST_MODE="hidden", PYTHONDONTWRITEBYTECODE="1")
         for key in ("PYTHONPATH", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_NO_SYNC"):
             env.pop(key, None)
         runtime = bundle / "app" / ".venv"

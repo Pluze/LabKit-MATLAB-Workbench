@@ -83,6 +83,8 @@ ANCHOR_RUNTIME_ENTRIES = {
     "runtime.anchorCurve": "labkit.app.interaction.interpolateAnchorPath",
     "runtime.insertAnchor": "labkit.app.internal.interaction.addOrInsertAnchor",
 }
+PLOT_STYLE_ROLE = "runtime.adjustPlotStyle"
+PLOT_STYLE_SOURCE = SDK_ROOT / "+labkit" / "+app" / "+internal" / "+native" / "private" / "applyAxesStyleCommand.m"
 # Public data and scientific facades may link their generic MATLAB source.
 # App SDK calls cross the target runtime boundary unless explicitly shared.
 SOURCE_FACADES = frozenset({"biosignal", "dta", "image", "mark10", "nidmm", "rhs", "thermal"})
@@ -210,10 +212,14 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         public[entry] = schedule(entry, source, entry.rsplit(".", 1)[-1])[0]
 
     for role in runtime_entries:
-        symbol = ANCHOR_RUNTIME_ENTRIES[role]
-        source = find_source(symbol, (SDK_ROOT,))
-        if source is None:
-            raise TranslationError(f"Missing interaction runtime source: {symbol}")
+        if role == PLOT_STYLE_ROLE:
+            source = PLOT_STYLE_SOURCE
+            symbol = source.stem
+        else:
+            symbol = ANCHOR_RUNTIME_ENTRIES[role]
+            source = find_source(symbol, (SDK_ROOT,))
+        if source is None or not source.is_file():
+            raise TranslationError(f"Missing SDK runtime source: {symbol}")
         public[role] = schedule(symbol, source, symbol.rsplit(".", 1)[-1])[0]
 
     while pending:

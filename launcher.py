@@ -97,10 +97,15 @@ def prepare_bundle(manifest, app, *, all_apps=False, managed_runtime=False):
     env["UV_PROJECT_ENVIRONMENT"] = str(PAYLOAD / ".venv")
     version = (PAYLOAD / ".python-version").read_text(encoding="ascii").strip()
     command = [uv, "run", "--project", str(PAYLOAD), "--locked", "--python", version]
+    apps = manifest["apps"]
     if all_apps:
-        entries = manifest["apps"].values()
+        entries = apps.values()
+    elif app:
+        # The in-process plot handoff uses the same locked environment as
+        # the selected App. Prepare Studio only when the archive includes it.
+        entries = (apps[name] for name in dict.fromkeys((app, "figure_studio")) if name in apps)
     else:
-        entries = (manifest["apps"][app],) if app else ()
+        entries = ()
     groups = sorted({group for info in entries for group in info["dependencyGroups"]})
     if "mat-objects" in groups:
         if runtime_platform() == "linux-arm64":
@@ -461,14 +466,24 @@ def run_source(args):
     manifest = json.loads((build / "manifest.json").read_bytes())
     app_id, = manifest["apps"]
     return launch_bundle(build, [app_id])
-def open_app(app_info):
+
+
+def open_app(app_info, *, open_plot_in_studio=None, studio_plot=None):
     """Create an App window in the current Qt application."""
     from PySide6 import QtWidgets as W
     from declared_runtime import declared_window
+    from matlab_values import Cell
 
     document = json.loads((ROOT / app_info["declaration"]).read_text(encoding="utf-8"))
     compiled = import_module(app_info["module"])
-    window = declared_window(document, compiled.ENTRIES)
+    initial_input = None
+    if studio_plot is not None:
+        handoff = compiled.ENTRIES.get("launcher.PlotHandoff")
+        if handoff is None:
+            raise ValueError("This Figure Studio build cannot import a workbench plot.")
+        initial_input, _ = handoff(Cell(("axes", studio_plot)), _m_nargout=2)
+    window = declared_window(document, compiled.ENTRIES, initial_input=initial_input,
+                             open_plot_in_studio=open_plot_in_studio)
     _, _, width, height = document.get("layoutPolicy", {}).get("InitialFigurePosition", (0, 0, 1440, 900))
     screen = W.QApplication.primaryScreen()
     if screen:
@@ -476,6 +491,27 @@ def open_app(app_info):
         width, height = min(width, available.width()), min(height, available.height())
     window.resize(width, height)
     return window
+
+
+def studio_plot_opener(apps):
+    """Open editable plots using the Figure Studio already in this archive."""
+    from PySide6 import QtCore as C
+
+    studio_windows = set()
+
+    def open_plot_in_studio(plot):
+        studio = apps.get("figure_studio")
+        if studio is None:
+            raise ValueError("Figure Studio is not available in this LabKit installation.")
+        editor = open_app(studio, open_plot_in_studio=open_plot_in_studio, studio_plot=plot)
+        editor.setAttribute(C.Qt.WidgetAttribute.WA_DeleteOnClose)
+        studio_windows.add(editor)
+        editor.destroyed.connect(lambda: studio_windows.discard(editor))
+        if os.environ.get("LABKIT_GUI_TEST_MODE") != "hidden":
+            editor.show()
+        return editor
+
+    return open_plot_in_studio
 
 
 def run_bundle(args):
@@ -538,7 +574,7 @@ def run_bundle(args):
         selected = choices[choice]
     if args.pick:
         return prepare_bundle(manifest, selected, managed_runtime=args.managed_runtime)
-    window = open_app(apps[selected])
+    window = open_app(apps[selected], open_plot_in_studio=studio_plot_opener(apps))
     if os.environ.get("LABKIT_GUI_TEST_MODE") == "hidden":
         window.close()
         print(f"Opened and closed {selected} with the Launcher in hidden mode.")
