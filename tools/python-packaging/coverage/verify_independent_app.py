@@ -80,6 +80,7 @@ end
 """,
 }
 PROBE = """
+import json
 import sys
 
 from PySide6.QtCore import QPoint, Qt
@@ -90,11 +91,14 @@ from workbench import Axis
 
 app = QApplication([])
 manifest = decode_manifest((ROOT / "manifest.json").read_bytes())
-window = open_app(manifest["apps"][sys.argv[2]])
+entry = manifest["apps"][sys.argv[2]]
+declaration = json.loads((ROOT / entry["declaration"]).read_text(encoding="utf-8"))
+window = open_app(entry)
 try:
     table = window.findChild(QTableWidget, "result")
     assert table.rowCount() == 0
     gain = window.controls["gain"]
+    assert gain.minimumHeight() == declaration["layoutPolicy"]["FieldHeight"]
     assert gain.value() == float(sys.argv[5])
     gain.setValue(3)
     gain.editingFinished.emit()
