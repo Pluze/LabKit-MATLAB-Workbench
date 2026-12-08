@@ -1727,6 +1727,31 @@ for limits, expected in (((0., 8.), (0., 5.)), ((-.16, 8.16), (0., 2., 4., 6., 8
             assert abs(view.plot_area(pane).center().y() - (pane_height / 2 - 1)) < .5
 application.setFont(previous_workbench_font)
 print("PASS native shallow plot boxes keep sparse ticks and centered data")
+
+
+def verify_large_ruler_ink():
+    canvas = G.QImage(640, 375, G.QImage.Format.Format_RGB32)
+    canvas.fill(G.QColor("white"))
+    frame = C.QRectF(0, 0, 640, 375)
+    plot = C.QRectF(110, 25, 400, 240)
+    spec = PlotSpec("", pixel_fonts=True, tick_font_size=37,
+                    x_ticks=(.5,), x_tick_labels=("0",), y_ticks=(.5,), y_tick_labels=("0",))
+    view = PlotView(spec, None, (0, 1, 0, 1))
+    with mock.patch.object(view, "plot_area", return_value=plot):
+        with G.QPainter(canvas) as painter:
+            view.paint(painter, frame)
+    x, y = round(plot.center().x()), round(plot.center().y())
+    bottom, left = round(plot.bottom()), round(plot.left())
+    x_rows = [row for row in range(bottom + 2, bottom + 55)
+              if any(canvas.pixelColor(column, row).red() < 130 for column in range(x - 20, x + 21))]
+    y_rows = [row for row in range(y - 22, y + 24)
+              if any(canvas.pixelColor(column, row).red() < 130 for column in range(left - 35, left - 2))]
+    assert x_rows and 15 <= x_rows[0] - bottom <= 21, x_rows
+    assert y_rows and -1 <= (y_rows[0] + y_rows[-1]) / 2 - y <= 5, y_rows
+    print("PASS large native numeric rulers align their glyphs with their ticks")
+
+
+verify_large_ruler_ink()
 small = GraphicsAxis()
 small["YLim"] = [0, .001]
 view = PlotView.prepare(None, staged_plot_spec(small), 0)

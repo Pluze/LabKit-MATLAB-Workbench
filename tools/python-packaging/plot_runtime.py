@@ -1423,14 +1423,26 @@ class PlotView:
         painter.restore()
         if self.spec.axes_visible:
             painter.save()
-            painter.setFont(self.tick_font(painter.font(), rect))
+            font = self.tick_font(painter.font(), rect)
+            painter.setFont(font)
             left, right, bottom, top = self.viewport
             x_top = self.spec.x_axis_location == "top"
             y_right = self.spec.y_axis_location == "right"
             extension = (self.spec.tick_length * max(area.width(), area.height())
                          if self.spec.tick_direction in ("out", "both") else 0)
+            metrics = painter.fontMetrics()
+            pixel_size = font.pixelSize()
+            nominal_size = pixel_size if pixel_size > 0 else self.font_pixels(self.spec.tick_font_size or 0)
+            large_ticks = nominal_size >= 18
+            digit_bounds = metrics.tightBoundingRect("0")
             x_tick_baseline = (area.top() - 4 - extension if x_top else
-                               area.bottom() + max(14, painter.fontMetrics().ascent() + 4) + extension)
+                               area.bottom() + max(14, metrics.ascent() + 4) + extension)
+            if large_ticks and not x_top and not self.spec.x_tick_rotation:
+                # Large native numeric rulers leave a font-proportional gap
+                # from an inward-facing plot edge to the first ink.
+                gap = .42 * nominal_size + 2
+                ideal = area.bottom() + gap - digit_bounds.top() + extension
+                x_tick_baseline = min(ideal, rect.bottom() - metrics.descent() - self.x_label_margin())
             y_tick_anchor = area.right() + 6 + extension if y_right else area.left() - 6 - extension
             tick_pen = painter.pen()
             painter.setPen(axis_pen(tick_pen, self.spec.x_color))
@@ -1446,13 +1458,16 @@ class PlotView:
                         painter.restore()
                     else:
                         painter.drawText(C.QPointF(x - width / 2, x_tick_baseline), label)
-            metrics = painter.fontMetrics()
             painter.setPen(axis_pen(tick_pen, self.spec.y_color))
             for tick, label in zip(*self.display_ticks("y", rect)):
                 if bottom <= tick <= top:
                     fraction = (tick - bottom) / (top - bottom)
                     y = (area.top() + area.height() * fraction if self.spec.reverse_y
                          else area.bottom() - area.height() * fraction)
+                    if large_ticks and not self.spec.y_tick_rotation and not y_right:
+                        # Align the ink's center relative to the tick.
+                        y += (.04 * nominal_size - digit_bounds.center().y()
+                              - (metrics.ascent() - metrics.descent()) / 2)
                     self.paint_y_tick_label(painter, C.QPointF(y_tick_anchor, y), label,
                                             self.spec.y_tick_rotation, right=y_right)
             self.paint_ruler_exponents(painter, area, x_tick_baseline, tick_pen)
