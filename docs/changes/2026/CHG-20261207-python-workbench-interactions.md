@@ -14,7 +14,7 @@ A compiled App could open in the light workbench while an action was clipped, a 
 
 ## What changed
 
-The Python workbench follows the native layout more closely as sections resize and controls update. Paired slider and numeric controls commit changes together. Plot editing uses the native default instructions. The mouse wheel follows the declared zoom direction and offers a separate choice for each Y axis in dual-axis plots. Clicking a sample pins its data tip for comparison. Loaded plots refresh automatic limits and preserve manual navigation until the view is reset. Axis labels, legends, raster scales, and table selection follow the corresponding native presentation more closely.
+The Python workbench follows the native layout more closely as sections resize and controls update. Paired slider and numeric controls commit changes together. Plot editing uses the native default instructions. The mouse wheel follows the declared zoom direction and offers a separate choice for each Y axis in dual-axis plots. Clicking a sample pins its data tip for comparison. Plot renderers can open and update an auxiliary window through the existing request counter. Loaded plots refresh automatic limits and preserve manual navigation until the view is reset. Axis labels, legends, raster scales, and table selection follow the corresponding native presentation more closely.
 
 ## Impact
 

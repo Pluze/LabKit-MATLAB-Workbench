@@ -9,7 +9,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
 from graphics_raster import image_pixels, qt_image
-from matlab_subset import AxesAnnotation, AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, linear_axis_exponent, linear_ruler_step, padded_plot_bounds, tick_aligned_bounds, mapped_raster, is_graphics
+from matlab_subset import AxesAnnotation, AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, guide_values, linear_axis_exponent, linear_ruler_step, padded_plot_bounds, tick_aligned_bounds, mapped_raster, is_graphics
 from matlab_values import RendererFactory
 from workbench import Axis, Unsupported
 
@@ -362,8 +362,18 @@ class PlotView:
         self.set_limits(x_limits, y_limits)
 
     def restore_limits(self):
-        left, right, bottom, top = self.default_viewport or fit(self.spec)
-        self.right_viewport = self.spec.right_y.limits if self.spec.right_y is not None else None
+        spec = self.spec
+        bounds = spec.raster_domain
+        if bounds is None and spec.raster is not None:
+            bounds = (.5, spec.raster.width() + .5, .5, spec.raster.height() + .5)
+        automatic = replace(spec, x_domain=bounds[:2] if bounds else None,
+                            y_domain=bounds[2:] if bounds else None)
+        left, right, bottom, top = fit(automatic)
+        if spec.right_y is not None:
+            values = [y for line in spec.lines if line.right_axis
+                      for segment in spec.segments(line) for _, y in segment]
+            values.extend(y for line in spec.lines if line.right_axis for arm in spec.bars(line) for _, y in arm)
+            self.right_viewport = automatic_bounds(values, spec.right_y.logarithmic)
         self.set_limits((left, right), (bottom, top))
 
     def set_limits(self, x_limits, y_limits):
@@ -635,7 +645,8 @@ class PlotView:
 
     def display_ticks(self, dimension, rect=None):
         if dimension == "x":
-            intervals = 10 if rect is None else max(2, min(10, round((rect.width() - 50) / 53)))
+            spacing = 48 if self.spec.pixel_fonts else 53
+            intervals = 10 if rect is None else max(2, min(10, round((rect.width() - 50) / spacing)))
             ticks, labels = self.spec.x_ticks, self.spec.x_tick_labels
             logarithmic, bounds = self.spec.log_x, self.viewport[:2]
         else:
@@ -735,7 +746,7 @@ class PlotView:
         if self.spec.axes_visible:
             y_margin = 5
             if y_labels:
-                y_margin += self.y_tick_width(metrics, y_labels, self.spec.y_tick_rotation)
+                y_margin += 2 + self.y_tick_width(metrics, y_labels, self.spec.y_tick_rotation)
             if self.spec.y_label:
                 y_margin += 18 + self.label_extra("y_label") + self.spec.y_label.count("\n") * self.label_spacing("y_label")
             if self.spec.y_axis_location == "right":
@@ -1070,6 +1081,8 @@ class PlotView:
         if self.spec.background is not None:
             painter.fillRect(area, G.QColor.fromRgbF(*self.spec.background))
         painter.save()
+        if self.spec.pixel_fonts:
+            painter.setPen(G.QColor("#212121"))
         self.label_font(painter, "title")
         instruction_height = self.instruction_height(rect.width())
         for anchor, title in self.title_text(area, painter.fontMetrics(), instruction_height):
@@ -1122,9 +1135,17 @@ class PlotView:
                 painter.setPen(axis_pen(painter.pen(), color))
                 self.label_font(painter, role)
                 x, y, angle = self.axis_label_position(area, metrics, role, rect)
+                font_metrics = painter.fontMetrics()
+                lines = self.axis_label_lines(role, font_metrics)
+                if role == "x_label" and self.spec.pixel_fonts and lines:
+                    outer = lines[-1][0].y()
+                    if self.spec.x_axis_location == "top":
+                        y = max(y, rect.top() + font_metrics.ascent() - outer)
+                    else:
+                        y = min(y, rect.bottom() - font_metrics.descent() - outer)
                 painter.translate(x, y)
                 painter.rotate(angle)
-                for point, line in self.axis_label_lines(role, painter.fontMetrics()):
+                for point, line in lines:
                     painter.drawText(point, line)
                 painter.restore()
             if self.spec.axes_layer == "bottom":
@@ -1291,7 +1312,10 @@ class PlotView:
                 font.setFamily(note.font_name)
             font.setBold(note.bold)
             if note.font_size is not None:
-                font.setPointSizeF(note.font_size)
+                if self.spec.pixel_fonts:
+                    font.setPixelSize(max(1, round(note.font_size)))
+                else:
+                    font.setPointSizeF(note.font_size)
             painter.setFont(font)
             painter.setPen(G.QColor.fromRgbF(*note.color))
             metrics = painter.fontMetrics()
@@ -1475,6 +1499,12 @@ def raster_spec(axis):
     return qt_image(raster) if raster is not None else None, colorbar
 
 
+def automatic_bounds(values, logarithmic):
+    if not values:
+        return (-1, 0) if logarithmic else (0, 1)
+    return padded_plot_bounds(values) if logarithmic else tick_aligned_bounds(min(values), max(values))
+
+
 def fit(spec):
     points = [(point, line.right_axis) for line in spec.lines for segment in spec.segments(line) for point in segment]
     points.extend((point, line.right_axis) for line in spec.lines for bar in spec.bars(line) for point in bar)
@@ -1485,17 +1515,14 @@ def fit(spec):
         if isinstance(item, GraphicsBar):
             points.extend((point, False) for x0, x1, y0, y1, _ in item.rectangles()
                           for point in ((x0, y0), (x1, y1)))
-    default_x = (-1, 0) if spec.log_x else (0, 1)
-    default_y = (-1, 0) if spec.log_y else (0, 1)
     xs = [x for (x, _), _ in points]
     ys = [y for (_, y), right in points if not right]
-    def auto_bounds(values, log, default):
-        if not values:
-            return default
-        return padded_plot_bounds(values) if log else tick_aligned_bounds(min(values), max(values))
+    for values, dimension, logarithmic in ((xs, "x", spec.log_x), (ys, "y", spec.log_y)):
+        guides = guide_values(spec.guides, dimension, logarithmic)
+        values.extend(map(log10, guides) if logarithmic else guides)
 
-    return (*(spec.x_domain or auto_bounds(xs, spec.log_x, default_x)),
-            *(spec.y_domain or auto_bounds(ys, spec.log_y, default_y)))
+    return (*(spec.x_domain or automatic_bounds(xs, spec.log_x)),
+            *(spec.y_domain or automatic_bounds(ys, spec.log_y)))
 
 
 def paint_order(axis):
@@ -1668,7 +1695,8 @@ def staged_plot_spec(axis):
                        guides=tuple(axis.guides), paint_order=paint_order(axis),
                        raster=raster, reverse_y=axis.reverse_y, boxed=axis.boxed,
                        axes_visible=axis.axes_visible, colorbar=colorbar, raster_domain=axis.raster_domain,
-                       background=axis.background,
+                       background=((axis.background or (1., 1., 1.)) if axis.figure is None
+                                   and not axis.background_transparent else axis.background),
                        x_grid=False if axis.x_ticks_manual and not x_ticks else axis.x_grid,
                        y_grid=False if axis.y_ticks_manual and not y_ticks else axis.y_grid,
                        grid_alpha=axis.grid_alpha, minor_grid_alpha=axis.minor_grid_alpha,
@@ -1846,13 +1874,14 @@ def renderer_for_callback(callback, node, palette=None):
             raise Unsupported("Renderer axes must match the declaration")
         staging = {name: GraphicsAxis(*titles) for name, titles in defaults.items()}
         stack = None
-        if config.get("Layout") == "stack":
+        stacked = config.get("Layout") == "stack"
+        if stacked and not wrapper.property("auxiliaryPlot"):
             stack = next((layout for layout in wrapper.findChildren(W.QVBoxLayout)
                           if all(layout.indexOf(axis) >= 0 for axis in axes.values())), None)
             if stack is None:
                 raise Unsupported("Stacked renderer axes must share one vertical layout")
         for row, (name, stage) in enumerate(staging.items(), start=1):
-            if stack is not None:
+            if stacked:
                 stage.layout = GraphicsAxisLayout(row, row, len(staging))
             stage.geometry = plot_geometry(ref(axes[name]))
             if len(axes) == 1:

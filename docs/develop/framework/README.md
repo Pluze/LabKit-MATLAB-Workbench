@@ -22,6 +22,8 @@ The native workbench uses a single light appearance, a product header, a data si
 | Browse the App SDK API by capability | [App SDK API](app-sdk-api.md) |
 | Validate framework or GUI changes | [Testing](../testing.md) |
 
+Python builds use the same plot-area declarations for mouse-wheel directions, editing instructions, and requested auxiliary plot windows. The Python workbench renders the current workspace plots or a selected set of plots to a clipboard image without changing the selected workspace page. Compare the extracted archive with the MATLAB App when validating the target. [Python deployment](../app-authoring/python-deployment.md)
+
 Sidebar sections can be resized as soon as a task page opens. Drag anywhere in the strip between two sections, including its short center grip. Each page keeps its own section sizes when you switch tasks.
 
 ## SDK Map

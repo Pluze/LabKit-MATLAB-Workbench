@@ -4,6 +4,7 @@ from copy import deepcopy
 from decimal import Decimal
 from functools import partial
 import logging
+import os
 from math import ceil
 from pathlib import Path
 
@@ -180,6 +181,30 @@ class RangeInput(W.QWidget):
             field.setValue(float(bound))
 
 
+def plot_image(panels, resolution):
+    bounds = C.QRectF()
+    for _, rectangle in panels:
+        bounds = bounds.united(rectangle)
+    scale = resolution / 96
+    image = G.QImage(round(bounds.width() * scale), round(bounds.height() * scale), G.QImage.Format.Format_RGB32)
+    if image.isNull():
+        raise Unsupported("Could not allocate an image for the selected plots.")
+    image.fill(G.QColor("white"))
+    image.setDotsPerMeterX(round(resolution / .0254))
+    image.setDotsPerMeterY(round(resolution / .0254))
+    with G.QPainter(image) as painter:
+        painter.scale(scale, scale)
+        for axis, rectangle in panels:
+            painter.save()
+            painter.translate(rectangle.topLeft() - bounds.topLeft())
+            painter.setFont(axis.font())
+            painter.setPen(axis.palette().text().color())
+            if axis.plot_view is not None:
+                axis.plot_view.paint(painter, C.QRectF(C.QPointF(), rectangle.size()))
+            painter.restore()
+    return image
+
+
 class Axis(W.QWidget):
     def __init__(self, title, scroll_zoom="xy"):
         super().__init__()
@@ -241,12 +266,7 @@ class Axis(W.QWidget):
             return
         path, _ = W.QFileDialog.getSaveFileName(self, "Export plot", "plot.png", "PNG image (*.png)")
         if path:
-            image = G.QPixmap(self.size())
-            image.fill(self.palette().color(G.QPalette.ColorRole.Base))
-            painter = G.QPainter(image)
-            painter.setPen(self.palette().text().color())
-            self.plot_view.paint(painter, self.rect())
-            painter.end()
+            image = plot_image([(self, C.QRectF(self.rect()))], 96)
             if not image.save(path):
                 W.QMessageBox.warning(self, "Export plot", "Could not save the plot image.")
 
@@ -388,6 +408,11 @@ class Axis(W.QWidget):
                     view.pinned_tips = tuple(pinned for pinned in view.pinned_tips if pinned != tip)
                     self.update()
             menu.addAction("Delete Data Tip", remove_tip)
+        menu.addAction("Copy this plot", lambda: W.QApplication.clipboard().setImage(
+            plot_image([(self, C.QRectF(self.rect()))], 300)))
+        owner = self.window()
+        if isinstance(owner, Workbench):
+            menu.addAction("Copy selected plots...", owner.copy_selected_plots)
         if not self.plot_view.zoom_enabled:
             return menu
         choices = self.wheel_choices()
@@ -420,8 +445,6 @@ class Axis(W.QWidget):
                 if area.contains(anchor) and box.adjusted(-4, -4, 4, 4).contains(C.QPointF(event.pos())):
                     tip = pinned
                     break
-        if tip is None and not view.zoom_enabled:
-            return super().contextMenuEvent(event)
         menu = self.plot_menu(tip)
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(event.globalPos())
@@ -481,6 +504,23 @@ class Axis(W.QWidget):
             painter.drawPolyline(G.QPolygonF(points))
             painter.drawText(bounds.left(), bounds.bottom() + 15, label)
         painter.end()
+
+
+def create_plot_axes(node):
+    names = node["AxisIds"]
+    config = node["Configuration"]
+    titles = config.get("AxisTitles") or names
+    zoom_modes = config.get("ScrollZoomAxes") or ["xy"] * len(names)
+    if isinstance(titles, str):
+        titles = [titles]
+    if isinstance(zoom_modes, str):
+        zoom_modes = [zoom_modes]
+    axes = {}
+    for name, title, zoom in zip(names, titles, zoom_modes, strict=True):
+        axis = Axis(title, zoom)
+        axis.setObjectName(name)
+        axes[name] = axis
+    return axes
 
 
 class RailButton(W.QPushButton):
@@ -795,6 +835,7 @@ class Workbench(W.QWidget):
         self.manage_sources = manage_sources or file_panels is not None
         self.sliders = {}
         self.control_sections = []
+        self.auxiliary_plots = {}
         self.prepare_view = prepare_view
         self.controls = {}
         self.writers = {}
@@ -1122,12 +1163,126 @@ class Workbench(W.QWidget):
         dialog.resize(700, 420)
         dialog.open()
 
+    def prepare_auxiliary_plot(self, node, source, render, value):
+        target = node["Id"]
+        request = int(value["WindowRequest"])
+        previous, dialog = self.auxiliary_plots.get(target, (0, None))
+
+        def close():
+            self.auxiliary_plots.pop(target, None)
+            if dialog is not None:
+                dialog.close()
+
+        if request == 0:
+            return close
+        if dialog is None and request == previous:
+            return lambda: None
+
+        opened = dialog is None
+        if opened:
+            # Keep a new window unattached and hidden until the complete
+            # snapshot commits. A rejected presentation owns no new window.
+            dialog = W.QDialog()
+            dialog.setFont(self.font())
+            palette = self.palette()
+            palette.setColor(G.QPalette.ColorRole.Window, G.QColor("#f5f5f5"))
+            palette.setColor(G.QPalette.ColorRole.Text, G.QColor("#212121"))
+            dialog.setPalette(palette)
+            dialog.setProperty("auxiliaryPlot", True)
+            dialog.setObjectName("labkitPlotWindow." + target)
+            dialog.setAttribute(C.Qt.WidgetAttribute.WA_DeleteOnClose)
+            dialog.resize(1100, 760)
+            layout = W.QGridLayout(dialog)
+            layout.setContentsMargins(10, 10, 10, 10)
+            layout.setSpacing(8)
+            axes = create_plot_axes(node)
+            columns = min(2, len(axes))
+            for index, axis in enumerate(axes.values()):
+                layout.addWidget(axis, index // columns, index % columns)
+            layout.setGeometry(dialog.rect())
+        apply = render(dialog, value["Model"], value["ViewRevision"])
+        if not callable(apply):
+            raise Unsupported(f"Auxiliary plot renderer did not prepare an update: {target}")
+
+        def remember_close():
+            current = self.auxiliary_plots.get(target)
+            if current is not None and current[1] is dialog:
+                self.auxiliary_plots[target] = (current[0], None)
+
+        def commit():
+            if opened:
+                dialog.setParent(self, C.Qt.WindowType.Dialog)
+                dialog.finished.connect(remember_close)
+            title = source.findChild(W.QLabel, target + "_title")
+            dialog.setWindowTitle(title.text() if title is not None and title.text() else self.display_name)
+            apply()
+            self.auxiliary_plots[target] = (request, dialog)
+            if request != previous and os.environ.get("LABKIT_GUI_TEST_MODE") != "hidden":
+                dialog.show()
+                dialog.raise_()
+                dialog.activateWindow()
+
+        return commit
+
+    def workspace_axes(self):
+        workspace = self.findChild(W.QWidget, "workbenchWorkspace") or self
+        return [axis for axis in workspace.findChildren(Axis) if axis.window() is self]
+
     def copy_plots(self):
-        plots = [axis for axis in self.findChildren(Axis) if axis.isVisibleTo(self)]
-        if not plots:
+        axes = [axis for axis in self.workspace_axes() if axis.isVisibleTo(self)]
+        if not axes:
+            self.set_status("The current workspace page has no plots.")
             return
-        area = plots[0].parentWidget()
-        W.QApplication.clipboard().setPixmap(area.grab())
+        panels = [(axis, C.QRectF(C.QRect(axis.mapTo(self, C.QPoint()), axis.size()))) for axis in axes]
+        W.QApplication.clipboard().setImage(plot_image(panels, 150))
+
+    def copy_selected_plots(self):
+        axes = self.workspace_axes()
+        if not axes:
+            return
+        dialog = W.QDialog(self)
+        dialog.setWindowTitle("Copy Selected Plots")
+        dialog.setAttribute(C.Qt.WidgetAttribute.WA_DeleteOnClose)
+        layout = W.QVBoxLayout(dialog)
+        layout.addWidget(W.QLabel("Select plots to copy together in a grid."))
+        choices = W.QListWidget()
+        choices.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection)
+        layout.addWidget(choices)
+        for axis in axes:
+            owner = axis.parentWidget()
+            while owner is not None:
+                node = self.nodes.get(owner.objectName())
+                if node and node["Kind"] == "workspacePage":
+                    break
+                owner = owner.parentWidget()
+            title = node["Configuration"]["Title"] if owner is not None else "Workspace"
+            item = W.QListWidgetItem(f"{title} — {axis.title}")
+            choices.addItem(item)
+            item.setSelected(axis.isVisibleTo(self))
+        if not choices.selectedItems():
+            choices.item(0).setSelected(True)
+        buttons = W.QDialogButtonBox(
+            W.QDialogButtonBox.StandardButton.Ok | W.QDialogButtonBox.StandardButton.Cancel)
+        layout.addWidget(buttons)
+        accept = buttons.button(W.QDialogButtonBox.StandardButton.Ok)
+        choices.itemSelectionChanged.connect(lambda: accept.setEnabled(bool(choices.selectedItems())))
+
+        def copy_selection():
+            selected = [axes[row] for row in sorted(index.row() for index in choices.selectedIndexes())]
+            if not selected:
+                return
+            columns = ceil(len(selected) ** .5)
+            panels = [(axis, C.QRectF(index % columns * 500, index // columns * 350, 500, 350))
+                      for index, axis in enumerate(selected)]
+            W.QApplication.clipboard().setImage(plot_image(panels, 150))
+            dialog.accept()
+
+        buttons.accepted.connect(copy_selection)
+        buttons.rejected.connect(dialog.reject)
+        dialog.resize(440, 385)
+        if os.environ.get("LABKIT_GUI_TEST_MODE") != "hidden":
+            dialog.open()
+        return dialog
 
     @property
     def project(self):
@@ -1445,26 +1600,15 @@ class Workbench(W.QWidget):
                 axes_layout.setContentsMargins(0, 0, 0, 0)
                 axes_layout.setSpacing(12 if config["Layout"] == "pair" else 2)
                 layout.addWidget(axes_host, 1)
-                titles = config["AxisTitles"]
-                if isinstance(titles, str):
-                    titles = [titles]
-                if not titles:
-                    titles = node["AxisIds"]
-                axes = {}
-                widths = (config.get("ColumnWidths") if config["Layout"] == "pair" else None) or [None] * len(titles)
-                zoom_modes = config.get("ScrollZoomAxes") or ["xy"] * len(titles)
-                if isinstance(zoom_modes, str):
-                    zoom_modes = [zoom_modes]
-                for name, title, width, zoom in zip(node["AxisIds"], titles, widths, zoom_modes, strict=True):
-                    axis = Axis(title, zoom)
-                    axis.setObjectName(name)
+                axes = create_plot_axes(node)
+                widths = (config.get("ColumnWidths") if config["Layout"] == "pair" else None) or [None] * len(axes)
+                for axis, width in zip(axes.values(), widths, strict=True):
                     if config["Layout"] == "pair":
                         axis.setAutoFillBackground(True)
                         axis.setBackgroundRole(G.QPalette.ColorRole.Base)
                         if width in (None, "1x"):
                             axis.setMinimumWidth(0)
                     add_layout_column(axes_layout, axis, width)
-                    axes[name] = axis
                 for interaction in config.get("Interactions", []):
                     settings = interaction["Configuration"]
                     callback = partial(self.commit_interaction, interaction)
@@ -2103,6 +2247,10 @@ class Workbench(W.QWidget):
         self._closed = True
         self._posted_timer.stop()
         self._posted_events.clear()
+        windows = [dialog for _, dialog in self.auxiliary_plots.values() if dialog is not None]
+        self.auxiliary_plots.clear()
+        for dialog in windows:
+            dialog.close()
         if self.close_resources is not None:
             try:
                 self.close_resources()

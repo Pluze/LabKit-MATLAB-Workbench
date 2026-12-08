@@ -177,7 +177,7 @@ assert view.viewport[:2] != initial.viewport[:2] and view.viewport[2:] == initia
 assert view.right_viewport == initial.right_viewport
 axis_widget.restore_plot_limits()
 menu = axis_widget.plot_menu()
-wheel_menu, = menu.actions()
+wheel_menu, = [action for action in menu.actions() if action.text().startswith("Mouse wheel: ")]
 assert wheel_menu.text() == "Mouse wheel: X only"
 x, left, right, both = wheel_menu.menu().actions()
 assert x.isChecked() and not any(action.isChecked() for action in (left, right, both))
@@ -217,8 +217,7 @@ assert any((color := surface.pixelColor(x, y)).blue() > color.red() + 40
 pin_sample(2, shift=True)
 assert len(view.pinned_tips) == 2
 menu = axis_widget.plot_menu(tip)
-delete, _ = menu.actions()
-assert delete.text() == "Delete Data Tip"
+delete, = [action for action in menu.actions() if action.text() == "Delete Data Tip"]
 delete.trigger()
 assert len(view.pinned_tips) == 1 and tip not in view.pinned_tips
 menu.deleteLater()
@@ -237,6 +236,23 @@ for _ in range(10):
     wheel(single, -1)
 np.testing.assert_allclose(image_view.viewport, (10., 42., -5., 15.))
 print("PASS linked Mark-10 dual ruler navigation, data tips, reset, and bounded directional image scrolling")
+
+axis = GraphicsAxis()
+graphics_guide(axis, "x", 6, ":")
+assert tuple(axis["XLim"]) == (5, 7)
+view = PlotView.prepare(None, staged_plot_spec(axis), 0)
+assert view.viewport == (5, 7, 0, 1)
+np.testing.assert_allclose(view.display_ticks("x", C.QRectF(0, 0, 535, 740))[0], np.linspace(5, 7, 11))
+np.testing.assert_allclose(view.display_ticks("x", C.QRectF(0, 0, 385, 740))[0], np.linspace(5, 7, 5))
+axis["NextPlot"] = "add"
+graphics_plot(axis, [0, 1, 2], [0, 2, 1])
+axis["XLim"] = [.8, 1.2]
+axis["YLim"] = [.8, 1.2]
+view = PlotView.prepare(None, staged_plot_spec(axis), 0)
+assert view.viewport == (.8, 1.2, .8, 1.2)
+view.restore_limits()
+assert view.viewport == (0, 6, 0, 2)
+print("PASS a guide affects automatic limits and restore fits plotted data")
 
 axis = GraphicsAxis()
 line = graphics_plot(axis, [.25, .75], [.5, .5], "rx", "MarkerSize", 12)

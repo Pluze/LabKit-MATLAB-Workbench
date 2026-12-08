@@ -170,7 +170,8 @@ def snapshot_operation(snapshot, kind, target, value, *, ViewRevision=0, WindowR
         valid = (isinstance(ViewRevision, str) and strlength(ViewRevision) <= 4096
                  or isinstance(ViewRevision, Real) and not isinstance(ViewRevision, bool)
                  and np.isfinite(ViewRevision) and ViewRevision >= 0 and int(ViewRevision) == ViewRevision)
-        valid = valid and isinstance(WindowRequest, Real) and not isinstance(WindowRequest, bool) and WindowRequest == 0
+        valid = (valid and isinstance(WindowRequest, Real) and not isinstance(WindowRequest, bool)
+                 and np.isfinite(WindowRequest) and WindowRequest >= 0 and int(WindowRequest) == WindowRequest)
         value = {"Model": value, "ViewRevision": ViewRevision, "WindowRequest": WindowRequest}
     else:
         raise Unsupported(f"Unlinked Snapshot operation {kind}")

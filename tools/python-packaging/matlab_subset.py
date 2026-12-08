@@ -2498,6 +2498,12 @@ def graphics_select_y(axis, side):
     axis.active_y_side = side
 
 
+def guide_values(guides, dimension, logarithmic=False):
+    return [guide.value for guide in guides
+            if guide.dimension == dimension and np.isfinite(guide.value)
+            and (not logarithmic or guide.value > 0)]
+
+
 def graphics_get_limits(axis, name, side=None):
     axis = graphics_axis(axis)
     state = axis if name == "x_bounds" else axis.y_state(side)
@@ -2513,9 +2519,11 @@ def graphics_get_limits(axis, name, side=None):
         else:
             points = [point for line in lines for point in zip(line.x, line.y, strict=True)
                       if all(np.isfinite(coordinate) for coordinate in point)]
-            if points:
-                values = [point[dimension] for point in points]
-                scale = axis.x_scale if dimension == 0 else state.y_scale
+            values = [point[dimension] for point in points]
+            scale = axis.x_scale if dimension == 0 else state.y_scale
+            if dimension == 0 or state is axis:
+                values.extend(guide_values(axis.guides, "xy"[dimension], scale == "log"))
+            if values:
                 limits = tick_aligned_bounds(min(values), max(values)) if scale == "linear" else padded_plot_bounds(values)
             bars = [item for item in axis.paint_order if isinstance(item, GraphicsBar)]
             if bars and (bounds := bar_plot_bounds(bars, dimension)) is not None:

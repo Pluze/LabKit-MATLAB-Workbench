@@ -349,12 +349,15 @@ def prepare_snapshot(workbench, operations, renderers):
         elif kind == "renderPlot" and wrapper is not None:
             reference = node["Renderer"]
             handler = renderers.get(reference.get("symbol")) if isinstance(reference, dict) else None
-            if handler is None or reference.get("unlinked") or value["WindowRequest"] != 0:
-                raise Unsupported(f"Unlinked Snapshot renderer or auxiliary window: {target}")
+            if handler is None or reference.get("unlinked"):
+                raise Unsupported(f"Unlinked Snapshot renderer: {target}")
             apply = handler(wrapper, value["Model"], value["ViewRevision"])
             if not callable(apply):
                 raise Unsupported(f"Snapshot renderer did not prepare an update: {target}")
             planned.append((2, wrapper, apply))
+            if value["WindowRequest"] or target in workbench.auxiliary_plots:
+                apply_window = workbench.prepare_auxiliary_plot(node, wrapper, handler, value)
+                planned.append((2, wrapper, apply_window))
         else:
             raise Unsupported(f"Snapshot operation is outside the supported subset: {target}/{kind}")
 
