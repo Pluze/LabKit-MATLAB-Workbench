@@ -1284,6 +1284,7 @@ class Workbench(W.QWidget):
         task_pages = (len(control_nodes) > 1 and all(child["Kind"] == "tab" for child in control_nodes))
         def control_scroll(content):
             page = W.QScrollArea()
+            page.verticalScrollBar().setObjectName("workbenchControlScroll")
             page.setWidgetResizable(True)
             page.setFrameShape(W.QFrame.Shape.NoFrame)
             page.setWidget(content)
@@ -1447,6 +1448,9 @@ class Workbench(W.QWidget):
             QScrollBar::handle:hover {{ background: #9e9e9e; }}
             QWidget#workbenchControlPane QScrollBar:vertical {{ width: 15px; }}
             QWidget#workbenchControlPane QScrollBar::handle:vertical {{ margin-right: 7px; }}
+            QWidget#workbenchControlPane QScrollBar#workbenchControlScroll::handle:vertical {{
+                margin-left: 4px; margin-right: 3px;
+            }}
             QTableWidget QScrollBar:vertical {{ width: 15px; }}
             QTableWidget QScrollBar::handle:vertical {{ margin-right: 7px; }}
             QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
