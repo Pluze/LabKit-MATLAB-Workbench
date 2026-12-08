@@ -56,7 +56,8 @@ with TemporaryDirectory(prefix="LabKit T-Test workflow ") as directory:
         analysis_table = window.findChild(W.QTableWidget, "dataTable")
         assert not source_table.verticalHeader().isHidden()
         assert analysis_table.verticalHeader().isHidden()
-        assert analysis_table.alternatingRowColors() and analysis_table.verticalHeader().defaultSectionSize() == 24
+        assert analysis_table.alternatingRowColors()
+        assert analysis_table.rowViewportPosition(3) - analysis_table.rowViewportPosition(0) == 70
         click("sourceFile_ChooseLabel")
         choose("sourceSheet", sheet)
         item = source_table.item(1, 0)

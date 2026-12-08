@@ -1976,7 +1976,7 @@ class Workbench(W.QWidget):
             case "dataTable":
                 panel_title = self.panel_title(node)
                 sidebar_title = bool(panel_title and self.is_control_node(node_id))
-                title_height = 20 if sidebar_title else 19
+                title_height = 20
                 table_height = self.layout_policy.get("TableHeight", 202) - title_height - 16
                 widget = WorkbenchTable(table_height if sidebar_title else None)
                 font = G.QFont("Helvetica")
@@ -2009,7 +2009,7 @@ class Workbench(W.QWidget):
                 """)
                 header = widget.horizontalHeader()
                 header.setDefaultAlignment(C.Qt.AlignmentFlag.AlignLeft | C.Qt.AlignmentFlag.AlignVCenter)
-                header.setFixedHeight(26)
+                header.setFixedHeight(27)
                 font.setBold(True)
                 header.setFont(font)
                 row_header = widget.verticalHeader()
