@@ -76,6 +76,11 @@ assert custom.ramp.pixelColor(0, 0) == custom.ramp.pixelColor(custom.ramp.width(
 assert axis.plot_view.spec.raster == image
 prepare(wrapper, {**model, "showScale": False}, 3)()
 assert axis.plot_view.spec.colorbar is None
+# A titled 3:2 raster in native UIAxes keeps its vertical margins as it grows.
+titled = PlotView.prepare(None, replace(axis.plot_view.spec, title="Synthetic image"), 4)
+frame = G.QImage(372, 250, G.QImage.Format.Format_RGB32)
+box = titled.plot_area(frame.rect())
+np.testing.assert_allclose([box.x(), box.y(), box.width(), box.height()], [31, 20, 320, 214], atol=2)
 surface = G.QImage(640, 240, G.QImage.Format.Format_RGB32)
 surface.fill(G.QColor("white"))
 spec = replace(axis.plot_view.spec, title="Synthetic narrow image", x_domain=(.5, 2.5),

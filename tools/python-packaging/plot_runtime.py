@@ -727,6 +727,11 @@ class PlotView:
         return self.spec.axes_visible or (
             self.spec.pixel_fonts and self.spec.raster is None and bool(self.spec.lines or self.spec.paint_order))
 
+    def uses_titled_image_insets(self):
+        return (self.spec.raster is not None and self.spec.pixel_fonts and not self.spec.axes_visible
+                and self.spec.title and not self.instruction and self.spec.colorbar is None
+                and not self.spec.legend and self.title_margin(0) == 20)
+
     def available_area(self, rect, metrics, *, estimate_horizontal=False):
         # Estimate horizontal capacity from the Y rulers before choosing X
         # ticks. Omit size-dependent ticks during that estimate.
@@ -788,7 +793,14 @@ class PlotView:
             image_width = max(0, rect.width() - left - right - bar_left - bar_right - legend_left - legend_right)
             if ratio is not None:
                 free_height = rect.height() - image_width / ratio
-                if free_height >= 2 * top:
+                if self.uses_titled_image_insets():
+                    # Native UIAxes restore title and ruler space gradually as
+                    # the fit changes from width-limited to height-limited.
+                    natural_side_space = (rect.width() - rect.height() * ratio) / 2
+                    top = min(top, max(5., (3 * top - free_height) / 2))
+                    bottom = max(5., top - 2.6)
+                    left = min(left, max(right, 15.4 - natural_side_space))
+                elif free_height >= 2 * top:
                     top = 5
                 elif free_height <= top + bottom:
                     # Native height-limited image panels retain room around
@@ -926,7 +938,7 @@ class PlotView:
         centered_box = manual_box or self.spec.raster is not None
         if fitted_image and height > area.height():
             return C.QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
-        if (centered_box and self.spec.colorbar is None
+        if (centered_box and self.spec.colorbar is None and not self.uses_titled_image_insets()
                 and not (self.spec.legend and self.spec.legend_location.endswith("outside"))):
             # Center fixed boxes and height-limited images in their pane
             # whenever the full box clears the ruler insets.
