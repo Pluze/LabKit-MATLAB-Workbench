@@ -718,11 +718,11 @@ class PlotView:
                 height = rect.height() - self.title_margin(rect.width()) - self.x_label_margin() - ticks_height
                 if self.spec.pixel_fonts and height >= 4 * metrics.height():
                     capacity = round(height / max(24, metrics.height() * 1.65))
+                    # Count visible labels after rounding the step, including
+                    # both endpoints when the range is exactly step-aligned.
+                    max_ticks = max(4, capacity)
                     if height < 12 * metrics.height():
                         intervals = 4 if height < 6 * metrics.height() else 5
-                        # Count visible labels after rounding the step. A
-                        # shifted range can expose fewer labels at the same step.
-                        max_ticks = max(4, capacity)
                     else:
                         density_limit = 11 if height >= 20 * metrics.height() else 9
                         intervals = min(10 if self.spec.raster is not None else density_limit, capacity)

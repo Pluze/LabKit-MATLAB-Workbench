@@ -47,12 +47,30 @@ for name in ("cic", "vt_resistance"):
                                  notice=lambda *args: notices.append(args),
                                  dialog=lambda *_: Choice(str(target)))
         try:
+            if name == "cic":
+                window.resize(1100, 720)
+                window.layout().setGeometry(window.rect())
             window.findChild(W.QPushButton, "files_ChooseLabel").click()
             assert not window.status.text(), window.status.text()
             assert window.findChild(W.QListWidget, "files_list").count() == 1
             assert window.findChild(W.QTableWidget, "results").rowCount() == 1
             axes = window.findChildren(Axis)
             assert {axis.objectName() for axis in axes} == {"top", "bottom"}
+            if name == "cic":
+                # The native uniform rulers show five marks at the shorter pane
+                # height and eleven when the same data have more vertical space.
+                for height, count in ((720, 5), (770, 11)):
+                    window.resize(1100, height)
+                    window.layout().setGeometry(window.rect())
+                    application.processEvents()
+                    assert not window.isVisible()
+                    window.render(G.QPixmap(window.size()))
+                    for axis in axes:
+                        view = axis.plot_view
+                        ticks, _ = view.display_ticks("y", axis.rect())
+                        assert len(ticks) == count and (ticks[0], ticks[-1]) == view.viewport[2:], (
+                            height, axis.objectName(), axis.size(), ticks, view.viewport[2:]
+                        )
             for axis in axes:
                 assert axis.plot_view.spec.lines
                 assert any(note.units == "data" for note in axis.plot_view.spec.annotations)
