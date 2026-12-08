@@ -15,7 +15,7 @@ from declaration_plan import PALETTE
 from interaction_runtime import Interval
 from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
-from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find, graphics_plot
+from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find, graphics_legend, graphics_plot, graphics_scatter
 from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
 from workbench import Axis, Unsupported, add_layout_column, plot_image
 
@@ -1409,6 +1409,35 @@ single_trace = PlotView(PlotSpec("", legend=("Example",), legend_location="best"
 peaks_near_right = [[C.QPointF(40, 250), C.QPointF(315, 10), C.QPointF(370, 150)]]
 single_box = single_trace.legend_box(frame, frame, 100, 16, peaks_near_right)
 assert single_box.left() == 288 and frame.bottom() - single_box.bottom() == 28
+
+
+# Native scatter legends ignore sample order and prefer a clear corner.
+# These synthetic clouds occupy opposite sides of the right-hand column.
+for coordinates, permutation, upper in (
+    (((.05, .8), (.2, .65), (.25, .1), (.25, .2), (.25, .25), (.9, .4)), (4, 0, 3, 1, 2, 5), True),
+    (((.05, .65), (.15, .2), (.35, .95), (.55, .35), (.85, .7), (.9, .75)), (3, 0, 4, 1, 2, 5), False),
+):
+    positions = []
+    for points in (coordinates, tuple(coordinates[i] for i in permutation)):
+        axes = GraphicsAxis()
+        x, y = zip(*points, strict=True)
+        trace = graphics_scatter(axes, x, y, 36, [0., .35, .8], "filled", "DisplayName", "Samples")
+        graphics_legend(axes, trace, "Location", "best")
+        spec = staged_plot_spec(axes)
+        view = PlotView(spec, None, (0, 1, 0, 1))
+        canvas = G.QImage(450, 350, G.QImage.Format.Format_RGB32)
+        canvas.fill(G.QColor("white"))
+        with G.QPainter(canvas) as painter:
+            with mock.patch.object(view, "legend_box", wraps=view.legend_box) as placement:
+                view.paint(painter, canvas.rect())
+            box = view.legend_box(*placement.call_args.args, **placement.call_args.kwargs)
+        positions.append(box)
+    assert positions[0] == positions[1], positions
+    # The native sample is a marker next to its text, with no line-width token.
+    assert positions[0].width() < 76, positions
+    assert positions[0].right() > .9 * canvas.width()
+    assert (positions[0].center().y() < .5 * canvas.height()) == upper, positions
+print("PASS native scatter legend corners are independent of marker order")
 
 
 # The native best position can use the pane outside a narrow plot box.

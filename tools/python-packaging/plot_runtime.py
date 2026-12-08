@@ -557,7 +557,14 @@ class PlotView:
         return max(metrics.height(), 1.55 * font_size + .75)
 
     def legend_token_pixels(self):
-        return tuple(size * POINTS_TO_PIXELS for size in self.spec.legend_token_size)
+        width, height = (size * POINTS_TO_PIXELS for size in self.spec.legend_token_size)
+        if self.spec.legend_token_size == (30, 18) and not any(self.spec.legend_symbols):
+            indices = self.spec.legend_order or range(len(self.spec.legend))
+            markers = [self.spec.lines[index].appearance for index in indices if index < len(self.spec.lines)]
+            if markers and len(markers) == len(self.spec.legend) and all(
+                    item.marker and item.style == "none" for item in markers):
+                width = min(width, max(item.marker_size for item in markers) * POINTS_TO_PIXELS)
+        return width, height
 
     def legend_font(self, font):
         font.setFamily(self.spec.legend_font_name)
@@ -1209,7 +1216,7 @@ class PlotView:
                 painter.drawEllipse(point, radius, radius)
         painter.setBrush(C.Qt.BrushStyle.NoBrush)
 
-    def legend_box(self, area, rect, width, height, samples):
+    def legend_box(self, area, rect, width, height, samples, *, marker_points=()):
         location = self.spec.legend_location
         if location in ("northoutside", "southoutside"):
             x = max(rect.left() + 4, min(area.center().x() - width / 2, rect.right() - width - 4))
@@ -1241,6 +1248,26 @@ class PlotView:
             x = left if "west" in location else right if "east" in location else (left + right) / 2
             y = top if "north" in location else bottom if "south" in location else (top + bottom) / 2
             return C.QRectF(x, y, width, height)
+        marker_points = [point for point in marker_points if area.contains(point)]
+        if marker_points and not samples and not outside_plot_box:
+            # Marker clouds have no connecting segments. Prefer a corner
+            # with clearance from the visible markers, independent of order.
+            padding = max(0, min(max(4, area.height() * .016),
+                                 (area.width() - width) / 2, (area.height() - height) / 2))
+            right, left = area.right() - width - padding, area.left() + padding
+            top, bottom = area.top() + padding, area.bottom() - height - padding
+
+            def clearance(box):
+                return min(max(box.left() - p.x(), p.x() - box.right(), 0) ** 2
+                           + max(box.top() - p.y(), p.y() - box.bottom(), 0) ** 2
+                           for p in marker_points)
+
+            corners = [C.QRectF(x, y, width, height) for x in (right, left) for y in (top, bottom)]
+            # Prefer a clear right-hand corner before using the left side.
+            box, distance = max(((box, clearance(box)) for box in corners),
+                                key=lambda item: (item[1] > 0, item[0].left() == right, item[1]))
+            if distance > 0:
+                return box
         center = (top + bottom) / 2
         step = placement.height() / 5
         # Native automatic legends can sit between the edge and center.
@@ -1286,6 +1313,8 @@ class PlotView:
             for index, box in enumerate(boxes):
                 overlaps[index] += sum(box.contains(point) for point in points)
                 overlaps[index] += sum(box.intersects(bounds) for bounds in envelopes)
+        for index, box in enumerate(boxes):
+            overlaps[index] += sum(box.contains(point) for point in marker_points)
         return boxes[min(range(len(boxes)), key=overlaps.__getitem__)]
 
     def paint(self, painter, rect, *, retain_legend=False):
@@ -1384,6 +1413,7 @@ class PlotView:
 
         find_legend_position = bool(self.spec.legend) and self.spec.legend_location == "best"
         legend_samples = []
+        legend_points = []
 
         def position(x, y):
             return self.point_position(area, x, y)
@@ -1455,8 +1485,11 @@ class PlotView:
             for segment in self.spec.segments(line):
                 points = [self.point_position(area, x, y, line.right_axis) for x, y in segment]
                 if find_legend_position:
-                    stride = ceil(len(points) / 128)
-                    legend_samples.append(points[::stride] + points[-1:] if stride > 1 else points)
+                    if appearance.style != "none":
+                        stride = ceil(len(points) / 128)
+                        legend_samples.append(points[::stride] + points[-1:] if stride > 1 else points)
+                    elif appearance.marker or self.spec.marker_size:
+                        legend_points.extend(points)
                 painter.setPen(pen)
                 if len(points) == 1:
                     painter.drawPoint(points[0])
@@ -1579,7 +1612,7 @@ class PlotView:
             if previous is not None and previous[0] == key:
                 box = previous[1]
             else:
-                box = self.legend_box(area, rect, *size, legend_samples)
+                box = self.legend_box(area, rect, *size, legend_samples, marker_points=legend_points)
                 if retain_legend and location == "best":
                     # Native auto placement stays put through zoom and pan.
                     self.best_legend_layout = (key, box)
