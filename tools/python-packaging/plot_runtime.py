@@ -1054,21 +1054,29 @@ class PlotView:
             y = area.top() + 4 if location == "northeastoutside" else area.center().y() - height / 2
             return C.QRectF(x, y, width, height)
         inset = 12  # Native corner legends inset from the plot box.
-        left, right = area.left() + inset, area.right() - width - inset
-        top, bottom = area.top() + inset, area.bottom() - height - inset
+        placement = area
+        outside_plot_box = location == "best" and self.plot_aspect() is not None and (
+            area.width() < width + 2 * inset or area.height() < height + 2 * inset)
+        if outside_plot_box:
+            placement = self.available_area(rect, None)
+        left, right = placement.left() + inset, placement.right() - width - inset
+        top, bottom = placement.top() + inset, placement.bottom() - height - inset
         if location != "best":
             x = left if "west" in location else right if "east" in location else (left + right) / 2
             y = top if "north" in location else bottom if "south" in location else (top + bottom) / 2
             return C.QRectF(x, y, width, height)
         center = (top + bottom) / 2
-        step = area.height() / 5
+        step = placement.height() / 5
         # Native automatic legends can sit between the edge and center.
         # Prefer the center against nearly horizontal data; with a varying
         # trace, start one horizontal band above it.
         ordinates = [point.y() for points in samples for point in points if area.contains(point)]
         flat = not ordinates or max(ordinates) - min(ordinates) <= area.height() / 20
         upper, lower = max(top, center - step), min(bottom, center + step)
-        levels = (center, upper, lower, top, bottom) if flat else (upper, center, lower, top, bottom)
+        if outside_plot_box:
+            levels = (top, bottom, upper, lower, center)
+        else:
+            levels = (center, upper, lower, top, bottom) if flat else (upper, center, lower, top, bottom)
         columns = (right, left, (left + right) / 2)
         boxes = [C.QRectF(x, y, width, height) for x in columns for y in levels]
         overlaps = [0] * len(boxes)

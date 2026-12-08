@@ -85,5 +85,11 @@ table.resize(820, 120)
 table.render(G.QPixmap(table.size()))
 assert sum(table.columnWidth(column) for column in range(table.columnCount())) == table.viewport().width()
 assert table.horizontalScrollBar().maximum() == 0
+for rows in (25, 1):
+    table.setRowCount(rows)
+    table.render(G.QPixmap(table.size()))
+    assert bool(table.verticalScrollBar().maximum()) == (rows == 25)
+    assert sum(table.columnWidth(column) for column in range(table.columnCount())) == table.viewport().width()
+    assert table.horizontalScrollBar().maximum() == 0
 table.close()
 print("PASS narrow data tables keep long headings readable and wider tables fill the viewport")

@@ -74,6 +74,9 @@ for app, entry in manifest["apps"].items():
         assert pane.layout().contentsMargins().top() == 12, app
         assert footer.mapTo(window, origin).y() == height - 22 and footer.height() == 22, app
         assert window.status.isHidden(), app
+        if app == "image_enhance":
+            files = window.findChild(W.QWidget, "sourceImages")
+            assert files.height() == policy["EmptyFileListHeight"], (width, files.height())
         if workspace is not None:
             assert sidebar.width() >= policy["MinimumControlPaneWidth"], (app, width, sidebar.width())
             assert workspace.width() >= policy["MinimumWorkspaceWidth"], (app, width, workspace.width())
@@ -162,6 +165,12 @@ for app, entry in manifest["apps"].items():
         elif config["LabelPosition"] == "top":
             caption = window.findChild(W.QLabel, node["Id"] + "_label")
             assert caption.height() == 22, (app, node["Id"])
+    final_action = {"batch_crop": "useImageYCenter", "rhs_preview": "resetWorkflow"}.get(app)
+    if final_action:
+        button = window.findChild(W.QPushButton, final_action)
+        action_grid = button.parentWidget().layout()
+        _, first_column, _, column_span = action_grid.getItemPosition(action_grid.indexOf(button))
+        assert first_column == 0 and column_span == 2, (app, final_action)
     if app == "eis":
         window.findChild(W.QPushButton, "filesAnalysis.navigate").click()
         window.render(image)

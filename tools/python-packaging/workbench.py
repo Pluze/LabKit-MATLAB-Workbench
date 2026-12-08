@@ -167,6 +167,44 @@ class ReadonlyField(W.QPlainTextEdit):
         return C.QSize(width, self.heightForWidth(width))
 
 
+class WorkbenchSlider(W.QSlider):
+    """Paint a native-style track while retaining Qt's input and accessibility."""
+
+    def __init__(self):
+        super().__init__(C.Qt.Orientation.Horizontal)
+
+    def paintEvent(self, event):
+        option = W.QStyleOptionSlider()
+        self.initStyleOption(option)
+        style = self.style()
+        kind = W.QStyle.ComplexControl.CC_Slider
+        handle = style.subControlRect(kind, option, W.QStyle.SubControl.SC_SliderHandle)
+        track = C.QRectF(8.5, self.height() / 2 - 2.5, self.width() - 17, 5)
+        thumb = C.QPointF(handle.center().x() + .5, track.center().y())
+        edge = G.QColor("#7d7d7d" if self.isEnabled() else "#c4c9ce")
+        face = self.palette().color(G.QPalette.ColorRole.Base)
+        if self.hasFocus() and self.isEnabled():
+            edge = self.palette().color(G.QPalette.ColorRole.Highlight)
+        painter = G.QPainter(self)
+        painter.setPen(edge)
+        painter.setBrush(face)
+        painter.drawRect(track)
+        filled = C.QRectF(track)
+        if option.upsideDown:
+            filled.setLeft(thumb.x())
+        else:
+            filled.setRight(thumb.x())
+        painter.fillRect(filled.intersected(track).adjusted(.5, .5, -.5, -.5), G.QColor("#bfbfbf"))
+        left, right = thumb.x() - 7, thumb.x() + 7
+        top, shoulder = thumb.y() - 7, thumb.y() + 2
+        painter.setRenderHint(G.QPainter.RenderHint.Antialiasing)
+        painter.drawPolygon(G.QPolygonF([
+            C.QPointF(left, top), C.QPointF(right, top), C.QPointF(right, shoulder),
+            C.QPointF(thumb.x(), thumb.y() + 7), C.QPointF(left, shoulder),
+        ]))
+        painter.drawLine(C.QPointF(left + 3, top + 3), C.QPointF(right - 3, top + 3))
+
+
 class RangeInput(W.QWidget):
     def __init__(self, node_id, label, limits, value, commit):
         super().__init__()
@@ -978,11 +1016,9 @@ class WorkbenchTable(W.QTableWidget):
         super().setHorizontalHeaderLabels(labels)
         self.fit_columns(self.viewport().width())
 
-    def viewportEvent(self, event):
-        handled = super().viewportEvent(event)
-        if event.type() == C.QEvent.Type.Resize:
-            self.fit_columns(event.size().width())
-        return handled
+    def updateGeometries(self):
+        super().updateGeometries()
+        self.fit_columns(self.viewport().width())
 
     def fit_columns(self, available):
         count = self.columnCount()
@@ -1348,11 +1384,13 @@ class Workbench(W.QWidget):
             QScrollBar::handle:hover {{ background: #9e9e9e; }}
             QWidget#workbenchControlPane QScrollBar:vertical {{ width: 15px; }}
             QWidget#workbenchControlPane QScrollBar::handle:vertical {{ margin-right: 7px; }}
+            QTableWidget QScrollBar:vertical {{ width: 15px; }}
+            QTableWidget QScrollBar::handle:vertical {{ margin-right: 7px; }}
             QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
             QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-            QSlider::groove:horizontal {{ height: 4px; border: 0; background: #bfbfbf; }}
+            QSlider::groove:horizontal {{ height: 5px; border: 0; background: #bfbfbf; }}
             QSlider::handle:horizontal {{
-                width: 12px; margin: -5px 0; border: 1px solid #9fa4a8; border-radius: 2px;
+                width: 14px; margin: -4px 0; border: 1px solid #9fa4a8; border-radius: 2px;
                 background: {colors['Surface']};
             }}
             QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus {{ border-color: {colors['Primary']}; }}
@@ -1552,13 +1590,20 @@ class Workbench(W.QWidget):
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(spacing)
             columns = 1 if any(len(child["Configuration"]["Label"]) > 17 for child in declared) else min(2, len(children))
+            for column in range(columns):
+                layout.setColumnStretch(column, 1)
             for index, child in enumerate(children):
-                layout.addWidget(self.build(child), index // columns, index % columns)
+                row, column = divmod(index, columns)
+                span = columns if index == len(children) - 1 and column == 0 else 1
+                layout.addWidget(self.build(child), row, column, 1, span)
             return layout
         layout = W.QHBoxLayout(widget) if direction == "horizontal" else W.QVBoxLayout(widget)
         layout.setSpacing(spacing)
         if node["Kind"] == "group":
             layout.setContentsMargins(0, 0, 0, 0)
+        else:
+            left, bottom, right, top = self.layout_policy.get("ContentPadding", (8, 8, 8, 8))
+            layout.setContentsMargins(left, top, right, bottom)
         widths = config.get("ColumnWidths") or [None] * len(children)
         for child, width in zip(children, widths, strict=True):
             component = self.build(child)
@@ -1580,8 +1625,23 @@ class Workbench(W.QWidget):
 
     def grows(self, node_id):
         node = self.nodes[node_id]
+        if node["Kind"] == "fileList":
+            config = node["Configuration"]
+            maximum = config["MaxFiles"]
+            is_collection = config["SelectionMode"] == "multiple" or isinstance(maximum, (int, float)) and maximum > 1
+            return is_collection and self.file_collection_fills_tab(node_id)
         return node["Kind"] in ("plotArea", "dataTable", "workspace") or any(
             self.grows(child) for child in node["ChildIds"])
+
+    def file_collection_fills_tab(self, node_id):
+        parent = self.parents.get(node_id)
+        while parent and len(parent["ChildIds"]) == 1:
+            if parent["Kind"] == "tab":
+                return True
+            if parent["Kind"] != "section":
+                return False
+            parent = self.parents.get(parent["Id"])
+        return False
 
     def build_control_page(self, node):
         page = W.QWidget()
@@ -1589,9 +1649,9 @@ class Workbench(W.QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         children = [self.build(child) for child in node["ChildIds"]]
         if len(children) == 1:
-            layout.addWidget(children[0])
-            if not self.grows(node["ChildIds"][0]):
-                layout.addStretch()
+            grows = self.grows(node["ChildIds"][0])
+            alignment = C.Qt.AlignmentFlag(0) if grows else C.Qt.AlignmentFlag.AlignTop
+            layout.addWidget(children[0], int(grows), alignment)
             return page
         if children:
             divider = ControlSections(children, self.layout_policy)
@@ -1792,6 +1852,11 @@ class Workbench(W.QWidget):
                     heading = self.section_heading(node)
                     if self.is_control_node(node_id):
                         heading.setFixedHeight(24)
+                        if config["Layout"] in ("vertical", "auto"):
+                            spacing = self.layout_policy.get("ContentSpacing", 6)
+                            chrome = self.layout_policy.get("SectionChromeHeight", 44)
+                            layout.setSpacing(spacing)
+                            layout.setContentsMargins(0, 0, 0, max(0, chrome - heading.height() - spacing))
                     layout.addWidget(heading)
                     content = W.QWidget()
                     layout.addWidget(content, 1)
@@ -1810,6 +1875,8 @@ class Workbench(W.QWidget):
                     left = right = 0
                     if has_heading:
                         top = 0
+                        chrome = self.layout_policy.get("SectionChromeHeight", 44)
+                        bottom = max(bottom, chrome - 24 - layout.spacing())
                 layout.setContentsMargins(left, top, right, bottom)
                 if has_heading:
                     heading = self.section_heading(node)
@@ -1829,6 +1896,8 @@ class Workbench(W.QWidget):
                 title = W.QLabel(self.panel_title(node))
                 title.setObjectName(node_id + "_title")
                 title.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
+                title.setFixedHeight(18)
+                title.setAlignment(C.Qt.AlignmentFlag.AlignLeft | C.Qt.AlignmentFlag.AlignTop)
                 title.setTextFormat(C.Qt.TextFormat.PlainText)
                 title.setStyleSheet("border-bottom: 1px solid #c4c4c4;")
                 title.setVisible(bool(title.text()))
@@ -1888,6 +1957,8 @@ class Workbench(W.QWidget):
                 palette.setColor(G.QPalette.ColorRole.Text, G.QColor("#212121"))
                 palette.setColor(G.QPalette.ColorGroup.Inactive, G.QPalette.ColorRole.HighlightedText,
                                  G.QColor("#212121"))
+                palette.setColor(G.QPalette.ColorGroup.Disabled, G.QPalette.ColorRole.Text,
+                                 G.QColor("#a4afbb"))
                 widget.setPalette(palette)
                 widget.setAlternatingRowColors(True)
                 widget.setStyleSheet("""
@@ -1901,6 +1972,8 @@ class Workbench(W.QWidget):
                         padding-left: 4px;
                     }
                     QHeaderView::section:checked { background: #d2d2d2; }
+                    QTableWidget:disabled { gridline-color: #c4c9ce; border-color: #c4c9ce; }
+                    QHeaderView::section:disabled { color: #a4afbb; border-color: #c4c9ce; }
                 """)
                 header = widget.horizontalHeader()
                 header.setDefaultAlignment(C.Qt.AlignmentFlag.AlignLeft | C.Qt.AlignmentFlag.AlignVCenter)
@@ -1990,10 +2063,15 @@ class Workbench(W.QWidget):
             button.clicked.connect(lambda: self.change_sources(node_id, key))
             return button
 
+        source_actions = layout
+        if not compact:
+            source_actions = W.QVBoxLayout()
+            source_actions.setSpacing(self.layout_policy.get("ButtonGap", 8))
+            layout.addLayout(source_actions)
         if config["ChooseLabel"]:
             choose = action("ChooseLabel")
             choose.setToolTip(config["ChooseTooltip"])
-            layout.addWidget(choose)
+            source_actions.addWidget(choose)
         listing = W.QListWidget()
         listing.setObjectName(node_id + "_list")
         modes = W.QAbstractItemView.SelectionMode
@@ -2011,15 +2089,18 @@ class Workbench(W.QWidget):
             listing.setParent(panel)
             listing.hide()
         else:
-            panel.setMinimumHeight(self.layout_policy.get("EmptyFileListHeight", 162))
+            fills_tab = self.grows(node_id)
+            panel.setProperty("fillsTab", fills_tab)
+            set_height = panel.setMinimumHeight if fills_tab else panel.setFixedHeight
+            set_height(self.layout_policy.get("EmptyFileListHeight", 162))
             status.setFixedHeight(64)
             folders = W.QHBoxLayout()
-            folders.setSpacing(8)
+            folders.setSpacing(self.layout_policy.get("ButtonGap", 8))
             for key in ("FolderLabel", "RecursiveFolderLabel"):
                 if config[key]:
                     folders.addWidget(action(key))
             if folders.count():
-                layout.addLayout(folders)
+                source_actions.addLayout(folders)
             empty = W.QLabel(config["EmptyText"])
             empty.setObjectName(node_id + "_empty")
             empty.setAlignment(C.Qt.AlignmentFlag.AlignCenter)
@@ -2181,7 +2262,7 @@ class Workbench(W.QWidget):
                 write = lambda value: control.setPlainText(readonly_text(value))
             case "slider":
                 bounds = list(config["Limits"])
-                control = W.QSlider(C.Qt.Orientation.Horizontal)
+                control = WorkbenchSlider()
                 control.setFixedHeight(slider_height)
                 control.setToolTip(config["Label"])
                 entry = PrecisionInput(config["ValueDisplayFormat"], stepper=True) if slider_entry else None

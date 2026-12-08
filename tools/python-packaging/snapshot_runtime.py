@@ -44,7 +44,8 @@ def _resize_file_collection(wrapper, target, policy):
     listing = wrapper.findChild(W.QListWidget)
     status = wrapper.findChild(ReadonlyField, target + "_status")
     base = policy.get("EmptyFileListHeight", 162) if listing.isHidden() else policy.get("FileListNoStatusHeight", 234)
-    wrapper.setMinimumHeight(base + (0 if status.isHidden() else 64))
+    set_height = wrapper.setMinimumHeight if wrapper.property("fillsTab") else wrapper.setFixedHeight
+    set_height(base + (0 if status.isHidden() else 64))
 
 
 def _display_number(value):
