@@ -104,6 +104,17 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
         window.layout().setGeometry(window.rect())
         application.processEvents()
         assert not window.grab().isNull() and plot_options.stacked
+        scrollbar = plot_options.verticalScrollBar()
+        viewport = plot_options.viewport()
+        assert scrollbar.maximum() > 0 and scrollbar.width() == 16
+        assert not viewport.rect().contains(equal_axes.mapTo(viewport, equal_axes.rect().center()))
+        scrollbar.triggerAction(W.QAbstractSlider.SliderAction.SliderToMaximum)
+        application.processEvents()
+        assert viewport.rect().contains(equal_axes.mapTo(viewport, equal_axes.rect().center()))
+        revision = window.state["session"]["cache"]["plotViewRevision"]
+        equal_axes.click()
+        assert not window.status.text()
+        assert window.state["session"]["cache"]["plotViewRevision"] == revision + 1
     finally:
         window.close()
     # Range and size oracles from the same synthetic scan in native UIAxes.

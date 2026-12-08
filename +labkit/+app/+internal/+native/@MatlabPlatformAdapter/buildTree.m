@@ -100,8 +100,9 @@ function fitPlotControls(figureHandle,split,grid,options,widths)
     policy = labkit.app.internal.native.NativeAdapterValues.layoutPolicy();
     width = figureHandle.Position(3) - split.ColumnWidth{1} - split.ColumnWidth{2} - 2 * policy.OuterInset;
     stacked = isscalar(grid.ColumnWidth);
-    if width < 760
-        heights = {max(340,figureHandle.Position(4)-420),250};
+    if width < policy.PlotOptionsStackBreakpoint
+        heights = {max(policy.PlotStackMinimumHeight, ...
+            figureHandle.Position(4) - policy.PlotStackWindowReserve), policy.PlotOptionsStackHeight};
         if stacked
             if ~isequal(grid.RowHeight, heights)
                 grid.RowHeight = heights;

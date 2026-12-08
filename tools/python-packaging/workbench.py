@@ -1107,20 +1107,21 @@ class WorkbenchTable(W.QTableWidget):
 class PlotOptions(W.QScrollArea):
     """Reflow a headed workspace's plot and option pane at the native breakpoint."""
 
-    def __init__(self, plot, options, widths):
+    def __init__(self, plot, options, widths, layout_policy):
         super().__init__()
         self.setWidgetResizable(True)
         self.setFrameShape(W.QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.panels = (plot, options)
         self.widths = widths
+        self.layout_policy = layout_policy
         self.width_limits = [(item.minimumWidth(), item.maximumWidth()) for item in self.panels]
         self.minimum_heights = [item.minimumHeight() for item in self.panels]
         self.stacked = None
         content = W.QWidget()
         self.grid = W.QGridLayout(content)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(6)
+        self.grid.setSpacing(layout_policy.get("ContentSpacing", 6))
         self.setWidget(content)
         self.reflow()
 
@@ -1129,7 +1130,8 @@ class PlotOptions(W.QScrollArea):
         self.reflow()
 
     def reflow(self):
-        stacked = self.width() < 760
+        policy = self.layout_policy
+        stacked = self.width() < policy.get("PlotOptionsStackBreakpoint", 760)
         if self.stacked != stacked:
             self.stacked = stacked
             for index, (panel, width, limits) in enumerate(zip(self.panels, self.widths, self.width_limits, strict=True)):
@@ -1145,7 +1147,11 @@ class PlotOptions(W.QScrollArea):
                 self.grid.setColumnStretch(index, int(stacked and index == 0 or not stacked and width == "1x"))
             self.setVerticalScrollBarPolicy(C.Qt.ScrollBarPolicy.ScrollBarAsNeeded if stacked
                                             else C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        minimum_heights = (max(340, self.window().height() - 420), 250) if stacked else self.minimum_heights
+        minimum_heights = self.minimum_heights
+        if stacked:
+            available_height = self.window().height() - policy.get("PlotStackWindowReserve", 420)
+            minimum_heights = (max(policy.get("PlotStackMinimumHeight", 340), available_height),
+                               policy.get("PlotOptionsStackHeight", 250))
         for panel, height in zip(self.panels, minimum_heights, strict=True):
             panel.setMinimumHeight(height)
 
@@ -1460,6 +1466,8 @@ class Workbench(W.QWidget):
             QWidget#workbenchControlPane QScrollBar#workbenchControlScroll::handle:vertical {{
                 margin-left: 4px; margin-right: 3px;
             }}
+            PlotOptions QScrollBar:vertical {{ width: 16px; }}
+            PlotOptions QScrollBar::handle:vertical {{ margin-left: 4px; margin-right: 4px; }}
             QTableWidget QScrollBar:vertical {{ width: 15px; margin-top: {WorkbenchTable.HEADER_HEIGHT}px; }}
             QTableWidget QScrollBar::handle:vertical {{ margin-left: 4px; margin-right: 3px; }}
             QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
@@ -1945,7 +1953,8 @@ class Workbench(W.QWidget):
                 options = self.build(options_id)
                 if not self.grows(options_id):
                     options.layout().addStretch(1)
-                widget = PlotOptions(self.build(plot_id), options, config["ColumnWidths"] or ["1x", "1x"])
+                widget = PlotOptions(self.build(plot_id), options, config["ColumnWidths"] or ["1x", "1x"],
+                                     self.layout_policy)
             case "group":
                 widget = W.QWidget()
                 if config["Title"]:
