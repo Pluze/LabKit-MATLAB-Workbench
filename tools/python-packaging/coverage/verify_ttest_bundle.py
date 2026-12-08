@@ -58,6 +58,14 @@ with TemporaryDirectory(prefix="LabKit T-Test workflow ") as directory:
         assert analysis_table.verticalHeader().isHidden()
         assert analysis_table.alternatingRowColors()
         assert analysis_table.rowViewportPosition(3) - analysis_table.rowViewportPosition(0) == 70
+        source_panel, analysis_panel = source_table.parentWidget(), analysis_table.parentWidget()
+        for height in (720, 721):
+            window.resize(1100, height)
+            window.layout().setGeometry(window.rect())
+            app.processEvents()
+            assert not window.grab().isNull() and not window.isVisible()
+            upper, lower = source_panel.height(), analysis_panel.height()
+            assert source_panel.y() < analysis_panel.y() and lower - upper in (0, 1), (upper, lower)
         click("sourceFile_ChooseLabel")
         worksheet = window.controls["sourceSheet"]
         caption = window.findChild(W.QLabel, "sourceSheet_label")

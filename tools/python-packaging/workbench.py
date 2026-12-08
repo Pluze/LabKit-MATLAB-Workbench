@@ -1679,6 +1679,11 @@ class Workbench(W.QWidget):
             return layout
         layout = W.QHBoxLayout(widget) if direction == "horizontal" else W.QVBoxLayout(widget)
         layout.setSpacing(spacing)
+        table_stack = (direction != "horizontal" and node["Kind"] == "workspacePage"
+                       and len(declared) > 1 and all(child["Kind"] == "dataTable" for child in declared))
+        if table_stack:
+            # The native grid distributes the last pixel upward from its bottom edge.
+            layout.setDirection(W.QBoxLayout.Direction.BottomToTop)
         owner = self.parents.get(node["Id"])
         compact_form = (node["Kind"] == "group" and direction == "horizontal" and owner
                         and owner["Kind"] == "workspacePage" and not owner["Configuration"]["Heading"]
@@ -1722,7 +1727,10 @@ class Workbench(W.QWidget):
                     plot = self.nodes[child]
                     single_axis = plot["Kind"] == "plotArea" and plot["Configuration"]["Layout"] == "single"
                     weight = 128 if single_axis else 100
-                layout.addWidget(component, weight)
+                if table_stack:
+                    layout.insertWidget(0, component, weight)
+                else:
+                    layout.addWidget(component, weight)
             else:
                 add_layout_column(layout, component, width)
         if compact_form:
