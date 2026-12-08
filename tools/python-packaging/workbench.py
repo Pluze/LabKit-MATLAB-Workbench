@@ -824,7 +824,7 @@ class WorkbenchChoice(W.QComboBox):
         painter.drawControl(W.QStyle.ControlElement.CE_ComboBoxLabel, option)
         center = C.QPointF(self.width() - 12, self.height() / 2)
         painter.setPen(C.Qt.PenStyle.NoPen)
-        painter.setBrush(G.QColor("#616161" if self.isEnabled() else "#a4afbb"))
+        painter.setBrush(G.QColor("#616161" if self.isEnabled() else "#c1c2c4"))
         painter.drawPolygon(G.QPolygonF((center + C.QPointF(-4, -2), center + C.QPointF(4, -2),
                                          center + C.QPointF(0, 3))))
         painter.end()
@@ -1419,7 +1419,7 @@ class Workbench(W.QWidget):
                           (roles.ToolTipText, "Text"), (roles.PlaceholderText, "Muted"), (roles.Mid, "Line")):
             palette.setColor(role, G.QColor.fromRgbF(*appearance[key]))
         for role in (roles.Text, roles.WindowText, roles.ButtonText):
-            palette.setColor(G.QPalette.ColorGroup.Disabled, role, G.QColor.fromRgbF(*appearance["Muted"]))
+            palette.setColor(G.QPalette.ColorGroup.Disabled, role, G.QColor("#a7b0b9"))
         palette.setColor(G.QPalette.ColorGroup.Disabled, roles.Highlight, G.QColor.fromRgbF(*appearance["Line"]))
         palette.setColor(G.QPalette.ColorGroup.Inactive, roles.Highlight, G.QColor("#d2d2d2"))
         palette.setColor(G.QPalette.ColorGroup.Inactive, roles.HighlightedText, G.QColor.fromRgbF(*appearance["Text"]))
@@ -1453,7 +1453,11 @@ class Workbench(W.QWidget):
                 border: 1px solid #7d7d7d; border-radius: 4px; padding: 2px 6px;
             }}
             WorkbenchChoice:focus {{ border-color: {colors['Primary']}; }}
-            WorkbenchChoice:disabled {{ color: #a4afbb; border-color: #c4c9ce; }}
+            WorkbenchChoice:disabled {{ color: #aeb5bc; border-color: #c8c8c8; }}
+            QWidget#workbenchWorkspace QLabel:disabled {{ color: #aeb5bc; }}
+            QWidget#workbenchControlPane WorkbenchChoice:disabled {{
+                background: #f8fafc; color: #a7b0b9; border-color: #c4c9ce;
+            }}
             WorkbenchChoice::drop-down {{ subcontrol-origin: padding; width: 20px; border: 0; }}
             WorkbenchChoice::down-arrow {{ width: 0; height: 0; }}
             QLineEdit:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {{ border-color: {colors['Primary']}; }}

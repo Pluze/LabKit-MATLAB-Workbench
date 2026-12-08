@@ -6,7 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from PySide6 import QtCore as C, QtWidgets as W
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from apps.ttest_wizard.compiled import ENTRIES
 from declared_runtime import declared_window
@@ -59,7 +59,14 @@ with TemporaryDirectory(prefix="LabKit T-Test workflow ") as directory:
         assert analysis_table.alternatingRowColors()
         assert analysis_table.rowViewportPosition(3) - analysis_table.rowViewportPosition(0) == 70
         click("sourceFile_ChooseLabel")
-        choose("sourceSheet", sheet)
+        worksheet = window.controls["sourceSheet"]
+        caption = window.findChild(W.QLabel, "sourceSheet_label")
+        assert worksheet.isEnabled() == caption.isEnabled() == (worksheet.count() > 1)
+        if worksheet.isEnabled():
+            choose("sourceSheet", sheet)
+        else:
+            assert worksheet.currentText() == sheet
+            assert caption.palette().color(G.QPalette.ColorGroup.Disabled, caption.foregroundRole()).name() == "#a7b0b9"
         item = source_table.item(1, 0)
         assert float(item.text()) == 1.2
         assert item.textAlignment() & C.Qt.AlignmentFlag.AlignRight
