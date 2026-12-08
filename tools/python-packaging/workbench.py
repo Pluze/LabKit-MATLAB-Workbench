@@ -310,6 +310,17 @@ class Axis(W.QWidget):
 
 
 class RailButton(W.QPushButton):
+    def __init__(self, text):
+        super().__init__(text)
+        self.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
+
+    def minimumSizeHint(self):
+        # The rail owns the width. Resize the label within the button instead
+        # of letting a platform font force a wider, horizontally scrolling page.
+        hint = super().minimumSizeHint()
+        hint.setWidth(0)
+        return hint
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         font = self.font()
