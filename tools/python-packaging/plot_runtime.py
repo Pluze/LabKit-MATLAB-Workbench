@@ -624,8 +624,7 @@ class PlotView:
     def x_label_margin(self):
         if not self.spec.x_label:
             return 0
-        base = 13 if self.spec.pixel_fonts else 16
-        return base + self.label_extra("x_label") + self.spec.x_label.count("\n") * self.label_spacing("x_label")
+        return 16 + self.label_extra("x_label") + self.spec.x_label.count("\n") * self.label_spacing("x_label")
 
     def ruler_exponent(self, dimension):
         if dimension not in self.spec.ruler_exponents:
