@@ -34,6 +34,7 @@ classdef Mark10WorkflowSpec < matlab.unittest.TestCase
             runtime.invokeAction("refreshPorts");
             ports = runtime.State.session.connection.ports;
             testCase.verifyFalse(runtime.State.session.connection.connected);
+            testCase.verifyEqual(ports, sort(ports));
             if isempty(ports)
                 testCase.verifyEqual( ...
                     runtime.State.session.connection.selectedPort, "");

@@ -9,6 +9,7 @@ component: labkit.app | 3.7.4 -> 3.7.5
 component: response_review_stats | 1.9.1 -> 1.9.2
 component: figure_studio | 0.12.1 -> 0.12.2
 component: flir_thermal | 1.9.1 -> 1.9.2
+component: mark10_monitor | 2.4.1 -> 2.4.2
 component: labkit.image | 2.0.5 -> 2.1.0
 component: labkit.thermal | 1.1.5 -> 1.2.0
 component: labkit_launcher | 2.4.3 -> 2.4.4
@@ -23,6 +24,8 @@ A compiled App could open in the light workbench while an action was clipped, a 
 The Python workbench follows the native layout more closely as sections resize and controls update. Paired slider and numeric controls commit changes together. Each range endpoint uses the same field height and label spacing as the native workbench. Numeric controls use MATLAB’s short display format and retain full precision while editing and committing values. Plot editing uses the native default instructions. The mouse wheel follows the declared zoom direction and offers a separate choice for each Y axis in dual-axis plots. Clicking a sample pins its data tip for comparison. Plot renderers can open and update an auxiliary window through the existing request counter. Loaded plots refresh automatic limits and preserve manual navigation until the view is reset. Chart labels, raster scales, image instructions, and table rows use the corresponding native spacing. Hiding chart rulers preserves the data position. Automatic legends retain their placement through zoom and pan, and use free space beside narrow plots when their labels need room. The Python Session Log adds an event table, minimum severity, selectable details, and manual TRACE capture. When the same archive includes Figure Studio, the Python plot context menu transfers the current plot and view limits into its MATLAB-authored editor. Figure Studio refreshes preview font and stroke sizes after the native plot pane resizes. In Response Review Stats, switching to aligned waveforms restores the time ruler after the category summary.
 
 FLIR Thermal and Figure Studio offer the same Viridis preset in both targets using one MATLAB-owned RGB table. FLIR projects with a saved Parula selection open using Viridis. Figure Studio continues to use explicit RGB palettes from imported figures when **Source** is selected. See the [earlier palette availability decision](CHG-20261204-palette-target-availability.md).
+
+Mark-10 Monitor sorts port choices in both targets. On macOS the Python runtime includes the dial-in device associated with a discovered callout device when that alias exists. Refresh continues to list endpoints without opening them.
 
 ## Impact
 
