@@ -4,14 +4,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
-from PySide6 import QtWidgets as W
+from PySide6 import QtGui as G, QtWidgets as W
 
 from declaration_plan import source_plan
 from matlab_datetime import DateTimeValue
 from matlab_subset import NumericalError, not_a_time
 from snapshot_contract import Snapshot, snapshot_operation
 from matlab_values import CellRows
-from workbench import Workbench
+from workbench import Workbench, WorkbenchTable
 from snapshot_runtime import prepare_snapshot
 from sdk_links import table_cell_selection
 
@@ -70,3 +70,20 @@ try:
 finally:
     window.close()
 print("PASS actual Gait dataTable declaration, typed Qt event, snapshot restoration and empty selection")
+
+table = WorkbenchTable()
+names = ["Short", "Long scientific measurement", "Value"]
+table.setColumnCount(len(names))
+table.setHorizontalHeaderLabels(names)
+table.resize(210, 120)
+table.render(G.QPixmap(table.size()))
+assert not table.isVisible()
+assert table.columnWidth(0) == table.horizontalHeader().minimumSectionSize()
+assert table.columnWidth(1) > 2 * table.columnWidth(0)
+assert table.horizontalScrollBar().maximum() > 0
+table.resize(820, 120)
+table.render(G.QPixmap(table.size()))
+assert sum(table.columnWidth(column) for column in range(table.columnCount())) == table.viewport().width()
+assert table.horizontalScrollBar().maximum() == 0
+table.close()
+print("PASS narrow data tables keep long headings readable and wider tables fill the viewport")

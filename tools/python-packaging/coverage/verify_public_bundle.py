@@ -142,9 +142,12 @@ for app, entry in manifest["apps"].items():
             selector.activated.emit(0)
             assert views.currentWidget().objectName() == node["PageIds"][0], app
     for node in document["nodes"]:
+        config = node["Configuration"]
+        if node["Kind"] == "field" and config["Kind"] in ("choice", "numeric", "text"):
+            field = window.controls[node["Id"]]
+            assert field.minimumHeight() >= document["layoutPolicy"]["FieldHeight"], (app, node["Id"])
         if node["Kind"] != "slider":
             continue
-        config = node["Configuration"]
         slider = window.controls[node["Id"]]
         field_height = document["layoutPolicy"]["FieldHeight"]
         assert slider.height() == document["layoutPolicy"]["SliderHeight"], (app, node["Id"])

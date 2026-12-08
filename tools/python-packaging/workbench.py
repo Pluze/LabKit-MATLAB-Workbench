@@ -680,6 +680,43 @@ class TableValueDelegate(W.QStyledItemDelegate):
             option.text = displayed
 
 
+class WorkbenchTable(W.QTableWidget):
+    """Give native-sized table headings room and scroll overflowing columns."""
+
+    def __init__(self):
+        super().__init__()
+        self._column_layout = None
+        self.horizontalHeader().setMinimumSectionSize(75)
+        self.horizontalHeader().setSectionResizeMode(W.QHeaderView.ResizeMode.Interactive)
+
+    def setHorizontalHeaderLabels(self, labels):
+        super().setHorizontalHeaderLabels(labels)
+        self.fit_columns(self.viewport().width())
+
+    def viewportEvent(self, event):
+        handled = super().viewportEvent(event)
+        if event.type() == C.QEvent.Type.Resize:
+            self.fit_columns(event.size().width())
+        return handled
+
+    def fit_columns(self, available):
+        count = self.columnCount()
+        if not count:
+            return
+        header = self.horizontalHeader()
+        labels = tuple(str(self.model().headerData(column, C.Qt.Orientation.Horizontal))
+                       for column in range(count))
+        layout = (labels, header.font().toString(), available)
+        if layout == self._column_layout:
+            return
+        self._column_layout = layout
+        metrics = header.fontMetrics()
+        widths = [max(header.minimumSectionSize(), metrics.horizontalAdvance(label) + 19) for label in labels]
+        extra, remainder = divmod(max(0, available - sum(widths)), count)
+        for column, width in enumerate(widths):
+            self.setColumnWidth(column, width + extra + (column < remainder))
+
+
 class PlotOptions(W.QScrollArea):
     """Reflow a headed workspace's plot and option pane at the native breakpoint."""
 
@@ -1020,6 +1057,8 @@ class Workbench(W.QWidget):
             QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 0; }}
             QScrollBar::handle {{ background: #bcbcbc; border-radius: 4px; min-width: 18px; min-height: 18px; }}
             QScrollBar::handle:hover {{ background: #9e9e9e; }}
+            QWidget#workbenchControlPane QScrollBar:vertical {{ width: 15px; }}
+            QWidget#workbenchControlPane QScrollBar::handle:vertical {{ margin-right: 7px; }}
             QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
             QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
             QSlider::groove:horizontal {{ height: 4px; border: 0; background: #bfbfbf; }}
@@ -1280,6 +1319,20 @@ class Workbench(W.QWidget):
             node_id = owner["Id"]
         return True
 
+    def section_heading(self, node):
+        title = node["Configuration"]["Title"]
+        label = W.QLabel(title)
+        label.setObjectName(node["Id"] + ".heading")
+        label.setTextFormat(C.Qt.TextFormat.PlainText)
+        label.setWordWrap(True)
+        caption = title == title.upper()
+        group = node["Kind"] == "group"
+        font = label.font()
+        font.setPixelSize(11 if caption else 12 if group else 16)
+        font.setBold(caption or not group)
+        label.setFont(font)
+        return label
+
     def panel_title(self, node):
         title = node["Configuration"]["Title"]
         owner = self.parents.get(node["Id"])
@@ -1330,17 +1383,9 @@ class Workbench(W.QWidget):
                     layout = W.QVBoxLayout(widget)
                     layout.setContentsMargins(0, 0, 0, 0)
                     layout.setSpacing(4)
-                    heading = W.QLabel(config["Title"])
-                    heading.setObjectName(node_id + ".heading")
-                    heading.setTextFormat(C.Qt.TextFormat.PlainText)
-                    heading.setWordWrap(True)
-                    font = heading.font()
-                    font.setPixelSize(11 if config["Title"].isupper() else 12)
-                    heading.setFont(font)
+                    heading = self.section_heading(node)
                     if self.is_control_node(node_id):
                         heading.setFixedHeight(24)
-                    if config["Title"].isupper():
-                        heading.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
                     layout.addWidget(heading)
                     content = W.QWidget()
                     layout.addWidget(content, 1)
@@ -1361,12 +1406,7 @@ class Workbench(W.QWidget):
                         top = 0
                 layout.setContentsMargins(left, top, right, bottom)
                 if has_heading:
-                    heading = W.QLabel(config["Title"])
-                    heading.setObjectName(node_id + ".heading")
-                    font = heading.font()
-                    font.setPixelSize(16)
-                    font.setBold(True)
-                    heading.setFont(font)
+                    heading = self.section_heading(node)
                     heading.setFixedHeight(24)
                     layout.insertWidget(0, heading)
             case "plotArea":
@@ -1441,7 +1481,7 @@ class Workbench(W.QWidget):
                         axis.editors.append(editor)
                     self.interactions[interaction["Id"]] = editor
             case "dataTable":
-                widget = W.QTableWidget()
+                widget = WorkbenchTable()
                 font = G.QFont("Helvetica")
                 font.setPixelSize(12)
                 widget.setFont(font)
@@ -1482,8 +1522,6 @@ class Workbench(W.QWidget):
                     columns = [columns]
                 widget.setColumnCount(len(columns))
                 widget.setHorizontalHeaderLabels(columns)
-                widget.horizontalHeader().setMinimumSectionSize(56)
-                widget.horizontalHeader().setSectionResizeMode(W.QHeaderView.ResizeMode.Stretch)
                 row_names = config["RowNames"]
                 widget.labkit_table_row_names = [row_names] if isinstance(row_names, str) else row_names
                 row_header.setVisible(bool(widget.labkit_table_row_names))
@@ -1882,6 +1920,8 @@ class Workbench(W.QWidget):
                     tracks.addWidget(control)
             case _:
                 raise Unsupported(f"Unsupported field kind: {kind}")
+        if kind in ("choice", "numeric", "text"):
+            control.setMinimumHeight(field_height)
         if not slider_entry:
             if kind == "readonly":
                 left, bottom, right, top = policy.get("ReadonlyInset", (4, 3, 4, 3))

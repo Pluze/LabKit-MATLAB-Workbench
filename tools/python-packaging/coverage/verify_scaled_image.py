@@ -55,6 +55,8 @@ assert view.viewport == (0.5, 3.5, 0.5, 2.5)
 assert not view.spec.axes_visible and view.spec.reverse_y and view.spec.equal_data_units
 bar = view.spec.colorbar
 assert bar.limits == (0., 1.) and bar.label == "Relative score"
+labels = bar.labels_for_extent(112, G.QFontMetrics(bar.font()))
+assert [label for _, label in labels] == ["0", "0.2", "0.4", "0.6", "0.8", "1"]
 assert bar.ramp.pixelColor(0, 0) == G.QColor("red") and bar.ramp.pixelColor(0, 3) == G.QColor("blue")
 image = view.spec.raster
 for row, expected in enumerate((("blue", "cyan", "yellow"), ("red", "red", "red"))):

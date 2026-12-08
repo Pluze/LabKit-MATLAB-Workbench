@@ -1316,6 +1316,8 @@ metrics = G.QFontMetrics(W.QApplication.font())
 x_label = view.axis_label_position(area, metrics, "x_label")
 y_label = view.axis_label_position(area, metrics, "y_label")
 assert x_label[0] == area.center().x() and y_label[1] == area.center().y()
+width = view.y_tick_width(metrics, view.spec.y_tick_labels, view.spec.y_tick_rotation)
+assert y_label[0] > area.right() + width + 6
 for role in ("x_label", "y_label"):
     ((point, label),) = view.axis_label_lines(role, metrics)
     assert point.x() + metrics.horizontalAdvance(label) / 2 == 0

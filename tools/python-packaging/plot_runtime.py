@@ -216,8 +216,9 @@ class PlotColorbar:
 
     def labels_for_extent(self, extent, metrics):
         if self.ticks is None:
-            spacing = max(25, metrics.height() * 1.5)
-            ticks, labels = automatic_linear_ticks(*self.limits, max(2, min(10, floor(extent / spacing))))
+            spacing = max(25, metrics.height() * 1.5) if self.horizontal else max(20, metrics.height() * 1.35)
+            count = floor(extent / spacing) if self.horizontal else round(extent / spacing)
+            ticks, labels = automatic_linear_ticks(*self.limits, max(2, min(10, count)))
         else:
             ticks = self.ticks
             labels = tuple(format(value, ".12g") for value in ticks)
@@ -722,8 +723,15 @@ class PlotView:
             left = 17.4
             ratio = self.plot_aspect()
             image_width = max(0, rect.width() - left - right - bar_left - bar_right - legend_left - legend_right)
-            if ratio is not None and rect.height() - image_width / ratio >= 2 * top:
-                top = 5
+            if ratio is not None:
+                free_height = rect.height() - image_width / ratio
+                if free_height >= 2 * top:
+                    top = 5
+                elif free_height <= top + bottom:
+                    # Native height-limited image panels retain room around
+                    # the plot box even though the rulers are hidden.
+                    top += 5
+                    bottom += 8
         if self.spec.axes_visible:
             y_margin = 5
             if y_labels:
@@ -986,15 +994,13 @@ class PlotView:
                       + self.tick_rotation_space(metrics, rect) + self.label_extra(role))
             y = area.top() - offset if self.spec.x_axis_location == "top" else area.bottom() + offset
             return area.center().x() + dx, y - dy, 0
-        extra = self.label_extra(role)
+        width = self.y_tick_width(metrics, self.display_ticks("y", rect)[1], self.spec.y_tick_rotation)
+        extension = (self.spec.tick_length * max(area.width(), area.height())
+                     if self.spec.tick_direction in ("out", "both") else 0)
+        offset = width + 13 + extension
         if self.spec.y_axis_location == "right":
-            width = self.y_tick_width(metrics, self.display_ticks("y", rect)[1], self.spec.y_tick_rotation)
-            return area.right() + 13 + width + extra + dx, area.center().y() - dy, 90
-        x = 15 + extra + dx
-        if self.spec.legend and self.spec.legend_location == "westoutside":
-            width = self.y_tick_width(metrics, self.display_ticks("y", rect)[1], self.spec.y_tick_rotation)
-            x = area.left() - width - 13 - extra + dx
-        return x, area.center().y() - dy, -90
+            return area.right() + offset + dx, area.center().y() - dy, 90
+        return area.left() - offset + dx, area.center().y() - dy, -90
 
     @staticmethod
     def paint_markers(painter, points, appearance, color, width):
