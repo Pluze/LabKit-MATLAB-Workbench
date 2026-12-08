@@ -1406,6 +1406,26 @@ assert default_axis.line_width == .5 and default_axis.pixel_fonts
 default_ruler = PlotView(default_axis, None, (0., 1., 0., 1.))
 assert default_ruler.display_ticks("y", C.QRectF(0, 0, 740, 130))[0] == (0., .5, 1.)
 assert len(default_ruler.display_ticks("y", C.QRectF(0, 0, 740, 360))[0]) > 3
+
+# The same rounded step can expose fewer marks in an offset range.
+# These native captures use the same labelled pane at different heights.
+compact_cases = (
+    ((17.37610016, 17.87505615), 154, ("17.4", "17.6", "17.8")),
+    ((17.37610016, 17.87505615), 199, ("17.4", "17.5", "17.6", "17.7", "17.8")),
+    ((-.03, 1.03), 175, ("0", "0.5", "1")),
+    ((9., 12.), 114, ("9", "10", "11", "12")),
+    ((9., 12.), 250, ("9", "9.5", "10", "10.5", "11", "11.5", "12")),
+)
+for bounds, height, expected in compact_cases:
+    sample = GraphicsAxis()
+    graphics_plot(sample, [0, 1], bounds)
+    sample["YLim"] = list(bounds)
+    sample["Title"]["String"] = "Ruler sample"
+    sample["XLabel"]["String"] = "Time (s)"
+    sample["YLabel"]["String"] = "Value"
+    ruler = PlotView.prepare(None, staged_plot_spec(sample), 0)
+    assert ruler.display_ticks("y", C.QRect(0, 0, 740, height))[1] == expected
+print("PASS compact and full-height rulers account for actual rounded tick labels")
 small = GraphicsAxis()
 small["YLim"] = [0, .001]
 view = PlotView.prepare(None, staged_plot_spec(small), 0)

@@ -235,7 +235,7 @@ class PlotColorbar:
         return 31 + widest + (metrics.height() if self.label else 0)
 
 
-def automatic_linear_ticks(lower, upper, intervals):
+def automatic_linear_ticks(lower, upper, intervals, *, max_ticks=None):
     """Choose rounded linear ruler ticks inside the displayed limits."""
     if not lower < upper or not (isfinite(lower) and isfinite(upper)):
         return (), ()
@@ -246,6 +246,10 @@ def automatic_linear_ticks(lower, upper, intervals):
     else:
         first = ceil(lower / step - 1e-12)
         last = floor(upper / step + 1e-12)
+        if max_ticks is not None and last - first + 1 > max_ticks:
+            step = linear_ruler_step(lower, upper, (upper - lower) / step / 1.01)
+            first = ceil(lower / step - 1e-12)
+            last = floor(upper / step + 1e-12)
         ticks = tuple(index * step for index in range(first, last + 1))
     labels = tuple(format(tick, ".12g") for tick in ticks)
     if len(set(labels)) != len(labels):
@@ -649,6 +653,7 @@ class PlotView:
         return ticks, labels
 
     def display_ticks(self, dimension, rect=None):
+        max_ticks = None
         if dimension == "x":
             spacing = 48 if self.spec.pixel_fonts else 53
             intervals = 10
@@ -669,25 +674,29 @@ class PlotView:
                 metrics = G.QFontMetricsF(self.tick_font(G.QFont(G.QGuiApplication.font())))
                 ticks_height = max(18, metrics.height() + 6) if self.display_ticks("x", rect)[1] else 5
                 height = rect.height() - self.title_margin(rect.width()) - self.x_label_margin() - ticks_height
-                if self.spec.pixel_fonts and 6 * metrics.height() <= height < 14 * metrics.height():
-                    # Native compact UIAxes keep only the endpoints and
-                    # midpoint on the default unit ruler at short heights.
-                    unit_ruler = dimension == "y" and self.viewport[2:] == (0., 1.)
-                    intervals = 4 if unit_ruler and height < 10 * metrics.height() else 5
+                if self.spec.pixel_fonts and 4 * metrics.height() <= height < 12 * metrics.height():
+                    intervals = 4 if height < 6 * metrics.height() else 5
+                    # Count visible labels after rounding the step. A
+                    # shifted numerical range can expose fewer marks than
+                    # a range aligned with that same step.
+                    max_ticks = max(4, round(height / max(24, metrics.height() * 1.65)))
                 else:
                     spacing = max(25, metrics.height() * 1.5)
                     intervals = max(2, min(10, floor(height / spacing)))
             if dimension == "right":
                 ruler = self.spec.right_y
                 if ruler.automatic:
-                    default_ticks = automatic_log_ticks if ruler.logarithmic else automatic_linear_ticks
-                    return self.scaled_tick_labels("right", *default_ticks(*(self.right_viewport or ruler.limits), intervals))
+                    limits = self.right_viewport or ruler.limits
+                    values = (automatic_log_ticks(*limits, intervals) if ruler.logarithmic
+                              else automatic_linear_ticks(*limits, intervals, max_ticks=max_ticks))
+                    return self.scaled_tick_labels("right", *values)
                 return self.scaled_tick_labels("right", ruler.ticks, ruler.labels)
             ticks, labels = self.spec.y_ticks, self.spec.y_tick_labels
             logarithmic, bounds = self.spec.log_y, self.viewport[2:]
         if dimension in self.spec.automatic_rulers:
-            default_ticks = automatic_log_ticks if logarithmic else automatic_linear_ticks
-            return self.scaled_tick_labels(dimension, *default_ticks(*bounds, intervals))
+            values = (automatic_log_ticks(*bounds, intervals) if logarithmic
+                      else automatic_linear_ticks(*bounds, intervals, max_ticks=max_ticks))
+            return self.scaled_tick_labels(dimension, *values)
         if logarithmic and ticks:
             usable = [index for index, tick in enumerate(ticks) if isfinite(tick) and tick > 0]
             return (tuple(log10(ticks[index]) for index in usable),
