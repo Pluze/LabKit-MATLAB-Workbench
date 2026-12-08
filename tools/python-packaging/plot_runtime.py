@@ -1151,9 +1151,10 @@ class PlotView:
                 else:
                     minor = tuple(start + (end - start) * subdivision / 5
                                   for start, end in zip(anchors, anchors[1:]) for subdivision in range(1, 5))
-                pen = G.QPen(G.QColor.fromRgbF(.1294, .1294, .1294, spec.minor_grid_alpha), width)
-                pen.setStyle(C.Qt.PenStyle.DotLine)
-                painter.setPen(pen)
+                transform = painter.deviceTransform()
+                pixel_width = 1 / hypot(transform.m11(), transform.m12())
+                color = G.QColor.fromRgbF(.1294, .1294, .1294, spec.minor_grid_alpha)
+                painter.setPen(plot_stroke(color, width, ":", pixel_width))
                 self.paint_grid_lines(painter, area, axis, low, high, minor)
             if major_enabled:
                 painter.setPen(G.QPen(G.QColor.fromRgbF(.1294, .1294, .1294, spec.grid_alpha), width))
@@ -2015,7 +2016,7 @@ def staged_plot_spec(axis):
                        x_grid=False if axis.x_ticks_manual and not x_ticks else axis.x_grid,
                        y_grid=False if axis.y_ticks_manual and not y_ticks else axis.y_grid,
                        grid_alpha=axis.grid_alpha, minor_grid_alpha=axis.minor_grid_alpha,
-                       x_minor_grid=axis.x_minor_grid, y_minor_grid=axis.y_minor_grid,
+                       x_minor_grid=axis["XMinorGrid"] == "on", y_minor_grid=axis["YMinorGrid"] == "on",
                        x_minor_ticks=axis.x_minor_ticks, y_minor_ticks=axis.y_minor_ticks, x_ticks=x_ticks, x_tick_labels=x_labels, x_tick_rotation=axis.x_tick_rotation,
                        x_axis_location=axis.x_axis_location, y_axis_location=axis.y_axis_location,
                        automatic_rulers=automatic_rulers, ruler_exponents=ruler_exponents,
@@ -2214,6 +2215,13 @@ def renderer_for_callback(callback, node, palette=None):
             if stack is None:
                 raise Unsupported("Stacked renderer axes must share one vertical layout")
         for row, (name, stage) in enumerate(staging.items(), start=1):
+            widget = axes[name]
+            if widget.graphics_snapshot is not None:
+                previous = widget.graphics_snapshot(widget)
+                # Native axes retain explicit minor-grid settings across rerenders.
+                stage.x_minor_grid = previous.x_minor_grid
+                stage.y_minor_grid = previous.y_minor_grid
+                stage.z_minor_grid = previous.z_minor_grid
             if palette is not None:
                 stage.color_order = palette.copy()
             if stacked:

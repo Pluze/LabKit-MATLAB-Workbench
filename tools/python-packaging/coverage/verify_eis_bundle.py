@@ -144,6 +144,13 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
             assert abs(area.height() - native_height) < 5, diagnosis
             np.testing.assert_allclose((right - left) / (top - bottom), area.width() / area.height(),
                                        rtol=.002, atol=0)
+        grid = window.controls["showGrid"]
+        bode = tuple(window.findChild(Axis, name) for name in ("magnitude", "phase"))
+        assert all(axis.plot_view.spec.x_minor_grid for axis in bode)
+        grid.click()
+        assert all(not axis.plot_view.spec.x_grid and not axis.plot_view.spec.x_minor_grid for axis in bode)
+        grid.click()
+        assert all(axis.plot_view.spec.x_grid and not axis.plot_view.spec.x_minor_grid for axis in bode)
     finally:
         window.close()
-print("PASS packaged EIS DTA import, four plots, grouping, CSV, and responsive plot options and equal-scale resize")
+print("PASS packaged EIS import, grouping, CSV, responsive plots, equal-scale resize, and native grid toggling")

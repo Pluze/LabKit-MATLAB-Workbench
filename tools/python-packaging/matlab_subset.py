@@ -451,8 +451,8 @@ class GraphicsAxis(GraphicsHandle):
     grid_alpha: float = .15
     minor_grid_alpha: float = .15
     z_grid: bool = False
-    x_minor_grid: bool = False
-    y_minor_grid: bool = False
+    x_minor_grid: bool | None = None
+    y_minor_grid: bool | None = None
     z_minor_grid: bool = False
     x_minor_ticks: tuple = ()
     y_minor_ticks: tuple = ()
@@ -528,10 +528,15 @@ class GraphicsAxis(GraphicsHandle):
                      "XGrid": self.grid if self.x_grid is None else self.x_grid,
                      "YGrid": self.grid if self.y_grid is None else self.y_grid}
             return Text("on" if flags[property_name] else "off")
-        grid_fields = {"ZGrid": self.z_grid, "XMinorGrid": self.x_minor_grid,
-                       "YMinorGrid": self.y_minor_grid, "ZMinorGrid": self.z_minor_grid}
-        if property_name in grid_fields:
-            return Text("on" if grid_fields[property_name] else "off")
+        if property_name == "ZGrid":
+            return Text("on" if self.z_grid else "off")
+        if property_name in ("XMinorGrid", "YMinorGrid", "ZMinorGrid"):
+            dimension = property_name[0]
+            minor_grid = getattr(self, dimension.lower() + "_minor_grid")
+            if minor_grid is None:
+                minor_grid = (getattr(self, dimension.lower() + "_scale") == "log"
+                              and self[dimension + "Grid"] == "on")
+            return Text("on" if minor_grid else "off")
         if property_name == "MinorGridAlpha":
             return self.minor_grid_alpha
         if property_name in ("Layer", "TickDir", "GridAlpha"):
@@ -3006,7 +3011,13 @@ def graphics_mode(axis, name, mode):
         enabled = mode == "on"
     else:
         raise Unsupported("Graphics mode requires on/off text or a real scalar")
-    setattr(graphics_axis(axis), name, enabled)
+    axis = graphics_axis(axis)
+    if name == "grid":
+        axis.x_grid = axis.y_grid = axis.z_grid = enabled
+        if not enabled:
+            # MATLAB grid off clears automatic and explicit minor grids.
+            axis.x_minor_grid = axis.y_minor_grid = axis.z_minor_grid = False
+    setattr(axis, name, enabled)
 
 
 def graphics_clear(axis):
