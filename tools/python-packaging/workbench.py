@@ -745,9 +745,10 @@ def create_plot_axes(node, open_plot_in_studio, adjust_plot_style, *, auxiliary=
 
 
 class RailButton(W.QPushButton):
-    def __init__(self, text, *, bold=False):
+    def __init__(self, text, *, bold=False, allow_wrap=False):
         super().__init__(text)
         self.bold_label = bold
+        self.allow_wrap = allow_wrap
         self.setFont(workbench_font(bold=bold))
         self.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
 
@@ -767,9 +768,35 @@ class RailButton(W.QPushButton):
         label = self.text().replace("&&", "&")
         available = self.contentsRect().width() - 12
         while G.QFontMetrics(font).horizontalAdvance(label) > available and font.pixelSize() > 8:
+            if self.wrapped_label(label, font, available):
+                break
             font.setPixelSize(font.pixelSize() - 1)
         if font != self.font():
             self.setFont(font)
+
+    def wrapped_label(self, label, font, available):
+        metrics = G.QFontMetrics(font)
+        if not self.allow_wrap or 2 * metrics.lineSpacing() > self.height() - 4:
+            return ""
+        for split in reversed([index for index, char in enumerate(label) if char == " "]):
+            upper, lower = label[:split].rstrip(), label[split:].lstrip()
+            if upper and lower and max(metrics.horizontalAdvance(upper), metrics.horizontalAdvance(lower)) <= available:
+                return upper + "\n" + lower
+        return ""
+
+    def paintEvent(self, event):
+        label = self.text().replace("&&", "&")
+        available = self.contentsRect().width() - 12
+        if self.allow_wrap and self.fontMetrics().horizontalAdvance(label) > available:
+            wrapped = self.wrapped_label(label, self.font(), available)
+            if wrapped:
+                option = W.QStyleOptionButton()
+                self.initStyleOption(option)
+                option.text = wrapped.replace("&", "&&")
+                with W.QStylePainter(self) as painter:
+                    painter.drawControl(W.QStyle.ControlElement.CE_PushButton, option)
+                return
+        super().paintEvent(event)
 
 
 class WorkbenchChoice(W.QComboBox):
@@ -2090,7 +2117,7 @@ class Workbench(W.QWidget):
         button_height = self.layout_policy.get("ButtonHeight", 36)
 
         def action(key):
-            button = RailButton(config[key].replace("&", "&&"))
+            button = RailButton(config[key].replace("&", "&&"), allow_wrap=True)
             button.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Fixed)
             button.setObjectName(f"{node_id}_{key}")
             button.setMinimumHeight(button_height)
