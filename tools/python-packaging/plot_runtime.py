@@ -650,7 +650,16 @@ class PlotView:
     def display_ticks(self, dimension, rect=None):
         if dimension == "x":
             spacing = 48 if self.spec.pixel_fonts else 53
-            intervals = 10 if rect is None else max(2, min(10, round((rect.width() - 50) / spacing)))
+            intervals = 10
+            if rect is not None:
+                width = rect.width()
+                aspect = self.plot_aspect()
+                if aspect is not None:
+                    # A narrow fixed-aspect plot has less room for tick
+                    # labels than its containing pane.
+                    height = rect.height() - self.title_margin(width) - self.x_label_margin() - 18
+                    width = min(width, max(0, height) * aspect)
+                intervals = max(2, min(10, round((width - 50) / spacing)))
             ticks, labels = self.spec.x_ticks, self.spec.x_tick_labels
             logarithmic, bounds = self.spec.log_x, self.viewport[:2]
         else:
@@ -1391,7 +1400,12 @@ class PlotView:
             painter.save()
             painter.setFont(self.legend_font(painter.font()))
             metrics = painter.fontMetrics()
-            legend_space = rect if self.spec.legend_location.endswith("outside") else area
+            location = self.spec.legend_location
+            legend_space = rect if location.endswith("outside") else area
+            if location == "best" and self.plot_aspect() is not None:
+                # An aspect-constrained plot can leave space for the full
+                # legend beside the data. Measure before choosing its box.
+                legend_space = self.available_area(rect, None)
             labels, positions, widths, heights = self.legend_layout(legend_space, metrics)
             height = metrics.height()
             box = self.legend_box(area, rect, sum(widths), sum(heights) + 2, legend_samples)

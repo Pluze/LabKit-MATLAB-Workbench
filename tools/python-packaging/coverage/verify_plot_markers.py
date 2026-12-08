@@ -1354,6 +1354,27 @@ explicit = PlotView(PlotSpec("", legend_location="northeast"), None, (0, 1, 0, 1
 assert explicit.legend_box(frame, frame, 100, 36, data_near_upper_right).topLeft() == C.QPointF(288, 12)
 
 
+# The native best position can use the pane outside a narrow plot box.
+# Measure through the painter so sizing does not clip labels before placement.
+narrow_frame = C.QRect(0, 0, 740, 278)
+narrow_spec = PlotSpec("Selection", box_aspect=.18, pixel_fonts=True,
+                       legend=("Full recording", "Analysis interval", "Specified contact time"),
+                       legend_font_size=8, automatic_rulers=frozenset({"x"}))
+narrow_legend = PlotView(narrow_spec, None, (0, 1, 0, 1))
+canvas = G.QImage(narrow_frame.size(), G.QImage.Format.Format_RGB32)
+canvas.fill(G.QColor("white"))
+painter = G.QPainter(canvas)
+try:
+    with mock.patch.object(narrow_legend, "legend_box", wraps=narrow_legend.legend_box) as placement:
+        narrow_legend.paint(painter, narrow_frame)
+        plot_box, _, legend_width, _, _ = placement.call_args.args
+finally:
+    painter.end()
+assert plot_box.width() < 50 and legend_width > 150
+assert narrow_legend.display_ticks("x", narrow_frame)[0] == (0., .5, 1.)
+print("PASS narrow plot boxes keep full legend labels and fewer horizontal tick labels")
+
+
 default_axis = staged_plot_spec(GraphicsAxis())
 assert not default_axis.boxed and default_axis.tick_length == .01 and default_axis.axis_stroke_width == .5
 assert default_axis.line_width == .5 and default_axis.pixel_fonts
