@@ -28,6 +28,7 @@ def write_scan(path, frequencies, points=None):
 
 
 application = W.QApplication([])
+application.setStyle("Fusion")
 plan = json.loads(Path("apps/eis/declaration.json").read_text())
 with TemporaryDirectory(prefix="LabKit EIS ") as directory:
     root = Path(directory)
@@ -113,6 +114,10 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
     try:
         window.resize(1100, 720)
         window.layout().setGeometry(window.rect())
+        # A user imports after the workbench has laid out its axes. The first
+        # hidden paint commits that geometry before the fit uses its bounds.
+        application.processEvents()
+        assert not window.grab().isNull() and not window.isVisible()
         window.findChild(W.QPushButton, "files_ChooseLabel").click()
         assert not window.status.text()
         nyquist = window.findChild(Axis, "nyquist")
