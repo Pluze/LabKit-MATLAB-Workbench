@@ -2053,7 +2053,7 @@ class Workbench(W.QWidget):
                 widget.setAlternatingRowColors(True)
                 widget.setStyleSheet("""
                     QTableWidget { gridline-color: #7d7d7d; border: 1px solid #7d7d7d; }
-                    QHeaderView::section {
+                    QHeaderView::section, QTableCornerButton::section {
                         background: #f5f5f5;
                         border: 0;
                         color: #212121;
