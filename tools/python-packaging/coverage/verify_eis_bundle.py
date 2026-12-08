@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from PySide6 import QtWidgets as W
+from PySide6 import QtGui as G, QtWidgets as W
 
 from apps.eis.compiled import ENTRIES
 from declared_runtime import declared_window
@@ -131,11 +131,17 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
             assert not window.grab().isNull() and not window.isVisible()
             view = nyquist.plot_view
             left, right, bottom, top = view.viewport
-            np.testing.assert_allclose((bottom, top), (.00328, .04072), rtol=0, atol=.0002)
-            np.testing.assert_allclose((left, right), (.046 - half_range, .046 + half_range),
-                                       rtol=0, atol=.0015)
             area = view.plot_area(nyquist.rect(), nyquist.fontMetrics())
-            assert abs(area.height() - native_height) < 5, (width, area)
+            legend_metrics = G.QFontMetricsF(view.legend_font(G.QFont(application.font())))
+            diagnosis = (f"window {window.size().toTuple()}, axes {nyquist.size().toTuple()}, "
+                         f"plot box {area}, viewport {view.viewport}, "
+                         f"font {G.QFontInfo(nyquist.font()).family()}, "
+                         f"legend text {legend_metrics.horizontalAdvance('scan.DTA'):.2f} px")
+            np.testing.assert_allclose((bottom, top), (.00328, .04072), rtol=0, atol=.0002,
+                                       err_msg=diagnosis)
+            np.testing.assert_allclose((left, right), (.046 - half_range, .046 + half_range),
+                                       rtol=0, atol=.0015, err_msg=diagnosis)
+            assert abs(area.height() - native_height) < 5, diagnosis
             np.testing.assert_allclose((right - left) / (top - bottom), area.width() / area.height(),
                                        rtol=.002, atol=0)
     finally:
