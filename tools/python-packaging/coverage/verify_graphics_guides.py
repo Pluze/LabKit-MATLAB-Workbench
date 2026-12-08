@@ -249,6 +249,14 @@ for _ in range(10):
 np.testing.assert_allclose(image_view.viewport, (10., 42., -5., 15.))
 print("PASS linked Mark-10 dual ruler navigation, data tips, reset, and bounded directional image scrolling")
 
+# A native axes spanning a 32-by-32 image shows these labels in a 340-by-300 pane.
+ruler_raster = G.QImage(32, 32, G.QImage.Format.Format_RGB32)
+raster_view = PlotView.prepare(None, PlotSpec(
+    "Synthetic image", raster=ruler_raster, raster_domain=(0.5, 32.5, 0.5, 32.5),
+    x_domain=(0.5, 32.5), y_domain=(0.5, 32.5), equal_data_units=True,
+    tick_font_size=12, pixel_fonts=True, automatic_rulers=("x", "y")), 0)
+assert raster_view.display_ticks("x", C.QRectF(0, 0, 340, 300))[0] == (5, 10, 15, 20, 25, 30)
+
 axis = GraphicsAxis()
 graphics_guide(axis, "x", 6, ":")
 assert tuple(axis["XLim"]) == (5, 7)

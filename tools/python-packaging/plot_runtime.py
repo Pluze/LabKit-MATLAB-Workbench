@@ -673,7 +673,9 @@ class PlotView:
                     height = rect.height() - self.title_margin(rect.width()) - self.x_label_margin() - 18
                     width = min(width, max(0, height) * aspect)
                 if self.spec.pixel_fonts:
-                    intervals = max(2, min(10, floor(width / 44)))
+                    # Native image rulers fit more labels into the same plot width.
+                    spacing = 39 if self.spec.raster is not None else 44
+                    intervals = max(2, min(10, floor(width / spacing)))
                     step_margin = 1.
                 else:
                     intervals = max(2, min(10, round((width - 50) / 53)))
