@@ -25,23 +25,30 @@ end
 
 function state = initial(~, ~)
 state = struct("project", struct("gain", 1), ...
-    "session", struct("timeSeconds", [], "forceN", [], "impulseNs", []));
+    "session", struct("timeSeconds", [], "forceN", [], "impulseNs", [], "plotRequest", 0));
 end
 """,
     "+force_impulse/+workbench/buildLayout.m": """function layout = buildLayout()
 input = labkit.app.layout.field("gain", Kind="numeric", Label="Gain", ...
     Limits=[0.1 10], Bind="project.gain");
 run = labkit.app.layout.button("integrate", "Integrate", @force_impulse.analysisRun.integrate);
+preview = labkit.app.layout.button("separatePlot", "Open plot", @openPlot);
 result = labkit.app.layout.dataTable("result", Title="Impulse (N s)");
 plot = labkit.app.layout.plotArea("force", @force_impulse.analysisRun.draw, ScrollZoomAxes="x");
-layout = labkit.app.layout.workbench({input, run, result}, ...
+layout = labkit.app.layout.workbench({input, run, preview, result}, ...
     Workspace=labkit.app.layout.workspace(plot));
+end
+
+function applicationState = openPlot(applicationState, ~)
+applicationState.session.plotRequest = applicationState.session.plotRequest + 1;
 end
 """,
     "+force_impulse/+workbench/present.m": """function view = present(applicationState)
 session = applicationState.session;
 view = labkit.app.view.Snapshot().tableData("result", session.impulseNs, ...
-    Columns="Impulse (N s)").renderPlot("force", struct("timeSeconds", session.timeSeconds, "forceN", session.forceN));
+    Columns="Impulse (N s)").renderPlot("force", ...
+    struct("timeSeconds", session.timeSeconds, "forceN", session.forceN), ...
+    WindowRequest=session.plotRequest);
 end
 """,
     "+force_impulse/+analysisRun/integrate.m": """function applicationState = integrate(applicationState, ~)
@@ -119,6 +126,20 @@ try:
     assert axis.plot_view.viewport == zoomed
     axis.restore_plot_limits()
     assert axis.plot_view.viewport == (left, right, bottom, top)
+    assert axis.plot_view.spec.title == "main"
+    preview = window.findChild(QPushButton, "separatePlot")
+    preview.click()
+    request, dialog = window.auxiliary_plots["force"]
+    assert request == 1 and not dialog.isVisible()
+    auxiliary_axis, = dialog.findChildren(Axis)
+    assert auxiliary_axis.plot_view.spec.title == "" and auxiliary_axis.scroll_zoom == "xy"
+    assert tuple(auxiliary_axis.plot_view.spec.lines[0].y) == (0, peak, 0)
+    dialog.reject()
+    window.findChild(QPushButton, "integrate").click()
+    assert window.auxiliary_plots["force"] == (1, None)
+    preview.click()
+    request, reopened = window.auxiliary_plots["force"]
+    assert request == 2 and reopened is not dialog and not reopened.isVisible()
     assert not window.isVisible()
 finally:
     window.close()
@@ -151,7 +172,8 @@ def check_extracted(output, expected, *, app_id="force_impulse", peak=6, spacing
     assert manifest["apps"][app_id]["dependencyGroups"] == ["mat"]
     subprocess.run([sys.executable, "-c", PROBE, str(expected), app_id, str(peak), str(spacing),
                     str(initial_gain), "metrics" if metrics else "impulse"],
-                   cwd=extracted, env={**os.environ, "PYTHONPATH": "", "QT_QPA_PLATFORM": "offscreen"}, check=True)
+                   cwd=extracted, env={**os.environ, "PYTHONPATH": "", "QT_QPA_PLATFORM": "offscreen",
+                                       "LABKIT_GUI_TEST_MODE": "hidden"}, check=True)
     return manifest
 
 

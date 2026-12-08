@@ -661,9 +661,10 @@ class PlotView:
                 ticks_height = max(18, metrics.height() + 6) if self.display_ticks("x", rect)[1] else 5
                 height = rect.height() - self.title_margin(rect.width()) - self.x_label_margin() - ticks_height
                 if self.spec.pixel_fonts and 6 * metrics.height() <= height < 14 * metrics.height():
-                    # Native UIAxes keep a five-interval density across ordinary
-                    # compact chart heights before switching to a finer ruler.
-                    intervals = 5
+                    # Native compact UIAxes keep only the endpoints and
+                    # midpoint on the default unit ruler at short heights.
+                    unit_ruler = dimension == "y" and self.viewport[2:] == (0., 1.)
+                    intervals = 4 if unit_ruler and height < 10 * metrics.height() else 5
                 else:
                     spacing = max(25, metrics.height() * 1.5)
                     intervals = max(2, min(10, floor(height / spacing)))
@@ -831,7 +832,13 @@ class PlotView:
                 else:
                     area.setLeft(area.left() + clearance)
             if not self.spec.title:
-                area.setTop(min(area.bottom(), area.top() + round(.08 * tick_size)))
+                if (self.spec.pixel_fonts and not self.instruction and self.spec.x_axis_location == "bottom"
+                        and self.display_ticks("x", rect)[1]
+                        and not self.ruler_exponent("y") and not self.ruler_exponent("right")):
+                    top = rect.top() + max(16, .53 * tick_size)
+                else:
+                    top = area.top() + round(.08 * tick_size)
+                area.setTop(min(area.bottom(), top))
             if not self.spec.x_label:
                 area.setBottom(max(area.top(), area.bottom() - round(.18 * tick_size)))
         height = min(area.height(), area.width() / box_ratio)
@@ -841,7 +848,14 @@ class PlotView:
                 and not (self.spec.legend and self.spec.legend_location.endswith("outside"))):
             # Fit at the pane center when the fixed box leaves space for
             # its own labels, and shift only if an inset would be crossed.
-            origin = rect.center().x() - width / 2
+            offset = 0.
+            if (self.spec.pixel_fonts and self.spec.axes_visible and self.spec.right_y is None
+                    and self.spec.tick_font_size is not None and self.display_ticks("y", rect)[1]):
+                # Large UIAxes tick labels shift the centered box slightly
+                # toward the unobstructed side of its Y ruler.
+                side = -1 if self.spec.y_axis_location == "right" else 1
+                offset = side * max(0., self.font_pixels(self.spec.tick_font_size) - 30) * .4
+            origin = rect.center().x() - width / 2 + offset
             x = min(max(origin, area.left()), area.right() - width)
         else:
             x = center.x() - width / 2
@@ -944,6 +958,7 @@ class PlotView:
 
     def paint_grid(self, painter, area, rect=None):
         left, right, bottom, top = self.viewport
+        width = (self.spec.axis_stroke_width or .75) * POINTS_TO_PIXELS
         for axis, low, high in (("x", left, right), ("y", bottom, top)):
             spec = self.spec
             major_enabled = getattr(spec, f"{axis}_grid")
@@ -965,12 +980,12 @@ class PlotView:
                 else:
                     minor = tuple(start + (end - start) * subdivision / 5
                                   for start, end in zip(anchors, anchors[1:]) for subdivision in range(1, 5))
-                pen = G.QPen(G.QColor.fromRgbF(.1294, .1294, .1294, spec.minor_grid_alpha))
+                pen = G.QPen(G.QColor.fromRgbF(.1294, .1294, .1294, spec.minor_grid_alpha), width)
                 pen.setStyle(C.Qt.PenStyle.DotLine)
                 painter.setPen(pen)
                 self.paint_grid_lines(painter, area, axis, low, high, minor)
             if major_enabled:
-                painter.setPen(G.QColor.fromRgbF(.1294, .1294, .1294, spec.grid_alpha))
+                painter.setPen(G.QPen(G.QColor.fromRgbF(.1294, .1294, .1294, spec.grid_alpha), width))
                 self.paint_grid_lines(painter, area, axis, low, high, anchors)
 
     def paint_grid_lines(self, painter, area, axis, low, high, ticks):
@@ -1169,7 +1184,7 @@ class PlotView:
             self.paint_colorbar(painter, area, rect)
         painter.save()
         painter.setClipRect(area.adjusted(-1, -1, 1, 1))
-        if self.spec.axes_visible:
+        if self.spec.axes_visible and self.spec.axes_layer == "bottom":
             self.paint_grid(painter, area, rect)
         left, right, bottom, top = self.viewport
         def line_color(index):
@@ -1352,6 +1367,7 @@ class PlotView:
                                            baseline + index * metrics.lineSpacing()), line)
             painter.restore()
         if self.spec.axes_visible and self.spec.axes_layer == "top":
+            self.paint_grid(painter, area, rect)
             self.paint_axis_marks(painter, area, rect)
         if self.spec.legend:
             painter.save()
@@ -1905,10 +1921,13 @@ def renderer_for_callback(callback, node, palette=None):
         axes = {axis.objectName(): axis for axis in wrapper.findChildren(Axis)}
         if axes.keys() != defaults.keys():
             raise Unsupported("Renderer axes must match the declaration")
-        staging = {name: GraphicsAxis(*titles) for name, titles in defaults.items()}
+        auxiliary = wrapper.property("auxiliaryPlot")
+        # MATLAB's auxiliary windows start with ordinary untitled UIAxes.
+        staging = {name: GraphicsAxis() if auxiliary else GraphicsAxis(*titles)
+                   for name, titles in defaults.items()}
         stack = None
         stacked = config.get("Layout") == "stack"
-        if stacked and not wrapper.property("auxiliaryPlot"):
+        if stacked and not auxiliary:
             stack = next((layout for layout in wrapper.findChildren(W.QVBoxLayout)
                           if all(layout.indexOf(axis) >= 0 for axis in axes.values())), None)
             if stack is None:

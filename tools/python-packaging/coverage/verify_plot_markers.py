@@ -1324,6 +1324,26 @@ for role in ("x_label", "y_label"):
 print("PASS axis titles are centered on their plot edges")
 
 frame = C.QRectF(0, 0, 400, 300)
+raster = G.QImage(8, 8, G.QImage.Format.Format_RGB32)
+raster.fill(G.QColor("white"))
+grid_ink = {}
+for layer, width in (("bottom", 3.), ("top", .5), ("top", 3.)):
+    grid_spec = PlotSpec("", raster=raster, raster_domain=(0, 1, 0, 1),
+                         x_grid=True, x_ticks=(.5,), x_tick_labels=("0.5",),
+                         grid_alpha=1., axes_layer=layer, axis_stroke_width=width)
+    grid_view = PlotView(grid_spec, None, (0, 1, 0, 1))
+    canvas = G.QImage(frame.size().toSize(), G.QImage.Format.Format_RGB32)
+    canvas.fill(G.QColor("white"))
+    painter = G.QPainter(canvas)
+    area = grid_view.plot_area(frame, painter.fontMetrics())
+    grid_view.paint(painter, frame)
+    painter.end()
+    x, y = round(area.center().x()), round(area.center().y())
+    grid_ink[layer, width] = sum(255 - canvas.pixelColor(i, y).red() for i in range(x - 5, x + 6))
+assert grid_ink["bottom", 3.] == 0
+assert grid_ink["top", 3.] > grid_ink["top", .5] > 0
+print("PASS axes grid thickness follows LineWidth and grid layers respect opaque image content")
+
 data_near_upper_right = [[C.QPointF(320, 15), C.QPointF(390, 25)]]
 legend_view = PlotView(PlotSpec("", legend_location="best"), None, (0, 1, 0, 1))
 box = legend_view.legend_box(frame, frame, 100, 36, data_near_upper_right)
@@ -1337,6 +1357,9 @@ assert explicit.legend_box(frame, frame, 100, 36, data_near_upper_right).topLeft
 default_axis = staged_plot_spec(GraphicsAxis())
 assert not default_axis.boxed and default_axis.tick_length == .01 and default_axis.axis_stroke_width == .5
 assert default_axis.line_width == .5 and default_axis.pixel_fonts
+default_ruler = PlotView(default_axis, None, (0., 1., 0., 1.))
+assert default_ruler.display_ticks("y", C.QRectF(0, 0, 740, 130))[0] == (0., .5, 1.)
+assert len(default_ruler.display_ticks("y", C.QRectF(0, 0, 740, 360))[0]) > 3
 small = GraphicsAxis()
 small["YLim"] = [0, .001]
 view = PlotView.prepare(None, staged_plot_spec(small), 0)
@@ -1401,11 +1424,11 @@ finally:
     painter.end()
 x = round(area.left() + area.width() * .25)
 y = round(area.top() + area.height() * .75)
-assert min(canvas.pixelColor(column, row).lightness() for column in range(x - 1, x + 2)
-           for row in range(round(area.top()) + 3, y - 3)) < 160
+major_lightness = min(canvas.pixelColor(column, row).lightness() for column in range(x - 1, x + 2)
+                      for row in range(round(area.top()) + 3, y - 3))
 samples = [min(canvas.pixelColor(k, row).lightness() for row in range(y - 1, y + 2))
            for k in range(x + 4, round(area.right()) - 4)]
-assert 160 < min(samples) < 230 and max(samples) == 255
+assert major_lightness < min(samples) < 230 and max(samples) == 255
 print("PASS major and minor grids follow stored coordinates, direction, and independent alpha")
 
 aspect_axis = GraphicsAxis()

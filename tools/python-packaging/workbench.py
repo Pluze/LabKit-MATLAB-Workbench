@@ -718,11 +718,14 @@ class Axis(W.QWidget):
         painter.end()
 
 
-def create_plot_axes(node, open_plot_in_studio, adjust_plot_style):
+def create_plot_axes(node, open_plot_in_studio, adjust_plot_style, *, auxiliary=False):
     names = node["AxisIds"]
     config = node["Configuration"]
-    titles = config.get("AxisTitles") or names
-    zoom_modes = config.get("ScrollZoomAxes") or ["xy"] * len(names)
+    if auxiliary:
+        titles, zoom_modes = [""] * len(names), ["xy"] * len(names)
+    else:
+        titles = config.get("AxisTitles") or names
+        zoom_modes = config.get("ScrollZoomAxes") or ["xy"] * len(names)
     if isinstance(titles, str):
         titles = [titles]
     if isinstance(zoom_modes, str):
@@ -1473,7 +1476,7 @@ class Workbench(W.QWidget):
             dialog = W.QDialog()
             dialog.setFont(self.font())
             palette = self.palette()
-            palette.setColor(G.QPalette.ColorRole.Window, G.QColor("#f5f5f5"))
+            palette.setColor(G.QPalette.ColorRole.Window, G.QColor("#f2f2f2"))
             palette.setColor(G.QPalette.ColorRole.Text, G.QColor("#212121"))
             dialog.setPalette(palette)
             dialog.setProperty("auxiliaryPlot", True)
@@ -1484,7 +1487,7 @@ class Workbench(W.QWidget):
             layout.setContentsMargins(10, 10, 10, 10)
             layout.setSpacing(8)
             axes = create_plot_axes(node, self.open_plot_in_studio,
-                                    self.interaction_entries.get("runtime.adjustPlotStyle"))
+                                    self.interaction_entries.get("runtime.adjustPlotStyle"), auxiliary=True)
             columns = min(2, len(axes))
             for index, axis in enumerate(axes.values()):
                 layout.addWidget(axis, index // columns, index % columns)
@@ -1600,7 +1603,14 @@ class Workbench(W.QWidget):
         layout = W.QHBoxLayout(widget) if direction == "horizontal" else W.QVBoxLayout(widget)
         layout.setSpacing(spacing)
         if node["Kind"] == "group":
-            layout.setContentsMargins(0, 0, 0, 0)
+            owner = self.parents.get(node["Id"])
+            workspace_row = (direction == "horizontal" and owner and owner["Kind"] == "workspacePage"
+                             and owner["Configuration"]["Heading"] and not self.grows(node["Id"]))
+            if workspace_row:
+                layout.setContentsMargins(0, 4, 0, 4)
+                layout.setSpacing(self.layout_policy.get("ButtonGap", 8))
+            else:
+                layout.setContentsMargins(0, 0, 0, 0)
         else:
             left, bottom, right, top = self.layout_policy.get("ContentPadding", (8, 8, 8, 8))
             layout.setContentsMargins(left, top, right, bottom)

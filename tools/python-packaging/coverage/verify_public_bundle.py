@@ -123,6 +123,14 @@ for app, entry in manifest["apps"].items():
                 rendered = views.currentWidget()
                 assert rendered.objectName() == page, (app, page)
                 config = nodes[page]["Configuration"]
+                if app == "eis" and page == "overviewPage":
+                    qt.processEvents()
+                    window.render(image)
+                    controls = rendered.findChild(W.QWidget, "frequencyActions")
+                    recommend = controls.findChild(W.QPushButton, "recommendFrequency")
+                    reset = controls.findChild(W.QPushButton, "resetFrequency")
+                    assert recommend.y() == 4 and recommend.height() == policy["ButtonHeight"]
+                    assert reset.x() - recommend.x() - recommend.width() == policy["ButtonGap"]
                 if app == "eis" and page == "customPage":
                     panel = rendered.findChild(W.QScrollArea, "customView")
                     qt.processEvents()
