@@ -1476,6 +1476,27 @@ for coordinates, permutation, upper in (
 print("PASS native scatter legend corners are independent of marker order")
 
 
+# At device scale 1.5, native 6 pt and 12 pt dots are about 4 and 8 image
+# pixels wide at each tested line width. A connecting stroke is a separate shape.
+for size, diameter in ((6, 4), (12, 8)):
+    coverages = []
+    for stroke in (.5, 1.15, 3):
+        image = G.QImage(48, 48, G.QImage.Format.Format_RGBX8888)
+        image.setDevicePixelRatio(1.5)
+        image.fill(G.QColor("white"))
+        with G.QPainter(image) as painter:
+            painter.setRenderHint(G.QPainter.RenderHint.Antialiasing)
+            PlotView.paint_markers(painter, [C.QPointF(16, 16)], LineAppearance(marker=".", marker_size=size),
+                                   G.QColor.fromRgbF(.2, .45, .75), stroke * 4 / 3)
+        rgb = np.frombuffer(image.bits(), dtype=np.uint8).reshape(48, 48, 4)
+        rows, cols = np.nonzero(rgb[:, :, 2].astype(int) - rgb[:, :, 0] > 28)
+        assert abs(np.ptp(cols) + 1 - diameter) <= 1, (size, stroke)
+        assert abs(np.ptp(rows) + 1 - diameter) <= 1, (size, stroke)
+        coverages.append(len(rows))
+    assert len(set(coverages)) == 1, (size, coverages)
+print("PASS native dot marker size is independent of line width")
+
+
 # Native 2-D axes clip marker centers and preserve glyphs at the boundary.
 trace = Line.from_vectors((-.03, 0., .4, 1., 1.03), (.82, .66, .48, .32, .16),
                           color=(.1, .28, .8), width=1.25,

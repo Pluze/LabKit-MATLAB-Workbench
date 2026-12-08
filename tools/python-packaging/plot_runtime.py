@@ -1272,9 +1272,12 @@ class PlotView:
         painter.setBrush(G.QBrush(G.QColor.fromRgbF(*appearance.marker_face))
                          if appearance.marker_face else C.Qt.BrushStyle.NoBrush)
         radius = appearance.marker_size * POINTS_TO_PIXELS / 2
+        if appearance.marker == ".":
+            # Native point markers have no outline and keep their size as the line width changes.
+            painter.setPen(C.Qt.PenStyle.NoPen)
+            painter.setBrush(edge)
         for point in points:
             if appearance.marker == ".":
-                painter.setBrush(edge)
                 painter.drawEllipse(point, radius / 3, radius / 3)
             elif appearance.marker == "x":
                 for direction in (-1, 1):
