@@ -139,6 +139,9 @@ def run_worker(device, root, output):
 
 def simulate(bundle, output):
     master, slave = pty.openpty()
+    # Darwin can report PTY readiness even after the slave flushes the data.
+    # The simulated peer must be able to observe stop without a blocking read.
+    os.set_blocking(master, False)
     device_name = os.ttyname(slave)
     stop = Event()
     errors, received = [], []
@@ -151,7 +154,13 @@ def simulate(bundle, output):
                 readable, _, _ = select([master], [], [], .05)
                 if not readable:
                     continue
-                for byte in os.read(master, 4096):
+                try:
+                    chunk = os.read(master, 4096)
+                except BlockingIOError:
+                    continue
+                if not chunk:
+                    break
+                for byte in chunk:
                     char = bytes((byte,))
                     if char == b"/":
                         gauge = True
