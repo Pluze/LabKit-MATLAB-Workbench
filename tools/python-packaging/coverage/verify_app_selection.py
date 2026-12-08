@@ -14,7 +14,10 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from ast_probe import ParsedSources
-from bundle_runtime import PYTHON, RUNTIME_UV_VERSION, locked_distributions, locked_versions, runtime_uv_command
+from bundle_runtime import (
+    PYTHON, RUNTIME_UV_VERSION, locked_distributions, locked_versions,
+    runtime_entrypoint, runtime_uv_command,
+)
 from declaration_plan import source_plan
 from link_matlab import FacadeLink
 from matlab_source import SourceResolutionError, resolve_source
@@ -644,6 +647,29 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
     assert direct_zip.read_bytes() == original_zip
     with ZipFile(direct_zip) as bundle:
         assert any(name.endswith("/file_stream_runtime.py") for name in bundle.namelist())
+    def staged_runtime_with_finder_metadata(_project, staging, *, version, **_options):
+        interpreter = staging / runtime_entrypoint(version, "macos-arm64")
+        interpreter.parent.mkdir(parents=True)
+        interpreter.write_bytes(b"Fixture interpreter")
+        site = staging / "runtime" / "site-packages"
+        site.mkdir()
+        (site / ".DS_Store").write_bytes(b"Mutable Finder metadata")
+        return staging / "runtime", site
+
+    with (patch("package_labkit_app.runtime_target", return_value=("macos-arm64", "macos-aarch64-none")),
+          patch("package_labkit_app.prepare_runtime", side_effect=staged_runtime_with_finder_metadata),
+          patch("package_labkit_app.locked_distributions", return_value={})):
+        runtime_zip, _ = build_package([repository / "apps/electrochem/cic"], with_runtime=True,
+                                       output_dir=root / "runtime metadata fixture")
+    with ZipFile(runtime_zip) as bundle:
+        members = bundle.namelist()
+        manifest_file, = (name for name in members if name.endswith("/manifest.json"))
+        runtime = json.loads(bundle.read(manifest_file))["embeddedRuntime"]
+        assert runtime["payloadSha256"] == {
+            runtime["entrypoint"]: sha256(b"Fixture interpreter").hexdigest(),
+        }
+        assert not any(name.endswith("/.DS_Store") for name in members)
+
     error = build("--request", str(request), "--app", public_command, output=third, valid=False)
     assert "supplies both the App selection and target" in error.stderr
     request_data["apps"][1]["command"] = "labkit_MovedFixture_app"
