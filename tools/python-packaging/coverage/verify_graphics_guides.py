@@ -26,13 +26,25 @@ with TemporaryDirectory(prefix="LabKit guides ") as folder:
         "setappdata(h,'GuideRole',name);\n"
         "valid = isgraphics(h,'constantline');\n"
         "end\n", encoding="utf-8")
+    (root / "dualGuideProbe.m").write_text("""function dualGuideProbe(ax)
+yyaxis(ax,"left");
+yline(ax,2,"-","Color",[1 0 0],"LineWidth",2);
+hold(ax,"on");
+plot(ax,[0 1 2],[1 1.5 2.25]);
+yyaxis(ax,"right");
+yline(ax,70,"-","Color",[0 0 1],"LineWidth",2);
+hold(ax,"on");
+plot(ax,[0 1 2],[10 25 50]);
+xline(ax,6,"--");
+end
+""", encoding="utf-8")
     (root / "rectangleProbe.m").write_text(
         "function h = rectangleProbe(ax)\n"
         "h = rectangle(ax, Position=[1 2 8 6], Curvature=[.5 .25], "
         "EdgeColor=[1 0 0], Tag='outline', HitTest='off', PickableParts='none');\n"
         "h.LineWidth = 2;\n"
         "end\n", encoding="utf-8")
-    code, _ = link(["guideProbe", "rectangleProbe"], [root])
+    code, _ = link(["guideProbe", "dualGuideProbe", "rectangleProbe"], [root])
 namespace = {}
 exec(code, namespace)
 handle, name, valid = namespace["ENTRIES"]["guideProbe"](axis, _m_nargout=3)
@@ -253,6 +265,26 @@ assert view.viewport == (.8, 1.2, .8, 1.2)
 view.restore_limits()
 assert view.viewport == (0, 6, 0, 2)
 print("PASS a guide affects automatic limits and restore fits plotted data")
+
+axis = GraphicsAxis()
+namespace["ENTRIES"]["dualGuideProbe"](axis, _m_nargout=0)
+view = PlotView.prepare(None, staged_plot_spec(axis), 0)
+np.testing.assert_allclose(view.viewport, (0, 6, 1, 2.4))
+assert view.right_viewport == (10, 70)
+view.zoom(.5, .5, 1)
+view.restore_limits()
+np.testing.assert_allclose(view.viewport, (0, 6, 1, 2.4))
+assert view.right_viewport == (10, 70)
+# Keep the right reference within the panel so the pixel probe distinguishes
+# its own ruler from clipping at the upper edge of the native automatic range.
+view.right_viewport = (10, 90)
+rendered = paint_guides()
+area = view.plot_area(image.rect())
+column = round(area.left() + area.width() * .72)
+for value, right, color in ((2, False, 0xffff0000), (70, True, 0xff0000ff)):
+    row = round(view.point_position(area, 0, value, right_axis=right).y())
+    assert color in rendered[row - 1:row + 2, column], (value, right)
+print("PASS dual Y guides affect and render on their own rulers")
 
 axis = GraphicsAxis()
 line = graphics_plot(axis, [.25, .75], [.5, .5], "rx", "MarkerSize", 12)

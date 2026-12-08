@@ -57,7 +57,7 @@ Public apps are discovered from `apps/**/labkit_*_app.m`. Each entry point deleg
 
 The launcher adds only the paths needed for the selected app. It does not use `genpath` to expose every app helper globally. Refresh the app list after adding, removing, or updating an app while the launcher remains open.
 
-To list installed Apps from the MATLAB command window, run `labkit_launcher("list")`. You can also open Figure Studio directly from a popout plot with **Send to Studio**. A Python archive containing Figure Studio and the source App supports **Send this plot to Studio** from the source App’s plot menu.
+To list installed Apps from the MATLAB command window, run `labkit_launcher("list")`. You can also open Figure Studio directly from a popout plot with **Send to Studio**. A Python archive containing Figure Studio and the source App supports **Send this plot to Studio** from the source App’s plot menu. Opening a Python App from a complete source checkout prepares it with the compatible Figure Studio from that checkout. Subsequent launches reuse the prepared build while the sources match.
 
 ## Maintenance Tools
 

@@ -1005,6 +1005,7 @@ class AxesGuide(GraphicsHandle):
     handle_visible: bool = True
     display_name: str = ""
     tag: str = ""
+    y_side: str = "left"
 
     def __getitem__(self, key):
         if key == "LabelOrientation":
@@ -1074,7 +1075,8 @@ def graphics_guide(axis, dimension, value, *arguments):
         raise Unsupported("Reference line DisplayName and Tag require scalar text")
     guide = AxesGuide(axis, dimension, float(value), style, str(label),
                       tuple(color.tolist()), float(width), horizontal, vertical, orientation,
-                      settings["HandleVisibility"] == "on", settings["DisplayName"], settings["Tag"])
+                      settings["HandleVisibility"] == "on", settings["DisplayName"], settings["Tag"],
+                      y_side=axis.active_y_side if dimension == "y" else "left")
     axis.guides.append(guide)
     axis.paint_order.append(guide)
     return guide
@@ -2685,9 +2687,10 @@ def graphics_select_y(axis, side):
     axis.active_y_side = side
 
 
-def guide_values(guides, dimension, logarithmic=False):
+def guide_values(guides, dimension, logarithmic=False, side="left"):
     return [guide.value for guide in guides
-            if guide.dimension == dimension and np.isfinite(guide.value)
+            if guide.dimension == dimension and (dimension == "x" or guide.y_side == side)
+            and np.isfinite(guide.value)
             and (not logarithmic or guide.value > 0)]
 
 
@@ -2708,8 +2711,8 @@ def graphics_get_limits(axis, name, side=None):
                       if all(np.isfinite(coordinate) for coordinate in point)]
             values = [point[dimension] for point in points]
             scale = axis.x_scale if dimension == 0 else state.y_scale
-            if dimension == 0 or state is axis:
-                values.extend(guide_values(axis.guides, "xy"[dimension], scale == "log"))
+            values.extend(guide_values(axis.guides, "xy"[dimension], scale == "log",
+                                       "left" if state is axis else "right"))
             if values:
                 limits = tick_aligned_bounds(min(values), max(values)) if scale == "linear" else padded_plot_bounds(values)
             bars = [item for item in axis.paint_order if isinstance(item, GraphicsBar)]

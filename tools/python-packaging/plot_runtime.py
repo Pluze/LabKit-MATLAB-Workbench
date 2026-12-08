@@ -374,6 +374,8 @@ class PlotView:
             values = [y for line in spec.lines if line.right_axis
                       for segment in spec.segments(line) for _, y in segment]
             values.extend(y for line in spec.lines if line.right_axis for arm in spec.bars(line) for _, y in arm)
+            guides = guide_values(spec.guides, "y", spec.right_y.logarithmic, "right")
+            values.extend(map(log10, guides) if spec.right_y.logarithmic else guides)
             self.right_viewport = automatic_bounds(values, spec.right_y.logarithmic)
         self.set_limits((left, right), (bottom, top))
 
@@ -610,7 +612,9 @@ class PlotView:
 
     def title_margin(self, width):
         lines = len(self.spec.title.splitlines())
-        extra_lines = (lines - 1) * self.title_spacing() - min(5, (lines - 1) * 5)
+        additional_rows = max(0, lines - 1)
+        overlap = 1 if self.spec.pixel_fonts else 5
+        extra_lines = additional_rows * self.title_spacing() - overlap * bool(additional_rows)
         if lines:
             top = 20 + self.label_extra("title") + extra_lines
         else:
@@ -1257,7 +1261,8 @@ class PlotView:
                         painter.drawEllipse(point, radius, radius)
         for guide in self.spec.guides:
             vertical = guide.dimension == "x"
-            logarithmic = self.spec.log_x if vertical else self.spec.log_y
+            right_ruler = self.spec.right_y if not vertical and guide.y_side == "right" else None
+            logarithmic = self.spec.log_x if vertical else self.spec.log_y if right_ruler is None else right_ruler.logarithmic
             if logarithmic and guide.value <= 0:
                 continue
             coordinate = log10(guide.value) if logarithmic else guide.value
@@ -1285,7 +1290,7 @@ class PlotView:
                 label_y = {"top": area.top() + metrics.height(), "middle": area.center().y(),
                            "bottom": area.bottom() - 3}[guide.vertical]
             else:
-                y = position(left, coordinate).y()
+                y = self.point_position(area, left, coordinate, right_axis=right_ruler is not None).y()
                 painter.drawLine(C.QPointF(area.left(), y), C.QPointF(area.right(), y))
                 label_x = {"left": area.left() + 3, "center": area.center().x() - label_width / 2,
                            "right": area.right() - label_width - 3}[guide.horizontal]
@@ -1620,12 +1625,14 @@ def staged_plot_spec(axis):
     right_y = axis.right_y
     right_ruler = None
     if right_y is not None:
-        if raster is not None or axis.data_aspect_mode == "manual" or any(not isinstance(item, GraphicsLine) for item in axis.paint_order):
-            raise Unsupported("Dual Y rulers link ordinary line axes")
+        if (raster is not None or axis.data_aspect_mode == "manual"
+                or any(not isinstance(item, (GraphicsLine, AxesGuide)) for item in axis.paint_order)):
+            raise Unsupported("Dual Y rulers link ordinary plots and reference lines")
         log_right = right_y.y_scale == "log"
         if log_right and right_y.y_bounds is None:
             coordinates = [log10(y) for line in axis.vectors if line.y_side == "right"
                            for y in line.y if isfinite(y) and y > 0]
+            coordinates.extend(map(log10, guide_values(axis.guides, "y", True, "right")))
             bounds = padded_plot_bounds(coordinates) if coordinates else (-1, 0)
         else:
             bounds = transformed_domain(graphics_get_limits(axis, "y_bounds", "right"), log_right)

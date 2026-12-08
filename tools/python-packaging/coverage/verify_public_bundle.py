@@ -162,6 +162,30 @@ for app, entry in manifest["apps"].items():
         elif config["LabelPosition"] == "top":
             caption = window.findChild(W.QLabel, node["Id"] + "_label")
             assert caption.height() == 22, (app, node["Id"])
+    if app == "eis":
+        window.findChild(W.QPushButton, "filesAnalysis.navigate").click()
+        window.render(image)
+        sections = window.findChild(W.QSplitter, "filesAnalysis.sectionSplitter")
+        initial = sections.sizes()
+        assert initial[1] == 40 and initial[3] == 40, initial
+        handle = sections.handle(2)
+        point = QtCore.QPointF(20, 12)
+        button = QtCore.Qt.MouseButton.LeftButton
+        none = QtCore.Qt.MouseButton.NoButton
+        for phase, offset, pressed, held in (
+            (QtCore.QEvent.Type.MouseButtonPress, 0, button, button),
+            (QtCore.QEvent.Type.MouseMove, 60, none, button),
+            (QtCore.QEvent.Type.MouseButtonRelease, 60, button, none),
+        ):
+            event = QtGui.QMouseEvent(phase, point, point + QtCore.QPointF(0, offset),
+                                      pressed, held, QtCore.Qt.KeyboardModifier.NoModifier)
+            qt.sendEvent(handle, event)
+        resized = sections.sizes()
+        assert resized == [initial[0], 100, initial[2], initial[3]], (initial, resized)
+        window.findChild(W.QPushButton, "appearance.navigate").click()
+        window.findChild(W.QPushButton, "filesAnalysis.navigate").click()
+        assert sections.sizes() == resized
+        print("PASS compact EIS note rows and independent section resizing", flush=True)
     slider_id = {"batch_crop": "cropWidth", "eis": "lineWidth"}.get(app)
     if slider_id:
         slider = window.controls[slider_id]
@@ -205,6 +229,7 @@ if {"ttest_wizard", "figure_studio"} <= manifest["apps"].keys():
     def transfer(snapshot):
         editor = open_studio(snapshot)
         windows.append(editor)
+        return editor
 
     ttest = open_app(manifest["apps"]["ttest_wizard"], open_plot_in_studio=transfer)
     with TemporaryDirectory(prefix="LabKit cross-App plot ") as directory:
@@ -232,6 +257,12 @@ if {"ttest_wizard", "figure_studio"} <= manifest["apps"].keys():
         np.testing.assert_allclose(plot["axes"]["xLim"], viewport[:2])
         np.testing.assert_allclose(plot["axes"]["yLim"], viewport[2:])
         assert {"bar", "errorbar", "line", "text"} <= {item["type"] for item in plot["objects"]}
+        diagnostic_menu = next(action.menu() for action in menu.actions() if action.text() == "Plot diagnostics")
+        diagnostic_menu.actions()[0].trigger()
+        assert len(windows) == 2 and not windows[1].isVisible()
+        assert any(message.startswith("Studio handoff profile") for _, message in ttest.session_log)
+        assert any(message.startswith("Studio handoff profile") for _, message in windows[1].session_log)
+        assert windows[1].close()
         next(action for action in menu.actions() if action.text() == "Open axes in new figure").trigger()
         detached, = (widget for widget in qt.topLevelWidgets() if widget.objectName() == "labkitAxesPopout")
         copied = detached.findChild(Axis)

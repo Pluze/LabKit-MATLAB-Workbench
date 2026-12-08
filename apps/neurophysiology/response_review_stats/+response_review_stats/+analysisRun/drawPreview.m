@@ -98,6 +98,10 @@ end
 function resetAxes(ax)
     delete(allchild(ax));
     cla(ax);
+    % Summary categories must not carry over to the waveform time ruler.
+    ax.XTickMode = "auto";
+    ax.XTickLabelMode = "auto";
+    ax.XTickLabelRotation = 0;
     ax.Color = "white";
     ax.Box = "off";
     ax.XGrid = "on";

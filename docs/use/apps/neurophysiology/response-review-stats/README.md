@@ -25,7 +25,7 @@ labkit_ResponseReviewStats_app
 2. The app loads the measurement rows immediately.
 3. If the input contains waveform segments, enter the lower and upper bounds for **Baseline (s)** and **Noise (s)**. Both are relative to alignment time.
 4. Choose **Refresh Metrics** when you want to reload the source explicitly.
-5. On **Review & export**, inspect the summary and details. Switch the plot between **Summary** and **Aligned**.
+5. On **Review & export**, inspect the summary and details. Switch the plot between **Summary** for group categories and **Aligned** for the waveform on a time axis in seconds.
 6. On the same page, choose a folder and select **Export Metrics**.
 
 Changing either time window recalculates a loaded segment input automatically. For an analysis JSON that already contains measurements, the app reads those measurements rather than recreating unavailable waveform data.

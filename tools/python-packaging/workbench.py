@@ -246,6 +246,7 @@ class Axis(W.QWidget):
         self.graphics_snapshot = None
         self.open_plot_in_studio = open_plot_in_studio
         self.adjust_plot_style = adjust_plot_style
+        self.studio_handoff_active = False
         self.pan_origin = None
         self.tip_origin = None
         self.pan_enabled = True
@@ -529,18 +530,41 @@ class Axis(W.QWidget):
             dialog.show()
         return dialog
 
-    def send_to_studio(self):
-        if self.graphics_snapshot is None:
+    def send_to_studio(self, *, profile=False):
+        if self.graphics_snapshot is None or self.studio_handoff_active:
             return
+        self.studio_handoff_active = True
+        W.QApplication.setOverrideCursor(C.Qt.CursorShape.WaitCursor)
         try:
             if self.open_plot_in_studio is None:
                 raise Unsupported("Figure Studio is not available in this LabKit installation.")
-            return self.open_plot_in_studio(self.graphics_snapshot(self))
+            if not profile:
+                return self.open_plot_in_studio(self.graphics_snapshot(self))
+
+            from cProfile import Profile
+            from io import StringIO
+            from pstats import Stats
+
+            profiler = Profile()
+            with profiler:
+                editor = self.open_plot_in_studio(self.graphics_snapshot(self))
+            report = StringIO()
+            Stats(profiler, stream=report).strip_dirs().sort_stats("cumulative").print_stats(25)
+            summary = report.getvalue().strip()
+            owner = self.window()
+            if isinstance(owner, Workbench):
+                owner.session_log.append(("info", "Studio handoff profile\n" + summary))
+            if isinstance(editor, Workbench):
+                editor.session_log.append(("info", "Studio handoff profile\n" + summary))
+            return editor
         except (OSError, ValueError, MatlabUnsupported) as error:
             if os.environ.get("LABKIT_GUI_TEST_MODE") != "hidden":
                 W.QMessageBox.warning(self, "Figure Studio", str(error))
             else:
                 raise
+        finally:
+            W.QApplication.restoreOverrideCursor()
+            self.studio_handoff_active = False
 
     def plot_menu(self, tip=None):
         menu = W.QMenu(self)
@@ -560,6 +584,9 @@ class Axis(W.QWidget):
         owner = self.window()
         if isinstance(owner, Workbench):
             menu.addAction("Copy selected plots...", owner.copy_selected_plots)
+        if self.graphics_snapshot is not None:
+            diagnostics = menu.addMenu("Plot diagnostics")
+            diagnostics.addAction("Profile Studio handoff", partial(self.send_to_studio, profile=True))
         if not self.plot_view.zoom_enabled:
             return menu
         choices = self.wheel_choices()
@@ -672,26 +699,50 @@ def create_plot_axes(node, open_plot_in_studio, adjust_plot_style):
 
 
 class RailButton(W.QPushButton):
-    def __init__(self, text):
+    def __init__(self, text, *, bold=False):
         super().__init__(text)
+        self.bold_label = bold
+        self.setFont(workbench_font(bold=bold))
         self.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
 
     def minimumSizeHint(self):
-        # The rail owns the width. Resize the label within the button instead
-        # of letting a platform font force a wider, horizontally scrolling page.
         hint = super().minimumSizeHint()
-        hint.setWidth(0)
+        if self.property("role") == "header-action":
+            metrics = G.QFontMetrics(workbench_font(bold=True))
+            hint.setWidth(metrics.horizontalAdvance(self.text().replace("&&", "&")) + 12)
+        else:
+            # Fit the text within the rail instead of widening the entire pane.
+            hint.setWidth(0)
         return hint
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        font = workbench_font(bold=True)
+        font = workbench_font(bold=self.bold_label or self.property("role") == "header-action")
         label = self.text().replace("&&", "&")
-        available = self.contentsRect().width() - 16
+        available = self.contentsRect().width() - 12
         while G.QFontMetrics(font).horizontalAdvance(label) > available and font.pixelSize() > 8:
             font.setPixelSize(font.pixelSize() - 1)
         if font != self.font():
             self.setFont(font)
+
+
+class WorkbenchChoice(W.QComboBox):
+    def paintEvent(self, event):
+        option = W.QStyleOptionComboBox()
+        self.initStyleOption(option)
+        painter = W.QStylePainter(self)
+        painter.drawComplexControl(W.QStyle.ComplexControl.CC_ComboBox, option)
+        field = self.style().subControlRect(W.QStyle.ComplexControl.CC_ComboBox, option,
+                                            W.QStyle.SubControl.SC_ComboBoxEditField, self)
+        option.currentText = self.fontMetrics().elidedText(option.currentText,
+                                                           C.Qt.TextElideMode.ElideRight, max(1, field.width()))
+        painter.drawControl(W.QStyle.ControlElement.CE_ComboBoxLabel, option)
+        center = C.QPointF(self.width() - 12, self.height() / 2)
+        painter.setPen(C.Qt.PenStyle.NoPen)
+        painter.setBrush(G.QColor("#616161" if self.isEnabled() else "#a4afbb"))
+        painter.drawPolygon(G.QPolygonF((center + C.QPointF(-4, -2), center + C.QPointF(4, -2),
+                                         center + C.QPointF(0, 3))))
+        painter.end()
 
 
 class PageNavigation(W.QWidget):
@@ -715,9 +766,9 @@ class PageNavigation(W.QWidget):
         self.buttons = []
         self.required_width = 8 + (columns - 1) * 8 + sum(8 * len(pages.tabText(i)) + 24 for i in range(pages.count()))
         for index in range(pages.count()):
-            factory = RailButton if sidebar else W.QPushButton
             title = pages.tabText(index)
-            button = factory(title.replace("&", "&&"))
+            label = title.replace("&", "&&")
+            button = RailButton(label, bold=True) if sidebar else W.QPushButton(label)
             if sidebar:
                 button.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Fixed)
             page = pages.widget(index)
@@ -735,7 +786,7 @@ class PageNavigation(W.QWidget):
         if not sidebar:
             grid.setColumnStretch(columns, 1)
         layout.addWidget(self.bar)
-        self.selector = W.QComboBox()
+        self.selector = WorkbenchChoice()
         self.selector.setObjectName(pages.objectName() + ".choosePage")
         self.selector.setToolTip("Choose a workspace view")
         self.selector.setFixedHeight(30)
@@ -776,13 +827,47 @@ class PageNavigation(W.QWidget):
 
 
 class DividerHandle(W.QSplitterHandle):
+    section_drag = None
+
+    def mousePressEvent(self, event):
+        splitter = self.splitter()
+        if isinstance(splitter, ControlSections) and event.button() == C.Qt.MouseButton.LeftButton:
+            section = splitter.indexOf(self) - 1
+            self.section_drag = (section, splitter.sizes()[section], event.globalPosition().y())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.section_drag is None:
+            super().mouseMoveEvent(event)
+            return
+        section, height, start = self.section_drag
+        self.splitter().resize_section(section, height + event.globalPosition().y() - start)
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if self.section_drag is None:
+            super().mouseReleaseEvent(event)
+            return
+        self.section_drag = None
+        event.accept()
+
     def paintEvent(self, event):
         super().paintEvent(event)
         painter = G.QPainter(self)
-        painter.setPen(self.palette().color(G.QPalette.ColorRole.PlaceholderText))
-        center = self.rect().center()
-        along = C.QPoint(0, 14) if self.orientation() == C.Qt.Orientation.Horizontal else C.QPoint(12, 0)
-        painter.drawLine(center - along, center + along)
+        bounds = self.rect()
+        center = bounds.center()
+        rule = self.palette().color(G.QPalette.ColorRole.Mid)
+        grip = self.palette().color(G.QPalette.ColorRole.PlaceholderText)
+        painter.setPen(rule)
+        if self.orientation() == C.Qt.Orientation.Horizontal:
+            edge = bounds.right()
+            painter.drawLine(edge, bounds.top(), edge, bounds.bottom())
+            painter.fillRect(edge - 1, center.y() - 14, 2, 28, grip)
+        else:
+            painter.drawLine(bounds.left(), center.y(), bounds.right(), center.y())
+            painter.fillRect(center.x() - 14, center.y(), 28, 2, grip)
         painter.end()
 
 
@@ -798,14 +883,27 @@ class ControlSections(WorkbenchSplitter):
         super().__init__(C.Qt.Orientation.Vertical)
         self.setChildrenCollapsible(False)
         self.setHandleWidth(policy.get("SplitterThickness", 24))
-        minimum = policy.get("MinimumResizableRowHeight", 80)
-        for child in children:
-            child.setMinimumHeight(max(child.minimumHeight(), minimum))
-            self.addWidget(child)
+        self.resize_minimum = policy.get("MinimumResizableRowHeight", 80)
         self.preferred = []
         self.user_offsets = [0] * len(children)
+        for child in children:
+            if child.minimumHeight() == child.maximumHeight():
+                # A compact note keeps its authored initial height, while its
+                # row can acquire more space when the divider is dragged.
+                container = W.QWidget()
+                layout = W.QVBoxLayout(container)
+                layout.setContentsMargins(0, 0, 0, 0)
+                layout.addWidget(child)
+                self.addWidget(container)
+            else:
+                self.addWidget(child)
         self.splitterMoved.connect(self.remember_offsets)
         self.refresh_heights()
+
+    def resize_section(self, index, height):
+        height = max(self.resize_minimum, round(height))
+        self.user_offsets[index] = height - self.preferred[index]
+        self.apply_heights()
 
     def remember_offsets(self):
         self.user_offsets = [actual - default for actual, default in zip(self.sizes(), self.preferred, strict=True)]
@@ -826,9 +924,14 @@ class ControlSections(WorkbenchSplitter):
         if self.preferred == preferred:
             return
         self.preferred = preferred
-        heights = [max(item.minimumHeight(), default + offset)
-                   for item, default, offset in zip(sections, preferred, self.user_offsets, strict=True)]
-        self.setFixedHeight(sum(heights) + self.handleWidth() * (len(sections) - 1))
+        self.apply_heights()
+
+    def apply_heights(self):
+        heights = []
+        for index, (default, offset) in enumerate(zip(self.preferred, self.user_offsets, strict=True)):
+            section = self.widget(index)
+            heights.append(max(section.minimumHeight(), section.minimumSizeHint().height(), default + offset))
+        self.setFixedHeight(sum(heights) + self.handleWidth() * (len(heights) - 1))
         self.setSizes(heights)
 
 
@@ -1055,16 +1158,11 @@ class Workbench(W.QWidget):
         self.tools_button.setObjectName("labkitToolsButton")
         self.tools_button.setFixedSize(68, header_height)
         self.tools_button.setToolTip("Open LabKit tools")
-        font = self.tools_button.font()
-        font.setPixelSize(14)
-        font.setBold(True)
-        self.tools_button.setFont(font)
+        self.tools_button.setFont(workbench_font(14, bold=True))
         brand.addWidget(self.tools_button)
         family = W.QLabel(definition.get("Family", ""))
         family.setObjectName("labkitFamily")
-        font = family.font()
-        font.setPixelSize(12)
-        family.setFont(font)
+        family.setFont(workbench_font())
         family.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
         brand.addWidget(family)
         if not has_workspace:
@@ -1175,9 +1273,7 @@ class Workbench(W.QWidget):
         footer.setFixedHeight(22)
         footer.setContentsMargins(inset, 2, rail_end, 2)
         footer.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
-        font = footer.font()
-        font.setPixelSize(11)
-        footer.setFont(font)
+        footer.setFont(workbench_font(11))
         vertical.addWidget(footer)
         self.status = W.QLabel()
         self.status.setTextFormat(C.Qt.TextFormat.PlainText)
@@ -1209,15 +1305,19 @@ class Workbench(W.QWidget):
                           (roles.Text, "Text"), (roles.WindowText, "Text"),
                           (roles.ButtonText, "Text"), (roles.Highlight, "Primary"),
                           (roles.HighlightedText, "OnPrimary"), (roles.ToolTipBase, "Paper"),
-                          (roles.ToolTipText, "Text"), (roles.PlaceholderText, "Muted")):
+                          (roles.ToolTipText, "Text"), (roles.PlaceholderText, "Muted"), (roles.Mid, "Line")):
             palette.setColor(role, G.QColor.fromRgbF(*appearance[key]))
         for role in (roles.Text, roles.WindowText, roles.ButtonText):
             palette.setColor(G.QPalette.ColorGroup.Disabled, role, G.QColor.fromRgbF(*appearance["Muted"]))
         palette.setColor(G.QPalette.ColorGroup.Disabled, roles.Highlight, G.QColor.fromRgbF(*appearance["Line"]))
         palette.setColor(G.QPalette.ColorGroup.Inactive, roles.Highlight, G.QColor("#d2d2d2"))
         palette.setColor(G.QPalette.ColorGroup.Inactive, roles.HighlightedText, G.QColor.fromRgbF(*appearance["Text"]))
-        # Menus and scroll viewports may be reparented by Qt and otherwise use the system palette.
-        W.QApplication.instance().setPalette(palette)
+        # Qt gives reparented controls and menus the application defaults.
+        application = W.QApplication.instance()
+        application.setPalette(palette)
+        font = workbench_font()
+        if application.font() != font:
+            application.setFont(font)
         self.setAutoFillBackground(True)
         self.setPalette(palette)
         colors = {key: G.QColor.fromRgbF(*value).name() for key, value in appearance.items()}
@@ -1233,6 +1333,14 @@ class Workbench(W.QWidget):
                 background: {colors['Surface']}; border: 1px solid #7d7d7d;
             }}
             QLineEdit, QDoubleSpinBox {{ padding: 2px 5px; }}
+            WorkbenchChoice {{
+                background: {colors['Surface']}; color: {colors['Text']};
+                border: 1px solid #7d7d7d; border-radius: 4px; padding: 2px 6px;
+            }}
+            WorkbenchChoice:focus {{ border-color: {colors['Primary']}; }}
+            WorkbenchChoice:disabled {{ color: #a4afbb; border-color: #c4c9ce; }}
+            WorkbenchChoice::drop-down {{ subcontrol-origin: padding; width: 20px; border: 0; }}
+            WorkbenchChoice::down-arrow {{ width: 0; height: 0; }}
             QLineEdit:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {{ border-color: {colors['Primary']}; }}
             QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
             QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 0; }}
@@ -1256,7 +1364,9 @@ class Workbench(W.QWidget):
             QPushButton[role="header-action"]:disabled {{
                 background: #aac3dc; color: {colors['OnPrimary']}; border-color: #aac3dc; font-weight: bold;
             }}
-            QWidget[role="control-navigation"] QPushButton {{ background: {colors['Surface']}; }}
+            QWidget[role="control-navigation"] QPushButton {{
+                background: {colors['Surface']}; color: {colors['Muted']};
+            }}
             QWidget[role="control-navigation"] QPushButton:checked {{
                 background: {colors['Primary']}; color: {colors['OnPrimary']};
             }}
@@ -1268,8 +1378,8 @@ class Workbench(W.QWidget):
                 background: {colors['Paper']}; color: {colors['Primary']};
             }}
             QTabWidget::pane {{ border: 0; }}
-            QSplitter::handle:horizontal {{ background: {colors['Background']}; border-right: 1px solid {colors['Line']}; }}
-            QSplitter::handle:vertical {{ border-top: 1px solid {colors['Line']}; }}
+            QSplitter::handle:horizontal {{ background: {colors['Background']}; border: 0; }}
+            QSplitter::handle:vertical {{ border: 0; }}
         """)
 
     def install_tools(self):
@@ -1724,7 +1834,7 @@ class Workbench(W.QWidget):
                 title.setVisible(bool(title.text()))
                 layout.addWidget(title)
                 if view_modes:
-                    selector = W.QComboBox(widget)
+                    selector = WorkbenchChoice(widget)
                     selector.setObjectName(node_id + "_viewMode")
                     selector.addItems([view_modes] if isinstance(view_modes, str) else view_modes)
                     selector.setToolTip("Choose a plot view")
@@ -2036,7 +2146,7 @@ class Workbench(W.QWidget):
         commit = partial(self.commit, node, "valueChanged")
         match kind:
             case "choice":
-                control = W.QComboBox()
+                control = WorkbenchChoice()
                 control.setSizeAdjustPolicy(W.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
                 control.setMinimumContentsLength(7)
                 choices = config["Choices"]

@@ -28,6 +28,7 @@ RELEASE_API = "https://api.github.com/repos/Pluze/LabKit-MATLAB-Workbench/releas
 REPOSITORY = "https://github.com/Pluze/LabKit-MATLAB-Workbench"
 RELEASE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 UV_VERSION = "0.13.10"
+STUDIO_COMMAND = "labkit_FigureStudio_app"
 
 
 def decode_manifest(contents):
@@ -244,11 +245,12 @@ def builder_command(commands, arguments=()):
              *(flag for command in commands for flag in ("--app", command)), *arguments], env)
 
 
-def cached_input(source):
+def cached_input(sources):
     from package_labkit_app import source_commit
 
     digest = sha256(source_commit().encode())
-    for base in (source, ROOT / "+labkit", BUILDER):
+    for base in (*sources, ROOT / "+labkit", BUILDER):
+        digest.update(base.name.encode() + b"\0")
         for directory, folders, files in os.walk(base):
             folders[:] = sorted(folder for folder in folders
                                 if not folder.startswith(".") and folder != "__pycache__")
@@ -263,22 +265,30 @@ def cached_input(source):
     return digest.hexdigest()
 
 
-def source_build(command, source):
+def source_build(command, source, *, studio=None):
+    sources = (source,) if studio is None else (source, studio)
+    commands = (command,) if studio is None else (command, STUDIO_COMMAND)
     cache = LABKIT_HOME / "builds"
     cache.mkdir(parents=True, exist_ok=True)
-    fingerprint = cached_input(source)
+    fingerprint = cached_input(sources)
     installed = cache / fingerprint
     if (installed / "manifest.json").is_file():
         say(f"Using the existing build for {command}.")
         return installed
     with TemporaryDirectory(dir=cache, prefix=".build-") as staging:
         stage = Path(staging)
-        builder, env = builder_command([command], ["--output-dir", str(stage)])
-        subprocess.run(builder, cwd=ROOT, env=env, check=True)
+        builder, env = builder_command(commands, ["--output-dir", str(stage)])
+        try:
+            subprocess.run(builder, cwd=ROOT, env=env, check=True)
+        except subprocess.CalledProcessError:
+            if studio is None:
+                raise
+            say("Figure Studio could not be prepared with this App. Building the selected App on its own.")
+            return source_build(command, source)
         archive, = stage.glob("*.zip")
         folder = extract_bundle(archive, stage)
         verify_build(folder)
-        if fingerprint != cached_input(source):
+        if fingerprint != cached_input(sources):
             raise ValueError("The source changed during the build. Run the Launcher again.")
         try:
             folder.rename(installed)
@@ -462,10 +472,20 @@ def run_source(args):
             command.append("--with-runtime")
         return subprocess.call(command, cwd=ROOT, env=env)
     source, = app_sources([args.app], candidates)
-    build = source_build(args.app, source)
+    studio_candidates = candidates.get(STUDIO_COMMAND, ())
+    studio = next(iter(studio_candidates)) if len(studio_candidates) == 1 else None
+    if studio == source or studio not in compatible:
+        studio = None
+    build = source_build(args.app, source, studio=studio)
     manifest = json.loads((build / "manifest.json").read_bytes())
-    app_id, = manifest["apps"]
-    return launch_bundle(build, [app_id])
+    matches = []
+    for app_id, info in manifest["apps"].items():
+        definition = json.loads((build / info["declaration"]).read_bytes())["definition"]
+        if definition["Entrypoint"].casefold() == args.app.casefold():
+            matches.append(app_id)
+    if len(matches) != 1:
+        raise ValueError(f"The prepared build does not identify the selected App: {args.app}")
+    return launch_bundle(build, matches)
 
 
 def open_app(app_info, *, open_plot_in_studio=None, studio_plot=None):
