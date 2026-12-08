@@ -2,6 +2,14 @@ classdef ThermalFacadeSpec < matlab.unittest.TestCase
     %THERMALFACADESPEC Specify public radiometric-image ingest behavior.
 
     methods (Test, TestTags = {'Contract:source', 'Env:headless'})
+        function rendersViridisFromTheSharedTable(testCase)
+            rgb = labkit.thermal.renderImage([-1 0 .5 1 2], ...
+                struct("Limits", [0 1], "Palette", "viridis", "Levels", 3));
+            expected = labkit.image.viridis(3);
+            testCase.verifyEqual(reshape(rgb, [5 3]), ...
+                expected([1 1 2 3 3], :), AbsTol=1e-12);
+        end
+
         function rejectsUnknownOrNonstructPublicOptions(testCase)
             calibration = struct("PlanckR1", 21106.77, "PlanckB", 1501, ...
                 "PlanckF", 1, "PlanckO", -7340, "PlanckR2", 0.012545258);

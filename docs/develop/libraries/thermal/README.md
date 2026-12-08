@@ -32,7 +32,7 @@ fprintf("Loaded %d files; skipped %d.\n", ...
 
 `readFiles` preserves the input order. With `SkipInvalid` set to `true`, it returns every readable record and describes unreadable files in `report.failures`. Without that option, the first read error stops the call.
 
-Parula is available through the native MATLAB palette. Python packages can use Turbo, Hot, Gray, and Iron for thermal display. The facade reports an unsupported palette error if a Python caller requests Parula.
+Both runtime targets support Turbo, Viridis, Hot, Gray, and Iron for thermal display. Native MATLAB callers can also select Parula by name.
 
 ## Choose a Function
 
@@ -101,7 +101,7 @@ image(rgb)
 axis image off
 ```
 
-Values outside `Limits` are clipped to the end colours. Supported palettes are `"turbo"`, `"parula"`, `"hot"`, `"gray"`, and `"iron"`. The FLIR Thermal app also offers display-only log and gamma controls; those controls are app features and do not alter exported temperature values.
+Values outside `Limits` are clipped to the end colours. Supported palettes are `"turbo"`, `"viridis"`, `"hot"`, `"gray"`, `"iron"`, and native MATLAB `"parula"`. The FLIR Thermal app also offers display-only log and gamma controls; those controls are app features and do not alter exported temperature values.
 
 Option structures across this facade are closed contracts: unknown fields and non-struct option values raise `labkit:thermal:InvalidOptions`.
 

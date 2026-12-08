@@ -55,7 +55,9 @@ with TemporaryDirectory(prefix="LabKit Figure Studio export ") as directory:
         panel, = window.state["session"]["editor"]["document"]["panels"]
         np.testing.assert_array_equal(panel["color"]["colormap"], palette)
         control = window.controls["colormapName"]
-        assert [control.itemText(index) for index in range(control.count())] == ["Source", "turbo", "gray", "hot", "cool"]
+        assert [control.itemText(index) for index in range(control.count())] == [
+            "Source", "viridis", "turbo", "gray", "hot", "cool",
+        ]
         for action in ("chooseOutputFolder", "exportCurrent"):
             window.findChild(QPushButton, action).click()
         assert not window.status.text() and not notices
@@ -71,6 +73,13 @@ with TemporaryDirectory(prefix="LabKit Figure Studio export ") as directory:
         assert raster["CDataMapping"] == "scaled"
         np.testing.assert_array_equal(axis["CLim"], [0, 1])
         np.testing.assert_array_equal(axis.colormap, palette)
+
+        control.setCurrentText("viridis")
+        control.textActivated.emit("viridis")
+        changed, = window.state["session"]["editor"]["document"]["panels"]
+        colors = np.asarray(changed["color"]["colormap"])
+        assert colors.shape == (256, 3)
+        np.testing.assert_array_equal(colors[[0, -1]], [[.267004, .004874, .329415], [.993248, .906157, .143936]])
     finally:
         window.close()
 print("PASS packaged Figure Studio native raster import and editable RGB FIG round trip")

@@ -157,12 +157,12 @@ classdef FigureStudioWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("colorMax", 5);
             runtime.applyControlValue("colorbarTicks", "0 2.5 5");
             runtime.applyControlValue("colorbarTickLabels", "low|mid|high");
-            runtime.applyControlValue("colormapName", "turbo");
+            runtime.applyControlValue("colormapName", "viridis");
             color = runtime.State.session.editor.document.panels(1).color;
             testCase.verifyTrue(color.bar.enabled);
             testCase.verifyEqual(color.bar.label, "Intensity");
             testCase.verifyEqual(color.bar.ticks, [0 2.5 5]);
-            testCase.verifySize(color.colormap, [256 3]);
+            testCase.verifyEqual(color.colormap, labkit.image.viridis(256));
 
             runtime.applyControlValue("stylePreset", "LabKit figure");
             runtime.applyControlValue("baseFontSize", 11);

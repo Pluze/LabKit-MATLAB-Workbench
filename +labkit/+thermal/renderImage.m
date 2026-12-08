@@ -22,7 +22,8 @@ function rgb = renderImage(values, opts)
 %       the finite minimum and maximum of values are used. An all-nonfinite
 %       matrix uses [0 1]. A constant matrix uses [value value+1].
 %   Palette - String scalar naming the colour palette. Allowed values are
-%       "turbo", "parula", "hot", "gray", and "iron". Default: "turbo".
+%       "turbo", "viridis", "hot", "gray", "iron", and native MATLAB
+%       "parula". Default: "turbo".
 %   Levels - Finite numeric scalar giving the palette length. Values are
 %       rounded to the nearest integer and must be at least 2. Default: 256.
 %
@@ -67,7 +68,7 @@ function opts = normalizeOptions(values, opts)
             'Limits must contain two finite increasing values.');
     end
     opts.Limits = double(opts.Limits(:)).';
-    if ~any(opts.Palette == ["turbo", "parula", "hot", "gray", "iron"])
+    if ~any(opts.Palette == ["turbo", "viridis", "hot", "gray", "iron", "parula"])
         error('labkit:thermal:InvalidOptions', ...
             'Unsupported thermal palette: %s', opts.Palette);
     end
@@ -94,6 +95,8 @@ end
 
 function cmap = paletteMap(name, levels)
     switch string(name)
+        case "viridis"
+            cmap = labkit.image.viridis(levels);
         case "parula"
             if exist("parula", "file") == 2
                 cmap = parula(levels);
