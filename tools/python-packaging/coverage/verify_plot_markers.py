@@ -514,6 +514,21 @@ for width, height in ((600, 250), (360, 500), (680, 300)):
 print("PASS compiled plot styles, logarithmic limits, capped error bars, outside legend, scoped graphics cleanup, Nyquist resize, marker paint, EMG spectrum and EMG spectrogram")
 
 
+def color_order_probe(axes, _model):
+    axis = axes["main"]
+    axis.held = True
+    graphics_plot(axis, [0, 1], [0, 1], "Color", [.4, .4, .4])
+    graphics_plot(axis, [0, 1], [1, 2])
+    graphics_plot(axis, [0, 1], [2, 3])
+
+
+palette = [[.1, .2, .3], [.5, .6, .7]]
+prepare = renderer_for_callback(color_order_probe, {"Configuration": {}, "AxisIds": ["main"]}, palette)
+prepare(wrapper, None, 7)()
+assert [line.color for line in spectrum.plot_view.spec.lines] == [(.4, .4, .4), (.5, .6, .7), (.1, .2, .3)]
+print("PASS rendered lines use the declared color order and keep explicitly selected colors")
+
+
 with TemporaryDirectory(prefix="LabKit axis resize callback ") as folder:
     root = Path(folder)
     (root / "resizeProbe.m").write_text("""function resizeProbe(axesById, enabled)

@@ -2071,6 +2071,8 @@ def renderer_for_callback(callback, node, palette=None):
             if stack is None:
                 raise Unsupported("Stacked renderer axes must share one vertical layout")
         for row, (name, stage) in enumerate(staging.items(), start=1):
+            if palette is not None:
+                stage.color_order = palette.copy()
             if stacked:
                 stage.layout = GraphicsAxisLayout(row, row, len(staging))
             stage.geometry = plot_geometry(ref(axes[name]))
