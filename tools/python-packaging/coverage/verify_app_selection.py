@@ -19,7 +19,7 @@ from bundle_runtime import (
     runtime_entrypoint, runtime_uv_command,
 )
 from declaration_plan import source_plan
-from link_matlab import FacadeLink
+from link_matlab import FacadeLink, link
 from matlab_source import SourceResolutionError, resolve_source
 from package_labkit_app import build_package, check_public_sources, compile_payload, compile_selection, main
 from verify_release import verify_compiled_payload
@@ -97,6 +97,28 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
         else:
             raise AssertionError("Expected a source-case diagnostic for a misspelt package")
     assert resolve_source("mixedcase.absent", [root]) is None
+
+    sdk = (root / "fixture SDK").resolve()
+    facade = sdk / "+labkit" / "+fixture_library"
+    facade.mkdir(parents=True)
+    (facade / "version.m").write_text(
+        'function info = version()\n'
+        'info = labkit.contract.versionInfo("fixture_library", "1.0.0", ">=1 <2", "stable", "Fixture");\n'
+        'end\n', encoding="utf-8",
+    )
+    facade_source = facade / "doubleValue.m"
+    facade_source.write_text("function out = doubleValue(value)\nout = 2*value;\nend\n", encoding="utf-8")
+    (root / "fixtureLibraryCaller.m").write_text(
+        "function out = fixtureLibraryCaller()\nout = labkit.fixture_library.doubleValue(3);\nend\n",
+        encoding="utf-8",
+    )
+    linked_sources = set()
+    with patch("link_matlab.SDK_ROOT", sdk):
+        code, _ = link(["fixtureLibraryCaller"], [root], source_files=linked_sources)
+    scope = {}
+    exec(code, scope)
+    assert scope["ENTRIES"]["fixtureLibraryCaller"]() == 6
+    assert facade_source in linked_sources
 
     source = root / "snapshotProbe.m"
     original_bytes = b"function out = snapshotProbe()\r\nout = 1;\r\nend\r\n"

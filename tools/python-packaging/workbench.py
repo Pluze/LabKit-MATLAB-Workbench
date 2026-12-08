@@ -133,7 +133,10 @@ class ReadonlyField(W.QPlainTextEdit):
         self.policy = policy
         self.max_lines = max_lines
         self.font_size = policy.get("ReadonlyFontSize", 12)
-        self.setFont(workbench_font(self.font_size))
+        font = workbench_font(self.font_size)
+        # The native readout uses Arial metrics for wrapping and line spacing.
+        font.setFamilies(["Arial", "Helvetica"])
+        self.setFont(font)
         self.setReadOnly(True)
         self.setHorizontalScrollBarPolicy(C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setWordWrapMode(G.QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
@@ -1435,6 +1438,7 @@ class Workbench(W.QWidget):
                 background: {colors['Surface']}; border: 1px solid #7d7d7d;
             }}
             QLineEdit, QDoubleSpinBox {{ padding: 2px 5px; }}
+            QDoubleSpinBox {{ padding-right: 0; }}
             QDoubleSpinBox:disabled {{
                 background: #f8fafc; border-color: #d2d3d5; color: #a7b0b9;
             }}

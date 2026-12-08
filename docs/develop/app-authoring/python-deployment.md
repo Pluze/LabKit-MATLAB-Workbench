@@ -9,7 +9,9 @@ summary: Author and check LabKit MATLAB App source for optional Python deploymen
 
 [Development index](../README.md) | [App development](app-development.md) | [Architecture](architecture.md) | [Release process](../release.md)
 
-Use the same MATLAB App source for the MATLAB and Python targets. The Python compiler evaluates the product declaration, translates reachable App-owned code, and links shared implementations of LabKit SDK and scientific capabilities.
+Use the same MATLAB App source for the MATLAB and Python targets. The builder evaluates the current MATLAB declarations and translates reachable App functions and supported source-linked LabKit functions. Discoverable scientific facades use their MATLAB version metadata and the App's declared requirement range. The archive records the declaration hash and the hashes of linked SDK source files. The resulting Python is an App payload built from the selected source closure.
+
+The Python runtime renders the shared layout and appearance declarations, dispatches callbacks, and supplies platform services such as dialogs, graphics, and device access. After changing a formula, label, or layout value within the supported contract, rebuild the App to pick up the MATLAB source change. A new control, graphics behavior, or language construct can require new target support. Check the exact calls with preflight, then compare a representative interaction and result in the rebuilt archive against MATLAB.
 
 ## Source contract
 
