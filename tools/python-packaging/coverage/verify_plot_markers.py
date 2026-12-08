@@ -15,7 +15,7 @@ from declaration_plan import PALETTE
 from interaction_runtime import Interval
 from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
-from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find, graphics_legend, graphics_plot, graphics_scatter
+from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, LineAppearance, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find, graphics_legend, graphics_plot, graphics_scatter
 from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
 from workbench import Axis, Unsupported, add_layout_column, plot_image
 
@@ -1474,6 +1474,33 @@ for coordinates, permutation, upper in (
     assert positions[0].right() > .9 * canvas.width()
     assert (positions[0].center().y() < .5 * canvas.height()) == upper, positions
 print("PASS native scatter legend corners are independent of marker order")
+
+
+# Native 2-D axes clip marker centers and preserve glyphs at the boundary.
+trace = Line.from_vectors((-.03, 0., .4, 1., 1.03), (.82, .66, .48, .32, .16),
+                          color=(.1, .28, .8), width=1.25,
+                          appearance=LineAppearance(marker="o", marker_size=12, marker_face=(.1, .28, .8)))
+for reverse in (False, True):
+    view = PlotView(PlotSpec("Edge markers", lines=(trace,), reverse_y=reverse,
+                             x_label="X", y_label="Y"), None, (0, 1, 0, 1))
+    for clip_to_axes in (False, True):
+        canvas = G.QImage(540, 320, G.QImage.Format.Format_RGB32)
+        canvas.fill(G.QColor("white"))
+        with G.QPainter(canvas) as painter:
+            area = view.plot_area(canvas.rect(), painter.fontMetrics())
+            if clip_to_axes:
+                painter.setClipRect(area)
+            view.paint(painter, canvas.rect())
+        for x_value, edge_ordinate, outside_ordinate, direction in (
+            (0., .66, .82, -1), (1., .32, .16, 1),
+        ):
+            def outside_ink(y_value):
+                point = view.point_position(area, x_value, y_value)
+                color = canvas.pixelColor(round(point.x()) + direction * 4, round(point.y()))
+                return color.blue() > 120 and color.red() < 90
+            assert outside_ink(edge_ordinate) == (not clip_to_axes), (reverse, clip_to_axes, x_value)
+            assert not outside_ink(outside_ordinate), (reverse, clip_to_axes, x_value)
+print("PASS boundary markers keep the full glyph and respect clipping")
 
 
 # The native best position can use the pane outside a narrow plot box.

@@ -1453,7 +1453,8 @@ class PlotView:
         if self.spec.colorbar:
             self.paint_colorbar(painter, area, rect)
         painter.save()
-        painter.setClipRect(area.adjusted(-1, -1, 1, 1))
+        outer_clip = painter.clipPath() if painter.hasClipping() else None
+        painter.setClipRect(area.adjusted(-1, -1, 1, 1), C.Qt.ClipOperation.IntersectClip)
         if self.spec.axes_visible and self.spec.axes_layer == "bottom":
             self.paint_grid(painter, area, rect)
         left, right, bottom, top = self.viewport
@@ -1550,12 +1551,21 @@ class PlotView:
                     painter.drawPoint(points[0])
                 else:
                     painter.drawPolyline(G.QPolygonF(points))
-                if appearance.marker:
-                    self.paint_markers(painter, points, appearance, color, width)
-                elif self.spec.marker_size:
-                    radius = self.spec.marker_size * POINTS_TO_PIXELS / 2
-                    for point in points:
-                        painter.drawEllipse(point, radius, radius)
+                if appearance.marker or self.spec.marker_size:
+                    # Native axes clip marker centers, leaving the full glyph
+                    # visible when its center lies on the axis boundary.
+                    painter.save()
+                    painter.setClipRect(rect, C.Qt.ClipOperation.ReplaceClip)
+                    if outer_clip is not None:
+                        painter.setClipPath(outer_clip, C.Qt.ClipOperation.IntersectClip)
+                    visible_points = [point for point in points if area.contains(point)]
+                    if appearance.marker:
+                        self.paint_markers(painter, visible_points, appearance, color, width)
+                    else:
+                        radius = self.spec.marker_size * POINTS_TO_PIXELS / 2
+                        for point in visible_points:
+                            painter.drawEllipse(point, radius, radius)
+                    painter.restore()
         for guide in self.spec.guides:
             vertical = guide.dimension == "x"
             right_ruler = self.spec.right_y if not vertical and guide.y_side == "right" else None
