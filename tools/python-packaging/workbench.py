@@ -1429,6 +1429,9 @@ class Workbench(W.QWidget):
                 background: {colors['Surface']}; border: 1px solid #7d7d7d;
             }}
             QLineEdit, QDoubleSpinBox {{ padding: 2px 5px; }}
+            QDoubleSpinBox:disabled {{
+                background: #f8fafc; border-color: #d2d3d5; color: #a7b0b9;
+            }}
             WorkbenchChoice {{
                 background: {colors['Surface']}; color: {colors['Text']};
                 border: 1px solid #7d7d7d; border-radius: 4px; padding: 2px 6px;
