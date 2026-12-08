@@ -55,13 +55,18 @@ def path_scope(path):
             return "none", "source", False
         # Runtime modules, distribution, lockfiles, bundle targets and launch scripts.
         return "none", "full", False
-    if path in ("launcher.py", "launch.sh", "launch.ps1"):
+    if path in ("launcher.py", "launch.sh", "launch.command", "launch.cmd", "launch.ps1"):
         return "none", "full", False
     if path == "README.md" or path.startswith("docs/"):
         return "none", "none", True
     if path in (".github/workflows/ci.yml", ".github/scripts/pr_scope.py", ".gitattributes",
                 ".github/scripts/runDevelopmentFeedback.m", ".github/scripts/python_impact.py"):
         return "full", "full", True
+    if path in ("+labkit/+app/+internal/+native/lightAppearance.m",
+                "+labkit/+app/+internal/+native/private/nativeLayoutPolicy.m"):
+        return "full", "full", True
+    if path == "tools/docs/assets/labkit-perspective.svg":
+        return "focused", "full", True
     if path.startswith((".github/actions/", ".github/workflows/python")) or path in (
             ".github/workflows/release.yml", ".github/scripts/build_python_release_assets.sh"):
         return "none", "full", False

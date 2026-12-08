@@ -232,6 +232,7 @@ def verify_stacked_axes_layout():
         Path(folder, "rowProbe.m").write_text(
             """function rowProbe(axes,mode)
     axes.first.Layout.Row = 1;
+    axes.first.Toolbar.Visible = 'off';
     if mode > 0
         axes.first.Layout.Row = [1 2];
     end
@@ -264,7 +265,10 @@ def verify_stacked_axes_layout():
         assert first.height() > third.height()
         assert not first.toolbar.isHidden() and first.toolbar.parent() is first
         initial_bounds = first.plot_view.viewport
-        zoom_in, zoom_out, reset = first.toolbar.actions()
+        actions = first.toolbar.menu().actions()
+        assert [action.text() for action in actions] == [
+            "Zoom in", "Zoom out", "Restore view", "Pan", "Data tips", "Export plot…"]
+        zoom_in, zoom_out, reset = actions[:3]
         zoom_in.trigger()
         assert first.plot_view.viewport != initial_bounds
         assert first.plot_view.viewport[:2] == third.plot_view.viewport[:2]
@@ -284,6 +288,7 @@ def verify_stacked_axes_layout():
         render(wrapper, 0, 3)()
         assert not second.isHidden() and stack.stretch(0) == 0
         assert first.toolbar.isHidden()
+        assert not second.toolbar.isHidden() and not third.toolbar.isHidden()
         stack.setGeometry(C.QRect(0, 0, 300, 720))
         assert abs(first.height() - third.height()) <= 1
         wrapper.close()
@@ -864,10 +869,12 @@ def verify_named_title_style():
         image.fill(G.QColor("white"))
         painter = G.QPainter(image)
         try:
+            plot_area = view.plot_area(image.rect(), painter.fontMetrics())
             view.paint(painter, image.rect())
         finally:
             painter.end()
-        ink = [(x, y) for y in range(30) for x in range(image.width())
+        ink = [(x, y) for y in range(int(plot_area.top()) - 1)
+               for x in range(int(plot_area.left()), image.width())
                if image.pixelColor(x, y).red() < 128]
         assert ink
         return min(x for x, _ in ink), max(y for _, y in ink)
@@ -927,6 +934,28 @@ assert tick_axis["XTickLabelMode"] == "auto"
 assert staged_plot_spec(tick_axis).x_ticks == (0, 1, 2)
 assert staged_plot_spec(tick_axis).x_tick_labels == ("0", "1", "2")
 print("PASS compiled tick labels clear and restore independently of tick positions")
+
+with TemporaryDirectory(prefix="LabKit empty axes ") as folder:
+    source = Path(folder, "emptyAxesProbe.m")
+    source.write_text(
+        """function emptyAxesProbe(ax)
+    labkit.app.plot.showMessage(ax, "No recording", Title="Preview");
+    end
+    """, encoding="utf-8",
+    )
+    message_code, _ = link(["emptyAxesProbe"], [source.parent])
+message_scope = {}
+exec(message_code, message_scope)
+empty_axis = GraphicsAxis()
+assert staged_plot_spec(empty_axis).x_ticks and staged_plot_spec(empty_axis).y_ticks
+message_scope["ENTRIES"]["emptyAxesProbe"](empty_axis)
+message_plot = staged_plot_spec(empty_axis)
+assert message_plot.title == "Preview"
+assert not message_plot.x_ticks and not message_plot.y_ticks
+empty_axis["XTickMode"] = "auto"
+empty_axis["YTickMode"] = "auto"
+assert staged_plot_spec(empty_axis).x_ticks and staged_plot_spec(empty_axis).y_ticks
+print("PASS compiled empty-state message clears automatic ticks and supports restoring them")
 
 
 
@@ -1170,6 +1199,11 @@ with TemporaryDirectory(prefix="LabKit dual y rulers ") as directory:
     assert 2 < view.right_viewport[0] < view.right_viewport[1] < 3
     assert PlotView.prepare(view, view.spec, 1).right_viewport == view.right_viewport
     assert PlotView.prepare(view, view.spec, 2).right_viewport == (2, 3)
+    stage.active_y_side = "right"
+    stage["YTick"] = []
+    assert not staged_plot_spec(stage).right_y.ticks
+    stage["YTickMode"] = "auto"
+    assert staged_plot_spec(stage).right_y.ticks
 print("PASS compiled dual Y line plot retains separate limits, labels, rulers and scales")
 
 axis = GraphicsAxis()

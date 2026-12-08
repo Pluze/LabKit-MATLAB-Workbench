@@ -88,3 +88,15 @@ PYTHON
     fi
 )
 test ! -e "$bundle/app/.venv"
+
+if [ "$(uname -s)" = Darwin ]; then
+    # Model an extractor quarantining the ad-hoc interpreter in this test copy.
+    bundled_python="$bundle/$entrypoint"
+    quarantine='0082;00000000;LabKitTest;'
+    /usr/bin/xattr -w com.apple.quarantine "$quarantine" "$bundled_python"
+    test -x "$bundle/launch.command"
+    "${clean[@]}" UV_OFFLINE=0 LABKIT_GUI_TEST_MODE=hidden "$bundle/launch.command" "${expected_apps[0]}"
+    test -f "$bundle/app/.venv/pyvenv.cfg"
+    "${clean[@]}" LABKIT_GUI_TEST_MODE=hidden "$bundle/launch.command" "${expected_apps[0]}"
+    test "$(/usr/bin/xattr -p com.apple.quarantine "$bundled_python")" = "$quarantine"
+fi

@@ -1,11 +1,15 @@
 """Normalize the supported App SDK declaration graph for the Python workbench."""
 from copy import deepcopy
 from datetime import date
+from functools import cache
 from math import isfinite
+from pathlib import Path
 import re
 
+from miss_hit_core import m_ast
+
 from build_diagnostics import TranslationError, source_error
-from declaration_source import evaluate_declaration
+from declaration_source import DeclarationEvaluator, evaluate_declaration
 from target.bundle_manifest import package_app_key
 
 # R2025a default lines palette, verified against the native reference.
@@ -93,6 +97,21 @@ def validate_definition_metadata(definition):
     definition.setdefault("DisplayName", definition["Title"])
 
 
+@cache
+def workbench_presentation():
+    repository = Path(__file__).resolve().parents[2]
+    native = repository / "+labkit/+app/+internal/+native"
+    evaluator = DeclarationEvaluator(repository)
+    appearance = evaluator.function(native / "lightAppearance.m", "lightAppearance")
+    source = native / "private/nativeLayoutPolicy.m"
+    # Read the literal policy assignment. MATLAB's persistent cache is runtime-only.
+    function = evaluator.functions(source)["nativeLayoutPolicy"]
+    assignment, = (node for node in function.n_body.l_statements
+                   if isinstance(node, m_ast.Simple_Assignment_Statement) and str(node.n_lhs) == "policy")
+    layout = evaluator.expression(source, {}, assignment.n_rhs)
+    return appearance, layout
+
+
 def source_plan(source_root, commit, *, source_files=None, parsed_sources=None):
     definition = evaluate_declaration(source_root, source_files=source_files, parsed_sources=parsed_sources)
     permitted = {"AppId", "AppVersion", "Entrypoint", "Title", "DisplayName", "Family", "Updated",
@@ -108,8 +127,9 @@ def source_plan(source_root, commit, *, source_files=None, parsed_sources=None):
     requirements = definition.get("Requirements", {})
     definition["Requirements"] = {"type": "labkit.requirements", "facades": [
         {"facade": name, "range": version} for name, version in requirements.items()]}
-    return {"schema": 1, "commit": commit, "definition": definition,
-            "graphicsPalette": PALETTE, "nodes": layout_nodes(workbench)}
+    appearance, layout = workbench_presentation()
+    return {"schema": 1, "commit": commit, "definition": definition, "graphicsPalette": PALETTE,
+            "appearance": appearance, "layoutPolicy": layout, "nodes": layout_nodes(workbench)}
 
 
 def layout_nodes(layout):

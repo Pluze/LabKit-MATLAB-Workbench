@@ -124,7 +124,7 @@ class GraphicsPanel(GraphicsHandle):
 
 @dataclass(eq=False)
 class GraphicsToolbar(GraphicsHandle):
-    visible: bool = False
+    visible: bool = True
     properties = frozenset({"Visible"})
     def __getitem__(self, name):
         if name == "Visible":
@@ -279,6 +279,7 @@ class SecondaryY:
     reverse_y: bool = False
     y_label: str = ""
     y_ticks: tuple = ()
+    y_ticks_manual: bool = field(default=False, kw_only=True)
     y_tick_labels: tuple = ()
     y_tick_label_mode: str | None = field(default=None, kw_only=True)
     y_tick_rotation: float = 0.
@@ -377,8 +378,8 @@ class GraphicsAxis(GraphicsHandle):
     background_transparent: bool = False
     x_grid: bool | None = None
     y_grid: bool | None = None
-    grid_alpha: float = .28
-    minor_grid_alpha: float = .25
+    grid_alpha: float = .15
+    minor_grid_alpha: float = .15
     z_grid: bool = False
     x_minor_grid: bool = False
     y_minor_grid: bool = False
@@ -386,10 +387,12 @@ class GraphicsAxis(GraphicsHandle):
     x_minor_ticks: tuple = ()
     y_minor_ticks: tuple = ()
     x_ticks: tuple = ()
+    x_ticks_manual: bool = field(default=False, kw_only=True)
     x_tick_labels: tuple = ()
     x_tick_label_mode: str | None = field(default=None, kw_only=True)
     x_tick_rotation: float = 0.
     y_ticks: tuple = ()
+    y_ticks_manual: bool = field(default=False, kw_only=True)
     y_tick_labels: tuple = ()
     y_tick_label_mode: str | None = field(default=None, kw_only=True)
     y_tick_rotation: float = 0.
@@ -668,6 +671,8 @@ class GraphicsAxis(GraphicsHandle):
             dimension = property_name[0].lower()
             state = self.y_state() if dimension == "y" else self
             setattr(state, f"{dimension}_ticks", tuple(ticks.ravel(order="F").tolist()))
+            if dimension != "z":
+                setattr(state, f"{dimension}_ticks_manual", True)
         elif property_name in ("XTickLabelRotation", "YTickLabelRotation", "ZTickLabelRotation") and isinstance(value, Real) and np.isfinite(value):
             dimension = property_name[0].lower()
             state = self.y_state() if dimension == "y" else self
@@ -719,7 +724,10 @@ class GraphicsAxis(GraphicsHandle):
                     self.plot_box_aspect_ratio = tuple(self["PlotBoxAspectRatio"])
                 self.plot_box_aspect_mode = str(value)
         elif property_name in ("XTickMode", "YTickMode") and value == "auto":
-            return
+            dimension = property_name[0].lower()
+            state = self.y_state() if dimension == "y" else self
+            setattr(state, f"{dimension}_ticks", ())
+            setattr(state, f"{dimension}_ticks_manual", False)
         else:
             raise Unsupported(f"Unlinked axes property: {property_name}={value!r}")
 
@@ -2388,7 +2396,8 @@ def graphics_tick_labels(axis, dimension, side=None):
     if getattr(state, f"{dimension}_tick_label_mode") == "auto":
         if getattr(state, f"{dimension}_scale") != "linear":
             raise Unsupported("Automatic linked tick labels require a linear ruler")
-        ticks = ticks or tuple(np.linspace(*graphics_get_limits(axis, f"{dimension}_bounds", side), 5))
+        if not ticks and not getattr(state, f"{dimension}_ticks_manual"):
+            ticks = tuple(np.linspace(*graphics_get_limits(axis, f"{dimension}_bounds", side), 5))
         labels = tuple(format(tick, "g") for tick in ticks)
     return ticks, labels
 
@@ -2841,6 +2850,7 @@ def graphics_show_message(axis, message, *pairs):
         options[name] = value
     graphics_clear_axes(axis, "ResetScale", True)
     axis.x_bounds = axis.y_bounds = (0, 1)
+    axis["XTick"] = axis["YTick"] = []
     graphics_text(axis, "title", string_array(options["Title"]))
     return _annotation(axis, 0.5, 0.5, message, options["Color"], "middle")
 

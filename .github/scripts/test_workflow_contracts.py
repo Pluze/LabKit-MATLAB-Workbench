@@ -162,7 +162,7 @@ class WorkflowContracts(unittest.TestCase):
                 path = output / f"LabKit-Python-{tag}{suffix}.zip"
                 manifest = {**deepcopy(expected), "releaseVersion": tag}
                 files = dict(entries)
-                if target:
+                if target and target != "macos-arm64":
                     for name in ("uv.lock", ".python-version"):
                         del files[name]
                 dependency_versions = (updates or {}).get("dependencies", manifest["dependencies"])
@@ -229,6 +229,10 @@ class WorkflowContracts(unittest.TestCase):
                             verifier.verify_release(output, tag, commit)
 
                 archive("-Linux-arm64")
+                archive("-macOS-arm64", replace={"uv.lock": b"foreign lock"})
+                with self.assertRaisesRegex(ValueError, "Archived uv.lock differs"):
+                    verifier.verify_release(output, tag, commit)
+                archive("-macOS-arm64")
                 for name, content in (("uv.lock", b"foreign lock"), (".python-version", b"3.12")):
                     with self.subTest(source_input=name):
                         archive("", replace={name: content})
@@ -301,12 +305,16 @@ class WorkflowContracts(unittest.TestCase):
             (["+labkit/+app/Definition.m"], Scope("full", "linked", True)),
             (["+labkit/+rhs/indexFile.m", app], Scope("focused", "linked", True)),
             (["tools/docs/renderLabKitDocs.m"], Scope("focused", "none", True)),
+            (["+labkit/+app/+internal/+native/lightAppearance.m"], Scope("full", "full", True)),
+            (["tools/docs/assets/labkit-perspective.svg"], Scope("focused", "full", True)),
             (["tools/codecheck/runCodecheckReport.m"], Scope("focused")),
             (["tests/specs/labkit/rhs/RhsFacadeSpec.m"], Scope("focused")),
             (["tests/+testfixtures/example.m"], Scope("full")),
             (["tools/python-packaging/translate_ast.py"], Scope("none", "source")),
             (["launch.ps1"], Scope("none", "full")),
             (["launch.sh"], Scope("none", "full")),
+            (["launch.command"], Scope("none", "full")),
+            (["launch.cmd"], Scope("none", "full")),
             ([app, "tools/python-packaging/uv.lock"], Scope("focused", "full", True)),
             ([".github/workflows/docs-pages.yml"], Scope(docs=True)),
             ([".github/workflows/ci.yml"], Scope("full", "full", True)),

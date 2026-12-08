@@ -449,6 +449,13 @@ Linux x86-64, and Windows x64 when enabled.
 
 ### Python-only CI smoke
 
+The public archive probe opens every compiled public App offscreen against a dark
+desktop palette and checks the native light background, workbench tools,
+divider resize limits, and declared page navigation at two window sizes. The
+per-App bundle probes exercise callback outcomes and exports using synthetic
+inputs or saved native references. External App probes package independent
+MATLAB definitions and exercise their controls and callbacks.
+
 Run `bash tools/python-packaging/coverage/smoke_source_bundle.sh` from the
 repository root. App changes trigger source preflight for the entire public
 App tree. Any unsupported public App fails source preflight. The workflow catalog in `coverage/workflow_apps.tsv` selects

@@ -26,7 +26,7 @@ from workflow_catalog import release_app_paths
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
 runtime_root = "declared_runtime.py"
-launcher_files = ("launcher.py", "launch.ps1", "launch.sh")
+launcher_files = ("launcher.py", "launch.ps1", "launch.sh", "launch.command", "launch.cmd")
 uv_project_files = (".python-version", "pyproject.toml", "uv.lock")
 
 
@@ -132,11 +132,12 @@ def runtime_import_closure(roots, read_imports=local_runtime_imports):
     return runtime
 
 
-def package_files(runtime, dependency_groups, *, with_runtime=False):
+def package_files(runtime, dependency_groups, *, runtime_platform=None):
     """Map archive members to the static inputs required by checks and builds."""
     files = {f"{RUNTIME_FOLDER}/{name}": folder / name for name in runtime}
     files["README.md"] = folder / "target" / "README.md"
     files[f"{RUNTIME_FOLDER}/bundle_manifest.py"] = folder / "target" / "bundle_manifest.py"
+    files[f"{RUNTIME_FOLDER}/labkit-perspective.svg"] = root / "tools/docs/assets/labkit-perspective.svg"
     files.update({name: root / name for name in launcher_files})
     files["LICENSES/LabKit.txt"] = root / "LICENSE"
     if "turbo_colors.py" in runtime:
@@ -145,7 +146,7 @@ def package_files(runtime, dependency_groups, *, with_runtime=False):
         files["LICENSES/nidmm/MIT.txt"] = folder / "licenses" / "nidmm-MIT.txt"
     if "serial" in dependency_groups:
         files["LICENSES/pyserial/BSD-3-Clause.txt"] = folder / "licenses" / "pyserial-BSD-3-Clause.txt"
-    if not with_runtime:
+    if runtime_platform in (None, "macos-arm64"):
         files.update({name: folder / "target" / name for name in uv_project_files})
     root_members = {*launcher_files, "README.md"}
     return {name if name in root_members else f"{PAYLOAD_FOLDER}/{name}": path
@@ -217,7 +218,7 @@ def compile_selection(source_roots, *, mat_objects=False, with_runtime=False, pa
         raise ValueError("Select one or more Apps to build")
     compiled_entries["apps/__init__.py"] = b'"""Generated LabKit Apps."""\n'
     runtime = runtime_import_closure(runtime, read_runtime_imports)
-    files = package_files(runtime, dependency_groups, with_runtime=with_runtime)
+    files = package_files(runtime, dependency_groups)
     missing = sorted(path.relative_to(folder if path.is_relative_to(folder) else root).as_posix()
                      for path in files.values() if not path.is_file())
     if missing:
@@ -240,8 +241,9 @@ def compile_payload(source_roots, *, mat_objects=False, with_runtime=False):
     """Build the platform-independent payload shared by packager and release verification."""
     manifest, runtime, compiled_entries, groups = compile_selection(
         source_roots, mat_objects=mat_objects, with_runtime=with_runtime)
+    target = manifest.get("embeddedRuntime", {}).get("target")
     entries = {name: package_file_bytes(name, path, groups)
-               for name, path in package_files(runtime, groups, with_runtime=with_runtime).items()}
+               for name, path in package_files(runtime, groups, runtime_platform=target).items()}
     entries.update(compiled_entries)
     return manifest, entries, groups
 
@@ -320,7 +322,8 @@ def build_package(source_roots, *, output_dir=None, mat_objects=False, with_runt
         candidate = archive_stage / destination.name
         with ZipFile(candidate, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
             for name, contents in sorted(entries.items()):
-                archive.writestr(member(name, 0o755 if name == "launch.sh" else 0o644), contents)
+                mode = 0o755 if name in ("launch.sh", "launch.command") else 0o644
+                archive.writestr(member(name, mode), contents)
             if embedded is not None:
                 runtime_hashes = {}
                 for path in sorted(embedded.rglob("*")):

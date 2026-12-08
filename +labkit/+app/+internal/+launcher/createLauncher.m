@@ -328,6 +328,14 @@ refreshApps();
             return;
         end
         target = string(view.packageTarget.Value);
+        saveFolder = "";
+        if target ~= "matlab" && labkit.app.internal.launcher.launcherGuiTestMode() ~= "hidden"
+            choice = uigetdir(pwd, "Save Python Archive");
+            if isequal(choice, 0)
+                return;
+            end
+            saveFolder = string(choice);
+        end
         commands = string({apps.command});
         if target == "matlab"
             progress = "Creating source archive…";
@@ -343,7 +351,7 @@ refreshApps();
                 setStatus(["Created source archive"; string(result.zipFile); ""; string({apps.name}).']);
             else
                 archive = labkit.app.internal.launcher.runPythonPackageBuild( ...
-                    root, apps, target, @setStatus);
+                    root, apps, target, @setStatus, saveFolder);
                 setStatus(["Created Python archive"; archive; ""; string({apps.name}).']);
             end
         catch cause

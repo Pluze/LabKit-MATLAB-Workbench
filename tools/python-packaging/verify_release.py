@@ -30,7 +30,7 @@ def verify_compiled_payload(manifest, expected_manifest, entries):
     folder = manifest.get("payloadFolder")
     prefix = f"{folder}/" if folder else ""
     payload = manifest["payloadSha256"]
-    if "embeddedRuntime" in manifest:
+    if "embeddedRuntime" in manifest and manifest["embeddedRuntime"].get("target") != "macos-arm64":
         uv_members = {prefix + name for name in uv_project_files}
         entries = {name: data for name, data in entries.items() if name not in uv_members}
     for name, data in entries.items():

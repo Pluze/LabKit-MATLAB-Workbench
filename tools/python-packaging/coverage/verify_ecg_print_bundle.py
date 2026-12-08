@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from matio import load_from_mat
 import numpy as np
-from PySide6 import QtWidgets as W
+from PySide6 import QtGui, QtWidgets as W
 from scipy.io import loadmat
 
 import sys
@@ -41,12 +41,36 @@ with (TemporaryDirectory(prefix="LabKit ECG Print ") as directory,
         assert not window.status.text(), (name, window.status.text())
 
     try:
+        window.resize(1440, 900)
+        window.layout().setGeometry(window.rect())
+        image = QtGui.QPixmap(window.size())
+        window.render(image)
+        choose = window.findChild(W.QPushButton, "recording_ChooseLabel")
+        assert choose is not None and not choose.isHidden()
+        assert not window.findChild(W.QPushButton, "recording_FolderLabel")
+        assert window.findChild(W.QListWidget, "recording_list").isHidden()
+        assert window.findChild(W.QDoubleSpinBox, "roiStart_entry") is not None
+        for index in range(window.pages.count()):
+            window.pages.setCurrentIndex(index)
+            window.render(image)
+            assert window.pages.currentWidget().horizontalScrollBar().maximum() == 0, window.pages.tabText(index)
+        window.pages.setCurrentIndex(0)
         assert "exportRegionWorkspace" not in window.nodes
         window.commit(window.nodes["timeColumn"], "valueChanged", "Time")
         window.commit(window.nodes["timeUnit"], "valueChanged", "seconds")
         with patch.object(W.QFileDialog, "getOpenFileName", return_value=(str(source), "")):
             click("recording_ChooseLabel")
         click("refreshImport")
+        start = window.findChild(W.QDoubleSpinBox, "roiStart_entry")
+        original = start.value()
+        selected = min(start.maximum(), original + 0.1)
+        assert selected > original and start.isEnabled()
+        start.setValue(selected)
+        start.editingFinished.emit()
+        np.testing.assert_allclose(window.state["project"]["parameters"]["roiStart"], selected, atol=1e-12)
+        start.setValue(original)
+        start.editingFinished.emit()
+        np.testing.assert_allclose(window.state["project"]["parameters"]["roiStart"], original, atol=1e-12)
         click("analyze")
         cache = window.state["session"]["cache"]
         result = cache["ecgNext"]

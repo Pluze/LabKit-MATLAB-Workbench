@@ -79,18 +79,20 @@ def launch_bundle(folder, arguments):
                             *arguments], cwd=folder)
 
 
-def prepare_bundle(manifest, app, *, all_apps=False):
+def prepare_bundle(manifest, app, *, all_apps=False, managed_runtime=False):
     args = [str(ROOT / "launcher.py"), "--prepared", *([app] if app else [])]
     runtime = manifest.get("embeddedRuntime")
-    if runtime:
-        if runtime["target"] != runtime_platform():
-            raise ValueError(f"This archive requires {runtime['target']}")
+    if runtime and runtime["target"] != runtime_platform():
+        raise ValueError(f"This archive requires {runtime['target']}")
+    if runtime and not managed_runtime:
         if sys.platform == "darwin" and PAYLOAD != ROOT:
             return subprocess.call(["/bin/sh", str(ROOT / "launch.sh"),
                                     *([app] if app else [])], cwd=ROOT)
         executable = ROOT / runtime["entrypoint"]
         return subprocess.call([str(executable), "-E", "-s", "-B", *args], cwd=ROOT)
 
+    if managed_runtime:
+        args.append("--managed-runtime")
     uv, env = uv_environment()
     env["UV_PROJECT_ENVIRONMENT"] = str(PAYLOAD / ".venv")
     version = (PAYLOAD / ".python-version").read_text(encoding="ascii").strip()
@@ -251,7 +253,7 @@ def cached_input(source):
                 digest.update(relative.encode() + b"\0")
                 with path.open("rb") as stream:
                     digest.update(file_digest(stream, "sha256").digest())
-    for filename in ("launcher.py", "launch.sh", "launch.ps1", "LICENSE"):
+    for filename in ("launcher.py", "launch.sh", "launch.command", "launch.cmd", "launch.ps1", "LICENSE", "tools/docs/assets/labkit-perspective.svg"):
         digest.update((ROOT / filename).read_bytes())
     return digest.hexdigest()
 
@@ -282,18 +284,138 @@ def source_build(command, source):
     return installed
 
 
-def choose_items(options, *, multiple=False):
-    for index, (label, _) in enumerate(options, 1):
-        say(f"  {index}. {label}")
-    response = input("Choose numbers separated by spaces (Enter to exit): " if multiple
-                     else "Choose a number (Enter to exit): ").split()
-    if not response:
-        return []
-    if (not multiple and len(response) != 1
-            or any(not value.isascii() or not value.isdecimal()
-                   or not 1 <= int(value) <= len(options) for value in response)):
-        raise ValueError("Choose from the listed numbers")
-    return list(dict.fromkeys(options[int(value) - 1][1] for value in response))
+def source_window(candidates, compatible):
+    """Build the desktop front end for the existing source Launcher commands."""
+    from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+
+    window = W.QDialog()
+    window.setWindowTitle("LabKit Python")
+    window.resize(570, 520)
+    layout = W.QVBoxLayout(window)
+    layout.addWidget(W.QLabel("Choose an App to open, or select several to create an archive."))
+    apps = W.QListWidget()
+    apps.setObjectName("sourceApps")
+    apps.setSelectionMode(W.QAbstractItemView.SelectionMode.ExtendedSelection)
+    for command, folders in sorted(candidates.items(), key=lambda entry: entry[0].casefold()):
+        if len(folders) != 1:
+            continue
+        source, = folders
+        # Preserve the actual MATLAB command for environments with external Apps.
+        label = source.name.replace("_", " ").title()
+        if source not in compatible:
+            label += " (checked when built)"
+        item = W.QListWidgetItem(label)
+        item.setData(C.Qt.ItemDataRole.UserRole, command)
+        apps.addItem(item)
+    layout.addWidget(apps, 1)
+
+    runtime = W.QCheckBox("Include Python Runtime for this computer")
+    layout.addWidget(runtime)
+    actions = W.QHBoxLayout()
+    layout.addLayout(actions)
+    open_button = W.QPushButton("Open App")
+    package_button = W.QPushButton("Create Archive…")
+    folder_button = W.QPushButton("Open Save Folder")
+    for button in (open_button, package_button, folder_button):
+        actions.addWidget(button)
+    folder_button.hide()
+    status = W.QLabel()
+    status.setWordWrap(True)
+    layout.addWidget(status)
+    details = W.QPlainTextEdit()
+    details.setReadOnly(True)
+    details.setMaximumBlockCount(150)
+    details.setMaximumHeight(100)
+    details.hide()
+    layout.addWidget(details)
+    process = C.QProcess(window)
+    process.setProcessChannelMode(C.QProcess.ProcessChannelMode.MergedChannels)
+    process.setWorkingDirectory(str(ROOT))
+    saved_folder = None
+    building = False
+
+    def refresh():
+        available = process.state() == C.QProcess.ProcessState.NotRunning
+        selected = len(apps.selectedItems())
+        apps.setEnabled(available)
+        runtime.setEnabled(available)
+        open_button.setEnabled(available and selected == 1)
+        package_button.setEnabled(available and selected > 0)
+
+    def receive():
+        output = bytes(process.readAll()).decode("utf-8", errors="replace").strip()
+        if output:
+            details.appendPlainText(output)
+
+    def ended(code, exit_status=None):
+        receive()
+        refresh()
+        if code or exit_status == C.QProcess.ExitStatus.CrashExit:
+            status.setText("LabKit could not complete this action. See the details below, then try again.")
+            details.show()
+        elif building:
+            status.setText("Archive created. Open the save folder to find the ZIP.")
+            folder_button.show()
+        else:
+            status.setText("Choose an App to open.")
+
+    def start(package):
+        nonlocal saved_folder, building
+        selected = [item.data(C.Qt.ItemDataRole.UserRole) for item in apps.selectedItems()]
+        if process.state() != C.QProcess.ProcessState.NotRunning or not selected:
+            return
+        if not package and len(selected) != 1:
+            return
+        if package:
+            initial = C.QStandardPaths.writableLocation(C.QStandardPaths.StandardLocation.DocumentsLocation)
+            output = W.QFileDialog.getExistingDirectory(window, "Save Python Archive", initial)
+            if not output:
+                return
+            saved_folder = Path(output)
+            args = ["--package", *selected, "--output-dir", output]
+            if runtime.isChecked():
+                args.append("--with-runtime")
+        else:
+            args = selected
+        building = package
+        folder_button.hide()
+        details.clear()
+        details.setVisible(package)
+        status.setText("Creating your archive…" if package else "Opening your App… First launch may take a moment.")
+        process.start(sys.executable, ["-E", "-s", "-B", str(ROOT / "launcher.py"), *args])
+
+    def open_folder():
+        if saved_folder is not None:
+            G.QDesktopServices.openUrl(C.QUrl.fromLocalFile(str(saved_folder)))
+
+    apps.itemSelectionChanged.connect(refresh)
+    apps.itemDoubleClicked.connect(lambda _: start(False))
+    open_button.clicked.connect(lambda: start(False))
+    package_button.clicked.connect(lambda: start(True))
+    folder_button.clicked.connect(open_folder)
+    process.stateChanged.connect(refresh)
+    process.readyRead.connect(receive)
+    process.finished.connect(ended)
+    process.errorOccurred.connect(lambda error: ended(1) if error == C.QProcess.ProcessError.FailedToStart else None)
+    refresh()
+    return window
+
+
+def show_source_window(candidates, compatible):
+    from PySide6 import QtWidgets as W
+
+    app = W.QApplication([])
+    app.setStyle("Fusion")
+    app.setPalette(app.style().standardPalette())
+    window = source_window(candidates, compatible)
+    if os.environ.get("LABKIT_GUI_TEST_MODE") == "hidden":
+        if not window.findChild(W.QListWidget, "sourceApps").count():
+            raise ValueError("No source Apps are available")
+        window.close()
+        say("Opened the source Launcher in hidden mode.")
+        return 0
+    window.show()
+    return app.exec()
 
 
 def run_source(args):
@@ -321,22 +443,12 @@ def run_source(args):
             say(f"{len(verified)} verified Python Apps. Use --list for compatibility.")
         return 0
 
-    actions = [("Open an App", "open"), ("Create a Python archive", "package"),
-               ("Create a Python archive with Runtime", "runtime")]
     if not (args.app or args.package):
-        if not sys.stdin.isatty():
-            raise ValueError("Choose an App with --list and its command, or select Apps with --package.")
-        action = choose_items(actions)
-        if not action:
-            return 0
-        choice = choose_items(verified, multiple=action[0] != "open")
-        if not choice:
-            return 0
-        if action[0] == "open":
-            args.app, = choice
-        else:
-            args.package = choice
-            args.with_runtime = action[0] == "runtime"
+        if args.gui_ready:
+            return show_source_window(candidates, compatible)
+        uv, env = builder_environment()
+        return subprocess.call([uv, "run", "--project", str(BUILDER), "--locked", "python", "-E", "-s", "-B",
+                                str(ROOT / "launcher.py"), "--gui-ready"], cwd=ROOT, env=env)
     if args.package:
         app_sources(args.package, candidates)
         output = (args.output_dir or Path.cwd()).resolve()
@@ -351,12 +463,18 @@ def run_source(args):
     return launch_bundle(build, [app_id])
 def open_app(app_info):
     """Create an App window in the current Qt application."""
+    from PySide6 import QtWidgets as W
     from declared_runtime import declared_window
 
     document = json.loads((ROOT / app_info["declaration"]).read_text(encoding="utf-8"))
     compiled = import_module(app_info["module"])
     window = declared_window(document, compiled.ENTRIES)
-    window.resize(1100, 720)
+    _, _, width, height = document.get("layoutPolicy", {}).get("InitialFigurePosition", (0, 0, 1440, 900))
+    screen = W.QApplication.primaryScreen()
+    if screen:
+        available = screen.availableGeometry()
+        width, height = min(width, available.width()), min(height, available.height())
+    window.resize(width, height)
     return window
 
 
@@ -371,13 +489,15 @@ def run_bundle(args):
         raise ValueError("Packaging and updates are available from the source or standalone Launcher")
     if args.app and args.app not in apps:
         raise ValueError(f"App is not in this build: {args.app}. Use --list to see available Apps.")
-    if args.prepare and "embeddedRuntime" in manifest:
+    if args.managed_runtime and manifest.get("embeddedRuntime", {}).get("target") != "macos-arm64":
+        raise ValueError("Managed fallback requires a macOS ARM64 Runtime archive")
+    if args.prepare and "embeddedRuntime" in manifest and not args.managed_runtime:
         verify_payload(manifest, lambda name: (ROOT / name).open("rb"), include_runtime=False)
         print("This archive includes its Python environment.")
         return 0
     if not (args.check or args.list or args.version or args.prepared):
         verify_payload(manifest, lambda name: (ROOT / name).open("rb"), include_runtime=False)
-        return prepare_bundle(manifest, args.app, all_apps=args.prepare)
+        return prepare_bundle(manifest, args.app, all_apps=args.prepare, managed_runtime=args.managed_runtime)
     if args.check or not (args.list or args.version):
         count = verify_payload(manifest, lambda name: (ROOT / name).open("rb"),
                                include_runtime=args.check)
@@ -398,7 +518,11 @@ def run_bundle(args):
     from PySide6 import QtWidgets as W
 
     app = W.QApplication([])
+    app.setStyle("Fusion")
+    app.setPalette(app.style().standardPalette())
     selected = args.app
+    if selected is None and len(apps) == 1:
+        selected, = apps
     if selected is None:
         labels = {app_id: f"{info.get('displayName') or app_id} · {info['version']}"
                   for app_id, info in apps.items()}
@@ -412,8 +536,8 @@ def run_bundle(args):
         if not accepted:
             return 0
         selected = choices[choice]
-        if args.pick:
-            return prepare_bundle(manifest, selected)
+    if args.pick:
+        return prepare_bundle(manifest, selected, managed_runtime=args.managed_runtime)
     window = open_app(apps[selected])
     if os.environ.get("LABKIT_GUI_TEST_MODE") == "hidden":
         window.close()
@@ -436,6 +560,8 @@ def main():
     parser.add_argument("--output-dir", type=Path, help="choose a folder for the archive")
     parser.add_argument("--update", action="store_true", help="check and install the latest official build")
     parser.add_argument("--release", type=str, help="use an exact official release, such as v10.0.0")
+    parser.add_argument("--gui-ready", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--managed-runtime", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--prepared", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--pick", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
