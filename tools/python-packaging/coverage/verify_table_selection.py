@@ -91,5 +91,11 @@ for rows in (25, 1):
     assert bool(table.verticalScrollBar().maximum()) == (rows == 25)
     assert sum(table.columnWidth(column) for column in range(table.columnCount())) == table.viewport().width()
     assert table.horizontalScrollBar().maximum() == 0
+# Resizing and refreshing a populated table preserve the cumulative native
+# row geometry without changing which cells receive a selection.
+for rows in (25, 3, 30):
+    table.setRowCount(rows)
+    for row in range(rows):
+        assert table.rowViewportPosition(row) == round(row * 70 / 3)
 table.close()
 print("PASS narrow data tables keep long headings readable and wider tables fill the viewport")

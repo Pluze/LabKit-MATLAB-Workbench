@@ -1013,11 +1013,28 @@ class TableValueDelegate(W.QStyledItemDelegate):
 class WorkbenchTable(W.QTableWidget):
     """Give native-sized table headings room and scroll overflowing columns."""
 
-    def __init__(self):
+    def __init__(self, preferred_height=None):
         super().__init__()
+        self.preferred_height = preferred_height
         self._column_layout = None
         self.horizontalHeader().setMinimumSectionSize(75)
         self.horizontalHeader().setSectionResizeMode(W.QHeaderView.ResizeMode.Interactive)
+        self.verticalHeader().setMinimumSectionSize(23)
+        self.verticalHeader().setDefaultSectionSize(23)
+
+    def sizeHint(self):
+        size = super().sizeHint()
+        if self.preferred_height is not None:
+            size.setHeight(self.preferred_height)
+        return size
+
+    def setRowCount(self, count):
+        previous = self.rowCount()
+        super().setRowCount(count)
+        # Native table rows advance 70 logical pixels per three rows.
+        # Distribute the rounding across rows instead of accumulating it.
+        for row in range(previous + (1 - previous) % 3, count, 3):
+            self.setRowHeight(row, 24)
 
     def setHorizontalHeaderLabels(self, labels):
         super().setHorizontalHeaderLabels(labels)
@@ -1957,7 +1974,11 @@ class Workbench(W.QWidget):
                         axis.editors.append(editor)
                     self.interactions[interaction["Id"]] = editor
             case "dataTable":
-                widget = WorkbenchTable()
+                panel_title = self.panel_title(node)
+                sidebar_title = bool(panel_title and self.is_control_node(node_id))
+                title_height = 20 if sidebar_title else 19
+                table_height = self.layout_policy.get("TableHeight", 202) - title_height - 16
+                widget = WorkbenchTable(table_height if sidebar_title else None)
                 font = G.QFont("Helvetica")
                 font.setPixelSize(12)
                 widget.setFont(font)
@@ -1995,8 +2016,6 @@ class Workbench(W.QWidget):
                 row_header.setFont(font)
                 row_header.setDefaultAlignment(C.Qt.AlignmentFlag.AlignLeft | C.Qt.AlignmentFlag.AlignVCenter)
                 row_header.setMinimumWidth(40)
-                row_header.setDefaultSectionSize(24)
-                row_header.setMinimumSectionSize(24)
                 columns = config["Columns"]
                 if isinstance(columns, str):
                     columns = [columns]
@@ -2015,7 +2034,6 @@ class Workbench(W.QWidget):
                         lambda table=widget: self.commit(node, "cellSelectionChanged", table_cell_selection(
                             np.array(sorted((i.row() + 1, i.column() + 1)
                                             for i in table.selectedIndexes())).reshape(-1, 2))))
-                panel_title = self.panel_title(node)
                 if panel_title:
                     table = widget
                     self.controls[node_id] = table
@@ -2029,7 +2047,7 @@ class Workbench(W.QWidget):
                     layout.setContentsMargins(8, 0, 8, 8)
                     layout.setSpacing(8)
                     title = W.QLabel(panel_title)
-                    title.setFixedHeight(19)
+                    title.setFixedHeight(title_height)
                     title.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
                     layout.addWidget(title)
                     layout.addWidget(table, 1)

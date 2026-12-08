@@ -1406,6 +1406,28 @@ for edge in (area.top(), area.bottom()):
 assert spec.tick_length == .035
 print("PASS bidirectional ticks use the 2-D length fraction")
 
+
+# Native UIAxes keep the far margins of the box as the labelled sides
+# make room for outward ticks. Resizing must preserve that distinction.
+outward = GraphicsAxis()
+outward["TickLength"] = [.018, .018]
+outward["TickDir"] = "out"
+outward["Box"] = "on"
+outward["YLabel"]["String"] = "Value"
+outward["YLabel"]["FontSize"] = 18
+outward["XTick"] = [0.25, 0.75]
+outward["YTick"] = [0.25, 0.75]
+native_box = PlotView(staged_plot_spec(outward), None, (0, 1, 0, 1))
+for width, height in ((740, 601), (1080, 781)):
+    frame = C.QRect(0, 0, width, height)
+    area = native_box.plot_area(frame)
+    assert np.isclose(area.right(), width - 5) and np.isclose(area.top(), 20), area
+    outward["TickDir"] = "in"
+    inward = PlotView(staged_plot_spec(outward), None, native_box.viewport).plot_area(frame)
+    assert area.left() > inward.left() and area.bottom() < inward.bottom()
+    outward["TickDir"] = "out"
+print("PASS boxed UIAxes reserve outward tick space only on labelled sides")
+
 axis = GraphicsAxis()
 axis["XGrid"] = "on"
 axis["YMinorGrid"] = "on"

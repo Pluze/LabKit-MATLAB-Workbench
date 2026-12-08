@@ -785,17 +785,21 @@ class PlotView:
                     bottom += ceil(metrics.height())
             if self.spec.tick_direction in ("out", "both"):
                 extension = self.spec.tick_length * max(width, rect.height() - 10)
-                if self.spec.boxed or self.spec.x_axis_location == "top":
+                # Native UIAxes reserve space on the labelled sides. The
+                # opposite sides of a boxed ruler retain the plot inset.
+                classic_box = self.spec.boxed and not self.spec.pixel_fonts
+                if classic_box or self.spec.x_axis_location == "top":
                     top = max(top, extension + 4)
                 if bottom > 5:
                     bottom += extension
+                y_clearance = extension + self.y_tick_caption_gap()
                 if self.spec.y_axis_location == "left":
-                    left += extension
-                    if self.spec.boxed and self.spec.right_y is None:
+                    left += y_clearance
+                    if classic_box and self.spec.right_y is None:
                         right = max(right, extension + 4)
                 else:
-                    right += extension
-                    if self.spec.boxed:
+                    right += y_clearance
+                    if classic_box:
                         left = max(left, extension + 4)
         if not self.spec.colorbar and self.spec.right_y is None and self.spec.y_axis_location == "left" and not self.spec.legend:
             right = min(right, max(4, rect.width() - left - 12))
@@ -1028,6 +1032,11 @@ class PlotView:
             y += step * index
             yield C.QPointF(x + dx, y - dy), title
 
+    def y_tick_caption_gap(self):
+        if self.spec.pixel_fonts and self.spec.y_label:
+            return 10
+        return 0
+
     def axis_label_position(self, area, metrics, role, rect=None):
         dx, dy = self.spec.label_pixel_offsets.get(role, (0, 0))
         if role == "x_label":
@@ -1036,7 +1045,7 @@ class PlotView:
             y = area.top() - offset if self.spec.x_axis_location == "top" else area.bottom() + offset
             return area.center().x() + dx, y - dy, 0
         width = self.y_tick_width(metrics, self.display_ticks("y", rect)[1], self.spec.y_tick_rotation)
-        extension = (self.spec.tick_length * max(area.width(), area.height())
+        extension = (self.spec.tick_length * max(area.width(), area.height()) + self.y_tick_caption_gap()
                      if self.spec.tick_direction in ("out", "both") else 0)
         offset = width + 13 + extension
         if self.spec.y_axis_location == "right":
