@@ -32,6 +32,14 @@ See [Upgrade or roll back LabKit](upgrade.md) for selecting a release or checkin
 
 Python archives include startup instructions and `manifest.json`. In new archives, `app/apps/` holds one folder per App, `app/labkit/` holds the shared Python runtime code, and a portable archive's `app/pyproject.toml` and `app/uv.lock` define its environment. Keep `app/` beside the root files when moving the archive. Use `--check` to verify its files or `--version` for its release and source revision. If macOS blocks the embedded interpreter, current macOS ARM64 Runtime archives automatically prepare a managed Python environment for the same Apps. This needs internet on first use. The launcher also repairs Finder-hidden Qt plug-ins in the archive runtime before opening an App.
 
+If the macOS entry does not open from Finder, open Terminal in the extracted folder and run the same launcher with the system shell.
+
+```sh
+/bin/sh ./launch.command
+```
+
+You can also type `/bin/sh` followed by a space, drag `launch.command` from Finder into Terminal, and press Return. The shell can read the entry even when a ZIP extractor drops its execute permission. The launcher uses your account's existing permissions and prepares the App's environment.
+
 ## Requirements
 
 Python use requires no MATLAB installation, MATLAB Runtime, or license. On supported hosts the shell launcher can prepare a locked environment without preinstalled Python, Conda, or uv. First setup needs internet access and standard shell tools. On macOS and Linux the download requires curl or wget, tar, and sha256sum or shasum. The launcher can reuse the release-tested uv on PATH or install it, along with its managed Python, under `~/.labkit/`. Set `LABKIT_LAUNCHER_HOME` to choose a different writable folder. The system Python and active Conda environment keep their settings. On older archives that require direct Python startup, use Python 3.11 or later. Archive verification workflows cover macOS ARM64, Ubuntu ARM64, Ubuntu x86-64, and Windows x64. Runtime ZIPs work on the platform named in their manifest. Linux also needs desktop Qt libraries. Ubuntu ARM64 may require a C toolchain for a portable archive with MAT object support. Check the App guide for hardware and codec requirements.
