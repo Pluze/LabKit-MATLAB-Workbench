@@ -1426,6 +1426,27 @@ for bounds, height, expected in compact_cases:
     ruler = PlotView.prepare(None, staged_plot_spec(sample), 0)
     assert ruler.display_ticks("y", C.QRect(0, 0, 740, height))[1] == expected
 print("PASS compact and full-height rulers account for actual rounded tick labels")
+
+
+horizontal_cases = (
+    ((0., 1.), 284, 6),
+    ((.05542176464, .05636497938), 284, 3),
+    ((.05542176464, .05636497938), 510, 11),
+    ((38.1243, 38.1263), 510, 6),
+    ((38.1243, 38.1263), 740, 11),
+)
+for bounds, width, expected in horizontal_cases:
+    sample = GraphicsAxis()
+    graphics_plot(sample, [0, 1], bounds)
+    sample["YLim"] = list(bounds)
+    sample["XLim"] = [-.03, 1.03]
+    sample["Title"]["String"] = "Ruler sample"
+    sample["XLabel"]["String"] = "Time (s)"
+    sample["YLabel"]["String"] = "Value"
+    ruler = PlotView.prepare(None, staged_plot_spec(sample), 0)
+    labels = ruler.display_ticks("x", C.QRect(0, 0, width, 158))[1]
+    assert len(labels) == expected and labels[0] == "0" and labels[-1] == "1", labels
+print("PASS horizontal tick density accounts for side labels and plot width")
 small = GraphicsAxis()
 small["YLim"] = [0, .001]
 view = PlotView.prepare(None, staged_plot_spec(small), 0)

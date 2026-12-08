@@ -235,12 +235,12 @@ class PlotColorbar:
         return 31 + widest + (metrics.height() if self.label else 0)
 
 
-def automatic_linear_ticks(lower, upper, intervals, *, max_ticks=None):
+def automatic_linear_ticks(lower, upper, intervals, *, max_ticks=None, step_margin=.5):
     """Choose rounded linear ruler ticks inside the displayed limits."""
     if not lower < upper or not (isfinite(lower) and isfinite(upper)):
         return (), ()
     # Let a nearly filled viewport use the same major tick spacing as its data.
-    step = linear_ruler_step(lower, upper, intervals + .5)
+    step = linear_ruler_step(lower, upper, intervals + step_margin)
     if step == 0:
         ticks = (lower, upper)
     else:
@@ -654,18 +654,24 @@ class PlotView:
 
     def display_ticks(self, dimension, rect=None):
         max_ticks = None
+        step_margin = .5
         if dimension == "x":
-            spacing = 48 if self.spec.pixel_fonts else 53
             intervals = 10
-            if rect is not None:
+            if rect is not None and dimension in self.spec.automatic_rulers:
                 width = rect.width()
+                if self.spec.pixel_fonts:
+                    width = min(width, self.available_area(rect, None, estimate_horizontal=True).width() + 5)
                 aspect = self.plot_aspect()
                 if aspect is not None:
                     # A narrow fixed-aspect plot has less room for tick
                     # labels than its containing pane.
-                    height = rect.height() - self.title_margin(width) - self.x_label_margin() - 18
+                    height = rect.height() - self.title_margin(rect.width()) - self.x_label_margin() - 18
                     width = min(width, max(0, height) * aspect)
-                intervals = max(2, min(10, round((width - 50) / spacing)))
+                if self.spec.pixel_fonts:
+                    intervals = max(2, min(10, floor(width / 44)))
+                    step_margin = 1.
+                else:
+                    intervals = max(2, min(10, round((width - 50) / 53)))
             ticks, labels = self.spec.x_ticks, self.spec.x_tick_labels
             logarithmic, bounds = self.spec.log_x, self.viewport[:2]
         else:
@@ -695,7 +701,7 @@ class PlotView:
             logarithmic, bounds = self.spec.log_y, self.viewport[2:]
         if dimension in self.spec.automatic_rulers:
             values = (automatic_log_ticks(*bounds, intervals) if logarithmic
-                      else automatic_linear_ticks(*bounds, intervals, max_ticks=max_ticks))
+                      else automatic_linear_ticks(*bounds, intervals, max_ticks=max_ticks, step_margin=step_margin))
             return self.scaled_tick_labels(dimension, *values)
         if logarithmic and ticks:
             usable = [index for index, tick in enumerate(ticks) if isfinite(tick) and tick > 0]
@@ -708,13 +714,16 @@ class PlotView:
         return self.spec.axes_visible or (
             self.spec.pixel_fonts and self.spec.raster is None and bool(self.spec.lines or self.spec.paint_order))
 
-    def available_area(self, rect, metrics):
+    def available_area(self, rect, metrics, *, estimate_horizontal=False):
+        # Estimate horizontal capacity from the Y rulers before choosing X
+        # ticks. Omit size-dependent ticks during that estimate.
+        ruler_rect = None if estimate_horizontal else rect
         if (metrics is None or self.spec.tick_font_size is not None or self.spec.tick_font_name is not None
                 or rect.width() < 150):
-            metrics = G.QFontMetricsF(self.tick_font(G.QFont(G.QGuiApplication.font()), rect))
+            metrics = G.QFontMetricsF(self.tick_font(G.QFont(G.QGuiApplication.font()), ruler_rect))
         has_ruler_space = self.reserves_ruler_space()
-        x_ticks, x_labels = self.display_ticks("x", rect) if has_ruler_space else ((), ())
-        y_ticks, y_labels = self.display_ticks("y", rect) if has_ruler_space else ((), ())
+        x_ticks, x_labels = self.display_ticks("x", rect) if has_ruler_space and not estimate_horizontal else ((), ())
+        y_ticks, y_labels = self.display_ticks("y", ruler_rect) if has_ruler_space else ((), ())
         left = right = 5
         lo, hi = self.viewport[:2]
         width = max(0, rect.width() - 10)
@@ -726,7 +735,7 @@ class PlotView:
                 right = max(right, 1 + half_text - (width - offset))
         if self.spec.right_y is not None:
             ruler = self.spec.right_y
-            tick_width = self.y_tick_width(metrics, self.display_ticks("right", rect)[1], ruler.tick_rotation)
+            tick_width = self.y_tick_width(metrics, self.display_ticks("right", ruler_rect)[1], ruler.tick_rotation)
             right = max(right, 6 + tick_width + 18 * bool(ruler.title)
                         + ruler.title.count("\n") * max(16, round(self.font_pixels(ruler.label_size or 0))))
         colorbar = self.spec.colorbar
