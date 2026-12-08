@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 $stage = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "LabKit runtime $([guid]::NewGuid())")).FullName
 $previous = @{}
-foreach ($key in @("PATH", "HOME", "USERPROFILE", "QT_QPA_PLATFORM", "UV_OFFLINE", "UV_PROJECT_ENVIRONMENT")) {
+foreach ($key in @("PATH", "HOME", "USERPROFILE", "QT_QPA_PLATFORM", "QT_QPA_FONTDIR", "UV_OFFLINE", "UV_PROJECT_ENVIRONMENT")) {
     $previous[$key] = Get-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue
 }
 try {
@@ -24,6 +24,8 @@ try {
     $env:USERPROFILE = $emptyHome
     $env:UV_OFFLINE = "1"
     $env:QT_QPA_PLATFORM = "offscreen"
+    # The offscreen FreeType backend does not enumerate installed Windows fonts.
+    $env:QT_QPA_FONTDIR = Join-Path $env:SystemRoot "Fonts"
     $env:UV_PROJECT_ENVIRONMENT = "$stage/foreign environment"
     foreach ($command in @("uv", "matlab", "octave")) {
         if (Get-Command $command -ErrorAction SilentlyContinue) { throw "$command leaked onto the test PATH" }
