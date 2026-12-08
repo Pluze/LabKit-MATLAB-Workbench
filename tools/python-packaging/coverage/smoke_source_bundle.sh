@@ -169,7 +169,7 @@ if [ "$#" -eq 0 ] && [ "${#affected[@]}" -eq 0 ]; then
     if command -v sha256sum >/dev/null 2>&1; then
         checksum_tool=sha256sum
     fi
-    for utility in dirname uname mkdir mktemp curl "$checksum_tool" tar mv rm cat; do
+    for utility in dirname uname mkdir mktemp curl "$checksum_tool" tar gzip mv rm cat; do
         utility_path=$(command -v "$utility")
         ln -s "$utility_path" "$stage/shell-path/$utility"
     done
