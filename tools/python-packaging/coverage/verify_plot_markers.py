@@ -98,6 +98,14 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "end\n",
         encoding="utf-8",
     )
+    Path(folder, "cornerLegendProbe.m").write_text(
+        "function cornerLegendProbe(ax,location)\n"
+        "trace = plot(ax,[0 1],[0 1],Color=[1 0 0]);\n"
+        "lgd = legend(ax,trace,\"Force (N)\",Location=\"northwestoutside\",Interpreter=\"none\");\n"
+        "lgd.Location = location;\n"
+        "end\n",
+        encoding="utf-8",
+    )
     Path(folder, "cleanupProbe.m").write_text(
         "function busy = cleanupProbe(ax, mode)\n"
         "key = 'syntheticBusy';\n"
@@ -113,13 +121,14 @@ with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
         "end\n",
         encoding="utf-8",
     )
-    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe", "errorProbe", "legendProbe", "cleanupProbe"],
+    code, _ = link(["markerProbe", "scaleProbe", "flipRowsProbe", "errorProbe", "legendProbe", "cornerLegendProbe", "cleanupProbe"],
                    [Path(folder)])
 scope = {}
 exec(code, scope)
 scale_probe = scope["ENTRIES"]["scaleProbe"]
 error_probe = scope["ENTRIES"]["errorProbe"]
 legend_probe = scope["ENTRIES"]["legendProbe"]
+corner_legend_probe = scope["ENTRIES"]["cornerLegendProbe"]
 cleanup_probe = scope["ENTRIES"]["cleanupProbe"]
 axis = GraphicsAxis()
 key = "syntheticBusy"
@@ -477,6 +486,35 @@ handle["Visible"] = "off"
 assert not staged_plot_spec(legend_axis).legend
 graphics_delete(handle)
 assert not legend_axis.legend and not legend_axis["Legend"].size
+
+for location in ("northwestoutside", "southwestoutside", "northeastoutside", "southeastoutside"):
+    corner_axis = GraphicsAxis()
+    corner_legend_probe(corner_axis, location)
+    corner_view = PlotView.prepare(None, staged_plot_spec(corner_axis), 1)
+    assert corner_view.spec.legend_location == location and corner_view.spec.legend == ("Force (N)",)
+    image.fill(G.QColor("white"))
+    painter = G.QPainter(image)
+    try:
+        area = corner_view.plot_area(image.rect(), painter.fontMetrics())
+        with mock.patch.object(corner_view, "legend_box", wraps=corner_view.legend_box) as placement:
+            corner_view.paint(painter, image.rect())
+        box = corner_view.legend_box(*placement.call_args.args)
+    finally:
+        painter.end()
+    if location.endswith("westoutside"):
+        ruler_width = corner_view.y_tick_width(G.QFontMetricsF(G.QGuiApplication.font()),
+                                               corner_view.display_ticks("y", image.rect())[1], 0)
+        assert box.left() >= 0 and box.right() + ruler_width < area.left()
+    else:
+        assert area.right() < box.left() < box.right() <= image.width()
+    if location.startswith("north"):
+        assert box.top() == area.top()
+    else:
+        assert box.bottom() == area.bottom()
+    samples = (image.pixelColor(x, y) for x in range(round(box.left()) + 5, round(box.left()) + 30)
+               for y in range(round(box.top()), round(box.bottom())))
+    assert any(color.red() > 200 and color.green() < 100 for color in samples), (location, box)
+print("PASS translated outside corner legends reserve space and paint in the corresponding corner")
 
 entry = "eis.overlayPlot.plotOverlay"
 nyquist_fit = "eis.overlayPlot.fitNyquistViewport"

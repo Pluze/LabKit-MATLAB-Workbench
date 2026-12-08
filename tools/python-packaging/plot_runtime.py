@@ -16,6 +16,7 @@ from workbench import Axis, Unsupported
 
 
 POINTS_TO_PIXELS = 4 / 3
+WEST_LEGEND_INSET = 20
 
 
 def axis_pen(pen, color):
@@ -526,7 +527,7 @@ class PlotView:
             width = ceil(max(metrics.horizontalAdvance(line) for line in lines) + token_width + 17)
             widths[column] = max(widths[column], width)
             heights[row] = max(heights[row], len(lines) * line_height)
-        side = self.spec.legend_location in ("eastoutside", "westoutside", "northeastoutside")
+        side = self.spec.legend_location.endswith(("eastoutside", "westoutside"))
         maximum = rect.width() * .45 if side else rect.width() - 8
         scale = min(1, max(0, maximum) / sum(widths))
         return labels, positions, [width * scale for width in widths], heights
@@ -783,8 +784,9 @@ class PlotView:
                 legend_bottom = sum(heights) + 10
             elif self.spec.legend_location == "northoutside":
                 legend_top = sum(heights) + 10
-            elif self.spec.legend_location == "westoutside":
-                legend_left = sum(widths) + 8
+            elif self.spec.legend_location.endswith("westoutside"):
+                # Reserve a separate column so the left ruler keeps its full width.
+                legend_left = sum(widths) + WEST_LEGEND_INSET
             else:
                 legend_right = sum(widths) + 8
         top = self.title_margin(rect.width())
@@ -1182,13 +1184,19 @@ class PlotView:
             x = max(rect.left() + 4, min(area.center().x() - width / 2, rect.right() - width - 4))
             y = rect.top() + 8 if location == "northoutside" else rect.bottom() - height - 8
             return C.QRectF(x, y, width, height)
-        if location in ("eastoutside", "northeastoutside", "westoutside"):
-            if location == "westoutside":
-                x = rect.left() + 4
+        if location.endswith(("eastoutside", "westoutside")):
+            bar = self.spec.colorbar
+            if location.endswith("westoutside"):
+                x = rect.left() + WEST_LEGEND_INSET
             else:
-                bar = self.spec.colorbar
-                x = area.right() + 8 + (bar.outside_extent() if bar and bar.location == "eastoutside" else 0)
-            y = area.top() + 4 if location == "northeastoutside" else area.center().y() - height / 2
+                gap = 8 + (bar.outside_extent() if bar and bar.location == "eastoutside" else 0)
+                x = area.right() + gap
+            if location.startswith("north"):
+                y = area.top()
+            elif location.startswith("south"):
+                y = area.bottom() - height
+            else:
+                y = area.center().y() - height / 2
             return C.QRectF(x, y, width, height)
         inset = 12  # Native corner legends inset from the plot box.
         placement = area

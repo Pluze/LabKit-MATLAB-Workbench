@@ -206,7 +206,8 @@ Line legends return a handle for plain-text labels and linked placements.
 Use `AutoUpdate="off"` for fixed membership. The handle supports label
 replacement, direction, visibility and box settings. Set `Orientation` and
 `NumColumns` to arrange entries, and use `Location="southoutside"` to reserve
-room below the plot. `legend(ax,"show")`
+room below the plot. Outside corner locations such as `"southwestoutside"`
+reserve space to the side and align with the corresponding plot edge. `legend(ax,"show")`
 reuses an existing legend, and `legend(ax,"off")` removes it.
 
 `eps` supports double and single precision scalars and arrays, and accepts

@@ -2862,7 +2862,8 @@ class GraphicsLegend(GraphicsHandle):
 
 LEGEND_LOCATIONS = (
     "best", "north", "south", "east", "west", "northeast", "northwest", "southeast", "southwest",
-    "northoutside", "southoutside", "eastoutside", "westoutside", "northeastoutside",
+    "northoutside", "southoutside", "eastoutside", "westoutside",
+    "northeastoutside", "northwestoutside", "southeastoutside", "southwestoutside",
 )
 
 
@@ -2921,7 +2922,8 @@ def graphics_legend(axis, labels=None, *options):
         ):
             raise NumericalError("Expected live lines, patches or guides from the legend axes")
         labels = tuple(item.display_name or f"data{index}" for index, item in enumerate(handles, 1))
-        if options and isinstance(options[0], (Cell, np.ndarray)):
+        if options and (isinstance(options[0], (Cell, np.ndarray))
+                        or len(handles) == 1 and len(options) % 2 and isinstance(options[0], str)):
             labels, *options = options
     labels = legend_labels(labels)
     if len(labels) != len(handles if handles is not None else axis.vectors):
