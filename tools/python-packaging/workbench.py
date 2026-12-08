@@ -699,7 +699,7 @@ class Axis(W.QWidget):
         painter = G.QPainter(self)
         painter.setPen(self.palette().text().color())
         if self.plot_view is not None:
-            self.plot_view.paint(painter, self.rect())
+            self.plot_view.paint(painter, self.rect(), retain_legend=True)
             editor = self.active_editor()
             if editor:
                 editor.paint(painter)

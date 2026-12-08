@@ -283,6 +283,7 @@ class PlotView:
     default_viewport: tuple | None = None
     instruction: str = ""
     pinned_tips: tuple = ()
+    best_legend_layout: tuple | None = None
 
     @classmethod
     def prepare(cls, previous, spec, revision):
@@ -581,7 +582,7 @@ class PlotView:
                 font.setPixelSize(max(1, round(self.spec.tick_font_size)))
             else:
                 font.setPointSizeF(self.spec.tick_font_size)
-        if rect is not None and rect.width() < 150 and self.spec.axes_visible:
+        if rect is not None and rect.width() < 150 and self.reserves_ruler_space():
             padding = 19 if self.spec.raster is not None else 27
             limit = max(12, rect.width() - padding - 18 * bool(self.spec.y_label))
             labels = self.display_ticks("y", rect)[1]
@@ -618,7 +619,7 @@ class PlotView:
         if lines:
             top = 20 + self.label_extra("title") + extra_lines
         else:
-            top = 20 if self.spec.pixel_fonts and self.spec.axes_visible and self.spec.box_aspect is None else 5
+            top = 20 if self.spec.pixel_fonts and self.reserves_ruler_space() and self.spec.box_aspect is None else 5
         return top + self.instruction_height(width)
 
     def x_label_margin(self):
@@ -693,12 +694,18 @@ class PlotView:
                     tuple(labels[index] for index in usable if index < len(labels)))
         return self.scaled_tick_labels(dimension, ticks, labels)
 
+    def reserves_ruler_space(self):
+        # Hiding rulers on a native chart leaves the plotted data in place.
+        return self.spec.axes_visible or (
+            self.spec.pixel_fonts and self.spec.raster is None and bool(self.spec.lines or self.spec.paint_order))
+
     def available_area(self, rect, metrics):
         if (metrics is None or self.spec.tick_font_size is not None or self.spec.tick_font_name is not None
                 or rect.width() < 150):
             metrics = G.QFontMetricsF(self.tick_font(G.QFont(G.QGuiApplication.font()), rect))
-        x_ticks, x_labels = self.display_ticks("x", rect) if self.spec.axes_visible else ((), ())
-        y_ticks, y_labels = self.display_ticks("y", rect) if self.spec.axes_visible else ((), ())
+        has_ruler_space = self.reserves_ruler_space()
+        x_ticks, x_labels = self.display_ticks("x", rect) if has_ruler_space else ((), ())
+        y_ticks, y_labels = self.display_ticks("y", rect) if has_ruler_space else ((), ())
         left = right = 5
         lo, hi = self.viewport[:2]
         width = max(0, rect.width() - 10)
@@ -757,7 +764,7 @@ class PlotView:
                     # the plot box even though the rulers are hidden.
                     top += 5
                     bottom += 8
-        if self.spec.axes_visible:
+        if has_ruler_space:
             y_margin = 5
             if y_labels:
                 y_margin += 2 + self.y_tick_width(metrics, y_labels, self.spec.y_tick_rotation)
@@ -835,7 +842,7 @@ class PlotView:
         if box_ratio is None:
             return area
         manual_box = self.spec.box_aspect is not None
-        if manual_box and self.spec.axes_visible and self.spec.tick_font_size is not None:
+        if manual_box and self.reserves_ruler_space() and self.spec.tick_font_size is not None:
             tick_size = self.font_pixels(self.spec.tick_font_size)
             if self.display_ticks("y", rect)[1]:
                 clearance = min(area.width() / 4, round(.18 * tick_size))
@@ -861,7 +868,7 @@ class PlotView:
             # Fit at the pane center when the fixed box leaves space for
             # its own labels, and shift only if an inset would be crossed.
             offset = 0.
-            if (self.spec.pixel_fonts and self.spec.axes_visible and self.spec.right_y is None
+            if (self.spec.pixel_fonts and self.reserves_ruler_space() and self.spec.right_y is None
                     and self.spec.tick_font_size is not None and self.display_ticks("y", rect)[1]):
                 # Large UIAxes tick labels shift the centered box slightly
                 # toward the unobstructed side of its Y ruler.
@@ -1129,7 +1136,7 @@ class PlotView:
                 overlaps[index] += sum(box.intersects(bounds) for bounds in envelopes)
         return boxes[min(range(len(boxes)), key=overlaps.__getitem__)]
 
-    def paint(self, painter, rect):
+    def paint(self, painter, rect, *, retain_legend=False):
         area = self.plot_area(rect, painter.fontMetrics())
         if area.width() <= 0 or area.height() <= 0:
             return
@@ -1408,7 +1415,16 @@ class PlotView:
                 legend_space = self.available_area(rect, None)
             labels, positions, widths, heights = self.legend_layout(legend_space, metrics)
             height = metrics.height()
-            box = self.legend_box(area, rect, sum(widths), sum(heights) + 2, legend_samples)
+            size = (sum(widths), sum(heights) + 2)
+            key = (C.QRectF(rect), size)
+            previous = self.best_legend_layout if retain_legend and location == "best" else None
+            if previous is not None and previous[0] == key:
+                box = previous[1]
+            else:
+                box = self.legend_box(area, rect, *size, legend_samples)
+                if retain_legend and location == "best":
+                    # Native auto placement stays put through zoom and pan.
+                    self.best_legend_layout = (key, box)
             painter.setClipRect(box)
             if self.spec.legend_box:
                 painter.fillRect(box, G.QColor("#ffffff"))
@@ -1666,7 +1682,7 @@ def staged_plot_spec(axis):
     if axis.y_tick_label_mode is None and not y_labels:
         y_labels = tuple(format(tick, "g") for tick in y_ticks)
     automatic_rulers = tuple(dimension for dimension in ("x", "y")
-        if axis.axes_visible and not getattr(axis, f"{dimension}_ticks")
+        if not getattr(axis, f"{dimension}_ticks")
         and not getattr(axis, f"{dimension}_ticks_manual")
         and getattr(axis, f"{dimension}_tick_label_mode") != "manual")
     empty_data = all(isinstance(item, AxesAnnotation) or isinstance(item, GraphicsLine) and not len(item.x)

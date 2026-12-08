@@ -15,9 +15,9 @@ from declaration_plan import PALETTE
 from interaction_runtime import Interval
 from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
-from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find
+from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find, graphics_plot
 from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
-from workbench import Axis, Unsupported, add_layout_column
+from workbench import Axis, Unsupported, add_layout_column, plot_image
 
 with TemporaryDirectory(prefix="LabKit plot markers ") as folder:
     Path(folder, "markerProbe.m").write_text(
@@ -1375,6 +1375,31 @@ assert narrow_legend.display_ticks("x", narrow_frame)[0] == (0., .5, 1.)
 print("PASS narrow plot boxes keep full legend labels and fewer horizontal tick labels")
 
 
+# Native best placement is chosen for the live view without moving each
+# time the user zooms. A clipboard render must not replace that placement.
+widget = Axis("")
+widget.resize(600, 300)
+widget.plot_view = PlotView(PlotSpec("", legend=("Samples",), lines=(Line((0, 1), (0, 1)),)),
+                            None, (0, 1, 0, 1))
+live = widget.plot_view
+assert not widget.isVisible()
+with mock.patch.object(live, "legend_box", wraps=live.legend_box) as placement:
+    widget.render(G.QPixmap(widget.size()))
+    before_zoom = live.best_legend_layout
+    live.zoom(.25, .5, 1, mode="x")
+    assert live.viewport != (0, 1, 0, 1)
+    widget.render(G.QPixmap(widget.size()))
+    assert placement.call_count == 1 and live.best_legend_layout == before_zoom
+    exported = plot_image([(widget, C.QRectF(0, 0, 480, 360))], 150)
+    assert not exported.isNull() and live.best_legend_layout == before_zoom
+    assert placement.call_count == 2
+    widget.resize(650, 320)
+    widget.render(G.QPixmap(widget.size()))
+    assert placement.call_count == 3 and live.best_legend_layout != before_zoom
+widget.close()
+print("PASS live zoom and clipboard rendering preserve the displayed best legend placement")
+
+
 default_axis = staged_plot_spec(GraphicsAxis())
 assert not default_axis.boxed and default_axis.tick_length == .01 and default_axis.axis_stroke_width == .5
 assert default_axis.line_width == .5 and default_axis.pixel_fonts
@@ -1448,6 +1473,23 @@ for width, height in ((740, 601), (1080, 781)):
     assert area.left() > inward.left() and area.bottom() < inward.bottom()
     outward["TickDir"] = "out"
 print("PASS boxed UIAxes reserve outward tick space only on labelled sides")
+
+
+# A change to Visible hides decorations without moving existing data.
+ruler_axis = GraphicsAxis()
+graphics_plot(ruler_axis, [0, 1], [0, 1])
+ruler_axis["XLabel"]["String"] = "Time"
+ruler_axis["YLabel"]["String"] = "Signal"
+with_rulers = PlotView.prepare(None, staged_plot_spec(ruler_axis), 1)
+ruler_axis["Visible"] = "off"
+without_rulers = PlotView.prepare(with_rulers, staged_plot_spec(ruler_axis), 1)
+assert with_rulers.spec.axes_visible and not without_rulers.spec.axes_visible
+for frame in (C.QRect(0, 0, 592, 352), C.QRect(0, 0, 740, 278)):
+    visible_area = with_rulers.plot_area(frame)
+    hidden_area = without_rulers.plot_area(frame)
+    assert visible_area == hidden_area
+    assert with_rulers.point_position(visible_area, .3, .8) == without_rulers.point_position(hidden_area, .3, .8)
+print("PASS hiding chart rulers retains native data placement")
 
 axis = GraphicsAxis()
 axis["XGrid"] = "on"
