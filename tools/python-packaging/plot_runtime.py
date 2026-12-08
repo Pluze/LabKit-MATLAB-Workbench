@@ -618,20 +618,27 @@ class PlotView:
         bounds = metrics.boundingRect(C.QRectF(0, 0, max(1, width - 8), 10000), flags, self.instruction)
         return ceil(bounds.height()) + 2
 
-    def title_spacing(self):
+    def title_layout(self):
+        lines = self.spec.title.splitlines()
         size = self.spec.label_sizes.get("title")
-        return max(10, round(self.font_pixels(size) * 1.12)) if size is not None else 16
+        step = max(10, round(self.font_pixels(size) * 1.12)) if size is not None else 16
+        gap = 5
+        if not lines:
+            margin = 20 if self.spec.pixel_fonts and self.reserves_ruler_space() and self.spec.box_aspect is None else 5
+        elif (len(lines) > 1 and self.spec.pixel_fonts and size is not None and size < self.workbench_title_size()
+                and self.spec.raster is None and self.plot_aspect() is None and self.spec.title_position is None):
+            # A small explicit title uses its own line box in native UIAxes.
+            step = size * 1.22
+            gap = max(2, size * .12)
+            margin = max(20, size * 1.38 + (len(lines) - 1) * step)
+        else:
+            extra_lines = len(lines) - 1
+            overlap = (1 if self.spec.pixel_fonts else 5) if extra_lines else 0
+            margin = 20 + self.label_extra("title") + extra_lines * step - overlap
+        return lines, margin, step, gap
 
     def title_margin(self, width):
-        lines = len(self.spec.title.splitlines())
-        additional_rows = max(0, lines - 1)
-        overlap = 1 if self.spec.pixel_fonts else 5
-        extra_lines = additional_rows * self.title_spacing() - overlap * bool(additional_rows)
-        if lines:
-            top = 20 + self.label_extra("title") + extra_lines
-        else:
-            top = 20 if self.spec.pixel_fonts and self.reserves_ruler_space() and self.spec.box_aspect is None else 5
-        return top + self.instruction_height(width)
+        return self.title_layout()[1] + self.instruction_height(width)
 
     def x_label_margin(self):
         if not self.spec.x_label:
@@ -1111,10 +1118,10 @@ class PlotView:
 
     def title_text(self, area, metrics, instruction_height):
         dx, dy = self.spec.label_pixel_offsets.get("title", (0, 0))
-        lines = self.spec.title.splitlines()
-        step = self.title_spacing()
+        lines, _, step, gap = self.title_layout()
+        first_baseline = area.top() - gap - instruction_height - (len(lines) - 1) * step
         for index, title in enumerate(lines):
-            x, y = 16, area.top() - 5 - instruction_height - (len(lines) - 1) * step
+            x, y = 16, first_baseline
             alignment = self.spec.title_alignment
             if self.spec.title_position is not None:
                 relative_x, relative_y, _ = self.spec.title_position

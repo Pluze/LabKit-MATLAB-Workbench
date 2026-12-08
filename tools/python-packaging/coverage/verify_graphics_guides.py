@@ -342,3 +342,14 @@ for legend_label in ("HHH", "HHH\nHHH"):
     if len(lines) == 2:
         assert abs(lines[1][-1] - lines[0][-1] - 59) <= 2
 print("PASS single and multiline legend labels match the native baseline and spacing")
+
+
+# Native UIAxes use the compact title's own line box above a fitted recording.
+for title_size, count, native_inset in ((8, 2, 21.33), (9, 2, 23.58), (10, 3, 37.83), (12, 3, 46.33)):
+    compact_title = "\n".join(("Recording",) * count)
+    title_view = PlotView.prepare(None, PlotSpec(
+        compact_title, pixel_fonts=True, tick_font_size=12, label_sizes={"title": title_size},
+    ), 0)
+    area = title_view.plot_area(C.QRectF(0, 0, 300, 258))
+    assert abs(area.top() - native_inset) < 1, (title_size, count, area.top())
+print("PASS compact multiline titles reserve the native plot inset")
