@@ -7,6 +7,7 @@ import logging
 import os
 from math import ceil, isfinite
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
@@ -14,6 +15,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 from matlab_table import Table, propose_table_edit
 from matlab_values import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
+from session_log import SessionLog, SessionLogViewer
 from interaction_runtime import AnchorPath, Interval, PairedAnchors, PointSlots, Rectangle, RegionSelection, ScaleReference
 
 class Unsupported(ValueError):
@@ -591,9 +593,11 @@ class Axis(W.QWidget):
             summary = report.getvalue().strip()
             owner = self.window()
             if isinstance(owner, Workbench):
-                owner.session_log.append(("info", "Studio handoff profile\n" + summary))
+                owner.session_log.record("info", "plots.studio_profile", "Studio handoff profile\n" + summary,
+                                         "performance", "developer")
             if isinstance(editor, Workbench):
-                editor.session_log.append(("info", "Studio handoff profile\n" + summary))
+                editor.session_log.record("info", "plots.studio_profile", "Studio handoff profile\n" + summary,
+                                          "performance", "developer")
             return editor
         except (OSError, ValueError, MatlabUnsupported) as error:
             if os.environ.get("LABKIT_GUI_TEST_MODE") != "hidden":
@@ -1104,7 +1108,8 @@ class Workbench(W.QWidget):
         self.handlers = handlers
         self.source_picker = source_picker
         self.file_panels = file_panels
-        self.session_log = session_log if session_log is not None else []
+        self.session_log = session_log if session_log is not None else SessionLog()
+        self.log_viewer = None
         self.close_resources = close_resources
         self.open_plot_in_studio = open_plot_in_studio
         self._closed = False
@@ -1432,27 +1437,19 @@ class Workbench(W.QWidget):
         self.tools_button.setMenu(menu)
 
     def open_session_log(self):
-        dialog = W.QDialog(self)
-        dialog.setWindowTitle("Session Log")
-        dialog.setAttribute(C.Qt.WidgetAttribute.WA_DeleteOnClose)
-        layout = W.QVBoxLayout(dialog)
-        severity = W.QComboBox()
-        severity.addItems(["All", "Info", "Warning", "Error", "Critical", "Debug", "Trace"])
-        severity.setAccessibleName("Severity")
-        layout.addWidget(severity)
-        entries = W.QPlainTextEdit()
-        entries.setReadOnly(True)
-        layout.addWidget(entries)
+        if self.log_viewer is None:
+            self.log_viewer = SessionLogViewer(self)
+            self.log_viewer.finished.connect(self._forget_log_viewer)
+        else:
+            self.log_viewer.refresh()
+        if os.environ.get("LABKIT_GUI_TEST_MODE") != "hidden":
+            self.log_viewer.show()
+            self.log_viewer.raise_()
+            self.log_viewer.activateWindow()
+        return self.log_viewer
 
-        def refresh():
-            selected = severity.currentText().lower()
-            entries.setPlainText("\n".join(message for level, message in self.session_log
-                                            if selected == "all" or level == selected))
-
-        severity.currentTextChanged.connect(refresh)
-        refresh()
-        dialog.resize(700, 420)
-        dialog.open()
+    def _forget_log_viewer(self):
+        self.log_viewer = None
 
     def prepare_auxiliary_plot(self, node, source, render, value):
         target = node["Id"]
@@ -1860,13 +1857,17 @@ class Workbench(W.QWidget):
                     layout.setContentsMargins(0, 0, 0, 0)
                     layout.setSpacing(4)
                     heading = self.section_heading(node)
-                    if self.is_control_node(node_id):
+                    in_controls = self.is_control_node(node_id)
+                    if in_controls or not self.grows(node_id):
                         heading.setFixedHeight(24)
                         if config["Layout"] in ("vertical", "auto"):
                             spacing = self.layout_policy.get("ContentSpacing", 6)
                             chrome = self.layout_policy.get("SectionChromeHeight", 44)
+                            left, _, right, _ = self.layout_policy.get("ContentPadding", (8, 8, 8, 8))
+                            if in_controls:
+                                left = right = 0
                             layout.setSpacing(spacing)
-                            layout.setContentsMargins(0, 0, 0, max(0, chrome - heading.height() - spacing))
+                            layout.setContentsMargins(left, 0, right, max(0, chrome - heading.height() - spacing))
                     layout.addWidget(heading)
                     content = W.QWidget()
                     layout.addWidget(content, 1)
@@ -2590,6 +2591,8 @@ class Workbench(W.QWidget):
         self._closed = True
         self._posted_timer.stop()
         self._posted_events.clear()
+        if self.log_viewer is not None:
+            self.log_viewer.reject()
         windows = [dialog for _, dialog in self.auxiliary_plots.values() if dialog is not None]
         self.auxiliary_plots.clear()
         for dialog in windows:
@@ -2643,10 +2646,14 @@ class Workbench(W.QWidget):
             self._arm_posted_events()
 
     def apply_view(self, apply):
+        timed = perf_counter() if self.session_log.trace_enabled else None
         if apply:
             apply()
         for divider in self.control_sections:
             divider.refresh_heights()
+        if timed is not None:
+            self.session_log.record("trace", "presentation.applied", "Applied workbench presentation.",
+                                    "presentation", "developer", duration_seconds=perf_counter() - timed)
 
     def publish_state(self, candidate, apply):
         self.state = candidate
@@ -2670,6 +2677,7 @@ class Workbench(W.QWidget):
             if self.isVisible():
                 C.QCoreApplication.sendPostedEvents(self, C.QEvent.Type.UpdateRequest)
         self._transition_depth += 1
+        timed = perf_counter() if self.session_log.trace_enabled else None
         try:
             path = config.get("SelectionBind") if event == "listSelectionChanged" else config.get("Bind")
             if self.file_panels and node["Kind"] == "fileList" and event in ("sourcesChanged", "listSelectionChanged"):
@@ -2699,10 +2707,16 @@ class Workbench(W.QWidget):
             if self.prepare_view:
                 self.apply_view(self.prepare_view(self, self.state))
             self.set_status(str(exc))
+            self.session_log.record("error", "callback.rejected", "The workbench action could not be applied.",
+                                    "runtime", attributes={"target": node["Id"], "signal": event})
             return False
         else:
             self.publish_state(candidate, apply)
             self.committed.emit(node["Id"], value)
+            if timed is not None:
+                self.session_log.record("trace", "callback.completed", "Committed workbench action.",
+                                        "runtime", "developer", attributes={"target": node["Id"], "signal": event},
+                                        duration_seconds=perf_counter() - timed)
             return True
         finally:
             if busy_message:

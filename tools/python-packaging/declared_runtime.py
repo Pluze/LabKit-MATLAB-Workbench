@@ -1,6 +1,8 @@
 """Run a declaration whose lifecycle and event entries were compiled together."""
 import json
 import logging
+from time import perf_counter
+
 import numpy as np
 
 from PySide6 import QtWidgets as W
@@ -11,6 +13,7 @@ from callback_runtime import CallbackContext
 from snapshot_contract import Snapshot, snapshot_operation
 from plot_runtime import renderer_for_callback
 from snapshot_runtime import prepare_snapshot
+from session_log import SessionLog
 from workbench import Workbench, bind_callback, binding
 
 
@@ -82,18 +85,21 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None,
         else:
             W.QMessageBox.information(window, title, message)
 
+    started = perf_counter()
     window = None
-    session_log = []
+    session_log = SessionLog()
+    session_log.record("info", "session.started", "Session started.", "runtime.lifecycle")
 
     def log(severity, event, message, category, audience, exception, attributes):
         levels = {"trace": logging.DEBUG, "debug": logging.DEBUG, "info": logging.INFO,
                   "warning": logging.WARNING, "error": logging.ERROR, "critical": logging.CRITICAL}
+        if not session_log.record(severity, event, message, category, audience, exception, attributes):
+            return
         diagnostic = f"{event} [{category}/{audience}] {message}"
         if exception is not None:
             diagnostic += f" ({exception['identifier']}: {exception['message']})"
         if attributes:
             diagnostic += " " + json.dumps(attributes, ensure_ascii=False, separators=(",", ":"))
-        session_log.append((severity, diagnostic))
         logging.getLogger("labkit.app").log(levels[severity], "%s", diagnostic,
                                             extra={"labkit_attributes": attributes})
 
@@ -125,6 +131,8 @@ def declared_window(document, entries, *, notice=None, picker=None, dialog=None,
         start = entries.get("lifecycle.OnStart")
         if start is not None:
             window.start(start, context)
+        session_log.record("debug", "startup.completed", "Initialized workbench.", "startup", "developer",
+                           duration_seconds=perf_counter() - started)
     except Exception:
         if window is not None:
             window.close()

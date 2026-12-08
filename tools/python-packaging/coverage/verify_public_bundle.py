@@ -253,7 +253,31 @@ if {"ttest_wizard", "figure_studio"} <= manifest["apps"].keys():
         observations = Path(directory) / "observations.csv"
         observations.write_text("Reference,Treatment\n1.2,1.8\n1.4,1.7\n1.3,2\n1.5,1.9\n,1.6\n", encoding="utf-8")
         ttest.file_panels.picker = lambda _: [str(observations)]
+        diagnostics = ttest.tools_button.menu().actions()[-1].menu()
+        log_action = diagnostics.actions()[0]
+        log_action.trigger()
+        viewer = ttest.log_viewer
+        assert viewer and not viewer.isVisible()
+        assert viewer.windowTitle() == "T-Test Wizard — Session Log"
+        assert viewer.table.columnCount() == 4 and viewer.table.rowCount() >= 2
+        log_action.trigger()
+        assert viewer is ttest.log_viewer
+        assert viewer.trace.text() == "Enable TRACE"
+        viewer.trace.click()
         ttest.findChild(W.QPushButton, "sourceFile_ChooseLabel").click()
+        viewer.findChild(W.QPushButton, "labkitSessionLogRefresh").click()
+        selected = next(row for row, event in enumerate(viewer.events) if event.name == "callback.completed")
+        viewer.table.selectRow(selected)
+        assert "Event: callback.completed" in viewer.detail.toPlainText()
+        viewer.copy.click()
+        assert W.QApplication.clipboard().text() == viewer.detail.toPlainText()
+        viewer.level.setCurrentText("INFO")
+        assert viewer.events and all(event.severity not in ("debug", "trace") for event in viewer.events)
+        viewer.trace.click()
+        assert {"trace.enabled", "trace.disabled"} <= {event.name for event in viewer.events}
+        viewer.reject()
+        assert ttest.log_viewer is None and not ttest.session_log.trace_enabled
+        print("PASS packaged Session Log filters events, copies structured details, and enables TRACE on request")
         table = ttest.findChild(W.QTableWidget, "sourceGrid")
         for column, last_row in ((0, 4), (1, 5)):
             chosen = QtCore.QItemSelection(table.model().index(1, column), table.model().index(last_row, column))
@@ -277,8 +301,8 @@ if {"ttest_wizard", "figure_studio"} <= manifest["apps"].keys():
         diagnostic_menu = next(action.menu() for action in menu.actions() if action.text() == "Plot diagnostics")
         diagnostic_menu.actions()[0].trigger()
         assert len(windows) == 2 and not windows[1].isVisible()
-        assert any(message.startswith("Studio handoff profile") for _, message in ttest.session_log)
-        assert any(message.startswith("Studio handoff profile") for _, message in windows[1].session_log)
+        assert any(event.name == "plots.studio_profile" for event in ttest.session_log.snapshot())
+        assert any(event.name == "plots.studio_profile" for event in windows[1].session_log.snapshot())
         assert windows[1].close()
         next(action for action in menu.actions() if action.text() == "Open axes in new figure").trigger()
         detached, = (widget for widget in qt.topLevelWidgets() if widget.objectName() == "labkitAxesPopout")
