@@ -1480,6 +1480,24 @@ for tick, gap_bounds in ((.98, (10, 11)), (1., (19, 27))):
     assert box.right() < outside_frame.right(), (tick, box)
 print("PASS outside legends reserve the end-of-ruler label width")
 
+
+# A painter device's physical DPI must not change a chart's layout in logical pixels.
+spec = PlotSpec("Calibration", pixel_fonts=True, legend=("Measurement series",), legend_location="best")
+view = PlotView(spec, None, (0, 1, 0, 1))
+widths = []
+for dpi in (72, 144):
+    canvas = G.QImage(700, 500, G.QImage.Format.Format_RGB32)
+    dots_per_meter = round(dpi / .0254)
+    canvas.setDotsPerMeterX(dots_per_meter)
+    canvas.setDotsPerMeterY(dots_per_meter)
+    canvas.fill(G.QColor("white"))
+    view.best_legend_layout = None
+    with G.QPainter(canvas) as painter:
+        view.paint(painter, canvas.rect(), retain_legend=True)
+    widths.append(view.best_legend_layout[1].width())
+assert widths[0] == widths[1], widths
+print("PASS legend layout uses the same logical width at different paint-device DPI")
+
 wide_legend = PlotView(PlotSpec("Aspect constrained", box_aspect=14, pixel_fonts=True,
                                 x_label="Time", legend=("First", "Second", "Third", "Fourth", "Fifth")),
                        None, (0, 14, 0, 1))

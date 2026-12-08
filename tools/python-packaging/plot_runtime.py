@@ -557,8 +557,7 @@ class PlotView:
 
     def legend_line_height(self, metrics):
         # Native legend lines follow the label point size independently of token height.
-        font_size = self.legend_font(G.QFont(G.QGuiApplication.font())).pointSizeF()
-        return max(metrics.height(), 1.55 * font_size + .75)
+        return max(metrics.height(), 1.55 * self.legend_point_size() + .75)
 
     def legend_token_pixels(self):
         width, height = (size * POINTS_TO_PIXELS for size in self.spec.legend_token_size)
@@ -570,11 +569,18 @@ class PlotView:
                 width = min(width, max(item.marker_size for item in markers) * POINTS_TO_PIXELS)
         return width, height
 
+    def legend_point_size(self):
+        size = self.spec.legend_font_size
+        if size is not None:
+            return size
+        return 8.1 if self.spec.pixel_fonts else G.QGuiApplication.font().pointSizeF()
+
     def legend_font(self, font):
         font.setFamily(self.spec.legend_font_name)
-        size = self.spec.legend_font_size
-        if size is not None or self.spec.pixel_fonts:
-            font.setPointSizeF(size if size is not None else 8.1)
+        if self.spec.legend_font_size is not None or self.spec.pixel_fonts:
+            # Legend sizes are specified in MATLAB points. Resolve them against
+            # the chart's logical-pixel scale instead of the screen's DPI.
+            font.setPixelSize(max(1, round(self.legend_point_size() * POINTS_TO_PIXELS)))
         return font
 
     def font_pixels(self, size):
@@ -1628,7 +1634,7 @@ class PlotView:
             labels, positions, widths, heights = self.legend_layout(legend_space, text_metrics)
             height = metrics.height()
             line_height = self.legend_line_height(text_metrics)
-            font_size = painter.font().pointSizeF()
+            font_size = self.legend_point_size()
             size = (sum(widths), sum(heights) + 2)
             key = (C.QRectF(rect), size)
             previous = self.best_legend_layout if retain_legend and location == "best" else None
