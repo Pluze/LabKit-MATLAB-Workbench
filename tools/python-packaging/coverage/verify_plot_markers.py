@@ -1460,6 +1460,26 @@ assert plot_box.width() < 50 and legend_width > 150
 assert narrow_legend.display_ticks("x", narrow_frame)[0] == (0., .5, 1.)
 print("PASS narrow plot boxes keep full legend labels and fewer horizontal tick labels")
 
+
+# Native UIAxes reserve about 11 pixels beside an interior tick and 23
+# beside the same label at the end of the horizontal ruler.
+outside_frame = C.QRectF(0, 0, 740, 570)
+for tick, gap_bounds in ((.98, (10, 11)), (1., (19, 27))):
+    spec = PlotSpec("Calibrated example", pixel_fonts=True, tick_font_size=12,
+                    x_ticks=(tick,), x_tick_labels=("0.02",), x_label="Elapsed time (s)",
+                    legend=("Signal 1",), legend_location="northeastoutside")
+    view = PlotView(spec, None, (0, 1, 0, 1))
+    canvas = G.QImage(outside_frame.size().toSize(), G.QImage.Format.Format_RGB32)
+    canvas.fill(G.QColor("white"))
+    with G.QPainter(canvas) as painter:
+        with mock.patch.object(view, "legend_box", wraps=view.legend_box) as placement:
+            view.paint(painter, outside_frame)
+        area = placement.call_args.args[0]
+        box = view.legend_box(*placement.call_args.args, **placement.call_args.kwargs)
+    assert gap_bounds[0] <= box.left() - area.right() <= gap_bounds[1], (tick, area, box)
+    assert box.right() < outside_frame.right(), (tick, box)
+print("PASS outside legends reserve the end-of-ruler label width")
+
 wide_legend = PlotView(PlotSpec("Aspect constrained", box_aspect=14, pixel_fonts=True,
                                 x_label="Time", legend=("First", "Second", "Third", "Fourth", "Fifth")),
                        None, (0, 14, 0, 1))

@@ -530,6 +530,10 @@ class PlotView:
                 y += metrics.height() + 5
         painter.restore()
 
+    LEGEND_INSET = 4
+    LEGEND_LABEL_GAP = 3
+    LEGEND_ENTRY_PADDING = 2 * LEGEND_INSET + LEGEND_LABEL_GAP
+
     def legend_layout(self, rect, metrics):
         labels = [label.split("\n") for label in self.spec.legend]
         token_width, _ = self.legend_token_pixels()
@@ -543,7 +547,7 @@ class PlotView:
         heights = [0] * rows
         line_height = self.legend_line_height(metrics)
         for (row, column), lines in zip(positions, labels, strict=True):
-            width = ceil(max(metrics.horizontalAdvance(line) for line in lines) + token_width + 17)
+            width = ceil(max(metrics.horizontalAdvance(line) for line in lines) + token_width + self.LEGEND_ENTRY_PADDING)
             widths[column] = max(widths[column], width)
             heights[row] = max(heights[row], len(lines) * line_height)
         side = self.spec.legend_location.endswith(("eastoutside", "westoutside"))
@@ -814,7 +818,7 @@ class PlotView:
                 # Reserve a separate column so the left ruler keeps its full width.
                 legend_left = sum(widths) + WEST_LEGEND_INSET
             else:
-                legend_right = sum(widths) + 8
+                legend_right = sum(widths) + self.east_legend_gap(rect, x_ticks, x_labels)
         top = self.title_margin(rect.width())
         bottom = 5
         if (self.spec.raster is not None and y_labels and not x_labels and rect.width() < 150
@@ -1216,6 +1220,17 @@ class PlotView:
                 painter.drawEllipse(point, radius, radius)
         painter.setBrush(C.Qt.BrushStyle.NoBrush)
 
+    def east_legend_gap(self, rect, ticks, labels):
+        if not self.spec.pixel_fonts or self.plot_aspect() is not None or self.spec.colorbar:
+            return 8
+        metrics = G.QFontMetricsF(self.tick_font(G.QFont(G.QGuiApplication.font()), rect))
+        left, right = self.viewport[:2]
+        tolerance = (right - left) / max(1., 2 * rect.width())
+        # The rightmost tick at the end of the ruler extends into the legend gutter.
+        text_width = max((metrics.horizontalAdvance(label) for tick, label in zip(ticks, labels)
+                          if abs(tick - right) <= tolerance), default=0.)
+        return 32 / 3 + min(text_width / 2, metrics.height())
+
     def legend_box(self, area, rect, width, height, samples, *, marker_points=()):
         location = self.spec.legend_location
         if location in ("northoutside", "southoutside"):
@@ -1227,7 +1242,10 @@ class PlotView:
             if location.endswith("westoutside"):
                 x = rect.left() + WEST_LEGEND_INSET
             else:
-                gap = 8 + (bar.outside_extent() if bar and bar.location == "eastoutside" else 0)
+                ticks, labels = self.display_ticks("x", rect) if self.reserves_ruler_space() else ((), ())
+                gap = self.east_legend_gap(rect, ticks, labels)
+                if bar and bar.location == "eastoutside":
+                    gap += bar.outside_extent()
                 x = area.right() + gap
             if location.startswith("north"):
                 y = area.top()
@@ -1596,15 +1614,16 @@ class PlotView:
             painter.save()
             painter.setFont(self.legend_font(painter.font()))
             metrics = painter.fontMetrics()
+            text_metrics = G.QFontMetricsF(painter.font(), painter.device())
             location = self.spec.legend_location
             legend_space = rect if location.endswith("outside") else area
             if location == "best" and self.plot_aspect() is not None:
                 # An aspect-constrained plot can leave space for the full
                 # legend beside the data. Measure before choosing its box.
                 legend_space = self.available_area(rect, None)
-            labels, positions, widths, heights = self.legend_layout(legend_space, metrics)
+            labels, positions, widths, heights = self.legend_layout(legend_space, text_metrics)
             height = metrics.height()
-            line_height = self.legend_line_height(metrics)
+            line_height = self.legend_line_height(text_metrics)
             font_size = painter.font().pointSizeF()
             size = (sum(widths), sum(heights) + 2)
             key = (C.QRectF(rect), size)
@@ -1627,12 +1646,13 @@ class PlotView:
                 y = box.top() + 1 + sum(heights[:row])
                 line_index = index if self.spec.legend_order is None else self.spec.legend_order[index]
                 symbol = self.spec.legend_symbols[index] if self.spec.legend_symbols else None
-                marker_width = min(token_width, max(0, widths[column] - 16))
-                label_x = x + marker_width + 10
+                marker_width = min(token_width, max(0, widths[column] - self.LEGEND_ENTRY_PADDING))
+                token_left = x + self.LEGEND_INSET
+                label_x = token_left + marker_width + self.LEGEND_LABEL_GAP
                 marker_y = y + heights[row] / 2
                 if isinstance(symbol, GraphicsPatch):
                     color = G.QColor.fromRgbF(*symbol.color, symbol.alpha)
-                    painter.fillRect(C.QRectF(x + 5, marker_y - height / 4, marker_width, height / 2), color)
+                    painter.fillRect(C.QRectF(token_left, marker_y - height / 4, marker_width, height / 2), color)
                 else:
                     if isinstance(symbol, AxesGuide):
                         pen = plot_stroke(G.QColor.fromRgbF(*symbol.color, symbol.alpha),
@@ -1642,17 +1662,18 @@ class PlotView:
                         width = ((trace.width if trace else None) or self.spec.line_width) * POINTS_TO_PIXELS
                         pen = plot_stroke(line_color(line_index), width, trace.appearance.style if trace else "-", pixel_width)
                     painter.setPen(pen)
-                    painter.drawLine(C.QPointF(x + 5, marker_y),
-                                     C.QPointF(x + 5 + marker_width, marker_y))
+                    painter.drawLine(C.QPointF(token_left, marker_y),
+                                     C.QPointF(token_left + marker_width, marker_y))
                     if symbol is None and trace is not None and trace.appearance.marker:
-                        point = C.QPointF(x + 5 + marker_width / 2, marker_y)
+                        point = C.QPointF(token_left + marker_width / 2, marker_y)
                         self.paint_markers(painter, (point,), trace.appearance, pen.color(), pen.widthF())
                 painter.setPen(G.QColor("#161616"))
                 # The native baseline is half the legend point size below the symbol center.
                 baseline = marker_y + (font_size - (len(label_lines) - 1) * line_height) / 2
                 for label in label_lines:
-                    text_width = max(0, round(x + widths[column] - label_x - 6))
-                    display = metrics.elidedText(label, C.Qt.TextElideMode.ElideRight, text_width)
+                    text_width = max(0, widths[column] - marker_width - self.LEGEND_ENTRY_PADDING)
+                    display = (label if text_metrics.horizontalAdvance(label) <= text_width
+                               else text_metrics.elidedText(label, C.Qt.TextElideMode.ElideRight, text_width))
                     painter.drawText(C.QPointF(label_x, baseline), display)
                     baseline += line_height
             painter.restore()
