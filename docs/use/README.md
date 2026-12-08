@@ -30,7 +30,7 @@ See [Upgrade or roll back LabKit](upgrade.md) for selecting a release or checkin
 | Portable Python Build or App ZIP | Run the root shell launcher. It prepares a locked environment for the compiled Apps. |
 | Python Runtime ZIP | Run the root shell launcher on the platform named in the manifest. It uses the included Python and dependencies and can start offline. Preserve executable permissions on macOS and Linux. |
 
-Python archives include startup instructions and `manifest.json`. In new archives, `app/apps/` holds one folder per App, `app/labkit/` holds the shared Python runtime code, and a portable archive's `app/pyproject.toml` and `app/uv.lock` define its environment. Keep `app/` beside the root files when moving the archive. Use `--check` to verify its files or `--version` for its release and source revision. If macOS blocks the embedded interpreter, current macOS ARM64 Runtime archives automatically prepare a managed Python environment for the same Apps. This needs internet on first use.
+Python archives include startup instructions and `manifest.json`. In new archives, `app/apps/` holds one folder per App, `app/labkit/` holds the shared Python runtime code, and a portable archive's `app/pyproject.toml` and `app/uv.lock` define its environment. Keep `app/` beside the root files when moving the archive. Use `--check` to verify its files or `--version` for its release and source revision. If macOS blocks the embedded interpreter, current macOS ARM64 Runtime archives automatically prepare a managed Python environment for the same Apps. This needs internet on first use. The launcher also repairs Finder-hidden Qt plug-ins in the archive runtime before opening an App.
 
 ## Requirements
 

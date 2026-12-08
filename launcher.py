@@ -416,12 +416,46 @@ def source_window(candidates, compatible):
     return window
 
 
-def show_source_window(candidates, compatible):
-    from PySide6 import QtWidgets as W
+def workbench_application():
+    from PySide6 import QtCore as C, QtWidgets as W
+
+    prefix = Path(sys.prefix).resolve()
+    environments = (PAYLOAD / ".venv", PAYLOAD / "runtime", ROOT / "artifacts" / "python-build-env")
+    if sys.platform == "darwin" and prefix in environments:
+        plugins = Path(C.QLibraryInfo.path(C.QLibraryInfo.LibraryPath.PluginsPath)).resolve()
+        if plugins.is_relative_to(prefix):
+            reveal_qt_plugins(plugins)
 
     app = W.QApplication([])
     app.setStyle("Fusion")
     app.setPalette(app.style().standardPalette())
+    return app
+
+
+def reveal_qt_plugins(plugins):
+    # Qt's discovery ignores plug-ins with the Finder hidden flag. A macOS
+    # copy from a hidden cache can preserve that flag even in a new environment.
+    for directory, _, files in os.walk(plugins):
+        for path in (Path(directory), *(Path(directory) / name for name in files)):
+            metadata = path.lstat()
+            if stat.S_ISLNK(metadata.st_mode) or not metadata.st_flags & stat.UF_HIDDEN:
+                continue
+            flags = metadata.st_flags & ~stat.UF_HIDDEN
+            if stat.S_ISREG(metadata.st_mode) and metadata.st_nlink > 1:
+                # Detach an installed hard link without modifying its cache entry.
+                with TemporaryDirectory(dir=path.parent) as staging:
+                    copy = Path(staging) / path.name
+                    subprocess.run(["/bin/cp", "-p", str(path), str(copy)], check=True)
+                    os.chflags(copy, flags)
+                    copy.replace(path)
+            else:
+                os.chflags(path, flags, follow_symlinks=False)
+
+
+def show_source_window(candidates, compatible):
+    from PySide6 import QtWidgets as W
+
+    app = workbench_application()
     window = source_window(candidates, compatible)
     if os.environ.get("LABKIT_GUI_TEST_MODE") == "hidden":
         if not window.findChild(W.QListWidget, "sourceApps").count():
@@ -573,9 +607,7 @@ def run_bundle(args):
 
     from PySide6 import QtWidgets as W
 
-    app = W.QApplication([])
-    app.setStyle("Fusion")
-    app.setPalette(app.style().standardPalette())
+    app = workbench_application()
     selected = args.app
     if selected is None and len(apps) == 1:
         selected, = apps

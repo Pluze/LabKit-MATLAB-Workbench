@@ -25,6 +25,8 @@ The Python workbench follows the native layout more closely as sections resize a
 
 FLIR Thermal and Figure Studio offer the same Viridis preset in both targets using one MATLAB-owned RGB table. FLIR projects with a saved Parula selection open using Viridis. Figure Studio continues to use explicit RGB palettes from imported figures when **Source** is selected. See the [earlier palette availability decision](CHG-20261204-palette-target-availability.md).
 
+On macOS, the Python Launcher repairs Finder-hidden Qt plug-ins in the LabKit-managed environment before opening its GUI. This lets an archive reuse a dependency cache whose file visibility settings would otherwise hide the platform plug-ins.
+
 Mark-10 Monitor sorts port choices in both targets. On macOS the Python runtime includes the dial-in device associated with a discovered callout device when that alias exists. Refresh continues to list endpoints without opening them.
 
 ## Impact
