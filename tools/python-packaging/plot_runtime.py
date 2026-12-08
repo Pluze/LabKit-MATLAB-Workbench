@@ -680,12 +680,15 @@ class PlotView:
                 metrics = G.QFontMetricsF(self.tick_font(G.QFont(G.QGuiApplication.font())))
                 ticks_height = max(18, metrics.height() + 6) if self.display_ticks("x", rect)[1] else 5
                 height = rect.height() - self.title_margin(rect.width()) - self.x_label_margin() - ticks_height
-                if self.spec.pixel_fonts and 4 * metrics.height() <= height < 12 * metrics.height():
-                    intervals = 4 if height < 6 * metrics.height() else 5
-                    # Count visible labels after rounding the step. A
-                    # shifted numerical range can expose fewer marks than
-                    # a range aligned with that same step.
-                    max_ticks = max(4, round(height / max(24, metrics.height() * 1.65)))
+                if self.spec.pixel_fonts and height >= 4 * metrics.height():
+                    capacity = round(height / max(24, metrics.height() * 1.65))
+                    if height < 12 * metrics.height():
+                        intervals = 4 if height < 6 * metrics.height() else 5
+                        # Count visible labels after rounding the step. A
+                        # shifted range can expose fewer labels at the same step.
+                        max_ticks = max(4, capacity)
+                    else:
+                        intervals = min(12, capacity)
                 else:
                     spacing = max(25, metrics.height() * 1.5)
                     intervals = max(2, min(10, floor(height / spacing)))
