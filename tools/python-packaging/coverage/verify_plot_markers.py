@@ -1605,6 +1605,14 @@ source_raster = PlotSpec("", raster=raster, pixel_fonts=True, equal_data_units=T
                          automatic_rulers=("x", "y"))
 image_view = PlotView(source_raster, None, (.5, 8.5, .5, 6.5))
 assert image_view.display_ticks("y", C.QRect(0, 0, 998, 780))[0] == (1., 2., 3., 4., 5., 6.)
+subtitled_raster = PlotSpec("Values", raster=raster, pixel_fonts=True, equal_data_units=True,
+                            automatic_rulers=("x", "y"))
+image_view = PlotView(subtitled_raster, None, (.5, 8.5, .5, 6.5),
+                      instruction="Click to select a point or drag an area.")
+around_fit = [image_view.plot_area(C.QRect(0, 0, width, 781)) for width in (968, 1008, 1068)]
+assert around_fit[0].width() < around_fit[2].width() < around_fit[1].width()
+assert around_fit[0].top() > around_fit[1].top() > 0
+assert all(np.isclose(box.width() / box.height(), 4 / 3) for box in around_fit)
 print("PASS image subtitles preserve fixed-aspect fit and point geometry as pane size changes")
 
 

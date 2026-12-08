@@ -890,10 +890,25 @@ class PlotView:
                 area.setTop(min(area.bottom(), top))
             if not self.spec.x_label:
                 area.setBottom(max(area.top(), area.bottom() - round(.18 * tick_size)))
+        image_subtitle = (self.spec.raster is not None and self.spec.pixel_fonts and self.instruction
+                          and self.spec.colorbar is None and not self.spec.legend)
+        fitted_image = (image_subtitle and self.spec.axes_visible and not manual_box
+                        and self.spec.x_axis_location == "bottom")
+        if fitted_image and area.height() > 2:
+            area.adjust(0, 2, 0, 0)
         height = min(area.height(), area.width() / box_ratio)
         width = height * box_ratio
+        if fitted_image:
+            # At the transition between width and height limits, native axes
+            # briefly use the space normally reserved above and below the box.
+            # The gain recedes as the horizontal margins become wider.
+            limit = (rect.height() - self.title_margin(rect.width())) * box_ratio
+            width = max(width, min(area.width(), 2 * limit - area.width()))
+            height = width / box_ratio
         center = area.center()
         centered_box = manual_box or self.spec.raster is not None
+        if fitted_image and height > area.height():
+            return C.QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
         if (centered_box and self.spec.colorbar is None
                 and not (self.spec.legend and self.spec.legend_location.endswith("outside"))):
             # Center fixed boxes and height-limited images in their pane
@@ -910,8 +925,7 @@ class PlotView:
         else:
             x = center.x() - width / 2
         y = center.y() - height / 2
-        if (self.spec.raster is not None and self.spec.pixel_fonts and self.instruction
-                and self.spec.colorbar is None and not self.spec.legend):
+        if image_subtitle:
             # A native subtitle follows the fixed-aspect image. It should
             # reserve room when the image fills the pane, but not push a
             # shorter image down into otherwise unused space.

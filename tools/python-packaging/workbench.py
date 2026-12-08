@@ -1955,7 +1955,7 @@ class Workbench(W.QWidget):
                 title.setFixedHeight(18)
                 title.setAlignment(C.Qt.AlignmentFlag.AlignLeft | C.Qt.AlignmentFlag.AlignTop)
                 title.setTextFormat(C.Qt.TextFormat.PlainText)
-                title.setStyleSheet("border-bottom: 1px solid #c4c4c4;")
+                title.setStyleSheet("border: 0; border-bottom: 1px solid #7d7d7d;")
                 title.setVisible(bool(title.text()))
                 layout.addWidget(title)
                 if view_modes:
