@@ -15,7 +15,7 @@ from declaration_plan import PALETTE
 from interaction_runtime import Interval
 from link_matlab import link, runtime_requirements
 from graphics_colors import GRAPHICS_PALETTE
-from matlab_subset import GraphicsAxis, copy_graphics_object, graphics_delete, GraphicsHandles, LineAppearance, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find, graphics_legend, graphics_plot, graphics_scatter
+from matlab_subset import GraphicsAxis, GraphicsPatch, copy_graphics_object, graphics_delete, GraphicsHandles, LineAppearance, NumericalError, StructVector, Table, Text, for_columns, get_graphics_appdata, graphics_find, graphics_legend, graphics_plot, graphics_scatter
 from plot_runtime import Line, PlotSpec, PlotView, plot_geometry, renderer_for_callback, staged_plot_spec
 from workbench import Axis, Unsupported, add_layout_column, plot_image, workbench_font
 
@@ -1542,6 +1542,35 @@ for tick, gap_bounds in ((.98, (10, 11)), (1., (19, 27))):
     assert gap_bounds[0] <= box.left() - area.right() <= gap_bounds[1], (tick, area, box)
     assert box.right() < outside_frame.right(), (tick, box)
 print("PASS outside legends reserve the end-of-ruler label width")
+
+
+# Native curve and patch placement probes at two independent plot sizes.
+for plot_width, plot_height, expected in ((683, 221, (.8333, .375)), (1023, 311, (.9, .25))):
+    region = GraphicsPatch(GraphicsAxis(), (0., 1., 1., 0.), (0., 0., 1., 1.),
+                           (.2, .65, .35), .1, True)
+    plot = C.QRectF(0, 0, plot_width, plot_height)
+    line = [C.QPointF(plot_width * x, plot_height * x) for x in np.linspace(0, 1, 37)]
+    view = PlotView(PlotSpec("", legend=("Trace", "Region"), legend_symbols=(None, region),
+                             legend_location="best"), None, (0, 1, 0, 1))
+    legend = view.legend_box(plot, plot, 156, 41, [line])
+    assert abs(legend.center().x() / plot_width - expected[0]) < .001
+    assert abs(legend.center().y() / plot_height - expected[1]) < .001
+for plot_width, plot_height, expected in ((646, 285, (1/8, 1/22)), (786, 665, (1/10, 1/36))):
+    plot = C.QRectF(0, 0, plot_width, plot_height)
+    view = PlotView(PlotSpec("", legend=("Trace",), legend_location="best"), None, (0, 1, 0, 1))
+    for count in (7, 17, 100):
+        line = [C.QPointF(plot_width * (.019 + .962 * x), plot_height * (.981 - .962 * x**2))
+                for x in np.linspace(0, 1, count)]
+        legend = view.legend_box(plot, plot, 121.67, 16, [line])
+        assert abs(legend.center().x() / plot_width - expected[0]) < .001
+        assert abs(legend.center().y() / plot_height - expected[1]) < .001
+        assert view.legend_box(plot, plot, 121.67, 16, [list(reversed(line))]) == legend
+    for exponent, favors_left in ((1.2, False), (1.4, plot_width < 700), (1.6, True)):
+        line = [C.QPointF(plot_width * (.019 + .962 * x), plot_height * (.981 - .962 * x**exponent))
+                for x in np.linspace(0, 1, 7)]
+        legend = view.legend_box(plot, plot, 121.67, 16, [line])
+        assert (legend.center().x() < plot.center().x()) == favors_left, (plot_width, exponent)
+print("PASS automatic legend bands match native mixed charts and rising curves")
 
 
 # A painter device's physical DPI must not change a chart's layout in logical pixels.

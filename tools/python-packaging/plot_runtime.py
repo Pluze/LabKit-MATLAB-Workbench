@@ -1297,6 +1297,37 @@ class PlotView:
                           if abs(tick - right) <= tolerance), default=0.)
         return 32 / 3 + min(text_width / 2, metrics.height())
 
+    @staticmethod
+    def legend_band_count(span, extent, limit):
+        return min(limit, max(1, floor(.75 * span / extent + .5)))
+
+    def rising_trace_corner(self, area, width, height, points):
+        coordinates = np.asarray([(point.x(), point.y()) for point in points if area.contains(point)])
+        if len(coordinates) < 3:
+            return None
+        if coordinates[-1, 0] < coordinates[0, 0]:
+            coordinates = coordinates[::-1]
+        x, y = coordinates.T
+        span = x[-1] - x[0]
+        rise = y[0] - y[-1]
+        if (span < .7 * area.width() or rise < .6 * area.height()
+                or np.any(np.diff(x) < 0) or np.any(np.diff(y) > 0)):
+            return None
+        # Measure the gap below the chord by coordinate distance so that a
+        # change in sample density does not change the selected corner.
+        chord = y[0] - rise * (x - x[0]) / span
+        minimum_bend = .08 + .04 * max(0, 1 - area.width() / (2 * area.height()))
+        if np.trapezoid(y - chord, x) < minimum_bend * span * rise:
+            return None
+        columns = self.legend_band_count(area.width(), width, 8)
+        rows = self.legend_band_count(area.height(), height + 3, 18)
+        left = area.left() + max(0, (area.width() / columns - width) / 2)
+        top = area.top() + max(0, (area.height() / rows - height) / 2)
+        box = C.QRectF(left, top, width, height)
+        if x[0] <= box.right() and np.interp(box.right(), x, y) <= box.bottom():
+            return None
+        return box
+
     def legend_box(self, area, rect, width, height, samples, *, marker_points=()):
         location = self.spec.legend_location
         if location in ("northoutside", "southoutside"):
@@ -1375,6 +1406,9 @@ class PlotView:
         else:
             levels = (center, upper, lower, top, bottom) if flat else (upper, center, lower, top, bottom)
             if len(self.spec.legend) == 1 and len(samples) == 1:
+                corner = self.rising_trace_corner(area, width, height, samples[0])
+                if corner is not None:
+                    return corner
                 right_band = min(right - width / 2, area.left() + .78 * area.width())
                 nearby = [point.y() for point in samples[0]
                           if area.contains(point) and point.x() >= right_band]
@@ -1390,6 +1424,20 @@ class PlotView:
                     elif flat or low and not high:
                         levels = (top, upper, center, lower, bottom)
         columns = (right, left, (left + right) / 2)
+        if (samples and not outside_plot_box
+                and any(isinstance(symbol, GraphicsPatch) for symbol in self.spec.legend_symbols)):
+            # Native legends combining filled regions and traces move in
+            # discrete bands as the plot and the legend change size.
+            def grid_anchors(start, span, extent, preferred):
+                count = self.legend_band_count(span, extent, 8)
+                last = start + max(0, span - extent)
+                anchors = [min(last, max(start, start + span * (index + .5) / count - extent / 2))
+                           for index in range(count)]
+                closest = (min(anchors, key=lambda anchor: abs(anchor - value)) for value in preferred)
+                return tuple(dict.fromkeys(closest))
+
+            columns = grid_anchors(placement.left(), placement.width(), width, columns)
+            levels = grid_anchors(placement.top(), placement.height(), height, levels)
         boxes = [C.QRectF(x, y, width, height) for x in columns for y in levels]
         overlaps = [0] * len(boxes)
         for points in samples:
