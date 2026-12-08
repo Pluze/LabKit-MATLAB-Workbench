@@ -1437,12 +1437,17 @@ class PlotView:
             digit_bounds = metrics.tightBoundingRect("0")
             x_tick_baseline = (area.top() - 4 - extension if x_top else
                                area.bottom() + max(14, metrics.ascent() + 4) + extension)
-            if large_ticks and not x_top and not self.spec.x_tick_rotation:
-                # Large native numeric rulers leave a font-proportional gap
-                # from an inward-facing plot edge to the first ink.
-                gap = .42 * nominal_size + 2
-                ideal = area.bottom() + gap - digit_bounds.top() + extension
-                x_tick_baseline = min(ideal, rect.bottom() - metrics.descent() - self.x_label_margin())
+            if large_ticks and not self.spec.x_tick_rotation:
+                # Large native rulers use gaps scaled to the rendered font.
+                label_margin = self.x_label_margin()
+                if x_top:
+                    gap = .33 * nominal_size + 2
+                    ideal = area.top() - gap - digit_bounds.bottom() - extension
+                    x_tick_baseline = max(ideal, rect.top() + metrics.ascent() + label_margin)
+                else:
+                    gap = .42 * nominal_size + 2
+                    ideal = area.bottom() + gap - digit_bounds.top() + extension
+                    x_tick_baseline = min(ideal, rect.bottom() - metrics.descent() - label_margin)
             y_tick_anchor = area.right() + 6 + extension if y_right else area.left() - 6 - extension
             tick_pen = painter.pen()
             painter.setPen(axis_pen(tick_pen, self.spec.x_color))
@@ -1464,7 +1469,7 @@ class PlotView:
                     fraction = (tick - bottom) / (top - bottom)
                     y = (area.top() + area.height() * fraction if self.spec.reverse_y
                          else area.bottom() - area.height() * fraction)
-                    if large_ticks and not self.spec.y_tick_rotation and not y_right:
+                    if large_ticks and not self.spec.y_tick_rotation:
                         # Align the ink's center relative to the tick.
                         y += (.04 * nominal_size - digit_bounds.center().y()
                               - (metrics.ascent() - metrics.descent()) / 2)

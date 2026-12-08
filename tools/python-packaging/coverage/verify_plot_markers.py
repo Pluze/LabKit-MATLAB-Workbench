@@ -1729,29 +1729,39 @@ application.setFont(previous_workbench_font)
 print("PASS native shallow plot boxes keep sparse ticks and centered data")
 
 
-def verify_large_ruler_ink():
+def verify_large_ruler_ink(x_location, y_location):
     canvas = G.QImage(640, 375, G.QImage.Format.Format_RGB32)
     canvas.fill(G.QColor("white"))
     frame = C.QRectF(0, 0, 640, 375)
-    plot = C.QRectF(110, 25, 400, 240)
+    plot = C.QRectF(110, 75, 400, 195)
     spec = PlotSpec("", pixel_fonts=True, tick_font_size=37,
-                    x_ticks=(.5,), x_tick_labels=("0",), y_ticks=(.5,), y_tick_labels=("0",))
+                    x_ticks=(.5,), x_tick_labels=("0",), y_ticks=(.5,), y_tick_labels=("0",),
+                    x_axis_location=x_location, y_axis_location=y_location)
     view = PlotView(spec, None, (0, 1, 0, 1))
     with mock.patch.object(view, "plot_area", return_value=plot):
         with G.QPainter(canvas) as painter:
             view.paint(painter, frame)
     x, y = round(plot.center().x()), round(plot.center().y())
-    bottom, left = round(plot.bottom()), round(plot.left())
-    x_rows = [row for row in range(bottom + 2, bottom + 55)
-              if any(canvas.pixelColor(column, row).red() < 130 for column in range(x - 20, x + 21))]
-    y_rows = [row for row in range(y - 22, y + 24)
-              if any(canvas.pixelColor(column, row).red() < 130 for column in range(left - 35, left - 2))]
-    assert x_rows and 15 <= x_rows[0] - bottom <= 21, x_rows
-    assert y_rows and -1 <= (y_rows[0] + y_rows[-1]) / 2 - y <= 5, y_rows
-    print("PASS large native numeric rulers align their glyphs with their ticks")
+    top, bottom = round(plot.top()), round(plot.bottom())
+    left, right = round(plot.left()), round(plot.right())
+    x_rows = range(top - 55, top - 2) if x_location == "top" else range(bottom + 2, bottom + 55)
+    x_ink = [row for row in x_rows
+             if any(canvas.pixelColor(column, row).red() < 130 for column in range(x - 20, x + 21))]
+    assert x_ink
+    if x_location == "top":
+        assert 11 <= top - x_ink[-1] <= 17, x_ink
+    else:
+        assert 15 <= x_ink[0] - bottom <= 21, x_ink
+    y_columns = range(right + 3, right + 36) if y_location == "right" else range(left - 35, left - 2)
+    y_ink = [row for row in range(y - 22, y + 24)
+             if any(canvas.pixelColor(column, row).red() < 130 for column in y_columns)]
+    assert y_ink and -1 <= (y_ink[0] + y_ink[-1]) / 2 - y <= 5, y_ink
 
 
-verify_large_ruler_ink()
+verify_large_ruler_ink("bottom", "left")
+verify_large_ruler_ink("top", "right")
+print("PASS large native numeric rulers align their labels after changing sides")
+
 small = GraphicsAxis()
 small["YLim"] = [0, .001]
 view = PlotView.prepare(None, staged_plot_spec(small), 0)
