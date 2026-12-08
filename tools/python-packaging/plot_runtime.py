@@ -896,8 +896,20 @@ class PlotView:
                         left = max(left, extension + 4)
         if not self.spec.colorbar and self.spec.right_y is None and self.spec.y_axis_location == "left" and not self.spec.legend:
             right = min(right, max(4, rect.width() - left - 12))
-        return C.QRectF(rect).adjusted(left + bar_left + legend_left, top + bar_top + legend_top,
-                                      -right - bar_right - legend_right, -bottom - bar_bottom - legend_bottom)
+        area = C.QRectF(rect).adjusted(left + bar_left + legend_left, top + bar_top + legend_top,
+                                     -right - bar_right - legend_right, -bottom - bar_bottom - legend_bottom)
+        if (not estimate_horizontal and self.spec.equal_data_units and self.spec.pixel_fonts and self.spec.legend
+                and self.spec.legend_location.endswith("eastoutside") and self.spec.raster is None
+                and self.spec.title and "\n" not in self.spec.title and self.spec.title_position is None
+                and self.spec.x_label and not self.instruction and area.width() > 0 and area.height() > 0):
+            # With an outside legend, native equal-unit plots can reclaim part
+            # of each label inset when the data fit is close to filling the pane.
+            label_height = metrics.height()
+            fit_height = area.width() / self.plot_aspect()
+            distance = abs(fit_height - area.height())
+            gain = max(0, min(1.25 * label_height, 3 * label_height - distance))
+            return area.adjusted(0, -gain / 2, 0, gain / 2)
+        return area
 
     def tick_rotation_space(self, metrics, rect=None):
         if not metrics or not self.spec.x_tick_rotation:
