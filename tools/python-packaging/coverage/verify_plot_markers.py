@@ -1352,6 +1352,10 @@ diagonal = [[C.QPointF(0, 10), C.QPointF(400, 290)]]
 assert legend_view.legend_box(frame, frame, 100, 36, diagonal).center().y() == 90
 explicit = PlotView(PlotSpec("", legend_location="northeast"), None, (0, 1, 0, 1))
 assert explicit.legend_box(frame, frame, 100, 36, data_near_upper_right).topLeft() == C.QPointF(288, 12)
+single_trace = PlotView(PlotSpec("", legend=("Example",), legend_location="best"), None, (0, 1, 0, 1))
+peaks_near_right = [[C.QPointF(40, 250), C.QPointF(315, 10), C.QPointF(370, 150)]]
+single_box = single_trace.legend_box(frame, frame, 100, 16, peaks_near_right)
+assert single_box.left() == 288 and frame.bottom() - single_box.bottom() == 28
 
 
 # The native best position can use the pane outside a narrow plot box.
@@ -1419,6 +1423,10 @@ compact_cases = (
      ("0.0555", "0.0556", "0.0557", "0.0558", "0.0559", "0.056", "0.0561", "0.0562", "0.0563")),
     ((-.21, .01), 369, ("-0.2", "-0.18", "-0.16", "-0.14", "-0.12",
                        "-0.1", "-0.08", "-0.06", "-0.04", "-0.02", "0")),
+    ((-1., 1.5), 601, ("-1", "-0.5", "0", "0.5", "1", "1.5")),
+    ((-1.04, 1.04), 300, ("-1", "-0.5", "0", "0.5", "1")),
+    ((-1.04, 1.04), 380, ("-1", "-0.8", "-0.6", "-0.4", "-0.2",
+                         "0", "0.2", "0.4", "0.6", "0.8", "1")),
 )
 for bounds, height, expected in compact_cases:
     sample = GraphicsAxis()

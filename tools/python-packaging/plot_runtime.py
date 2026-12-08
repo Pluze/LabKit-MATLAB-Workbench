@@ -693,9 +693,8 @@ class PlotView:
                         # shifted range can expose fewer labels at the same step.
                         max_ticks = max(4, capacity)
                     else:
-                        # Image rulers retain native density as the pixel
-                        # viewport grows. Line charts use the extra height.
-                        intervals = min(10 if self.spec.raster is not None else 12, capacity)
+                        density_limit = 11 if height >= 20 * metrics.height() else 9
+                        intervals = min(10 if self.spec.raster is not None else density_limit, capacity)
                 else:
                     spacing = max(25, metrics.height() * 1.5)
                     intervals = max(2, min(10, floor(height / spacing)))
@@ -1192,6 +1191,21 @@ class PlotView:
             levels = (top, bottom, upper, lower, center)
         else:
             levels = (center, upper, lower, top, bottom) if flat else (upper, center, lower, top, bottom)
+            if len(self.spec.legend) == 1 and len(samples) == 1:
+                right_band = min(right - width / 2, area.left() + .78 * area.width())
+                nearby = [point.y() for point in samples[0]
+                          if area.contains(point) and point.x() >= right_band]
+                if nearby:
+                    high = min(nearby) < area.top() + area.height() / 4
+                    low = max(nearby) > area.bottom() - area.height() / 4
+                    if high and not low:
+                        below = max(top, bottom - height)
+                        if max(ordinates) <= area.center().y():
+                            levels = (bottom, below, lower, center, upper, top)
+                        else:
+                            levels = (below, lower, bottom, center, upper, top)
+                    elif flat or low and not high:
+                        levels = (top, upper, center, lower, bottom)
         columns = (right, left, (left + right) / 2)
         boxes = [C.QRectF(x, y, width, height) for x in columns for y in levels]
         overlaps = [0] * len(boxes)
