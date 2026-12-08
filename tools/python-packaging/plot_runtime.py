@@ -739,7 +739,21 @@ class PlotView:
                 label_size = font.pixelSize() if self.spec.pixel_fonts and font.pixelSize() > 0 else metrics.height()
                 ticks_height = max(18, metrics.height() + 6) if self.display_ticks("x", rect)[1] else 5
                 height = rect.height() - self.title_margin(rect.width()) - self.x_label_margin() - ticks_height
-                if self.spec.pixel_fonts and height >= 4 * label_size:
+                aspect = self.plot_aspect()
+                shallow_plot = False
+                if (self.spec.pixel_fonts and dimension == "y" and "y" in self.spec.automatic_rulers
+                        and aspect is not None and self.spec.raster is None and not self.spec.log_y):
+                    width = self.available_area(rect, None, estimate_horizontal=True).width()
+                    shallow_plot = 0 < width / aspect < min(height, 4 * label_size)
+                if shallow_plot:
+                    intervals = 4
+                    lower, upper = self.viewport[2:]
+                    step = linear_ruler_step(lower, upper, intervals + step_margin)
+                    # Native shallow rulers coarsen when the first mark sits on
+                    # the frame, and keep the interior marks of padded limits.
+                    if step and abs(lower / step - round(lower / step)) < 1e-10:
+                        intervals, step_margin = 2, 0.
+                elif self.spec.pixel_fonts and height >= 4 * label_size:
                     capacity = round(height / max(24, label_size * 1.65))
                     # Count visible labels after rounding the step, including
                     # both endpoints when the range is exactly step-aligned.
@@ -1034,6 +1048,11 @@ class PlotView:
         else:
             x = center.x() - width / 2
         y = center.y() - height / 2
+        if (self.spec.pixel_fonts and self.spec.raster is None and self.reserves_ruler_space()
+                and height < min(area.height(), .16 * rect.height())):
+            # Native shallow data boxes center in the pane rather than
+            # reserving a second vertical margin for their labels.
+            y = rect.top() + rect.height() / 2 - 1 - height / 2
         if image_subtitle:
             # A native subtitle follows the fixed-aspect image. It should
             # reserve room when the image fills the pane, but not push a

@@ -1683,6 +1683,23 @@ for limits, expected_ticks, sparse in cases:
             assert left == fixed_left, (limits, left, fixed_left)
 print("PASS sparse automatic Y labels reserve their finer label width in both horizontal scales")
 application.setFont(previous_workbench_font)
+
+
+# Native shallow 2-D axes reduce the major ticks and center the fitted box.
+previous_workbench_font = application.font()
+application.setFont(workbench_font())
+for limits, expected in (((0., 8.), (0., 5.)), ((-.16, 8.16), (0., 2., 4., 6., 8.))):
+    for aspect in ({"equal_data_units": True}, {"box_aspect": 14.}):
+        width = (limits[1] - limits[0]) * 14
+        spec = PlotSpec("Trajectory", **aspect, pixel_fonts=True, reverse_y=True,
+                        x_label="X", y_label="Y", automatic_rulers=frozenset({"x", "y"}))
+        view = PlotView(spec, None, (0., width, *limits))
+        for pane_width, pane_height in ((354, 286), (524, 376)):
+            pane = C.QRectF(0, 0, pane_width, pane_height)
+            assert view.display_ticks("y", pane)[0] == expected
+            assert abs(view.plot_area(pane).center().y() - (pane_height / 2 - 1)) < .5
+application.setFont(previous_workbench_font)
+print("PASS native shallow plot boxes keep sparse ticks and centered data")
 small = GraphicsAxis()
 small["YLim"] = [0, .001]
 view = PlotView.prepare(None, staged_plot_spec(small), 0)
