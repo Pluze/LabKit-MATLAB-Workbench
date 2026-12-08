@@ -76,7 +76,7 @@ Do not publish commit or workflow-run identifiers, pull-request links, shell com
 
 To rehearse Python asset construction on a task branch, dispatch **Development Feedback** with `python_release_profile` set to `standard` or `mat-objects`. It runs the release builder and its package workflow tests on the same four native targets, then verifies all five ZIPs against the selected source revision. Download the ZIPs from the run artifacts within one day if you need to inspect or install them. The archives use `v0.0.0` as their rehearsal version. The rehearsal creates no tag or GitHub Release and the formal release retains its source, CI, and manual validation gates.
 
-A formal release provides the two standalone Launchers, GitHub's native **Source code (zip)**, and one portable prebuilt `LabKit-Python-vX.Y.Z.zip`. The workflow builds and exercises the Python archive, verifies its manifest and locked payload against the exact accepted source, and stages both Launchers from the annotated tag. The GitHub-generated source archive already includes both root Launchers, the Python shell entry points, and the README, so the workflow uses that source download. Draft creation depends on successful Python build and verification. The workflow checks each uploaded asset's SHA-256 and byte count.
+A formal release provides `labkit_launcher.m`, `LabKit-Python-Launcher.zip`, GitHub's native **Source code (zip)**, and one portable prebuilt `LabKit-Python-vX.Y.Z.zip`. The workflow builds and exercises the Python archive, verifies its manifest and locked payload against the exact accepted source, and stages both Launchers from the annotated tag. The GitHub-generated source archive already includes both root Launchers, the Python shell entry points, and the README, so the workflow uses that source download. Draft creation depends on successful Python build and verification. The workflow checks each uploaded asset's SHA-256 and byte count.
 
 The workflow describes releases made from current source. Older tags retain their original asset lists. Check the selected tag's assets before linking to a Python download.
 
@@ -98,14 +98,14 @@ Before tagging a release that adds, renames, or removes release-blocking guardra
 
 ## Launcher Asset Reproducibility
 
-Generate both launcher assets from the release tag, not from an editor buffer, copied file, or platform-dependent checkout. This keeps the release asset byte for byte identical to the tagged source file, including line endings.
+Generate both launcher assets from the release tag, not from an editor buffer, copied file, or platform-dependent checkout. The MATLAB file and all Python Launcher entries come from the exact tag, with the executable permissions required by the shell entry points.
 
 Use a tag-specific staging folder:
 
 ```bash
 mkdir -p artifacts/release/vX.Y.Z
 git show vX.Y.Z:labkit_launcher.m > artifacts/release/vX.Y.Z/labkit_launcher.m
-git show vX.Y.Z:launcher.py > artifacts/release/vX.Y.Z/launcher.py
+bash .github/scripts/build_python_launcher_asset.sh vX.Y.Z artifacts/release/vX.Y.Z/LabKit-Python-Launcher.zip
 ```
 
 Before upload, compare the staged launcher against the tag blob:
@@ -113,9 +113,8 @@ Before upload, compare the staged launcher against the tag blob:
 ```bash
 git show vX.Y.Z:labkit_launcher.m | shasum -a 256
 shasum -a 256 artifacts/release/vX.Y.Z/labkit_launcher.m
-git show vX.Y.Z:launcher.py | shasum -a 256
-shasum -a 256 artifacts/release/vX.Y.Z/launcher.py
-wc -c artifacts/release/vX.Y.Z/labkit_launcher.m artifacts/release/vX.Y.Z/launcher.py
+shasum -a 256 artifacts/release/vX.Y.Z/LabKit-Python-Launcher.zip
+wc -c artifacts/release/vX.Y.Z/labkit_launcher.m artifacts/release/vX.Y.Z/LabKit-Python-Launcher.zip
 ```
 
 After creating the GitHub release, verify that the uploaded asset reports the same byte count and SHA-256 digest:

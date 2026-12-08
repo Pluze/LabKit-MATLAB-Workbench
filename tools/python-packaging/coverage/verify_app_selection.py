@@ -509,6 +509,7 @@ assert session["fixtureVersion"] == manifest["apps"][app_id]["version"]
     )
     assert launch_damaged.returncode == 2
     assert "Invalid payload fingerprint: app/apps/selection_fixture/compiled.py" in launch_damaged.stderr
+    assert "usage:" not in launch_damaged.stderr
     second = root / "second"
     env = {**environment, "LABKIT_PRIVATE_APP_ROOTS": str(independent / "apps")}
     build("--app", public_command, "--app", command, output=second, env=env)

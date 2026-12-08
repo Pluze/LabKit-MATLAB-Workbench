@@ -676,7 +676,7 @@ def main():
             print(error.stderr, file=sys.stderr)
         parser.exit(error.returncode or 1, f"LabKit command failed (exit {error.returncode}).\n")
     except ValueError as error:
-        parser.error(str(error))
+        parser.exit(2, f"LabKit: {error}\n")
     except (OSError, KeyError, EOFError, BadZipFile) as error:
         parser.exit(1, f"LabKit: {error}\n")
 

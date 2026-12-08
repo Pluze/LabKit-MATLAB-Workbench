@@ -31,6 +31,8 @@ Mark-10 Monitor sorts port choices in both targets. On macOS the Python runtime 
 
 ## Impact
 
+Releases package the standalone Python Launcher and its platform entry points in one small ZIP. It can prepare Python and retrieve the official build on first use.
+
 Researchers can use the same App declaration and callback workflow in either target. An App build preserves its MATLAB source and provenance.
 
 ## Compatibility and limits

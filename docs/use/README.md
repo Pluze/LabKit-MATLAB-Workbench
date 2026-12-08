@@ -17,7 +17,7 @@ Keep experimental data, projects, and exported results in a user-owned folder. F
 ## With One Launcher
 
 - **MATLAB.** Download [`labkit_launcher.m`](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m). Open its folder in Base MATLAB, run `labkit_launcher`, and follow the installation prompts.
-- **Python.** Check the [release assets](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases). If the same release offers `launcher.py` and a Python Build ZIP, download `launcher.py` and run it with Python 3.11 or later. It retrieves and verifies the matching build, then reuses the installed copy. If the computer has no Python, copy `launch.sh` or `launch.ps1` from the same release's source archive beside `launcher.py` and start with the shell script. A release without those assets can run the native MATLAB Apps from its source ZIP. To use the current Python Launcher in that case, start from a checkout.
+- **Python.** In the [release assets](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases), download **LabKit-Python-Launcher.zip**. Extract it and double-click `launch.command` on macOS or `launch.cmd` on Windows. On Linux, use the file manager’s **Run** action on `launch.sh` where available. First use needs internet access to prepare Python and verify the official build. Later starts reuse the installed build. If the release has no Python assets, start with a current source checkout.
 
 See [Upgrade or roll back LabKit](upgrade.md) for selecting a release or checking for updates.
 
