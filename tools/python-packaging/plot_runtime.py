@@ -1,7 +1,7 @@
 """Shared Qt plotting and prepared viewport updates."""
 from dataclasses import dataclass, field, replace
 from functools import partial
-from math import ceil, cos, floor, isfinite, log10, radians, sin
+from math import ceil, cos, floor, hypot, isfinite, log10, radians, sin
 import re
 from weakref import ref
 
@@ -24,6 +24,25 @@ def axis_pen(pen, color):
     if color is not None:
         result.setColor(G.QColor(0, 0, 0, 0) if color == "none" else G.QColor.fromRgbF(*color))
     return result
+
+
+def plot_stroke(color, width, style, pixel_width):
+    pen = G.QPen(color, width)
+    if style == "none":
+        pen.setStyle(C.Qt.PenStyle.NoPen)
+    elif style != "-":
+        # UIAxes hold the pitch constant for thin strokes, then scale it
+        # with line width. Qt measures custom dashes in units of pen width.
+        if width < 2:
+            lengths = {"--": (32 / 3, 16 / 3), ":": (4 / 3, 8 / 3),
+                       "-.": (26 / 3, 2, 8 / 3, 8 / 3)}[style]
+            # Qt uses at least one device pixel as the dash unit.
+            pattern = [length / max(width, pixel_width) for length in lengths]
+        else:
+            pattern = {"--": (4, 4), ":": (1, 1), "-.": (4, 1, 2, 1)}[style]
+        pen.setCapStyle(C.Qt.PenCapStyle.FlatCap)
+        pen.setDashPattern(pattern)
+    return pen
 
 
 def coordinates(data):
@@ -1342,6 +1361,10 @@ class PlotView:
         if self.spec.axes_visible and self.spec.axes_layer == "bottom":
             self.paint_grid(painter, area, rect)
         left, right, bottom, top = self.viewport
+        # The painter can redirect a widget to a high-DPI capture or scale an export.
+        transform = painter.deviceTransform()
+        pixel_width = 1 / hypot(transform.m11(), transform.m12())
+
         def line_color(index):
             if index < len(self.spec.lines) and self.spec.lines[index].color is not None:
                 return G.QColor.fromRgbF(*self.spec.lines[index].color)
@@ -1349,10 +1372,6 @@ class PlotView:
 
         find_legend_position = bool(self.spec.legend) and self.spec.legend_location == "best"
         legend_samples = []
-
-        styles = {"-": C.Qt.PenStyle.SolidLine, "--": C.Qt.PenStyle.DashLine,
-                  ":": C.Qt.PenStyle.DotLine, "-.": C.Qt.PenStyle.DashDotLine,
-                  "none": C.Qt.PenStyle.NoPen}
 
         def position(x, y):
             return self.point_position(area, x, y)
@@ -1411,7 +1430,7 @@ class PlotView:
             color = line_color(index)
             width = (line.width or self.spec.line_width) * POINTS_TO_PIXELS
             appearance = line.appearance
-            pen = G.QPen(color, width, styles[appearance.style])
+            pen = plot_stroke(color, width, appearance.style, pixel_width)
             for first, last in self.spec.bars(line):
                 painter.setPen(G.QPen(color, width))
                 start = self.point_position(area, *first, line.right_axis)
@@ -1444,7 +1463,9 @@ class PlotView:
             if logarithmic and guide.value <= 0:
                 continue
             coordinate = log10(guide.value) if logarithmic else guide.value
-            painter.setPen(G.QPen(G.QColor.fromRgbF(*guide.color), guide.width * POINTS_TO_PIXELS, styles[guide.style]))
+            guide_color = G.QColor.fromRgbF(*guide.color, guide.alpha)
+            label_color = G.QColor.fromRgbF(*guide.color)
+            painter.setPen(plot_stroke(guide_color, guide.width * POINTS_TO_PIXELS, guide.style, pixel_width))
             metrics = painter.fontMetrics()
             label_width = metrics.horizontalAdvance(guide.label)
             if vertical:
@@ -1460,6 +1481,7 @@ class PlotView:
                     painter.save()
                     painter.translate(label_x, label_y)
                     painter.rotate(-90)
+                    painter.setPen(label_color)
                     painter.drawText(C.QPointF(), guide.label)
                     painter.restore()
                     continue
@@ -1475,6 +1497,7 @@ class PlotView:
                 label_y = {"top": y - 3, "middle": y + metrics.ascent() / 2,
                            "bottom": y + metrics.height()}[guide.vertical]
             if guide.label:
+                painter.setPen(label_color)
                 painter.drawText(C.QPointF(label_x, label_y), guide.label)
         painter.restore()
         annotation_font = painter.font()
@@ -1567,12 +1590,12 @@ class PlotView:
                     painter.fillRect(C.QRectF(x + 5, marker_y - height / 4, marker_width, height / 2), color)
                 else:
                     if isinstance(symbol, AxesGuide):
-                        pen = G.QPen(G.QColor.fromRgbF(*symbol.color), symbol.width * POINTS_TO_PIXELS, styles[symbol.style])
+                        pen = plot_stroke(G.QColor.fromRgbF(*symbol.color, symbol.alpha),
+                                          symbol.width * POINTS_TO_PIXELS, symbol.style, pixel_width)
                     else:
                         trace = self.spec.lines[line_index] if line_index < len(self.spec.lines) else None
                         width = ((trace.width if trace else None) or self.spec.line_width) * POINTS_TO_PIXELS
-                        pen = G.QPen(line_color(line_index), width,
-                                     styles[trace.appearance.style] if trace else C.Qt.PenStyle.SolidLine)
+                        pen = plot_stroke(line_color(line_index), width, trace.appearance.style if trace else "-", pixel_width)
                     painter.setPen(pen)
                     painter.drawLine(C.QPointF(x + 5, marker_y),
                                      C.QPointF(x + 5 + marker_width, marker_y))

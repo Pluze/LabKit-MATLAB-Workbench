@@ -786,6 +786,10 @@ CIC and VT Resistance reuse source evaluation of optional positional
 arguments and SDK control value-change callbacks. Their complete plans match
 the MATLAB R2025a reference. The shared graphics runtime translates finite
 scalar `xline` and `yline` guides with the supported styles and labels.
+Reference lines use the native default opacity. The `Alpha` name-value
+argument and handle property control the stroke opacity independently of
+the label. Dashed, dotted and dash-dot strokes use the same pitch rules in
+data traces, guides and legend symbols.
 Run `PYTHONPATH=. QT_QPA_PLATFORM=offscreen uv run --locked python coverage/verify_graphics_guides.py`
 from the tool directory using an environment with Qt installed. Source-only
 packaging for CIC and VT Resistance now links the CSV writers, including

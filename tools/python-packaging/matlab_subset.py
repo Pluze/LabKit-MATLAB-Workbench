@@ -989,7 +989,7 @@ class AxesAnnotation(GraphicsHandle):
 @dataclass(eq=False)
 class AxesGuide(GraphicsHandle):
     properties = frozenset({"Label", "DisplayName", "Tag", "LabelOrientation", "Value",
-                            "InterceptAxis", "Color", "LineStyle", "LineWidth",
+                            "InterceptAxis", "Color", "LineStyle", "LineWidth", "Alpha",
                             "LabelHorizontalAlignment", "LabelVerticalAlignment"})
 
     owner: GraphicsAxis
@@ -1006,6 +1006,7 @@ class AxesGuide(GraphicsHandle):
     display_name: str = ""
     tag: str = ""
     y_side: str = "left"
+    alpha: float = .7
 
     def __getitem__(self, key):
         if key == "LabelOrientation":
@@ -1018,12 +1019,17 @@ class AxesGuide(GraphicsHandle):
             return Text(self.tag)
         values = {"Value": self.value, "InterceptAxis": Text(self.dimension),
                   "Color": np.asarray(self.color), "LineStyle": Text(self.style), "LineWidth": self.width,
+                  "Alpha": self.alpha,
                   "LabelHorizontalAlignment": Text(self.horizontal), "LabelVerticalAlignment": Text(self.vertical)}
         return values[key] if key in values else super().__getitem__(key)
 
     def __setitem__(self, key, value):
         if key == "LabelOrientation" and isinstance(value, str) and value in ("aligned", "horizontal"):
             self.orientation = value
+        elif key == "Alpha":
+            if not isinstance(value, Real) or not 0 <= value <= 1:
+                raise NumericalError("Reference line Alpha must be between zero and one")
+            self.alpha = float(value)
         elif key == "Label" and isinstance(value, str):
             self.label = value
         elif key == "DisplayName" and isinstance(value, str):
@@ -1044,7 +1050,7 @@ def graphics_guide(axis, dimension, value, *arguments):
     style = "-"
     if arguments and isinstance(arguments[0], str) and arguments[0] in styles:
         style, *arguments = arguments
-    settings = {"Color": (.15, .15, .15), "LineWidth": .5,
+    settings = {"Color": (.15, .15, .15), "LineWidth": .5, "Alpha": .7,
                 "LabelHorizontalAlignment": "right", "LabelVerticalAlignment": "top",
                 "LabelOrientation": "aligned",
                 "HandleVisibility": "on", "DisplayName": "", "Tag": ""}
@@ -1059,6 +1065,7 @@ def graphics_guide(axis, dimension, value, *arguments):
         settings[name] = option
     color = np.asarray(settings["Color"])
     width = settings["LineWidth"]
+    alpha = settings["Alpha"]
     horizontal = settings["LabelHorizontalAlignment"]
     vertical = settings["LabelVerticalAlignment"]
     orientation = settings["LabelOrientation"]
@@ -1066,6 +1073,8 @@ def graphics_guide(axis, dimension, value, *arguments):
         raise NumericalError("Expected one normalized RGB color")
     if not isinstance(width, Real) or not np.isfinite(width) or width <= 0:
         raise NumericalError("LineWidth must be a finite positive number")
+    if not isinstance(alpha, Real) or not 0 <= alpha <= 1:
+        raise NumericalError("Reference line Alpha must be between zero and one")
     if (horizontal not in ("left", "center", "right") or vertical not in ("top", "middle", "bottom")
             or settings["HandleVisibility"] not in ("on", "off")):
         raise Unsupported("Unlinked reference line alignment or visibility")
@@ -1076,7 +1085,7 @@ def graphics_guide(axis, dimension, value, *arguments):
     guide = AxesGuide(axis, dimension, float(value), style, str(label),
                       tuple(color.tolist()), float(width), horizontal, vertical, orientation,
                       settings["HandleVisibility"] == "on", settings["DisplayName"], settings["Tag"],
-                      y_side=axis.active_y_side if dimension == "y" else "left")
+                      y_side=axis.active_y_side if dimension == "y" else "left", alpha=float(alpha))
     axis.guides.append(guide)
     axis.paint_order.append(guide)
     return guide

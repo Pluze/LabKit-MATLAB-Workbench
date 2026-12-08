@@ -21,6 +21,7 @@ with TemporaryDirectory(prefix="LabKit guides ") as folder:
         "function [h, name, valid] = guideProbe(ax)\n"
         "h = xline(ax,.25,':',DisplayName=\"Anchor\",LabelOrientation=\"horizontal\");\n"
         "h.Label = 'Vertical';\n"
+        "h.Alpha = .25;\n"
         "h.HandleVisibility = 'off';\n"
         "name = h.DisplayName;\n"
         "setappdata(h,'GuideRole',name);\n"
@@ -54,6 +55,7 @@ assert (horizontal.dimension, horizontal.value, horizontal.style, horizontal.lab
 assert (horizontal.color, horizontal.width, horizontal.horizontal, horizontal.vertical) == ((1, 0, 0), 2, "left", "bottom")
 assert (vertical.dimension, vertical.value, vertical.style, vertical.label) == ("x", .25, ":", "Vertical")
 assert handle is vertical and not vertical.handle_visible
+assert horizontal["Alpha"] == .7 and vertical["Alpha"] == .25
 assert list(graphics_find(axis, "Type", "constantline")) == [horizontal]
 assert list(graphics_find_all(axis, "Type", "constantline")) == [vertical, horizontal]
 
@@ -69,10 +71,44 @@ finally:
     painter.end()
 area = view.plot_area(image.rect())
 samples = [image.pixelColor(x, round(area.center().y())) for x in range(100, 260)]
-assert any(color.red() > 200 and color.green() < 30 for color in samples)
+assert any(color.red() > 250 and abs(color.green() - 76) <= 2 for color in samples)
 assert any(color == G.QColor("white") for color in samples)
 assert vertical["LabelOrientation"] == "horizontal"
 assert horizontal["LabelOrientation"] == "aligned"
+
+
+# Native pitches in logical pixels for half-point and two-point strokes.
+for style, intervals, thin, thick in (("--", 1, 16, 64 / 3), (":", 1, 4, 16 / 3),
+                                      ("-.", 2, 16, 64 / 3)):
+    for line_width, expected in ((.5, thin), (2, thick)):
+        trace_axis = GraphicsAxis()
+        graphics_plot(trace_axis, [0, 1], [.35, .35], style, "Color", [1, 0, 0],
+                      "LineWidth", line_width)
+        guide = graphics_guide(trace_axis, "y", .7, style, "Color", [1, 0, 0], "LineWidth", line_width, "Alpha", .7)
+        assert guide["Alpha"] == .7
+        dash_view = PlotView(staged_plot_spec(trace_axis), None, (0, 1, 0, 1))
+        widget = Axis("")
+        widget.resize(400, 200)
+        widget.plot_view = dash_view
+        assert not widget.isVisible()
+        dash_area = dash_view.plot_area(widget.rect(), widget.fontMetrics())
+        for scale in (1, 1.5):
+            width, height = round(widget.width() * scale), round(widget.height() * scale)
+            raster = G.QImage(width, height, G.QImage.Format.Format_RGBA8888)
+            raster.setDevicePixelRatio(scale)
+            raster.fill(G.QColor("white"))
+            widget.render(raster)
+            rgb = np.frombuffer(raster.bits(), np.uint8).reshape(height, width, 4).astype(np.int16)
+            for level in (.35, .7):
+                row = round(scale * dash_view.point_position(dash_area, .5, level).y())
+                strip = rgb[row - 2:row + 3, round(80 * scale):round(340 * scale), :3]
+                ink = ((strip[:, :, 0] - strip[:, :, 1]) > 25).any(axis=0)
+                starts = np.flatnonzero(np.diff(np.r_[False, ink].astype(np.int8)) > 0)[1:]
+                periods = (starts[intervals:] - starts[:-intervals]) / scale
+                assert len(periods) >= 8 and abs(np.median(periods) - expected) <= 1, (
+                    style, line_width, scale, periods
+                )
+print("PASS native dash pitch in plotted lines and reference guides")
 
 
 def paint_guides():
@@ -289,7 +325,7 @@ view.right_viewport = (10, 90)
 rendered = paint_guides()
 area = view.plot_area(image.rect())
 column = round(area.left() + area.width() * .72)
-for value, right, color in ((2, False, 0xffff0000), (70, True, 0xff0000ff)):
+for value, right, color in ((2, False, 0xffff4c4c), (70, True, 0xff4c4cff)):
     row = round(view.point_position(area, 0, value, right_axis=right).y())
     assert color in rendered[row - 1:row + 2, column], (value, right)
 print("PASS dual Y guides affect and render on their own rulers")
