@@ -236,6 +236,22 @@
       ]
     },
     {
+      "id": "scientific-figure-reuse-in-existing-deck",
+      "prompt": "Give the first two curves on slide 8 their own slide in the same style.",
+      "skills": [
+        "labkit-scientific-plotting"
+      ],
+      "expected": [
+        "Opens the existing panel and finds its Figure Studio project or generator before drawing",
+        "Reuses the available source with only the requested series selected and preserves axes, units, condition colors and local legend",
+        "Compares the placed export side by side with the existing panel at slide size"
+      ],
+      "forbidden": [
+        "Rebuilding an available panel in a fresh plot solely to imitate its style",
+        "Changing the display scale or encoding without a comparison need or user request"
+      ]
+    },
+    {
       "id": "scientific-figures-model-benchmark",
       "prompt": "Use these experimental observations, simulation outputs for two scenarios, and the previous report to make a Figure Studio figure collection explaining how the model comparisons turned out.",
       "skills": [
