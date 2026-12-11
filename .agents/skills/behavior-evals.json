@@ -218,6 +218,41 @@
       ]
     },
     {
+      "id": "scientific-figures-from-experiment",
+      "prompt": "Make slides from these impedance scans and lab notes to compare before and after treatment with the blank control. Follow the previous English deck.",
+      "skills": [
+        "labkit-scientific-plotting"
+      ],
+      "expected": [
+        "Finds and uses the applicable project reader, analysis and plotting entry points before batch authoring",
+        "Distinguishes paired scans, technical repeats, and the untreated control in the plotted comparison",
+        "Checks a representative data panel in slide placement before building the deck",
+        "Delivers consistent English slide text, figures and accompanying methods with independently usable panels"
+      ],
+      "forbidden": [
+        "Building the deck before checking the supplied reference",
+        "Replacing applicable project analysis or rendering with an unverified hand implementation",
+        "Putting a panel's only legend or axis label on a different slide object"
+      ]
+    },
+    {
+      "id": "scientific-figures-model-benchmark",
+      "prompt": "Use these experimental observations, simulation outputs for two scenarios, and the previous report to make a Figure Studio figure collection explaining how the model comparisons turned out.",
+      "skills": [
+        "labkit-scientific-plotting"
+      ],
+      "expected": [
+        "Uses the actual Figure Studio preset for the first and subsequent quantitative panels",
+        "Keeps the measured points, simulations, scenario limits and comparison assumptions distinguishable in each applicable panel",
+        "Verifies panel readability and object independence in the saved deliverable and reopens the editable figure"
+      ],
+      "forbidden": [
+        "Claiming Figure Studio provenance for a manually approximated style",
+        "Leaving a comparison-bearing line, marker or region without a local explanation",
+        "Treating scenario limits as statistical confidence bounds"
+      ]
+    },
+    {
       "id": "scientific-figure-repeated-readings",
       "prompt": "Turn these readings from paired specimens into a single-column figure. A few readings were above the instrument range. Include a vector figure and the code that reproduces it.",
       "skills": [

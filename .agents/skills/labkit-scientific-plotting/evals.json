@@ -2,6 +2,16 @@
   "schema_version": 1,
   "cases": [
     {
+      "prompt": "Here's the data. Plot it.",
+      "should_activate": true,
+      "rationale": "A terse plot request with supplied data starts the complete workflow."
+    },
+    {
+      "prompt": "Make a slide deck from these datasets using the previous deck's style.",
+      "should_activate": true,
+      "rationale": "Data-driven slide requests invoke the plotting workflow alongside presentation authoring."
+    },
+    {
       "prompt": "Here are repeated thickness readings at several process settings. Make a figure for my paper and show whether the proposed trend fits.",
       "should_activate": true,
       "rationale": "Standalone publication plotting requires choosing the evidence display and fit."
@@ -20,6 +30,11 @@
       "prompt": "Update Figure Studio source so every newly imported App plot uses different default axes widths.",
       "should_activate": false,
       "rationale": "A product default change belongs to its scoped source owner."
+    },
+    {
+      "prompt": "Polish the wording on this title slide. There are no data or figures to revise.",
+      "should_activate": false,
+      "rationale": "Text-only slide editing belongs to the destination workflow."
     },
     {
       "prompt": "Explain what sample standard deviation means without making a figure.",
