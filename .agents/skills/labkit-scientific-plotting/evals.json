@@ -27,6 +27,11 @@
       "rationale": "Standalone figure restyling with fixed data needs destination-size export checks."
     },
     {
+      "prompt": "Give the first two curves on slide 8 their own slide in the same style.",
+      "should_activate": true,
+      "rationale": "A new slide drawn from existing scientific panels requires locating and reusing the figure project or generator."
+    },
+    {
       "prompt": "Update Figure Studio source so every newly imported App plot uses different default axes widths.",
       "should_activate": false,
       "rationale": "A product default change belongs to its scoped source owner."

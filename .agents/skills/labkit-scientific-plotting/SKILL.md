@@ -1,6 +1,6 @@
 ---
 name: labkit-scientific-plotting
-description: "Use whenever the user supplies or references data and asks to plot it, make charts or a figure collection, or create data-driven slides or a report. Includes quick plots, revisions, and requests in any language. Use alongside destination authoring workflows. LabKit product-code changes use their existing workflows."
+description: "Create or revise scientific plots, figure collections, data-driven slides, and reports from supplied or referenced data or existing figures. Includes quick plots, existing panel revisions, and requests in any language. Use alongside destination authoring workflows. LabKit product-code changes use their existing workflows."
 ---
 
 # LabKit Scientific Plotting
@@ -13,6 +13,21 @@ Run the entire workflow from comparison through verification for every data-figu
 - Inspect source schema, units, channel meanings, sampling and calibration, replicate or pairing identifiers, missing values, and instrument limits as applicable. Resolve consequential ambiguity before making a scientific claim. Keep an editable neutral label or a diagnostic plot useful while missing metadata is resolved.
 - Decide what each mark represents and what should be visible in the caption. Keep measured observations, fitted curves, literature values, simulations, and hypothetical scenarios identifiable. Define the independent unit and the uncertainty display. Retain pairing and nesting when they affect interpretation.
 - Select the figure form from the question. Use points and distributions for group comparisons, numeric positions for dose or time, measured points with labeled model curves for fits, and matched axes for waveform, spectrum, or condition comparisons. Use a primary view and a linked detail only when both answer distinct questions.
+
+## Revise an existing figure or deck
+
+Before drawing, open the matching panel in the current figure collection or
+deck. Locate its editable figure project and generating code where available.
+If the requested change can be made by selecting data, conditions, or traces,
+make that change in the existing project or through its generator. Preserve
+the applicable axes, units, condition colors, legend, and panel layout unless
+the comparison or the user calls for a change.
+
+If the existing project or generator is unavailable or cannot express the
+requested comparison, use the closest suitable reference panel and record that
+specific reason. Compare the export side by side with the current or reference
+panel at its actual placement size before replacing it or using it on a new
+slide.
 
 ## Analyze and draw
 
