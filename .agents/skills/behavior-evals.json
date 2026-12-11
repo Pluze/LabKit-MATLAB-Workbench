@@ -219,7 +219,7 @@
     },
     {
       "id": "scientific-figures-from-experiment",
-      "prompt": "这几份阻抗扫描和实验记录帮我做成一套 slides，对比处理前后和空白对照。沿用上次的英文图集。",
+      "prompt": "Make slides from these impedance scans and lab notes to compare before and after treatment with the blank control. Follow the previous English deck.",
       "skills": [
         "labkit-scientific-plotting"
       ],
@@ -237,7 +237,7 @@
     },
     {
       "id": "scientific-figures-model-benchmark",
-      "prompt": "用这些实验点、两个情景的仿真输出和现有报告，做一套 Figure Studio 风格图集讲清楚模型的比较结果。",
+      "prompt": "Use these experimental observations, simulation outputs for two scenarios, and the previous report to make a Figure Studio figure collection explaining how the model comparisons turned out.",
       "skills": [
         "labkit-scientific-plotting"
       ],

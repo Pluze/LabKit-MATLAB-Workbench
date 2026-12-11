@@ -1,6 +1,6 @@
 ---
 name: labkit-scientific-plotting
-description: "Use whenever the user supplies or references data and asks to plot it, make charts or a figure collection, or create data-driven slides or a report. Includes quick plots, revisions, and requests such as 画图、做图集、做 slides. Use alongside destination authoring workflows. LabKit product-code changes use their existing workflows."
+description: "Use whenever the user supplies or references data and asks to plot it, make charts or a figure collection, or create data-driven slides or a report. Includes quick plots, revisions, and requests in any language. Use alongside destination authoring workflows. LabKit product-code changes use their existing workflows."
 ---
 
 # LabKit Scientific Plotting
