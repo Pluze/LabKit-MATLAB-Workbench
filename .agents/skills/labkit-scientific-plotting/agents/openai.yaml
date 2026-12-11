@@ -1,6 +1,6 @@
 interface:
   display_name: "LabKit Scientific Plotting"
-  short_description: "Design and verify publication-ready scientific plots"
-  default_prompt: "Use $labkit-scientific-plotting to analyze these data and deliver a reproducible publication-ready figure."
+  short_description: "Turn data into verified plots, figure collections, or slides"
+  default_prompt: "Use $labkit-scientific-plotting to check these data, make the requested figures, and verify the final exports or slide placement."
 policy:
   allow_implicit_invocation: true

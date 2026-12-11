@@ -2,6 +2,8 @@
 
 ## Groups, uncertainty, and limits
 
+Trace each plotted group to its source, sample or channel, acquisition condition, and comparison role. Check whether before and after conditions are genuinely paired and what the control accounts for. Make unmatched conditions, changes in acquisition, and uncertain labels apparent beside the affected comparison. When flagging questionable observations, state whether they enter the summary and what the flag means.
+
 Preserve sample and condition identifiers when joining. Distinguish independent specimens, repeated observations within specimens, and paired measurements. For small groups, show observations with the appropriate summary. Use a raw-point overlay with a boxplot only when its quartiles and sample count are meaningful. Use sample SD for observed spread or a justified interval for an estimate. Label the statistic, the aggregation level, and the independent sample count. Connect the same subject or specimen across conditions when the pairing is relevant.
 
 Show instrument over-range and below-detection values as bounds. Use a marker or arrow at the limit with the inequality and the censored count when useful. Keep the bound out of ordinary means or fits unless a justified censoring method is used. Break curves across missing observations. State any treatment of invalid log-scale values.

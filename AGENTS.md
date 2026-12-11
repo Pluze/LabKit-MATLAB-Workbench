@@ -33,6 +33,10 @@ conditional references only for the current operation. A supporting Skill
 inherits the caller's scope and delivery mode; review stays read-only and
 invocation does not authorize unrelated changes or external actions.
 
+Use `labkit-scientific-plotting` for every request to turn supplied or referenced
+data into a plot, figure collection, report, or data-driven slides. Apply it
+alongside the destination authoring workflow even when the user only says “plot it.”
+
 User instructions and existing authorization determine the task. Continue
 routine authorized work; ask only for consequential unresolved choices or
 permission boundaries, identifying the exact instruction when it blocks work.
