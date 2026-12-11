@@ -48,7 +48,7 @@ Every rendered page uses the same discovery layers:
 4. The page outline links only the current page's major headings and moves into a compact disclosure on narrower screens.
 5. The footer links the generated documentation map, Changes, GitHub, and Support.
 
-The GitHub README introduces the workbench, SDK, scientific libraries and distribution model, then gives the shortest startup commands. The documentation home routes readers to setup, scientific workflows, API lookup, authoring, and accepted changes. Section landings help readers choose a path. The generated **All documentation** map exposes the whole current structure without a second authored list.
+The GitHub README and documentation home introduce the Workbench through representative scientific workflows and give readers direct download and App catalog links. They also route readers to detailed setup, API lookup, authoring, and accepted changes. Section landings help readers choose a path. The generated **All documentation** map exposes the whole current structure without a second authored list.
 
 ## Fact Lifecycle
 
