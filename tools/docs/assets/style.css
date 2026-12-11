@@ -147,4 +147,8 @@ code{padding:.07em .25em;border-radius:3px;background:var(--code);font:90% ui-mo
 @media (max-width: 360px) {
   .topbar-inner { gap: .4rem; }
   .brand, .nav-toggle { font-size: .84rem; }
+  .product-nav-link { padding-inline: .48rem; }
+  .search select, .search input::placeholder { font-size: .8rem; }
+  .search select { width: 39%; padding-inline: .45rem; }
+  .search input { padding-inline: .5rem; }
 }
