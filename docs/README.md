@@ -7,21 +7,23 @@ audience: new-user
 summary: Download LabKit and find a desktop App that can open your experimental data and export results.
 ```
 
-Open-source desktop apps for analyzing, plotting, and exporting experimental data.
+Open-source desktop apps for experimental data analysis. Open instrument files, compare measurements, and export plots or results.
 
-[Download for MATLAB](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m) · [Download without MATLAB](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/LabKit-Python-Launcher.zip) · [Browse Apps](use/apps/README.md)
+- [Browse Apps](use/apps/README.md)
+- [Download for MATLAB](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m)
+- [Download without MATLAB](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/LabKit-Python-Launcher.zip)
 
 Use Base MATLAB R2022b or later, or run supported Apps through the Python Launcher. First-time Python setup needs internet access. [Installation and platform requirements](use/README.md#with-one-launcher)
 
 ## Find an App for Your Data
 
-- Open Gamry EIS `.DTA` files, compare Nyquist and Bode plots, and export impedance data. [EIS](use/apps/electrochemistry/eis/README.md)
-- Open ECG recordings, detect R peaks, and measure signal-to-noise ratio for each beat. [ECG Print](use/apps/wearable/ecg-print/README.md)
-- Open FLIR radiometric images, measure temperatures, and export data and rendered images. [FLIR Thermal](use/apps/image-measurement/flir-thermal/README.md)
+- [Compare impedance scans](use/apps/electrochemistry/eis/README.md) Open Gamry EIS `.DTA` files and export Nyquist and Bode data from EIS.
+- [Measure ECG signal quality](use/apps/wearable/ecg-print/README.md) Detect R peaks and measure per-beat signal-to-noise ratio in ECG Print.
+- [Measure temperatures in images](use/apps/image-measurement/flir-thermal/README.md) Open FLIR radiometric images and export temperature data or rendered images.
+
+## Inside the EIS App
 
 ![The LabKit EIS App with Nyquist and Bode plots from a synthetic impedance scan.](../tools/docs/assets/eis-workbench.webp)
-
-The [App catalog](use/apps/README.md) lists more workflows and their input formats, outputs, and operating limits.
 
 ## Script, Develop, or Review Changes
 
