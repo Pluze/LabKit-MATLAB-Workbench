@@ -11,11 +11,29 @@ summary: Understand the repository boundaries, runtime dependencies, versions, e
 
 LabKit is an app-first MATLAB workbench. Apps are the deliverables; `+labkit` is the small reusable foundation they share.
 
+## From Requirement to Release
+
+**Define the measurement.** In [ECG Print](../../use/apps/wearable/ecg-print/README.md), several samples can share a packet timestamp. Treating that timestamp as a sample clock changes the duration of a beat. The [stream import decision](../../changes/2026/CHG-20261207-ecg-stream-import.md) explains when to use the declared acquisition rate and when to use estimated sample times. A researcher must decide whether the acquisition assumptions fit the recording.
+
+**Put the decision where it belongs.** ECG Print selects the waveform and clock for that format. The [biosignal library](../libraries/biosignal/README.md) provides reusable operations such as event alignment. The [SDK](../framework/README.md) connects actions, state, and views. A common layout saves each author from rebuilding controls and diagnostics, but a new interaction may need work in both the native and Python runtimes. Keeping a one-off method local also avoids committing every consumer to a new public API.
+
+**Check an observable result.** The [import specification](https://github.com/Pluze/LabKit-MATLAB-Workbench/blob/main/tests/specs/apps/wearable/ecg_print/sourceFiles/EcgPrintSourceSpec.m) supplies four synthetic samples spaced 2 ms apart. The expected rate is 500 Hz. With a declared rate of 512 Hz, the expected grid changes while the four waveform values stay fixed. These expectations come from the fixture and the clock rule, independently of the reader. The test cannot establish the accuracy of a physical clock.
+
+**Trace the impact.** The [Test Catalog](../testing.md) maps production files to the contracts they own and discovers exact test cases, including parameterized cases. Headless tests can check numbers and errors. Hidden windows exercise callbacks and exports. A reset-path launch can expose an accidental dependency on a sibling App. Use [profiling](../tools/profiling.md) to investigate slow actions. Native dialogs, device behavior, and suitability for an experiment still need direct checks.
+
+**Review and deliver.** A task branch and linked worktree isolate the change. Local `buildtool changedFast` combines source checks, deterministic [documentation generation](../documentation.md), and selected tests. A same-repository pull request goes through review and the required CI Gate before squash integration. [Changes](../../changes/README.md) record the decision and compatibility impact. [Release preparation](../release.md) separately requires interactive validation and packages the supported targets.
+
+### Working with Coding Agents
+
+Maintainers set scientific requirements, approve architectural decisions, and review evidence. A coding agent can use the [repository instructions](https://github.com/Pluze/LabKit-MATLAB-Workbench/blob/main/AGENTS.md), narrower directory guidance, and [Skills](https://github.com/Pluze/LabKit-MATLAB-Workbench/tree/main/.agents/skills) to find the owner, select a test, or audit a proposed change. The instructions guide an external coding tool. Running LabKit requires no AI service.
+
+A procedure can direct an agent to run executable checks. For example, Codecheck reports unreviewed calls into other runtimes, and integration policy checks version transitions. The [guidance validator](https://github.com/Pluze/LabKit-MATLAB-Workbench/blob/main/.github/scripts/validate_agent_skills.py) checks the structure of instructions and evaluation cases. [Behavior scenarios](https://github.com/Pluze/LabKit-MATLAB-Workbench/blob/main/.agents/skills/behavior-evals.json) describe expected and forbidden actions. Assessing an actual model requires separate observed runs. Passing structural checks says nothing about how often an agent follows the guidance.
+
 ## Project Model
 
 ```text
 apps/      workflow-specific GUI apps and app-owned helpers
-+labkit/   App SDK plus focused image, thermal, DTA, RHS, biosignal, Mark-10, and contract facades
++labkit/   App SDK plus focused image, thermal, DTA, RHS, biosignal, Mark-10, NI-DMM, and contract facades
 tests/     behavior tests, App contracts, GUI checks, shared helpers, and runner code
 docs/      human-facing usage, API, architecture, and validation docs
 tools/     maintainer diagnostics, deployment packagers, and report generators
@@ -197,10 +215,6 @@ There is no minimum useful helper length. Small public facades, factories, filte
 
 ## Validation Boundary
 
-The default local pre-PR validation entry point is:
+[Impact-based routing](../../changes/2026/CHG-20261207-validation-impact-routing.md) selects MATLAB, Python, and documentation work separately. A reader change can select the Apps that declare that library. Python selection follows linked code and declared dependencies. A bounded change can run a focused set of jobs. Unknown impact expands CI coverage, and missing required test evidence fails validation. Clean Base MATLAB jobs check dependency and version boundaries. Python checks exercise the selected build and available archive workflows.
 
-```bash
-buildtool
-```
-
-This selects `changedFast`, combining code analysis, deterministic documentation checks, and source-aligned tests for the task diff. The [testing guide](../testing.md) owns focused selection, the complete `headless` and `apps` profiles, required platform CI, and manual validation boundaries.
+After integration, the main workflow can reuse the PR’s Python verification only when an unexpired record ties a successful run to the accepted PR, base commit, and identical file tree. Otherwise it schedules fresh Python checks. The [testing guide](../testing.md) details target coverage, evidence retention, and manual checks. Confidence in a calculation still depends on the reference values, assertions, and operating conditions covered.

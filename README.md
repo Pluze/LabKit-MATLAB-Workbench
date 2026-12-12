@@ -1,39 +1,44 @@
-# LabKit MATLAB Workbench
-
 <img src="tools/docs/assets/labkit-perspective.svg" width="44" height="44" alt="">
 
-[![Release](https://img.shields.io/github/v/release/Pluze/LabKit-MATLAB-Workbench?label=release)](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases)
-[![Continuous Integration](https://github.com/Pluze/LabKit-MATLAB-Workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/Pluze/LabKit-MATLAB-Workbench/actions/workflows/ci.yml)
-[![Documentation](https://img.shields.io/badge/docs-GitHub%20Pages-0969da)](https://pluze.github.io/LabKit-MATLAB-Workbench/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+# LabKit Workbench
 
-LabKit is an open-source research workbench for laboratory measurement, analysis, and visualization. Open an App to inspect experimental data, work with plots and measurements, and export results. Call its public scientific libraries from MATLAB scripts, or build a new workflow with the App SDK.
+[![Release](https://img.shields.io/github/v/release/Pluze/LabKit-MATLAB-Workbench?label=release)](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases) [![Continuous Integration](https://github.com/Pluze/LabKit-MATLAB-Workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/Pluze/LabKit-MATLAB-Workbench/actions/workflows/ci.yml) [![Documentation](https://img.shields.io/badge/docs-GitHub%20Pages-0969da)](https://pluze.github.io/LabKit-MATLAB-Workbench/) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-One MATLAB codebase serves both runtime targets. MATLAB runs Apps natively. The LabKit compiler generates Python Apps from supported MATLAB source. The Python path runs without MATLAB, MATLAB Runtime, or a MATLAB license.
+LabKit Workbench brings together 25 open-source desktop Apps for laboratory measurement, analysis, and visualization. Record instrument readings, analyze signals and images, and export plots and tables.
 
-## Quick Start
+[**Browse Apps**](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/) · [**Download for MATLAB**](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m) · [**Download without MATLAB**](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/LabKit-Python-Launcher.zip)
 
-| What you have | MATLAB | Python |
-| --- | --- | --- |
-| Source checkout | Open the root in MATLAB and run `labkit_launcher`. | In the root folder, double-click `launch.command` on macOS or `launch.cmd` on Windows. On Linux, use **Run** on `launch.sh` if your file manager offers it. |
-| Just a Launcher | Download [`labkit_launcher.m`](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m), open its folder in MATLAB, and run `labkit_launcher`. | If the release lists **LabKit-Python-Launcher.zip**, extract it and open the platform launcher inside. It prepares Python and downloads the official build. [Launcher downloads](docs/use/README.md#with-one-launcher) |
-| An archive | Extract **Source code (zip)** or your MATLAB App ZIP. Open the extracted root in MATLAB and run `labkit_launcher`. | Extract the complete Python Build, App, or Runtime ZIP and open the launcher in its root folder. |
+- **MATLAB R2022b or later** — Run `labkit_launcher` from the download folder in Base MATLAB.
+- **Without MATLAB** — Extract the Python Launcher and open `launch.cmd` (Windows), `launch.command` (macOS), or `launch.sh` (Linux). Check the catalog for Apps that need a separate package.
 
-Native Apps require Base MATLAB R2022b or later. The shell entry prepares Python and uv on first use when needed. Run it with `--prepare` to set up without opening an App. A Runtime ZIP uses its included Python and dependencies. Use `--list` to see available Python Apps. The portable build prepares its locked environment on first use. A checkout builds the selected App on demand and reuses a matching build afterward. [Release assets](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest) · [Setup and platform requirements](docs/use/README.md)
+Both launchers need internet access for first setup. [Setup and platform requirements](https://pluze.github.io/LabKit-MATLAB-Workbench/use/#with-one-launcher)
 
 ## Explore the Workbench
 
-![The LabKit EIS App with Nyquist and Bode plots from a synthetic lab fixture.](tools/docs/assets/eis-workbench.webp)
+| [![EIS with synthetic data](tools/docs/assets/eis-workbench.webp)](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/electrochemistry/eis/)<br>**[EIS](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/electrochemistry/eis/)**<br>Impedance | [![ECG Print with synthetic data](tools/docs/assets/ecg-print-workbench.webp)](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/wearable/ecg-print/)<br>**[ECG Print](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/wearable/ecg-print/)**<br>Beat quality | [![FLIR Thermal with synthetic data](tools/docs/assets/flir-thermal-workbench.webp)](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/image-measurement/flir-thermal/)<br>**[FLIR Thermal](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/image-measurement/flir-thermal/)**<br>Heat maps |
+| :---: | :---: | :---: |
+| [![Mark-10 Monitor with synthetic data](tools/docs/assets/mark10-monitor-workbench.webp)](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/force-gauges/mark10-monitor/)<br>**[Mark-10 Monitor](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/force-gauges/mark10-monitor/)**<br>Stiffness | [![DIC Postprocess with synthetic data](tools/docs/assets/dic-postprocess-workbench.webp)](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/dic/dic-postprocess/)<br>**[DIC Post&shy;process](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/dic/dic-postprocess/)**<br>Strain maps | [![Gait Analysis with synthetic data](tools/docs/assets/gait-analysis-workbench.webp)](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/gait/gait-analysis/)<br>**[Gait Analysis](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/gait/gait-analysis/)**<br>Step metrics |
+| [![Nerve Response with synthetic data](tools/docs/assets/nerve-response-analysis-workbench.webp)](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/neurophysiology/nerve-response-analysis/)<br>**[Nerve Response](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/neurophysiology/nerve-response-analysis/)**<br>Event counts | [![T-Test Wizard with synthetic data](tools/docs/assets/ttest-wizard-workbench.webp)](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/statistics/ttest-wizard/)<br>**[T-Test Wizard](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/statistics/ttest-wizard/)**<br>Group tests | [![Figure Studio with synthetic data](tools/docs/assets/figure-studio-workbench.webp)](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/labkit-core/figure-studio/)<br>**[Figure Studio](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/labkit-core/figure-studio/)**<br>Plot styling |
 
-| I want to | Start here |
-| --- | --- |
-| Find an App for my data, understand its calculations and limits, or follow a workflow | [App catalog and guides](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/) |
-| Call analysis functions from MATLAB scripts or look up inputs and outputs | [API reference](https://pluze.github.io/LabKit-MATLAB-Workbench/reference/) |
-| Build or extend an App, contribute code, test, or maintain a release | [Develop LabKit](https://pluze.github.io/LabKit-MATLAB-Workbench/develop/) |
-| Understand why behavior changed | [Changes](https://pluze.github.io/LabKit-MATLAB-Workbench/changes/) |
-| Report a problem or request a workflow | [Support and contributing](.github/SUPPORT.md) |
+[Browse all Apps](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/) to compare input formats, outputs, and runtime support. Screenshots show real MATLAB workflows using synthetic data.
 
-App guides own workflow details; the API reference owns exact function contracts. [GitHub Releases](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases) describe published versions and upgrade actions.
+## Build on LabKit
+
+You can use the same readers and analysis functions in a MATLAB script. For example, with the repository root on your path and a Gamry impedance file in the current folder, read frequency and impedance magnitude without opening EIS.
+
+```matlab
+[scan, status] = labkit.dta.loadFile("measurement.DTA", "eis");
+if ~status.ok
+    error("%s", status.message)
+end
+spectrum = table(scan.freq_Hz, scan.Zmod_ohm, 'VariableNames', {'Hz', 'Ohm'});
+```
+
+- [Explore scientific APIs](https://pluze.github.io/LabKit-MATLAB-Workbench/reference/) for recordings, images, instruments, and GUI-free App calculations.
+- [Build an App](https://pluze.github.io/LabKit-MATLAB-Workbench/develop/) with shared layouts, session diagnostics, and packaging. Keep your methods and exports in your own package, including in an [independent repository](https://pluze.github.io/LabKit-MATLAB-Workbench/develop/private-apps.html).
+- [Follow a scientific change](https://pluze.github.io/LabKit-MATLAB-Workbench/develop/app-authoring/architecture.html#from-requirement-to-release) through human review, coding-agent guidance, contract tests, and protected integration.
+
+[Setup and updates](https://pluze.github.io/LabKit-MATLAB-Workbench/use/) · [Release notes](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest) · [Report a problem or contribute](.github/SUPPORT.md)
 
 ## Citation and License
 

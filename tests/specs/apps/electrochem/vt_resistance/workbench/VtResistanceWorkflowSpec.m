@@ -38,6 +38,7 @@ classdef VtResistanceWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("steadyWindow", ...
                 vt_resistance.analysisRun.analysisChoices().steadyWindows(2));
             verifyViewport(testCase, top, fitted);
+            labkittest.captureAppPreview(runtime.figureHandle(), "vt-resistance");
             runtime.invokeAction("exportResults");
 
             testCase.verifyNumElements(runtime.State.session.cache.items, 1);

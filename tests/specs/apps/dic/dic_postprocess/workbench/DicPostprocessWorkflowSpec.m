@@ -38,6 +38,7 @@ classdef DicPostprocessWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("redGain", 1.1);
             runtime.applyControlValue("greenGain", .9);
             runtime.applyControlValue("blueGain", 1.05);
+            labkittest.captureAppPreview(runtime.figureHandle(), "dic-postprocess");
             runtime.invokeAction("saveOverlays");
             runtime.invokeAction("exportSummary");
 

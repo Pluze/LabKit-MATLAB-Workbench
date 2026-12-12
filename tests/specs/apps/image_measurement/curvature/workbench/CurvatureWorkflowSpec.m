@@ -54,6 +54,7 @@ classdef CurvatureWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("densePointCount", 120);
             runtime.invokeAction("fitCurvature");
             runtime.applyControlValue("showDensePoints", false);
+            labkittest.captureAppPreview(runtime.figureHandle(), "curvature");
             runtime.invokeAction("exportCsv");
             runtime.invokeAction("exportOverlay");
 

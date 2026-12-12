@@ -63,6 +63,7 @@ classdef CicWorkflowSpec < matlab.unittest.TestCase
                     "RelTol", 1e-12);
             end
 
+            labkittest.captureAppPreview(runtime.figureHandle(), "cic");
             runtime.invokeAction("exportResults");
             testCase.verifyTrue(isfile(fullfile(folder, "cic_results.csv")));
             testCase.verifyGreaterThan( ...

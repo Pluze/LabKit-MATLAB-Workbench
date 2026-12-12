@@ -9,6 +9,8 @@ summary: Inspect channels and short waveform windows in an Intan RHS recording a
 
 RHS Preview lets you inspect an Intan RHS recording without loading the entire waveform into memory. Use it to check channels, move through short waveform windows, choose the channels to plot, and prepare protocol or file-filter JSON for later analysis.
 
+![RHS Preview with synthetic data showing two stacked channels](../../../../../tools/docs/assets/rhs-preview-workbench.webp)
+
 Choose an RHS recording and time window in **Preview setup**. Use **Protocol** to assign channels and **Filter** to choose which recordings to include in later analysis. Check the recording and selected channels in **Review**.
 
 ## Open RHS Preview

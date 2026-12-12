@@ -78,6 +78,7 @@ classdef EcgPrintWorkflowSpec < matlab.unittest.TestCase
             testCase.verifyEqual(runtime.State.session.cache.signal.fs,500,AbsTol=1e-8);
             testCase.verifyEqual(numel(runtime.State.session.cache.signal.values),35001);
             runtime.invokeAction('analyze');result=runtime.State.session.cache.ecgNext;
+            labkittest.captureAppPreview(runtime.figureHandle(), "ecg-print");
             testCase.assertTrue(result.ok,result.status);
             testCase.verifyGreaterThan(nnz(result.perBeat.Status=="complete"),60);
             testCase.verifySubstring(runtime.State.session.analysisStatus,"ECGNExT:");

@@ -112,6 +112,11 @@ classdef TTestWorkflowSpec < matlab.unittest.TestCase
             plotAxes = findall(runtime.figureHandle(), "Tag", "resultPlot.main");
             testCase.verifyNotEmpty(plotAxes.Children);
 
+            if ~isempty(getenv("LABKIT_PREVIEW_DIR"))
+                labkittest.pressPage(runtime.figureHandle(), "plotPage");
+                labkittest.captureAppPreview(runtime.figureHandle(), "ttest-wizard");
+                labkittest.pressPage(runtime.figureHandle(), "dataPage");
+            end
             runtime.invokeAction("exportData");
             runtime.invokeAction("exportResult");
             testCase.verifyTrue(isfile(dataPath));

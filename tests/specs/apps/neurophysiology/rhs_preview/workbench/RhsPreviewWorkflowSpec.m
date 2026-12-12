@@ -62,6 +62,7 @@ classdef RhsPreviewWorkflowSpec < matlab.unittest.TestCase
                 runtime.State.session.view.windowDurationSec, originalDuration);
             runtime.applyInteraction("previewRange", "interactionChanged", roi);
             runtime.invokeAction("zoomToRoiWindow");
+            labkittest.captureAppPreview(runtime.figureHandle(), "rhs-preview");
             runtime.invokeAction("saveProtocol");
             runtime.invokeAction("saveFilterRecord");
 

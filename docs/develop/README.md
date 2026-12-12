@@ -7,7 +7,18 @@ audience: app-developer
 summary: Build or extend Apps, work on shared code, test changes, maintain documentation, use source tools, and prepare releases.
 ```
 
-Choose a guide below to build an App, test a change, or prepare a release. If you only want to run LabKit, start with [Use LabKit](../use/README.md).
+Start with an [existing App](../use/apps/README.md) to see the workflow. If you need a different result, decide how much of that workflow you want to own.
+
+## From a Script to a Desktop App
+
+1. **Read and analyze data.** The [Gamry reader](libraries/dta/README.md) returns frequency in Hz and impedance magnitude in ohms for EIS scans. A batch script can use those arrays directly. The [biosignal library](libraries/biosignal/README.md) supports channel selection, filtering, event alignment, and segment measurements.
+2. **Give a colleague an interface.** The [trace viewer tutorial](app-authoring/complete-app.md) connects a file reader, plot, and export action. You supply the calculation, units, validation rules, and results. The [App SDK](framework/README.md) provides layout, callback dispatch, dialogs, and session logging.
+3. **Choose where the App lives.** Public Apps live under `apps/`. For an independent App, point `LABKIT_PRIVATE_APP_ROOTS` at your own repository. Keep source, data policy, tests, and release history there. [Private Apps](private-apps.md) explains discovery and packaging without a fork. Check [dependency ranges](framework/compatibility/contracts.md) and rerun your workflows when upgrading LabKit.
+4. **Deliver the result.** Launch natively in MATLAB or [package selected Apps](tools/deployment.md). For a Python build, follow the [CIC preflight example](app-authoring/python-deployment.md#check-the-intended-build), build the ZIP, and compare the extracted workflow with MATLAB. The compiler supports a subset of MATLAB and LabKit calls. New controls and file types may require target-specific work.
+
+## Improve the Shared Project
+
+[Follow a scientific change](app-authoring/architecture.md#from-requirement-to-release) to see how maintainers and coding agents use the same contracts and verification tools. To propose a format, correction, or workflow, [describe the expected result](https://github.com/Pluze/LabKit-MATLAB-Workbench/blob/main/.github/SUPPORT.md) with units and a minimal synthetic example. Keep laboratory records and private implementation details out of public reports.
 
 ## Choose A Development Task
 

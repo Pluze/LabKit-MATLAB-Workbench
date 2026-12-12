@@ -31,6 +31,7 @@ classdef EmgReviewWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("baselineStart", 2);
             runtime.applyControlValue("activityStart", 3);
             runtime.invokeAction("analyze");
+            labkittest.captureAppPreview(runtime.figureHandle(), "emg-review");
             result = runtime.State.session.result;
             testCase.assertNotEmpty(result, runtime.State.session.analysisStatus);
             testCase.verifyEqual(result.metrics.SNR_dB, 10*log10([15;1.25]), AbsTol=1e-12);

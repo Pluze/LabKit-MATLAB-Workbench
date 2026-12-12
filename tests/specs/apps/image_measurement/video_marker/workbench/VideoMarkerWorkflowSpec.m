@@ -161,6 +161,7 @@ classdef VideoMarkerWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("coordinateYAxisMode", "down");
             runtime.applyControlValue("coordinateStartFrame", 1);
             runtime.applyControlValue("coordinateEndFrame", 1);
+            labkittest.captureAppPreview(runtime.figureHandle(), "video-marker");
             runtime.invokeAction("exportMarkerCsv");
             runtime.invokeAction("exportCoordinateCsv");
             if ismac || ispc

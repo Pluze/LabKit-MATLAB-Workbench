@@ -75,6 +75,7 @@ classdef GaitWorkflowSpec < matlab.unittest.TestCase
                 runtime.invokeAction("previousStep");
                 runtime.invokeAction("nextStep");
             end
+            labkittest.captureAppPreview(runtime.figureHandle(), "gait-analysis");
             runtime.invokeAction("chooseOutputFolder");
             runtime.invokeAction("exportResults");
 

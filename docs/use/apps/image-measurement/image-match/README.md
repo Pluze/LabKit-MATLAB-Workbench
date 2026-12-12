@@ -9,6 +9,8 @@ summary: Image Match transfers tone and color statistics from one reference imag
 
 Image Match transfers tone and color statistics from one reference image to one or more source images while preserving each source image's geometry.
 
+![Image Match with synthetic data showing a source image and its matched appearance](../../../../../tools/docs/assets/image-match-workbench.webp)
+
 Choose the source and reference images in **Image library**. Review the match in **Match & history**. Set the output options in **Batch export**, then choose **Export matched images**.
 
 ## Requirements And Launch

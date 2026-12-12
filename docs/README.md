@@ -1,34 +1,35 @@
-# LabKit Documentation
+# LabKit Workbench
 
 ```labkit-page
 id: home
 type: landing
 audience: new-user
-summary: Start the research workbench, choose an App for your data, use LabKit libraries, or develop an App.
+summary: Download LabKit and find a desktop App that can open your experimental data and export results.
 ```
 
-Use LabKit to review laboratory data, measure and visualize results, or build your own workflow. Run native Apps in MATLAB, use generated Python Apps for supported workflows, or call the public MATLAB libraries from your scripts.
+LabKit Workbench brings together 25 open-source desktop Apps for laboratory measurement, analysis, and visualization. Record instrument readings, analyze signals and images, and export plots and tables.
 
-## Start LabKit
+- [Browse Apps](use/apps/README.md)
+- [Download for MATLAB](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m)
+- [Download without MATLAB](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/LabKit-Python-Launcher.zip)
 
-- **From a checkout** — Open its root in MATLAB and run `labkit_launcher`, or run `python3 launcher.py` (`py -3 launcher.py` on Windows). [Source startup](use/README.md#from-a-checkout)
-- **With one Launcher** — Use the MATLAB Launcher from the release assets. Use the standalone Python Launcher when that release supplies the matching Python Build ZIP. [Launcher downloads](use/README.md#with-one-launcher)
-- **From a ZIP** — Extract it and start in the extracted root. A Python Runtime ZIP provides a platform script and includes Python. [Archive startup](use/README.md#from-an-archive)
+Use Base MATLAB R2022b or later, or run supported Apps through the Python Launcher. Both launchers need internet for first setup. Check the catalog for Apps that require separate Python packages. [Installation and platform requirements](use/README.md#with-one-launcher)
 
-![The EIS App displays Nyquist, impedance magnitude, and phase plots for a synthetic scan.](../tools/docs/assets/eis-workbench.webp)
+## Find an App for Your Data
 
-## Find a Scientific Workflow
+- [Compare impedance scans](use/apps/electrochemistry/eis/README.md) Open Gamry EIS `.DTA` files and export Nyquist and Bode data from EIS.
+- [Measure ECG signal quality](use/apps/wearable/ecg-print/README.md) Detect R peaks and measure per-beat signal-to-noise ratio in ECG Print.
+- [Measure temperatures in images](use/apps/image-measurement/flir-thermal/README.md) Open FLIR radiometric images and export temperature data or rendered images.
+- [Analyze mechanical tests](use/apps/force-gauges/mark10-monitor/README.md) Replay Mark-10 force and travel recordings to estimate stiffness or modulus.
+- [Inspect strain fields](use/apps/dic/dic-postprocess/README.md) Overlay Ncorr strain data on a reference image and export summary measurements.
+- [Analyze gait](use/apps/gait/gait-analysis/README.md) Convert tracked landmarks into step measurements and summary tables.
 
-- **Electrochemistry** — Review impedance spectra, stimulation charge, and other electrochemical measurements. [Electrochemistry Apps](use/apps/electrochemistry/README.md)
-- **Images and digital image correlation** — Prepare image sequences, make measurements, or analyze tracked motion. [Image measurement](use/apps/image-measurement/README.md) · [Digital image correlation](use/apps/dic/README.md)
-- **Biosignals and movement** — Review ECG or EMG, inspect neural recordings, or analyze gait. [Wearable signals](use/apps/wearable/README.md) · [Neurophysiology](use/apps/neurophysiology/README.md) · [Gait](use/apps/gait/README.md)
+[Browse the full App catalog](use/apps/README.md) for screenshots, supported inputs, outputs, and runtime options.
 
-Browse the [App catalog](use/apps/README.md) for all workflows and their input formats, numerical methods, exports, and operating limits.
+## Use the Same Methods in Your Own Work
 
-## Script, Build, and Maintain
+- [Analyze data in MATLAB](reference/README.md) with readers for Gamry, BIOPAC, Intan RHS, and radiometric FLIR files, or call documented App calculations without opening a window.
+- [Build an App](develop/README.md) using shared controls, diagnostics, and deployment tools. You can keep the App in an [independent repository](develop/private-apps.md).
+- [Follow a scientific change](develop/app-authoring/architecture.md#from-requirement-to-release) from a measurement problem through agent-assisted development, testing, and review.
 
-- **Use LabKit functions** — Look up inputs, units, defaults, outputs, and examples for public MATLAB APIs. [API reference](reference/README.md)
-- **Develop an App** — Build on the App SDK and check which parts of the MATLAB source can run on the Python target. [App development](develop/app-authoring/app-development.md) · [Python deployment](develop/app-authoring/python-deployment.md)
-- **Contribute or trace a change** — Use the development guides for testing and release work. Follow Changes for the rationale behind current behavior and Releases for the tags and assets users can download. [Develop LabKit](develop/README.md) · [Changes](changes/README.md) · [GitHub Releases](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases)
-
-Use the search box to find an App, function, or task. The [documentation map](map/index.html) lists all current guides and indexes.
+See [Changes](changes/README.md) for design decisions and compatibility, or [GitHub Releases](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases) for published downloads.

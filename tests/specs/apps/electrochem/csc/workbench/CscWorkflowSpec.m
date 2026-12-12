@@ -24,6 +24,7 @@ classdef CscWorkflowSpec < matlab.unittest.TestCase
             testCase.verifyEqual(string( ...
                 findall(figureValue, "Tag", "files").Multiselect), "on");
             runtime.applyFileSelection("files", [source, unsupported], 1:2);
+            labkittest.captureAppPreview(runtime.figureHandle(), "csc");
             tableValue = findall(figureValue, "Tag", "cycleResults");
             top = findall(figureValue, "Tag", "plotAxes.top");
             bottom = findall(figureValue, "Tag", "plotAxes.bottom");

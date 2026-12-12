@@ -32,6 +32,7 @@ classdef FocusStackWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("smoothRadius", 1);
             runtime.applyControlValue("uncertainBlend", 10);
             runtime.invokeAction("runFocusStack");
+            labkittest.captureAppPreview(runtime.figureHandle(), "focus-stack");
             runtime.invokeAction("exportFused");
             runtime.invokeAction("exportFocusMap");
             runtime.invokeAction("exportSummary");

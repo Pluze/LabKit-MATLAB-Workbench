@@ -92,6 +92,7 @@ classdef EisWorkflowSpec < matlab.unittest.TestCase
             maximumLabel = findall(runtime.figureHandle(), "Tag", "nyquistMaximum.label");
             testCase.verifyEqual(string(maximumLabel.Text), "Max · 100 kHz");
             runtime.invokeAction("resetFrequency");
+            labkittest.captureAppPreview(runtime.figureHandle(), "eis");
             curve = findall(ax, "Type", "line");
             testCase.verifyEqual(sum(isfinite(curve.XData)), 19);
             testCase.verifyEqual(string(ax.Title.String), "Nyquist (0.1 Hz – 100 kHz)");

@@ -9,6 +9,8 @@ summary: Review nerve-response results or segment tables, adjust measurement win
 
 Response Review and Stats opens a Nerve Response Analysis result or a segment table, displays the measurements, and exports a clean CSV for review or downstream statistics. Segment tables can also be aligned and measured again with new baseline and noise windows.
 
+![Response Review And Stats with synthetic data showing two aligned response traces](../../../../../tools/docs/assets/response-review-stats-workbench.webp)
+
 Load the responses in **Load & compare**. Once you have checked the alignment, use **Review & export** to inspect and save the measurements.
 
 ## Open Response Review And Stats

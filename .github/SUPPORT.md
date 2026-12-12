@@ -2,7 +2,7 @@
 
 Use the launcher and app docs first:
 
-- Normal use starts from the single-file launcher in the root [README](../README.md).
+- Choose the MATLAB or Python download in the [README](../README.md) and check [platform requirements](../docs/use/README.md#requirements).
 - App commands, inputs, and expected outputs are listed in the [App catalog](../docs/use/apps/README.md).
 - Development and validation commands are listed in [Testing](../docs/develop/testing.md).
 
@@ -29,4 +29,8 @@ Open an app workflow request when you need a new import path, export, table, plo
 
 ## Contributing
 
-For source changes, start with [Testing](../docs/develop/testing.md) and use the pull request template. Keep code for one App in that App. Put code in `+labkit` when several Apps need the same behavior.
+For a scientific correction, include units, assumptions, and an independently checkable expected result. A synthetic input, a reference to a published method, or a precise description of an instrument format can be useful even without code. Documentation fixes and reproducible defects are welcome.
+
+For public changes, follow the [development guide](../docs/develop/README.md) and [testing workflow](../docs/develop/testing.md). Keep a workflow-specific decision with its App. Extend a shared library when multiple workflows need the same contract. Use the pull request template and describe the checks you ran.
+
+You can [maintain an independent App](../docs/develop/private-apps.md) in your own repository. Keep its implementation, data, tests, and distribution there. Public CI covers the public repository.

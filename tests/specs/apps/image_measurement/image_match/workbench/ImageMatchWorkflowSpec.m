@@ -43,6 +43,7 @@ classdef ImageMatchWorkflowSpec < matlab.unittest.TestCase
             runtime.invokeAction("applyMatch");
             runtime.applyControlValue("preview", "Before | After");
             runtime.applyControlValue("exportFormat", "JPEG");
+            labkittest.captureAppPreview(runtime.figureHandle(), "image-match");
             runtime.invokeAction("chooseOutputFolder");
             runtime.invokeAction("exportImages");
 

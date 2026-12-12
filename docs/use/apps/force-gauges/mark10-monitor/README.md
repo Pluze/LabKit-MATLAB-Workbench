@@ -9,6 +9,8 @@ summary: Monitor and replay ESM303 force and travel data, then calculate enginee
 
 Mark-10 Monitor connects to an ESM303 with an attached Series 5 gauge, displays and retains live force and travel without controlling stand motion, replays previously exported data, and calculates engineering stress–strain curves and strain-window moduli.
 
+![Mark-10 Force/Travel Monitor with synthetic data showing a stress–strain plot and two fitted intervals](../../../../../tools/docs/assets/mark10-monitor-workbench.webp)
+
 On **Live Plots**, the upper plot shows travel on the left axis and force on the right. The lower plot shows force against measured travel and, when available, reconstructed travel. **Recent Data** shows the latest 200 valid visible samples. The recording keeps the full run. Choose **Recording Review** to set the analysis interval, **Modulus Analysis** to inspect the fits, or **Diagnostics** to review the initial-length estimate.
 
 Use **Monitor** for live readings and **Settings** for gauge settings. To analyze a recording, start in **Review recording**, apply the zero offsets in **Set reference**, then open **Fit & export**. Choose **Export CSV + LOG + MAT** to save the recording.

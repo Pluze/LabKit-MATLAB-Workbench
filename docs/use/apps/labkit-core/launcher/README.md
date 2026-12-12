@@ -9,6 +9,8 @@ summary: Find and open LabKit apps, check requirements, manage installed version
 
 The LabKit Launcher is the main place to find and open Apps, check their requirements, manage installed versions, open documentation, and use source-checkout maintenance tools. A downloaded `labkit_launcher.m` can also install LabKit or repair an incomplete installation.
 
+![LabKit Launcher showing the public App catalog](../../../../../tools/docs/assets/launcher-workbench.webp)
+
 ## Start The Launcher
 
 ```matlab

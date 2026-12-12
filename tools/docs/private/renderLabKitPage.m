@@ -11,7 +11,10 @@ function html = renderLabKitPage(model, title, outputPath, kind, body)
     localNavigation = renderLocalNavigation(model, outputPath, title);
     pageOutline = renderPageOutline(body);
     mobileOutline = renderMobileOutline(body);
+    documentTitle = title + " - " + model.title;
     if outputPath == "index.html"
+        documentTitle = title;
+        body = wrapHomeIntro(body);
         pageOutline = "";
         mobileOutline = "";
     end
@@ -36,7 +39,7 @@ function html = renderLabKitPage(model, title, outputPath, kind, body)
         "<meta charset=""utf-8"">"
         "<meta name=""viewport"" content=""width=device-width,initial-scale=1"">"
         "<meta name=""generator"" content=""LabKit MATLAB documentation compiler"">"
-        "<title>" + escapeLabKitHtml(title) + " - " + escapeLabKitHtml(model.title) + "</title>"
+        "<title>" + escapeLabKitHtml(documentTitle) + "</title>"
         "<link rel=""icon"" type=""image/svg+xml"" href=""" + logoUrl + """>"
         "<link rel=""stylesheet"" href=""" + styleUrl + """>"
         "</head>"
@@ -76,6 +79,17 @@ function html = renderLabKitPage(model, title, outputPath, kind, body)
         "<script src=""" + scriptUrl + """></script>"
         "</body>"
         "</html>"], newline);
+end
+
+function body = wrapHomeIntro(body)
+    sections = strfind(char(body), '<h2 ');
+    if isempty(sections)
+        firstSection = strlength(body) + 1;
+    else
+        firstSection = sections(1);
+    end
+    body = "<div class=""home-intro"">" + extractBefore(body, firstSection) + ...
+        "</div>" + extractAfter(body, firstSection - 1);
 end
 
 function html = renderTopNavigation(model, outputPath)

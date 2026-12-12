@@ -9,6 +9,8 @@ summary: Convert Ncorr strain fields into EXX and EYY overlays and calculate des
 
 DIC Postprocess converts Ncorr strain fields into EXX and EYY overlays on an optical reference image and calculates descriptive strain statistics over a validated ROI. It is a rendering and summary tool; it does not rerun DIC.
 
+![DIC Postprocess with synthetic data showing two strain components overlaid on the reference image](../../../../../tools/docs/assets/dic-postprocess-workbench.webp)
+
 Load the strain data, reference image, and mask under **Source files**. Adjust **Strain overlay** or **Optical image**, then choose **Generate overlays + summary**. Review and save the outputs in **Results & export**.
 
 ## Requirements And Launch
