@@ -9,6 +9,8 @@ summary: Detect stimulation trains and measure compound action potential respons
 
 Nerve Response Analysis reads the recording list prepared in RHS Preview, finds stimulation events, groups them into trains, and measures compound action potential responses in the assigned channels.
 
+![Nerve Response Analysis with synthetic data showing event, train, metric, and issue counts](../../../../../tools/docs/assets/nerve-response-analysis-workbench.webp)
+
 Load the recording list from RHS Preview in **Load & analyze** and check the channel assignments in **Protocol**. After running the analysis, inspect the responses and save the measurements in **Review & export**.
 
 ## Open Nerve Response Analysis

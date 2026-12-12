@@ -24,6 +24,7 @@ classdef NerveResponseWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("maxDurationSec", .07);
             runtime.invokeAction("chooseOutputFolder");
             runtime.invokeAction("runAnalysis");
+            labkittest.captureAppPreview(runtime.figureHandle(), "nerve-response-analysis");
             runtime.applyControlValue("preview", "Issues");
             runtime.invokeAction("exportAnalysis");
 

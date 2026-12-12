@@ -9,6 +9,8 @@ summary: Chrono Overlay compares voltage and current transients from multiple Ga
 
 Chrono Overlay compares voltage and current transients from multiple Gamry DTA files on a common pulse-centered time axis and exports the aligned curves.
 
+![Chrono Overlay with synthetic data showing voltage and current traces on a shared time scale](../../../../../tools/docs/assets/chrono-overlay-workbench.webp)
+
 Add the DTA files you want to compare under **Overlay recordings**. Once you have checked the traces, choose **Export curves CSV**.
 
 ## Requirements And Launch

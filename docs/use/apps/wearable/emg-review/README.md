@@ -9,6 +9,8 @@ summary: Mark paired EMG baseline and activity windows, measure noise and SNR, a
 
 EMG Review measures one channel of a recording at a time. Use it to compare electrical activity with a baseline from the same acquisition, compare spectral power and changes over time, and retain one CSV row per measured pair. It requires Base MATLAB and the LabKit biosignal facade.
 
+![EMG Review with synthetic data showing paired baseline and activity windows](../../../../../tools/docs/assets/emg-review-workbench.webp)
+
 Select a channel and mark baseline and activity intervals in **Recording & regions**. Open **Analyze pairs** to compare the marked intervals. Use **Waveform** to check the intervals, **Pair metrics** for the measurements, and **Spectrum** or **Time–frequency** to inspect frequency content.
 
 ## Open And Mark A Recording

@@ -9,6 +9,8 @@ summary: VT Resistance estimates cathodic and anodic steady resistance from a bi
 
 VT Resistance estimates cathodic and anodic steady resistance from a biphasic voltage transient and reports the mean of their absolute values.
 
+![VT Resistance with synthetic data showing labeled pulse intervals on voltage and current traces](../../../../../tools/docs/assets/vt-resistance-workbench.webp)
+
 The CSV uses the same column names and units as the resistance table.
 
 Choose the pulse settings in **Transient analysis** and inspect the traces in **Plot settings**. Review the per-file values in **Resistance results**, then choose **Export results CSV**.

@@ -79,6 +79,7 @@ classdef ImageEnhanceWorkflowSpec < matlab.unittest.TestCase
                 "Before | After");
 
             runtime.applyControlValue("exportFormat", "PNG");
+            labkittest.captureAppPreview(runtime.figureHandle(), "image-enhance");
             runtime.invokeAction("chooseOutputFolder");
             runtime.invokeAction("exportImages");
             testCase.verifyTrue(isfile(fullfile(outputFolder, "paper_enhanced.png")));

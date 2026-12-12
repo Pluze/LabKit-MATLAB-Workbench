@@ -96,6 +96,42 @@ Executable renderer code and synthetic fixtures live under `tools/docs/`. Genera
 
 Store public illustrations as WebP files under `tools/docs/assets/` and link to them with relative Markdown paths and descriptive alternative text. Use synthetic inputs for App screenshots. The renderer copies the asset into the site and validates that the generated image path resolves. Reuse a screenshot across README and the site when it illustrates the same task.
 
+### Refresh App previews
+
+Refresh screenshots after a visible workflow change or during release preparation. Use a clean public checkout with no private App roots. The site and README read committed WebP files. Ordinary builds use those assets directly.
+
+Use a fresh MATLAB batch session with hidden figures. Set the preview folder only for the current session. Start with the affected workbench owner, for example EIS.
+
+```matlab
+setenv("LABKIT_GUI_TEST_MODE", "hidden")
+set(groot, "DefaultFigureVisible", "off")
+addpath("tests")
+labkittest.setup()
+folder = fullfile(pwd, "artifacts", "previews");
+if ~isfolder(folder), mkdir(folder); end
+setenv("LABKIT_PREVIEW_DIR", folder)
+labkittest.run(Owner="apps/electrochem/eis/workbench", Contract="workflow")
+```
+
+For a full refresh, replace the last call with the following commands. The workflow checkpoints export hidden App figures after applying synthetic data. The Launcher uses its public catalog. NI-DMM Recorder uses a synthetic buffer through the recording presenter. Mark-10 Monitor already exports its analysis page as part of the workflow.
+
+```matlab
+labkittest.captureLauncherPreview()
+labkittest.captureInstrumentPreview()
+specs = dir(fullfile("tests", "specs", "apps", "*", "*", "workbench", "*WorkflowSpec.m"));
+for spec = specs.'
+    owner = extractAfter(string(spec.folder), fullfile(pwd, "tests", "specs") + filesep);
+    result = labkittest.run(Owner=replace(owner, filesep, "/"), Contract="workflow");
+    if contains(owner, "mark10_monitor")
+        copyfile(fullfile(result.Artifacts.Folder, "visual-evidence", "mark10-multi-window.png"), fullfile(folder, "mark10-monitor.png"))
+    end
+end
+```
+
+Inspect each PNG for an informative result, readable controls, synthetic labels, and absence of local paths, clock readings, or device identifiers. Repeat the capture at a better point in the workflow if necessary. Use a local WebP encoder such as `cwebp` for the approved images. For example, run `cwebp -q 90 -resize 1440 0 artifacts/previews/eis.png -o tools/docs/assets/eis-workbench.webp` from the checkout root. Keep each file named after the App manual folder with the suffix `-workbench.webp`. The README links a selection of these files, each manual links its own image, and the catalog renderer reuses the same asset by App ID.
+
+The App catalog table owns task, guide, input, output, and runtime text. During release preparation check its Python availability labels against the release archive's manifest and separately packaged Apps. Run `buildtool docsCheck` and inspect the rendered catalog and manuals on wide and narrow screens.
+
 Moving a source changes its public route. Update current internal links and launcher destinations in the same change. LabKit does not generate redirects, legacy aliases, archived routes, or parallel retired navigation.
 
 ## Page Metadata

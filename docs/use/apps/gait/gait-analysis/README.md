@@ -9,6 +9,8 @@ summary: Convert a Video Marker project into segmented treadmill swing steps, ki
 
 Gait Analysis converts a current Video Marker project into independently segmented treadmill swing steps, per-frame kinematics, per-step gait parameters, visual step reports, and reproducible CSV outputs. Loading and analysis are deliberately separate: loading first shows the complete tracked skeleton trajectory in **Gait Preview**; analysis then enables one-step-at-a-time review.
 
+![Gait Analysis with synthetic data showing joint angles, segment lengths, and landmark trajectories](../../../../../tools/docs/assets/gait-analysis-workbench.webp)
+
 Open the Video Marker recording in **Load & analyze**. Use **Detection** to adjust how steps are found. Inspect individual steps and save their measurements in **Review & export**.
 
 ## Open Gait Analysis

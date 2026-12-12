@@ -9,6 +9,8 @@ summary: Measure biphasic-pulse charge density and voltage-transient polarizatio
 
 The CIC app measures charge delivered by a biphasic current pulse, normalizes charge by electrode area, and reports voltage-transient polarization metrics at a controlled delay after each pulse phase.
 
+![Charge-Injection Capacity with synthetic data showing marked pulse intervals and voltage limits](../../../../../tools/docs/assets/cic-workbench.webp)
+
 Set the pulse analysis parameters in **Pulse analysis**. Use **Plot settings** to inspect the transient and **Charge results** to review the measurements before choosing **Export results CSV**.
 
 ## Requirements And Launch

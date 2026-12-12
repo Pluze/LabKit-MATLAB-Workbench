@@ -9,6 +9,8 @@ summary: Curvature Measurement fits a circle to an ordered image curve, reports 
 
 Curvature Measurement fits a circle to an ordered image curve, reports radius and curvature, measures traced arc length, and supports pixel-to-physical scale calibration.
 
+![Curvature Measurement with synthetic data showing a circle fitted to marked points beside a scale bar](../../../../../tools/docs/assets/curvature-workbench.webp)
+
 After changing the curve or scale, choose **Measure length + curvature** to update the displayed and exported measurements.
 
 Right-click the image to open the current fit in a separate figure, even while tracing.

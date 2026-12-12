@@ -115,6 +115,7 @@ classdef RoiAnalyzerWorkflowSpec < matlab.unittest.TestCase
             runtime.invokeAction("shiftCurrent");
             runtime.applyControlValue("ratioDenominatorRoi", "Reference");
             runtime.invokeAction("measureRois");
+            labkittest.captureAppPreview(runtime.figureHandle(), "roi-analyzer");
             runtime.invokeAction("exportParameters");
             runtime.invokeAction("saveProject");
 

@@ -190,6 +190,13 @@ function [html, plain, nextIndex] = renderTable(model, page, lines, index)
         index = index + 1;
     end
     rows = rows(1:rowCount);
+    plain = strjoin([headers, rows{:}], " ");
+    nextIndex = index;
+    if string(page.id) == "apps" && isequal(headers, ...
+            ["Task", "App", "Input", "Principal output", "Runtime"])
+        html = renderAppCards(model, page, rows);
+        return
+    end
     chunks = "<div class=""table-wrap""><table><thead><tr>";
     for k = 1:numel(headers)
         chunks = chunks + "<th>" + renderInline(model, page, headers(k)) + "</th>";
@@ -208,8 +215,35 @@ function [html, plain, nextIndex] = renderTable(model, page, lines, index)
         chunks = chunks + "</tr>";
     end
     html = chunks + "</tbody></table></div>";
-    plain = strjoin([headers, rows{:}], " ");
-    nextIndex = index;
+end
+
+function html = renderAppCards(model, page, rows)
+    cards = strings(numel(rows), 1);
+    for k = 1:numel(rows)
+        cells = rows{k};
+        link = regexp(char(cells(2)), '^\[([^\]]+)\]\(([^)]+)\)$', 'tokens', 'once');
+        if isempty(link) || numel(cells) ~= 5
+            error("LabKit:Docs:InvalidAppCard", "Check App catalog row %d.", k);
+        end
+        name = escapeLabKitHtml(string(link{1}));
+        source = "use/apps/" + string(link{2});
+        guide = escapeLabKitHtml(rewriteLink(model, page, string(link{2})));
+        app = model.apps(string({model.apps.source}) == source);
+        if ~isscalar(app)
+            error("LabKit:Docs:UnknownAppGuide", "Unknown App manual %s.", source);
+        end
+        preview = relativeWebPath(page.output, "assets/" + app.id + "-workbench.webp");
+        cards(k) = "<li class=""app-card"">" + ...
+            "<a href=""" + guide + """><img loading=""lazy"" src=""" + preview + ...
+            """ alt=""""><span>" + name + "</span></a>" + ...
+            "<small>" + escapeLabKitHtml(string(app.familyTitle)) + "</small>" + ...
+            "<p>" + renderInline(model, page, cells(1)) + "</p>" + ...
+            "<dl><dt>Input</dt><dd>" + renderInline(model, page, cells(3)) + ...
+            "</dd><dt>Output</dt><dd>" + renderInline(model, page, cells(4)) + ...
+            "</dd><dt>Runtime</dt><dd>" + renderInline(model, page, cells(5)) + ...
+            "</dd></dl></li>";
+    end
+    html = "<ul class=""app-catalog"">" + strjoin(cards, newline) + "</ul>";
 end
 
 function cells = tableCells(line)

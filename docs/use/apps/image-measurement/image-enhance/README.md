@@ -9,6 +9,8 @@ summary: Image Enhance builds an ordered, reversible processing history for one 
 
 Image Enhance builds an ordered, reversible processing history for one image or a batch and exports the resulting images with a completion manifest.
 
+![Image Enhance with synthetic data showing a gradient before and after enhancement](../../../../../tools/docs/assets/image-enhance-workbench.webp)
+
 The exported image uses the same edits you see in the preview.
 
 Load the images in **Image library** and try your adjustments in **Edit & history**. Choose the output settings in **Batch export**, then select **Export enhanced images**.

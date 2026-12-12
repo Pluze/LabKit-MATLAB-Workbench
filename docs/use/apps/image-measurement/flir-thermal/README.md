@@ -9,6 +9,8 @@ summary: Display calibrated FLIR temperature maps, measure rectangular region st
 
 FLIR Thermal decodes radiometric FLIR JPEG/RJPEG files, displays calibrated temperature maps, measures rectangular ROI hot/cold/mean values, and exports rendered images with Celsius data.
 
+![FLIR Thermal with synthetic data showing a temperature map with a color scale and ROI reading](../../../../../tools/docs/assets/flir-thermal-workbench.webp)
+
 You can right-click the thermal image to open the plot menu while measuring a point or region.
 
 Open a thermal image in **Image & display**. Use **Readings & export** to inspect temperatures and save measurements.

@@ -9,6 +9,8 @@ summary: Compare time-domain and cyclic-voltammetry charge calculations across r
 
 The CSC app compares charge obtained from time-domain current integration with charge obtained from cyclic-voltammetry integration for every readable CV/CT cycle in one or more Gamry DTA files.
 
+![Charge-Storage Capacity with synthetic data showing two views of cyclic voltammetry data](../../../../../tools/docs/assets/csc-workbench.webp)
+
 Open your CV/CT files in **Scan analysis**. Review individual curves in **Plot settings**, then check **Charge results** before choosing **Export all cycles CSV**.
 
 ## Requirements And Launch

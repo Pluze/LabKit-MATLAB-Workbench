@@ -34,6 +34,7 @@ classdef ResponseReviewWorkflowSpec < matlab.unittest.TestCase
             testCase.verifyEqual(preview.XTickLabelRotation, 0);
             ticksInView = preview.XTick >= preview.XLim(1) & preview.XTick <= preview.XLim(2);
             testCase.verifyGreaterThan(nnz(ticksInView), 1);
+            labkittest.captureAppPreview(runtime.figureHandle(), "response-review-stats");
             runtime.invokeAction("chooseOutputFolder");
             runtime.invokeAction("exportMetrics");
 

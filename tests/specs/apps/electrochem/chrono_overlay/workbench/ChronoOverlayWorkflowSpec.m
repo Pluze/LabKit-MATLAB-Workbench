@@ -34,6 +34,7 @@ classdef ChronoOverlayWorkflowSpec < matlab.unittest.TestCase
             expected = fitted;
             expected(1:2) = 1000 .* expected(1:2);
             verifyViewport(testCase, voltage, expected);
+            labkittest.captureAppPreview(runtime.figureHandle(), "chrono-overlay");
             runtime.invokeAction("exportCurves");
             testCase.verifyTrue(isfile(output));
 

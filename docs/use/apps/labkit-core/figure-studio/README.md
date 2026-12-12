@@ -9,6 +9,8 @@ summary: Turn visible MATLAB graphics into an editable scientific figure while p
 
 Figure Studio turns visible MATLAB graphics into an editable scientific-figure document. It preserves the plotted values while letting the user revise layout, axes, tick text, semantic graphic categories, individual objects, annotations, and publication output from one shared document model. It does not rerun or change the calculation that produced the source plot.
 
+![Figure Studio with synthetic data showing a loaded line plot and figure styling controls](../../../../../tools/docs/assets/figure-studio-workbench.webp)
+
 Start in **Source figure**. Use **Axes & color** to set scales and colors, **Annotations** to edit plot objects, and **Text & lines** to style them. Arrange panels in **Layout**. Review the **Preview** and **Legend** views before opening **Check & export**.
 
 ## Open Figure Studio

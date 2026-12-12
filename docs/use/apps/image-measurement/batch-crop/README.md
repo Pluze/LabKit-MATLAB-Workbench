@@ -9,6 +9,8 @@ summary: Batch Image Crop defines one crop task per image, previews rotation and
 
 Batch Image Crop defines one crop task per image, previews rotation and edge-continuous padding, and exports repeatable same-size crops in pixel or physical-scale mode.
 
+![Batch Image Crop with synthetic data showing a crop rectangle over a color gradient](../../../../../tools/docs/assets/batch-crop-workbench.webp)
+
 You can adjust the crop while zoomed in. The preview keeps its current zoom and position.
 
 Choose your images and set the crop in **Images & crop**. Use **Calibration** when you need a physical scale. Check the output in **Results & export**.

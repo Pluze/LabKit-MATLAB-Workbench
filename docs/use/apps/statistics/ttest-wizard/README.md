@@ -9,6 +9,8 @@ summary: Compare two or more numeric groups against a designated reference group
 
 T-Test Wizard captures numeric categories, compares selected categories against a chosen reference, and draws a mean-and-standard-deviation or box plot. It initially uses the first category as reference and includes every other category.
 
+![T-Test Wizard with synthetic data showing box plots for reference and treatment groups](../../../../../tools/docs/assets/ttest-wizard-workbench.webp)
+
 Use **Data & groups** to prepare observations and **Run tests** to compare groups. The workspace shows the source values in **Data**, group definitions in **Categories**, and results in **Plot**. Adjust **Plot appearance** or use **Export** to save the tables.
 
 ## Open T-Test Wizard

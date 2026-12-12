@@ -46,6 +46,7 @@ classdef FlirThermalWorkflowSpec < matlab.unittest.TestCase
             runtime.invokeAction("roiColdMode");
             runtime.applyInteraction("temperatureReading", "interactionChanged", [1 1 3 3]);
             runtime.applyControlValue("exportFormat", "TIFF");
+            labkittest.captureAppPreview(runtime.figureHandle(), "flir-thermal");
             runtime.invokeAction("chooseOutputFolder");
             runtime.invokeAction("exportCurrent");
             runtime.invokeAction("exportAll");

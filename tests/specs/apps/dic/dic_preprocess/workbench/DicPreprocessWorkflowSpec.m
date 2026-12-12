@@ -85,6 +85,7 @@ classdef DicPreprocessWorkflowSpec < matlab.unittest.TestCase
             runtime.applyInteraction("maskPoints", ...
                 "interactionChanged", boundary);
             runtime.invokeAction("previewMaskRoi");
+            labkittest.captureAppPreview(runtime.figureHandle(), "dic-preprocess");
             runtime.invokeAction("addBoundaryToMask");
             runtime.applyInteraction("maskPoints", ...
                 "interactionChanged", [8 8; 14 8; 14 14; 8 14]);

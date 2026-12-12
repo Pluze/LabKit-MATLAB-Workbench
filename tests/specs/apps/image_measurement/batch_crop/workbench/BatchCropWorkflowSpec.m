@@ -78,6 +78,7 @@ classdef BatchCropWorkflowSpec < matlab.unittest.TestCase
             runtime.applyControlValue("maxUpsamplePercent", 100);
             runtime.applyControlValue("scaleMode", "Pixels");
             runtime.applyControlValue("format", "PNG");
+            labkittest.captureAppPreview(runtime.figureHandle(), "batch-crop");
             runtime.invokeAction("chooseOutputFolder");
             runtime.invokeAction("exportCrops");
 

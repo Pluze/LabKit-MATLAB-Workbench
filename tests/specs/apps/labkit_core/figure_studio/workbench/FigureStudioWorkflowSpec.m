@@ -379,6 +379,7 @@ classdef FigureStudioWorkflowSpec < matlab.unittest.TestCase
                 struct("alert", @(~, ~) []), journal);
             cleanup = onCleanup(@() runtime.close());
             runtime.applyFileSelection("figFiles", sourcePath, 1);
+            labkittest.captureAppPreview(runtime.figureHandle(), "figure-studio");
             testCase.verifyNumElements( ...
                 runtime.State.session.editor.document.panels, 3);
             panelChoices = runtime.State.session.cache.sourcePanelChoices;

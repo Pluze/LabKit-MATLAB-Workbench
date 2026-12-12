@@ -9,6 +9,10 @@ summary: Record NI-DMM voltage, current, two-wire or four-wire resistance, and d
 
 NI-DMM Recorder is a public LabKit App for NI digital multimeters including the USB-4065. It records the complete in-memory run, plots a bounded recent view, and exports data suitable for host-clock alignment with Mark-10 Monitor.
 
+![NI-DMM Recorder displaying synthetic resistance readings without a connected instrument](../../../../../tools/docs/assets/ni-dmm-recorder-workbench.webp)
+
+The preview uses simulated resistance readings with no device attached. Live USB-4065 acquisition requires 64-bit Windows and the NI drivers. The separate Python package has been checked for startup without a driver on Windows. Capture with an installed driver and physical meter still needs verification.
+
 Choose the meter and measurement in **Connect & configure**. Start recording in **Acquire & save**. Use **Live Plot** to see the trend or **Recent Data** to read individual samples. Choose **Export CSV + MAT** to save the recording. If the meter is unavailable, open **Device diagnostics**.
 
 ## Prepare And Connect

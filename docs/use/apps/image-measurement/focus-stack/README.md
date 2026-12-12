@@ -9,6 +9,8 @@ summary: Focus Stack fuses at least two focal planes into one all-in-focus image
 
 Focus Stack fuses at least two focal planes into one all-in-focus image using multilevel Laplacian focus evidence and exports a focus-depth index map.
 
+![Focus Stack with synthetic data showing the fused image, focus index, and confidence map](../../../../../tools/docs/assets/focus-stack-workbench.webp)
+
 Load images of the same field at different focus distances in **Stack & fusion**, then choose **Run focus stack**. Inspect the fused image and save the outputs in **Results & export**.
 
 ## Requirements And Launch
@@ -80,6 +82,8 @@ imwrite(result.fused, "stacked.png");
 Pyramid resampling supports small images and singleton rows or columns by treating the singleton axis as constant. A one-pixel image supplies intensity only, not spatial focus information.
 
 ## Errors And Limitations
+
+The v9.1.0 Python download omits Focus Stack. In a separate Python build, nearly equal focus scores can change which plane supplies a pixel. Check the focus index map and coverage against MATLAB before using these results. See the [Python verification notes](../../../../../tools/python-packaging/README.md).
 
 - Fewer than two images is an error.
 - An unreadable source reports a loading failure; correct or remove that source before fusion.
