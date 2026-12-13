@@ -606,6 +606,27 @@ classdef AppSdkSpec < matlab.unittest.TestCase
     end
 
     methods (Test, TestTags = {'Contract:source', 'Env:hidden-gui'})
+        function imageWheelKeepsEqualScaleThroughDeepZoom(testCase)
+            fig = uifigure(Visible="off");
+            cleanup = onCleanup(@() delete(fig));
+            ax = uiaxes(fig);
+            imagesc(ax, zeros(40,80));
+            axis(ax,"image");
+            limits = [ax.XLim ax.YLim];
+            anchor = [6 8];
+
+            % The view stays 2:1 even when the shorter span reaches one cell.
+            labkit.app.internal.native.AxesNavigation.wheel(ax,anchor,-100);
+            testCase.verifyEqual([diff(ax.XLim) diff(ax.YLim)],[2 1],AbsTol=1e-10);
+            testCase.verifyEqual( ...
+                [(anchor(1)-ax.XLim(1))/2 (anchor(2)-ax.YLim(1))], ...
+                (anchor-limits([1 3]))./[80 40],AbsTol=1e-10);
+
+            labkit.app.internal.native.AxesNavigation.wheel(ax,anchor,100);
+            testCase.verifyEqual([ax.XLim ax.YLim],limits,AbsTol=1e-10);
+            clear cleanup
+        end
+
         function placesCompactControlsBesideGrowingWorkspacePlot(testCase)
             % Oracle: controls stay in the fixed left column; plot and table
             % occupy the same growing row above a second workspace plot.

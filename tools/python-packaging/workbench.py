@@ -2051,11 +2051,14 @@ class Workbench(W.QWidget):
                 axes = create_plot_axes(node, self.open_plot_in_studio,
                                         self.interaction_entries.get("runtime.adjustPlotStyle"))
                 widths = (config.get("ColumnWidths") if config["Layout"] == "pair" else None) or [None] * len(axes)
-                for axis, width in zip(axes.values(), widths, strict=True):
+                weights = config.get("RowWeights") or [1] * len(axes)
+                for axis, width, weight in zip(axes.values(), widths, weights, strict=True):
                     if config["Layout"] == "stack":
                         # Native axes share the pane height. The hidden page
                         # with the most axes must not set the window minimum.
                         axis.setMinimumHeight(0)
+                        axes_layout.addWidget(axis, int(weight))
+                        continue
                     if config["Layout"] == "pair":
                         axis.setAutoFillBackground(True)
                         axis.setBackgroundRole(G.QPalette.ColorRole.Base)

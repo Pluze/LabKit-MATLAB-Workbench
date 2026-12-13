@@ -12,6 +12,8 @@ function node = workbench(children, varargin)
 %
 % Options:
 %   HeaderAction - Optional layout.button displayed in the workbench header.
+%   LinkedPages - Use the left control tabs to switch the matching workspace
+%       pages in declaration order. Default: false.
 %   Workspace - Value returned by layout.workspace. Default: [].
 %   Usage - Static workflow instruction lines appended consistently to the
 %       first control tab. Default: strings(1,0).

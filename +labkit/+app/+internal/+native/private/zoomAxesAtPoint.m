@@ -15,8 +15,8 @@ function didZoom = zoomAxesAtPoint(ax, point, scrollCount, varargin)
 %   Bounds - optional [xmin xmax ymin ymax] clamp bounds. When omitted, image
 %       bounds are inferred from displayed image children when possible.
 %   MinSpan - optional [minX minY] minimum axis spans in data units for
-%       linear axes. Default is 10 data units for bounded/image axes and no
-%       practical minimum for unbounded plot axes.
+%       linear axes. Two-axis image zoom defaults to one image sample.
+%       Other bounded axes default to 10 data units.
 %   ZoomBase - optional scalar zoom base, default 1.20.
 %   ZoomAxes - optional "xy", "x", or "y". Default is "xy", except plot axes
 %       whose x-axis label is time-like default to "x".
@@ -50,16 +50,23 @@ function didZoom = zoomAxesAtPoint(ax, point, scrollCount, varargin)
     end
 
     bounds = optionValue(opts, 'Bounds', []);
+    sampleSpan = [];
     if isempty(bounds)
-        bounds = imageBounds(ax);
+        [bounds, sampleSpan] = imageBounds(ax);
     else
         bounds = normalizeBounds(bounds);
     end
 
-    minSpan = optionValue(opts, 'MinSpan', defaultMinSpan(bounds));
-    minSpan = normalizeMinSpan(minSpan);
     zoomAxes = normalizeZoomAxes(optionValue(opts, 'ZoomAxes', ...
         defaultZoomAxes(ax, bounds)));
+    linked = ~isempty(sampleSpan) && zoomAxes == "xy" && ...
+        ax.DataAspectRatioMode == "manual" && ...
+        ax.XScale == "linear" && ax.YScale == "linear";
+    defaultSpan = defaultMinSpan(bounds);
+    if linked
+        defaultSpan = sampleSpan;
+    end
+    minSpan = normalizeMinSpan(optionValue(opts, 'MinSpan', defaultSpan));
 
     currentX = double(ax.XLim);
     currentY = double(ax.YLim);
@@ -74,17 +81,32 @@ function didZoom = zoomAxesAtPoint(ax, point, scrollCount, varargin)
         yBounds = bounds(3:4);
     end
 
+    factor = zoomBase ^ scrollCount;
+    if linked
+        % One factor keeps the width-to-height ratio constant when a span
+        % reaches the image boundary or the smallest useful sample.
+        spans = [diff(currentX), diff(currentY)];
+        fitFactor=max([diff(xBounds),diff(yBounds)]./spans);
+        fitSpans=fitFactor*spans;
+        xBounds=mean(xBounds)+[-1 1]*fitSpans(1)/2;
+        yBounds=mean(yBounds)+[-1 1]*fitSpans(2)/2;
+        largestFactor = fitFactor;
+        smallestFactor = max(minSpan ./ spans);
+        factor = min(largestFactor, max(factor, smallestFactor));
+        minSpan = [0 0];
+    end
+
     newX = currentX;
     newY = currentY;
     okX = true;
     okY = true;
     if contains(zoomAxes, "x")
-        [newX, okX] = zoomOneAxis(currentX, x, scrollCount, ...
-            string(ax.XScale), xBounds, minSpan(1), zoomBase);
+        [newX, okX] = zoomOneAxis(currentX, x, factor, ...
+            string(ax.XScale), xBounds, minSpan(1));
     end
     if contains(zoomAxes, "y")
-        [newY, okY] = zoomOneAxis(currentY, y, scrollCount, ...
-            string(ax.YScale), yBounds, minSpan(2), zoomBase);
+        [newY, okY] = zoomOneAxis(currentY, y, factor, ...
+            string(ax.YScale), yBounds, minSpan(2));
     end
     if ~(okX && okY)
         return;
@@ -113,8 +135,8 @@ function opts = parseOptions(args)
     end
 end
 
-function [limits, ok] = zoomOneAxis(currentLimits, anchor, scrollCount, ...
-        axisScale, bounds, minSpan, zoomBase)
+function [limits, ok] = zoomOneAxis(currentLimits, anchor, factor, ...
+        axisScale, bounds, minSpan)
     ok = false;
     limits = currentLimits;
     if numel(currentLimits) ~= 2 || any(~isfinite(currentLimits)) || ...
@@ -144,7 +166,6 @@ function [limits, ok] = zoomOneAxis(currentLimits, anchor, scrollCount, ...
     if span <= 0 || ~isfinite(span)
         return;
     end
-    factor = zoomBase ^ scrollCount;
     newSpan = max(span * factor, workMinSpan);
     if ~isempty(workBounds)
         fullSpan = diff(workBounds);
@@ -170,7 +191,8 @@ function [limits, ok] = zoomOneAxis(currentLimits, anchor, scrollCount, ...
     ok = all(isfinite(limits)) && diff(limits) > 0;
 end
 
-function bounds = imageBounds(ax)
+function [bounds, sampleSpan] = imageBounds(ax)
+    sampleSpan = [];
     images = findobj(ax, 'Type', 'Image');
     if isempty(images)
         bounds = [];
@@ -178,6 +200,7 @@ function bounds = imageBounds(ax)
     end
 
     bounds = [Inf, -Inf, Inf, -Inf];
+    finestSample = [Inf Inf];
     for k = 1:numel(images)
         img = images(k);
         if ~isValidHandle(img) || ~isprop(img, 'CData')
@@ -188,9 +211,12 @@ function bounds = imageBounds(ax)
         yLim = imageDataLimits(img.YData, dataSize(1));
         bounds = [min(bounds(1), xLim(1)), max(bounds(2), xLim(2)), ...
             min(bounds(3), yLim(1)), max(bounds(4), yLim(2))];
+        finestSample = min(finestSample, [diff(xLim), diff(yLim)] ./ dataSize([2 1]));
     end
     if any(~isfinite(bounds)) || bounds(2) <= bounds(1) || bounds(4) <= bounds(3)
         bounds = [];
+    else
+        sampleSpan = finestSample;
     end
 end
 

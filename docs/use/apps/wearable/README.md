@@ -4,15 +4,16 @@
 id: apps-wearable
 type: landing
 audience: app-user
-summary: Wearable apps read physiological recordings, preserve their time and channel information, and provide focused analysis and reporting workflows.
+summary: Compare electrode layouts and sweat inlet positions, or analyze ECG and EMG recordings.
 ```
 
-Wearable apps read physiological recordings, preserve their time and channel information, and provide focused analysis and reporting workflows.
+Compare electrode layouts and sweat inlet positions, or analyze ECG and EMG recordings.
 
 ## Choose An App
 
 | What you want to do | App |
 | --- | --- |
+| Compare iontophoresis fields and parallel electrode currents | [Iontophoresis Design](iontophoresis-design/README.md) |
 | Filter ECG, detect beats, inspect segment quality, and export a printable waveform | [ECG Print](ecg-print/README.md) |
 | Compare paired EMG baseline and activity windows, SNR, PSD and spectrograms | [EMG Review](emg-review/README.md) |
 
