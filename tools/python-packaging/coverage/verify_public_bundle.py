@@ -34,6 +34,13 @@ for app, entry in manifest["apps"].items():
     qt.setPalette(dark)
     document = json.loads((ROOT / entry["declaration"]).read_text(encoding="utf-8"))
     window = open_app(entry)
+    if app == "iontophoresis_design":
+        area = window.controls["areaMM2"]
+        area.setValue(60)
+        area.editingFinished.emit()
+        report = " ".join(panel.toPlainText() for panel in window.findChildren(W.QPlainTextEdit))
+        for expected in ("0.2167 mA/cm²", "39 mC", "60 µL", "1.2 mg", "19.63 mm²"):
+            assert expected in report, (app, expected, report)
     assert window.palette().color(QtGui.QPalette.ColorRole.Window).lightness() > 230, app
     assert window.findChild(W.QPushButton, "labkitToolsButton").menu().actions(), app
     for node in document["nodes"]:

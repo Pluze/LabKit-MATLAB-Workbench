@@ -15,6 +15,8 @@ A designer needs to see how several pads sharing a terminal redistribute current
 
 ## What changed
 
+The Python package provides area calculations only. Enter exposed anode area and delivered current to estimate mean current density, charge, gel volume and initial drug mass. Inlet diameter determines opening area. Use MATLAB for geometry, field and sweat simulations.
+
 DXF import reconstructs selectable contact regions on a background worker and offers cancellation during long reads. The board supports editing, measurement, Boolean subtraction with undo and DXF export. The grid follows the electrode layout to keep contact sampling independent of the drawing origin. Averaging over the four cell diagonals preserves mirror symmetry in the field and secretion estimates. One solve computes delivered current, branch currents and tetrahedral spatial fields. Two published uptake scenarios drive time-dependent carbachol transport from the finite anode gel. Integrating the falling drug share over charge avoids underestimating release when the gel depletes within a time step. Inspect labels forearm anatomy and the eccrine sampling band by depth, shows tissue concentration over time, and estimates rate and cumulative secretion for a movable circular inlet using local concentration and independently sourced gland recruitment and reference flow. Absolute inlet maps and probe curves use the same collection start and duration, so a delayed collection excludes earlier secretion while retaining the drug history. The probe identifies the weakest continuous ten minutes in each scenario to compare sustained inlet supply. Shorter windows use their full duration. The electrical results include the 5 mm depth used in the Kim comparison.
 
 ## Impact

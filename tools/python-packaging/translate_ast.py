@@ -39,7 +39,7 @@ OPEN_NAMED_CALLS = {"struct", "labkit.app.event.ListSelection", "jsonencode", "a
 
 
 # Literal MATLAB presence tests for facilities unavailable in Python bundles.
-ABSENT_MATLAB_FUNCTIONS = {("assignin", "builtin"): 5, ("parula", "file"): 2}
+ABSENT_MATLAB_FUNCTIONS = {("assignin", "builtin"): 5, ("parula", "file"): 2, ("polyshape", "class"): 8}
 
 
 def tests_absent_matlab_function(condition):
