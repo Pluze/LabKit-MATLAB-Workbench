@@ -2,6 +2,9 @@ classdef PadGeometrySpec < matlab.unittest.TestCase
     methods (Test,TestTags={'Contract:source','Env:headless'})
         function recoversMillimetreAreasAndRoles(tc)
             path = fullfile(fileparts(which("labkit_IontophoresisDesign_app")),"+iontophoresis_design","+sourceFiles","examples","parallel-pads.dxf");
+            stop=@() error("iontophoresis_design:ImportCancelled","Import cancelled.");
+            tc.verifyError(@() iontophoresis_design.sourceFiles.readLayout(path,stop), ...
+                "iontophoresis_design:ImportCancelled");
             pads = iontophoresis_design.sourceFiles.readLayout(path);
             tc.verifyEqual(string({pads.role}),repmat("Unassigned",1,3));
             % A 256-sided inscribed circle has <0.02% area deficit.

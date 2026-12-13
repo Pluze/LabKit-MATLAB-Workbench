@@ -83,23 +83,26 @@ if choice.Cancelled
     return
 end
 try
-    job=parfeval(backgroundPool,@iontophoresis_design.sourceFiles.readLayout,3,choice.Value);
-    cleanup=onCleanup(@() cancel(job));
     started=tic;
     nextPrompt=10;
-    while ~strcmp(job.State,"finished")
-        pause(0.1);
-        if toc(started)>=nextPrompt && ~strcmp(job.State,"finished")
-            reply=ctx.chooseOption(compose("DXF import has taken %.0f seconds. Continue reading?",toc(started)), ...
-                ["Keep waiting","Stop import"],Title="DXF import",DefaultChoice="Keep waiting",CancelChoice="Stop import");
-            if reply.Cancelled || reply.Value=="Stop import"
-                return
+    if isMATLABReleaseOlderThan("R2023a")
+        % Keep polygon operations on the client on the R2022b baseline.
+        [library,summary,catalog]=iontophoresis_design.sourceFiles.readLayout(choice.Value,@checkImport);
+    else
+        job=parfeval(backgroundPool,@iontophoresis_design.sourceFiles.readLayout,3,choice.Value);
+        cleanup=onCleanup(@() cancel(job));
+        while ~strcmp(job.State,"finished")
+            pause(0.1);
+            if ~strcmp(job.State,"finished")
+                checkImport();
             end
-            nextPrompt=toc(started)+10;
         end
+        [library,summary,catalog]=fetchOutputs(job);
     end
-    [library,summary,catalog]=fetchOutputs(job);
 catch ME
+    if strcmp(ME.identifier,"iontophoresis_design:ImportCancelled")
+        return
+    end
     ctx.log("error","design.import.failed","DXF import failed.",Exception=ME);
     ctx.alert(ME.message,"DXF import failed");
     return
@@ -111,6 +114,18 @@ state.session.library=library;
 state.session.sourceIndex="1";
 state.session.importSummary=summary;
 state.session.revision=state.session.revision+1;
+
+    function checkImport()
+        if toc(started)<nextPrompt
+            return
+        end
+        reply=ctx.chooseOption(compose("DXF import has taken %.0f seconds. Continue reading?",toc(started)), ...
+            ["Keep waiting","Stop import"],Title="DXF import",DefaultChoice="Keep waiting",CancelChoice="Stop import");
+        if reply.Cancelled || reply.Value=="Stop import"
+            error("iontophoresis_design:ImportCancelled","Import cancelled.");
+        end
+        nextPrompt=toc(started)+10;
+    end
 end
 
 function state=clipContact(state,ctx)

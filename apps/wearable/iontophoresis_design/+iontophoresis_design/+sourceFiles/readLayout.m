@@ -1,5 +1,8 @@
-function [pads,summary,catalog] = readLayout(path)
+function [pads,summary,catalog] = readLayout(path,checkpoint)
 % Extract connected planar conducting regions independently of drawing layers.
+if nargin<2
+    checkpoint=@() [];
+end
 raw = readlines(path,EmptyLineRule="read");
 lines = strip(raw);
 while ~isempty(lines) && lines(end)==""
@@ -24,29 +27,31 @@ require(isscalar(section),"Expected one ENTITIES section.");
 last = find(c==0 & v=="ENDSEC" & (1:numel(c))'>section,1);
 require(~isempty(last),"Unterminated ENTITIES section.");
 starts = find(c==0 & (1:numel(c))'>section & (1:numel(c))'<=last);
-[paths,closed,skipped,layers]=decode(starts,strings(1,0),c,v,raw,scale,"0");
+[paths,closed,skipped,layers]=decode(checkpoint,starts,strings(1,0),c,v,raw,scale,"0");
 require(~isempty(paths),"No planar outlines found. Convert proxy geometry into planar curves.");
 verts = vertcat(paths{:});
 tol = max(64*eps(max(abs(verts),[],"all")),1e-9*max(max(verts)-min(verts)));
 for k=1:numel(paths)
     closed(k)=closed(k) || norm(paths{k}(1,:)-paths{k}(end,:))<=tol;
 end
-[shapes,openCount,omitted]=outlines(paths,closed,tol);
+[shapes,openCount,omitted]=outlines(checkpoint,paths,closed,tol);
 require(~isempty(shapes),"No simple bounded region found. Check for zero-area or crossing contours.");
-[parent,areas,boxes]=hierarchy(shapes);
+[parent,areas,boxes]=hierarchy(checkpoint,shapes);
 [~,order]=sort(areas);
 solid=shapes;
 for k=order
+    checkpoint();
     children=find(parent==k);
     if ~isempty(children)
-        solid(k)=subtract(shapes(k),mergeShapes(solid(children)));
+        solid(k)=subtract(shapes(k),mergeShapes(checkpoint,solid(children)));
     end
 end
-merged=mergeShapes(solid(parent==0));
+merged=mergeShapes(checkpoint,solid(parent==0));
 parts=regions(merged);
 % Rank by the first intersecting original contour, ignoring disjoint boxes.
 rank=zeros(size(parts));
 for k=1:numel(parts)
+    checkpoint();
     [bx,by]=boundingbox(parts(k));
     candidates=find(boxes(:,1)<=bx(2) & boxes(:,2)>=bx(1) & boxes(:,3)<=by(2) & boxes(:,4)>=by(1));
     for j=candidates.'
@@ -70,13 +75,14 @@ if nargout>=3
             local=shapes;
             parents=parent;
         else
-            local=outlines(paths(whichLayer),closed(whichLayer),tol);
-            [parents,~]=hierarchy(local);
+            local=outlines(checkpoint,paths(whichLayer),closed(whichLayer),tol);
+            [parents,~]=hierarchy(checkpoint,local);
         end
         count=numel(local);
         entries{j}=repmat(struct("layer",names(j),"level",1,"region",0,"parent",0, ...
             "role","Unassigned","shape",polyshape()),1,count);
         for k=1:count
+            checkpoint();
             ancestor=parents(k);
             depth=1;
             while ancestor~=0
@@ -86,7 +92,7 @@ if nargout>=3
             shape=local(k);
             children=find(parents==k);
             if ~isempty(children)
-                shape=subtract(shape,mergeShapes(local(children)));
+                shape=subtract(shape,mergeShapes(checkpoint,local(children)));
             end
             entries{j}(k).region=k;
             entries{j}(k).parent=parents(k);
@@ -103,11 +109,12 @@ end
 
 end
 
-function [shapes,openCount,omitted]=outlines(paths,closed,tol)
-[loops,openCount]=stitch(paths,closed,tol);
+function [shapes,openCount,omitted]=outlines(checkpoint,paths,closed,tol)
+[loops,openCount]=stitch(checkpoint,paths,closed,tol);
 parts=cell(size(loops));
 omitted=0;
 for k=1:numel(loops)
+    checkpoint();
     xy=loops{k};
     if norm(xy(end,:)-xy(1,:))<=tol
         xy(end,:)=[];
@@ -122,7 +129,7 @@ for k=1:numel(loops)
         parts{k}=shape;
     else
         % A crossing or retraced path can contain several bounded faces.
-        faces=stitch({[xy;xy(1,:)]},false,tol);
+        faces=stitch(checkpoint,{[xy;xy(1,:)]},false,tol);
         bounded=cellfun(@(q) polyshape(q,KeepCollinearPoints=true),faces,UniformOutput=false);
         if isempty(bounded)
             omitted=omitted+1;
@@ -135,10 +142,11 @@ parts=parts(~cellfun(@isempty,parts));
 shapes=[parts{:}];
 end
 
-function combined=mergeShapes(shapes)
+function combined=mergeShapes(checkpoint,shapes)
 while numel(shapes)>1
     next=shapes(1:2:end);
     for k=1:floor(numel(shapes)/2)
+        checkpoint();
         next(k)=union(shapes(2*k-1),shapes(2*k));
     end
     shapes=next;
@@ -146,15 +154,17 @@ end
 combined=shapes(1);
 end
 
-function [parent,areas,boxes]=hierarchy(shapes)
+function [parent,areas,boxes]=hierarchy(checkpoint,shapes)
 boxes=zeros(numel(shapes),4);
 for k=1:numel(shapes)
+    checkpoint();
     [bx,by]=boundingbox(shapes(k));
     boxes(k,:)=[bx by];
 end
 areas=arrayfun(@area,shapes);
 parent=zeros(size(shapes));
 for k=1:numel(shapes)
+    checkpoint();
     box=boxes(k,:);
     candidates=find(areas(:)>areas(k) & boxes(:,1)<=box(1) & boxes(:,2)>=box(2) ...
         & boxes(:,3)<=box(3) & boxes(:,4)>=box(4));
@@ -167,7 +177,7 @@ for k=1:numel(shapes)
 end
 end
 
-function [paths,closed,skipped,layers]=decode(starts,stack,c,v,raw,scale,inheritedLayer)
+function [paths,closed,skipped,layers]=decode(checkpoint,starts,stack,c,v,raw,scale,inheritedLayer)
 paths = cell(1,numel(starts)-1);
 closed = false(size(paths));
 flags=cell(size(paths));
@@ -176,6 +186,7 @@ layerNames=cell(size(paths));
 skipped = strings(size(paths));
 k=1;
 while k<numel(starts)
+    checkpoint();
     id = k;
     ii = starts(k)+1:starts(k+1)-1;
     g = c(ii);
@@ -208,7 +219,7 @@ while k<numel(starts)
         entities=find(c==0 & (1:numel(c))'>match & (1:numel(c))'<=lastBlock);
         baseIdx=match+1:entities(1)-1;
         base=pair(c(baseIdx),str2double(v(baseIdx)),10)*scale;
-        [items,blockClosed,children{id},blockLayers]=decode(entities,[stack,name],c,v,raw,scale,layerNames{id});
+        [items,blockClosed,children{id},blockLayers]=decode(checkpoint,entities,[stack,name],c,v,raw,scale,layerNames{id});
         origin=pair(g,n,10)*scale;
         require(all(n(ismember(g,[30 210 220]))==0) && all(n(g==230)==1),"Use planar block references.");
         degrees=optional(g,n,50,0);
@@ -346,7 +357,7 @@ paths=[paths{:}];
 skipped=[skipped,children{:}];
 end
 
-function [loops,unused] = stitch(paths,closed,tol)
+function [loops,unused] = stitch(checkpoint,paths,closed,tol)
 loops=paths(closed);
 order=find(closed);
 open=find(~closed);
@@ -369,6 +380,7 @@ delta=b-a;
 n=size(a,1);
 pieces=cell(n,1);
 for i=1:n
+    checkpoint();
     near=find(all(max(a,b)>=min(a(i,:),b(i,:))-tol & min(a,b)<=max(a(i,:),b(i,:))+tol,2));
     d=delta(i,:);
     len=norm(d);
@@ -433,6 +445,7 @@ rank=zeros(2*m,1);
 walk=zeros(2*m,1);
 count=0;
 for i=1:2*m
+    checkpoint();
     edge=i;
     length=0;
     while ~visited(edge)
