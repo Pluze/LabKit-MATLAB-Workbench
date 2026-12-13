@@ -13,6 +13,10 @@ function editor = createPointSlotsEditor( ...
         "selectedIndex", 1, "selectedIndices", 1, "locked", false));
     anchorLine = gobjects(1, 0);
     selectedLine = gobjects(1, 0);
+    outlines=gobjects(0,1);
+    captions=gobjects(0,1);
+    preview=gobjects(0);
+    distanceLabel=gobjects(0);
     marquee = gobjects(1, 0);
     dragIndex = [];
     dragMode = "single";
@@ -51,8 +55,14 @@ function editor = createPointSlotsEditor( ...
         notify("place", targetIndex);
     end
 
-    function pointerDown(~, ~)
-        point = currentPoint();
+    function pointerDown(~, event)
+        point = currentPoint(event);
+        if value.drawShape~=""
+            dragMode="draw";
+            dragStartPoint=point;
+            session.captureDrag(@drag,@release);
+            return
+        end
         if value.backgroundClickOnly
             onBackgroundPressed(point);
             return;
@@ -87,20 +97,53 @@ function editor = createPointSlotsEditor( ...
         session.captureDrag(@drag, @release);
     end
 
-    function drag(~, ~)
-        if dragMode == "marquee"
+    function drag(~, event)
+        if dragMode=="draw"
+            endpoint=currentPoint(event);
+            [x,y]=sketch(endpoint);
+            if value.drawShape=="line"
+                label=compose("%.4g %s",norm(endpoint-dragStartPoint)*value.distanceScale,value.distanceUnit);
+                if isempty(distanceLabel) || ~isgraphics(distanceLabel)
+                    distanceLabel=text(ax,endpoint(1),endpoint(2),label,"VerticalAlignment","bottom", ...
+                        "BackgroundColor","white","HitTest","off","PickableParts","none");
+                else
+                    set(distanceLabel,"Position",[endpoint 0],"String",label);
+                end
+            end
+            if isempty(preview) || ~isgraphics(preview)
+                preview=line(ax,x,y,"Color",color,"LineWidth",2,"HitTest","off","PickableParts","none");
+            else
+                set(preview,"XData",x,"YData",y);
+            end
+        elseif dragMode == "marquee"
             updateMarquee();
         else
-            updateDraggedPoint();
+            updateDraggedPoint(event);
         end
     end
 
-    function release(~, ~)
-        if dragMode == "marquee"
+    function release(~, event)
+        if dragMode=="draw"
+            endpoint=currentPoint(event);
+            deleteIfValid(preview);
+            deleteIfValid(distanceLabel);
+            distanceLabel=gobjects(0);
+            preview=gobjects(0);
+            dragMode="single";
+            if value.drawShape~="line" && norm(endpoint-dragStartPoint)<=2
+                onBackgroundPressed(endpoint);
+            else
+                emitted=value;
+                emitted.reason="draw";
+                emitted.endpoints=[dragStartPoint;endpoint];
+                onChanged(emitted);
+            end
+            return
+        elseif dragMode == "marquee"
             finishMarquee();
             return;
         end
-        updateDraggedPoint();
+        updateDraggedPoint(event);
         changedIndex = dragIndex;
         reason = "move";
         if dragMode == "set" || dragMode == "selection"
@@ -115,13 +158,17 @@ function editor = createPointSlotsEditor( ...
         selectionChanged = false;
     end
 
-    function updateDraggedPoint()
+    function updateDraggedPoint(event)
         if isempty(dragIndex)
             return;
         end
-        point = currentPoint();
+        point = currentPoint(event);
         if dragMode == "single"
-            value.points(dragIndex, :) = point;
+            if isempty(value.outlines)
+                value.points(dragIndex,:) = point;
+            else
+                value.points(dragIndex,:) = clampPoint(dragStartPoints(dragIndex,:)+(point-dragStartPoint));
+            end
             refresh();
             return;
         end
@@ -131,11 +178,26 @@ function editor = createPointSlotsEditor( ...
             valid(value.selectedIndices) = true;
         end
         shifted = dragStartPoints;
-        shifted(valid, :) = shifted(valid, :) + point - dragStartPoint;
+        shifted(valid, :) = shifted(valid, :) + (point - dragStartPoint);
         delta = boundedGroupDelta(shifted(valid, :), imageSize);
         shifted(valid, :) = shifted(valid, :) + delta;
         value.points(valid, :) = shifted(valid, :);
         refresh();
+    end
+
+    function [x,y]=sketch(point)
+        if value.drawShape=="line"
+            x=[dragStartPoint(1) point(1)];
+            y=[dragStartPoint(2) point(2)];
+        elseif value.drawShape=="circle"
+            t=linspace(0,2*pi,129);
+            radius=norm(point-dragStartPoint);
+            x=dragStartPoint(1)+radius*cos(t);
+            y=dragStartPoint(2)+radius*sin(t);
+        else
+            x=[dragStartPoint(1) point(1) point(1) dragStartPoint(1) dragStartPoint(1)];
+            y=[dragStartPoint(2) dragStartPoint(2) point(2) point(2) dragStartPoint(2)];
+        end
     end
 
     function updateMarquee()
@@ -172,7 +234,15 @@ function editor = createPointSlotsEditor( ...
         notifySelection();
     end
 
-    function point = currentPoint()
+    function point = currentPoint(event)
+        if nargin && ((isstruct(event) && isfield(event,"IntersectionPoint")) || ...
+                (isobject(event) && isprop(event,"IntersectionPoint")))
+            location=event.IntersectionPoint;
+            if numel(location)>=2 && all(isfinite(location(1:2)))
+                point=clampPoint(location(1:2));
+                return
+            end
+        end
         current = double(ax.CurrentPoint);
         point = clampPoint(current(1, 1:2));
     end
@@ -190,6 +260,15 @@ function editor = createPointSlotsEditor( ...
         valid = all(isfinite(value.points), 2);
         if ~any(valid)
             return;
+        end
+        if ~isempty(value.outlines)
+            for j=numel(value.outlines):-1:1
+                xy=value.outlines(j).vertices+value.points(j,:);
+                if inpolygon(point(1),point(2),xy(:,1),xy(:,2))
+                    index=j;
+                    return
+                end
+            end
         end
         inside = point(1) >= value.hitBounds(:, 1) & ...
             point(1) <= value.hitBounds(:, 1) + value.hitBounds(:, 3) & ...
@@ -246,6 +325,25 @@ function editor = createPointSlotsEditor( ...
 
     function refresh()
         ensureGraphics();
+        if numel(outlines)~=numel(value.outlines) || any(~isgraphics(outlines))
+            delete(outlines(isgraphics(outlines)));
+            delete(captions(isgraphics(captions)));
+            outlines=gobjects(numel(value.outlines),1);
+            captions=gobjects(numel(value.outlines),1);
+            for j=1:numel(outlines)
+                outlines(j)=line(ax,NaN,NaN,"HitTest","off","PickableParts","none");
+                captions(j)=text(ax,0,0,"","HorizontalAlignment","center","HitTest","off","PickableParts","none");
+            end
+        end
+        for j=1:numel(outlines)
+            item=value.outlines(j);
+            xy=item.vertices+value.points(j,:);
+            set(outlines(j),"XData",xy(:,1),"YData",xy(:,2),"Color",item.color, ...
+                "LineWidth",1.3+1.4*ismember(j,value.selectedIndices));
+            set(captions(j),"Position",[value.points(j,:)+item.labelOffset 0],"String",item.label);
+        end
+        anchorLine.Visible=isempty(value.outlines);
+        selectedLine.Visible=isempty(value.outlines);
         anchorLine.XData = value.points(:, 1);
         anchorLine.YData = value.points(:, 2);
         points = value.points(value.selectedIndices, :);
@@ -262,7 +360,7 @@ function editor = createPointSlotsEditor( ...
     end
 
     function refreshGraphicsOwnership()
-        graphics = [anchorLine; selectedLine];
+        graphics = [anchorLine; selectedLine; outlines; captions];
         if ~isempty(marquee) && isgraphics(marquee)
             graphics(end + 1, 1) = marquee;
         end
@@ -297,8 +395,12 @@ function editor = createPointSlotsEditor( ...
 
     function deleteEditor()
         session.delete();
+        delete(outlines(isgraphics(outlines)));
+        delete(captions(isgraphics(captions)));
+        deleteIfValid(preview);
         deleteIfValid(anchorLine);
         deleteIfValid(selectedLine);
+        deleteIfValid(distanceLabel);
         deleteIfValid(marquee);
     end
 
@@ -321,6 +423,10 @@ function editor = createPointSlotsEditor( ...
             "selectedIndex", selectedIndex, ...
             "selectedIndices", normalizeSelectedIndices( ...
                 input, size(points, 1), selectedIndex), ...
+            "outlines",optionValue(input,"outlines",[]), ...
+            "distanceScale",optionValue(input,"distanceScale",1), ...
+            "distanceUnit",string(optionValue(input,"distanceUnit","")), ...
+            "drawShape",string(optionValue(input,"drawShape","")), ...
             "hitBounds", normalizeHitBounds(input, size(points, 1)), ...
             "hitEllipse", normalizeHitEllipse(input, size(points, 1)), ...
             "backgroundClickOnly", logical(optionValue( ...

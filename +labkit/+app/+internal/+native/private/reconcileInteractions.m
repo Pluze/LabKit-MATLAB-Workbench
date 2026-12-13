@@ -157,7 +157,7 @@ function controlled = createControlledInteraction(hub, id, spec)
     function emitValue(value, varargin)
         if ~suppressed
             if spec.Kind == "pointSlots" && isstruct(value) && ...
-                    isfield(value, "points")
+                    isfield(value, "points") && isempty(value.outlines) && value.drawShape==""
                 value = value.points;
             end
             hub.dispatch(spec.Event, id, value, spec.ChangePolicy);
@@ -179,8 +179,12 @@ function controlled = createControlledInteraction(hub, id, spec)
         if suppressed || strlength(spec.BackgroundEvent) == 0
             return;
         end
-        hub.dispatch(spec.BackgroundEvent, id, ...
-            hub.point(spec.Targets(1)), "commit");
+        if spec.Kind=="pointSlots" && ~isempty(varargin)
+            point=varargin{1};
+        else
+            point=hub.point(spec.Targets(1));
+        end
+        hub.dispatch(spec.BackgroundEvent,id,point,"commit");
     end
 
     function emitSelection(indices)

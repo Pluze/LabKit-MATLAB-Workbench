@@ -4,6 +4,8 @@ style = obj.Appearance;
 policy = labkit.app.internal.native.NativeAdapterValues.layoutPolicy();
 gap = policy.ButtonGap;
 sidebar = node.Kind == "workbench";
+root=obj.Plan.Nodes(1);
+linked=root.Configuration.LinkedPages;
 if ~sidebar
     pages = obj.nodes(node.PageIds);
 end
@@ -11,6 +13,13 @@ ids = string({pages.Id});
 active = ids(1);
 if ~sidebar && node.InitialPage ~= ""
     active = node.InitialPage;
+end
+if sidebar && linked
+    workspace=obj.nodes(root.ChildIds);
+    workspace=workspace(string({workspace.Kind})=="workspace");
+    if workspace.InitialPage~=""
+        active=ids(workspace.PageIds==workspace.InitialPage);
+    end
 end
 frame = uipanel(parent, BorderType="none", AutoResizeChildren="off", BackgroundColor=style.Surface);
 selector = [];
@@ -23,6 +32,12 @@ if sidebar
     bar.Layout.Row = 1;
     frame.Layout.Row = 2;
     frame.BackgroundColor = parent.BackgroundColor;
+elseif linked
+    frame.UserData=active;
+    canvas=frame;
+    obj.SelectLinkedPage=@selectPage;
+    obj.Layouts.(char(node.Id))=frame;
+    return
 else
     columns = numel(ids);
     host = uipanel(obj.Header,BorderType="none",BackgroundColor=style.Surface,AutoResizeChildren="off");
@@ -118,7 +133,12 @@ end
         selected.Position = [0 0 1 1];
         selected.Visible = "on";
         canvas.UserData = id;
-        paint(id,find(ids == previousId | ids == id));
+        if sidebar || ~linked
+            paint(id,find(ids == previousId | ids == id));
+        end
+        if sidebar && linked
+            obj.SelectLinkedPage(workspace.PageIds(ids==id));
+        end
         if isstruct(selected.UserData) && isfield(selected.UserData,"Readouts")
             for readout = reshape(selected.UserData.Readouts, 1, [])
                 obj.updateReadonlyHeight(readout, readout.Value);

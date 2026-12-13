@@ -38,6 +38,7 @@ Choose an App by its input and result, or [browse by family](#browse-by-family).
 | Detect trains and measure neural responses | [Nerve Response Analysis](neurophysiology/nerve-response-analysis/README.md) | Filter record and protocol JSON | Analysis JSON and CAP metrics | MATLAB · Python |
 | Review aligned responses and statistics | [Response Review and Stats](neurophysiology/response-review-stats/README.md) | Analysis JSON or segment CSV | Metrics CSV and summary | MATLAB · Python |
 | Compare groups with a reference using t-tests | [T-Test Wizard](statistics/ttest-wizard/README.md) | CSV, TSV, workbook, or entered values | Results, CSVs, and mean/SD or box plot | MATLAB · Python |
+| Compare electrode layouts and sweat inlet positions | [Iontophoresis Design](wearable/iontophoresis-design/README.md) | DXF or drawn contacts | Electric fields, branch currents and estimated inlet flow | MATLAB · Python (area calculations only) |
 | Inspect ECG and measure per-beat SNR | [ECG Print](wearable/ecg-print/README.md) | BIOPAC ACQ, MAT, or delimited table | Per-beat measurements, ROI timetable, and waveform image | MATLAB · Python |
 | Mark EMG baseline and activity and inspect SNR and spectral content | [EMG Review](wearable/emg-review/README.md) | BIOPAC ACQ, MAT, or delimited table | Paired RMS and SNR, PSD, spectrogram, and metrics CSV | MATLAB · Python |
 

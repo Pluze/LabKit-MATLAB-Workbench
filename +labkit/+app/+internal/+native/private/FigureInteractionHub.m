@@ -154,6 +154,14 @@ function hub = FigureInteractionHub( ...
         hit = pointerHitObject(src, event);
         target = targetUnderPointer(hit);
         entry = activeSessionForTarget(target);
+        if isempty(entry) && target~=""
+            candidates=find(string({state.sessions.target})==target & ...
+                string({state.sessions.name})=="pointSlots");
+            if isscalar(candidates)
+                entry=state.sessions(candidates);
+                state.activeGroup=entry.group;
+            end
+        end
         if isempty(entry)
             invokeCallback(state.prior.down, src, event);
             return;

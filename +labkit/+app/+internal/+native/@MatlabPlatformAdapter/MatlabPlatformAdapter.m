@@ -22,6 +22,7 @@ classdef (Hidden, Sealed) MatlabPlatformAdapter < handle
         Layouts
         WorkbenchControls
         WorkbenchWorkspace
+        SelectLinkedPage
         Runtime
         InteractionController
         BusyLifecycle

@@ -22,6 +22,8 @@ function node = plotArea(id, renderer, varargin)
 %   AxisTitles - One title per axis. Default: axis IDs.
 %   XLabels - One x-axis label per axis. Default: blank.
 %   YLabels - One y-axis label per axis. Default: blank.
+%   RowWeights - Optional positive integer weights for stacked axes, in order.
+%       Stacked axes have equal heights by default.
 %   ColumnWidths - One positive pixel, "fit", or "1x" value per axis for
 %       pair layout. Default: equal flexible widths.
 %   ScrollZoomAxes - One "xy", "x", or "y" value per axis. Default: "xy".

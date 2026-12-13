@@ -17,6 +17,9 @@ function createAxes(obj, node, parent)
         Padding=[2 2 2 2], RowSpacing=2, ColumnSpacing=2, ...
         BackgroundColor=obj.Appearance.Surface);
     layout.RowHeight = repmat({'1x'}, 1, rows);
+    if isStack && ~isempty(config.RowWeights)
+        layout.RowHeight=cellstr(compose("%dx",config.RowWeights));
+    end
     if isPair
         layout.ColumnWidth = labkit.app.internal.native.NativeAdapterValues.repeatedOrConfigured( ...
             config.ColumnWidths, axisCount);

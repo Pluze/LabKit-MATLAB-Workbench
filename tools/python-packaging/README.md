@@ -83,6 +83,10 @@ alternative or diagnostic in the `else` branch. The source compiler recognizes
 this condition and the analogous `assignin` capability guard with no
 `elseif` branches. Other file queries keep their normal path semantics.
 
+For polygon-dependent workflows, the compiler selects the fallback of
+`if exist("polyshape","class") == 8`. Iontophoresis Design uses this guard
+to offer area calculations without claiming polygon or solver support.
+
 To request one ZIP containing every public App in the checkout, select
 `--all-public` instead of individual App commands. This selection checks the
 entire public tree and fails before writing an archive if any App cannot be

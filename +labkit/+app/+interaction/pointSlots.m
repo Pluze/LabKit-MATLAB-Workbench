@@ -9,6 +9,15 @@ function spec = pointSlots(id, onChanged, varargin)
 %   points. Pressing a point drags it, pressing a selected group drags the
 %   group, and dragging from empty plot space selects the enclosed points.
 %
+%   Snapshot values may supply one outlines struct per point, with relative
+%   vertices (NaN-separated closed loops), color, label and labelOffset.
+%   These shapes can be picked by area and translated with live feedback.
+%   A "line" drawShape previews endpoint distance in distanceUnit, scaled
+%   by distanceScale per plot coordinate, and emits endpoints on release.
+%   Set drawShape to "rectangle" or "circle" for a drag preview. Release
+%   delivers reason="draw" and endpoints in image coordinates. For outlines
+%   the move callback receives points and selectedIndex together.
+%
 % Inputs:
 %   id - Unique MATLAB identifier.
 %   onChanged - Callback state = callback(state,value,context).
