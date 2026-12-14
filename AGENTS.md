@@ -68,6 +68,15 @@ reader needs them for the requested audit, science, safety, or compatibility.
   Preserve a compatibility path only for an identified external consumer or
   saved-data promise, with an explicit owner and retirement condition. Resolve
   uncertain scientific or external compatibility changes before removing them.
+- Keep one authoritative App entry and workflow across compiler targets.
+  Extend shared compiler and runtime semantics for missing capabilities and
+  let Preflight report unsupported source. Never specialize translation by App
+  identity or hide a capability behind a target-specific branch. Adapt
+  platform services at the shared runtime boundary only when the same
+  operation and result are preserved, including data types and metadata.
+  If translation is impossible or prohibitively expensive, withhold the whole
+  App from that target. Keep the failed Preflight visible and exclude the
+  App from that target's distribution until equivalence is verified.
 - Apps own formulas, thresholds, units, workflow decisions, plots, results,
   exports, failures, and wording. Promote code into `+labkit` only when it is a
   stable domain-neutral contract useful beyond one app.

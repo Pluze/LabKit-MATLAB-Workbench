@@ -162,6 +162,9 @@ def scalar_reduction(result, scalar_result):
 
 
 def sum_values(value, dim=None, mode=None):
+    if hasattr(value, "tocsc") and mode is None:
+        axis = first_nonsingleton_axis(value.shape) if dim is None else int(dim)-1
+        return np.asarray(value.sum(axis=axis))
     if isinstance(dim, np.ndarray) and dim.shape == (0, 0):
         dim = None
     data, axis, omit, scalar_result = reduction_arguments(value, dim, mode)
@@ -180,3 +183,21 @@ def mean(value, dim=None, mode=None):
     else:
         result = np.mean(data, axis=axis, keepdims=True)
     return scalar_reduction(result, scalar_result)
+
+
+def product(value):
+    data = np.asarray(value)
+    return np.prod(data, axis=first_nonsingleton_axis(data.shape), keepdims=data.ndim > 1 and 1 not in data.shape)
+
+
+def cumulative_trapezoid(x, y):
+    t = vector(x)
+    data = np.asarray(y)
+    axis = first_nonsingleton_axis(data.shape)
+    samples = np.moveaxis(data, axis, 0)
+    if len(samples) != len(t):
+        raise Unsupported("Integration coordinates must match the sample count")
+    result = np.zeros_like(samples, dtype=float)
+    widths = np.diff(t).reshape((-1,) + (1,) * (samples.ndim - 1))
+    result[1:] = np.cumsum(widths * (samples[1:] + samples[:-1]) / 2, axis=0)
+    return np.moveaxis(result, 0, axis)

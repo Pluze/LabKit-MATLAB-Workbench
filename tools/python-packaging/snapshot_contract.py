@@ -65,7 +65,21 @@ def point_slot_geometry(value):
     ellipse = np.asarray(value.get("hitEllipse", ()), dtype=bool).ravel(order="F")
     if ellipse.size != count:
         ellipse = np.zeros(count, dtype=bool)
-    return {"Points": points.astype(float), "Selected": selected, "Slot": slot - 1,
+    outlines = value.get("outlines", [])
+    if isinstance(outlines, dict):
+        outlines = [outlines]
+    if outlines and len(outlines) != count:
+        raise Unsupported("Each point must have a corresponding outline")
+    for outline in outlines:
+        vertices = np.asarray(outline["vertices"])
+        if vertices.ndim != 2 or vertices.shape[1] != 2 or np.isinf(vertices).any():
+            raise Unsupported("Expected two outline coordinates per vertex")
+    shape = value.get("drawShape", "")
+    if shape not in ("", "rectangle", "line", "circle"):
+        raise Unsupported("Unknown point slot drawing mode")
+    return {"Outlines": outlines, "DrawShape": shape,
+            "DistanceScale": value.get("distanceScale", 1), "DistanceUnit": value.get("distanceUnit", ""),
+            "Points": points.astype(float), "Selected": selected, "Slot": slot - 1,
             "HitBounds": bounds.copy(), "HitEllipse": ellipse.copy(),
             "Locked": logical(value.get("locked", False)),
             "BackgroundOnly": logical(value.get("backgroundClickOnly", False))}

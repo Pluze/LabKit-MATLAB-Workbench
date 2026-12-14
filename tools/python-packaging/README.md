@@ -72,20 +72,33 @@ contains the exact Python build selected by the target profile. If the
 installed uv catalog lacks it, the builder uses the release-tested uv
 from its tool cache. Preparing that tool for the first time may require
 internet access.
-An unconditional `assignin` call fails target preflight. For a MATLAB-only
-workspace export, use `exist("assignin", "builtin") == 5` to guard both the
-layout action and its Snapshot entries. Python evaluates this probe as absent.
-Declare a file export for use in both targets.
 
-For an optional native Parula palette, use the literal
-`if exist("parula", "file") == 2` guard and give the Python target an explicit
-alternative or diagnostic in the `else` branch. The source compiler recognizes
-this condition and the analogous `assignin` capability guard with no
-`elseif` branches. Other file queries keep their normal path semantics.
+Use one entrypoint on both targets. A direct Definition launch can also
+consume a two-output request adapter that separates initial data from
+ordinary launch arguments. The compiler checks the entrypoint body and
+links the adapter from the source call. Unsupported launch logic fails
+Preflight.
 
-For polygon-dependent workflows, the compiler selects the fallback of
-`if exist("polyshape","class") == 8`. Iontophoresis Design uses this guard
-to offer area calculations without claiming polygon or solver support.
+In a workbench event callback, `assignin("base", "variableName", value)`
+exports a local result to the MATLAB workspace. Python prompts for a MAT
+file containing that same variable. Cancelling stops the event before its
+success notification. Use a fixed literal name and a data value supported
+by the MAT writer. Dynamic names and caller workspaces fail Preflight.
+Keep the entire App off the target if it needs unsupported capabilities.
+
+The Python target supports Parula. The literal file capability probe for
+Parula resolves to present. Other file queries keep their path semantics.
+
+The source linker includes the geometry group for polygon operations
+(Shapely) and the mat group for sparse matrices and iterative solves
+(SciPy). The runtime supports planar polygons with holes, threshold
+incomplete Cholesky, preconditioned CG and BiCGSTAB. Only the linked
+signatures are supported. Polygon boundary ordering, iterative rounding
+and runtime cost can differ across platforms.
+
+Preflight checks the declared product workflow. A successful link establishes
+source compatibility only. Verify runtime behavior and compare scientific
+outputs against native results before claiming workflow equivalence.
 
 To request one ZIP containing every public App in the checkout, select
 `--all-public` instead of individual App commands. This selection checks the
@@ -149,8 +162,8 @@ preserves the time-zone name, display format, NaT, and submillisecond values in
 scalars and columns. For `TimeZone="local"`, the runtime resolves the system
 zone through Qt and uses the time-zone database available to Python.
 
-The target links explicit `parfeval(backgroundPool, ...)` calls with zero worker
-outputs and a single worker. Pollable queues carry copied values and preserve
+The target links explicit `parfeval(backgroundPool, ...)` calls on one worker.
+Use `fetchOutputs` for one or more results. Zero-output workers are supported. Pollable queues carry copied values and preserve
 opaque handle identity. Cancellation is cooperative at linked `pause` and
 `poll` calls. Workers own their own resources and run cleanup on exit.
 
@@ -588,6 +601,25 @@ writelines(jsonencode({charCaseProbe('alpha'), charCaseProbe(char([233 99 104 11
 
 From this tool directory, run
 `PYTHONPATH=. uv run --locked python coverage/verify_char_case.py REFERENCE_JSON`.
+
+## Scientific equivalence
+
+From the repository root with the Iontophoresis Design App and this tool's
+`coverage` directory on the MATLAB path, generate synthetic reference files
+in an existing ignored output directory.
+
+```matlab
+for mode = ["bulk","parallel","limited","layer","default"]
+    result = designSolveProbe(mode);
+    save(fullfile(output, "solve-" + mode + ".mat"), "result", "-v7")
+end
+```
+
+From this tool directory run
+`PYTHONPATH=. uv run --locked python coverage/verify_design_solve.py OUTPUT_DIRECTORY`.
+The check links the same input generator and solver, compares field arrays,
+transport histories and terminal quantities, and reports maximum errors.
+The standalone archive test separately drives the workbench through Qt.
 
 ## Anonymous functions and private helpers
 
@@ -1194,10 +1226,11 @@ oracle from the MATLAB scientific spec. `verify_ecgnext.py` checks the
 source-linked extraction and analysis against the independent FDA noise
 reference, including sample attribution and per-beat amplitude and SNR.
 The optional MAT object profile includes ECG Print. Its packaged workflow
-checks recording import, analysis and export of a duration timetable with
+checks recording import, analysis, variable export cancellation and both
+MAT exports of the same duration timetable with
 column units and metadata. Run `verify_ecg_timetable.py`
 in the builder's MAT object environment with `--output PATH.mat`, then
-run `verifyEcgTimetable(PATH)` with `coverage` on the MATLAB path.
+run `verifyEcgTimetable` on both PATH.mat and PATH-variable.mat with `coverage` on the MATLAB path.
 The shared
 `coverage/verify_scaled_image.py` fixture checks color bins, image
 orientation, hidden axes decorations, and colorbar removal.

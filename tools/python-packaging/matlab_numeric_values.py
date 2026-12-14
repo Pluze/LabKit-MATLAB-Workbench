@@ -109,6 +109,8 @@ def real_double_matrix(value):
 
 
 def round_scalar(value, digits=None):
+    if isinstance(value, np.ndarray) and digits is not None:
+        return np.vectorize(lambda item: round_scalar(item, digits), otypes=[float])(value)
     if isinstance(value, np.ndarray) and value.dtype.kind in "fiu" and digits is None:
         if value.dtype.kind != "f":
             return value.copy()
@@ -141,7 +143,9 @@ def floating_spacing(value="double"):
         if value not in ("single", "double"):
             raise NumericalError("eps requires single or double.")
         return np.finfo(np.float32 if value == "single" else np.float64).eps
-    data = np.asarray(value, dtype=np.float64) if type(value) in (int, float) else np.asarray(value)
+    data = np.asarray(value)
+    if data.dtype == np.dtype(int):  # Untyped integer literals represent MATLAB doubles.
+        data = data.astype(np.float64)
     if data.dtype not in (np.dtype("float32"), np.dtype("float64")):
         raise NumericalError("eps requires a single or double input.")
     info = np.finfo(data.dtype)

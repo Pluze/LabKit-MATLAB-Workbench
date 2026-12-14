@@ -16,7 +16,6 @@ from facade_requirements import SDK_ROOT, check_facade_requirements, require_fac
 from matlab_source import APP_ENTRYPOINT, SourceResolutionError, resolve_private_source, resolve_source
 from matlab_subset import InputParser, char, colon, hex2dec, nan_array, pairwise, reshape, string_array
 from matlab_values import NestedFunction, NumericalError, Text, Unsupported
-from translate_ast import ABSENT_MATLAB_FUNCTIONS
 
 DECLARATION_FACADES = {"labkit.image.fileDialogFilter", "labkit.thermal.fileDialogFilter"}
 
@@ -67,6 +66,51 @@ class DeclarationLambda:
 class DeclarationEmptyStruct:
     def __init__(self, fields):
         self.fields = frozenset(fields)
+
+
+def launch_adapter(primary, package, evaluator, entry):
+    """Accept thin launch wrappers and a two-output request adapter."""
+    body = primary.n_body.l_statements
+    definition = package + ".definition"
+
+    def launch(statements, receiver, argument, *, initial=False):
+        if len(statements) != 1 or not isinstance(statements[0], a.Compound_Assignment_Statement):
+            return False
+        statement = statements[0]
+        call = statement.n_rhs
+        if ([str(item) for item in statement.l_lhs] != ["varargout{1:nargout}"]
+                or not isinstance(call, a.Reference) or str(call.n_ident) != receiver + ".launch"
+                or len(call.l_args) != 1):
+            return False
+        arg = call.l_args[0]
+        if initial:
+            return (isinstance(arg, a.Name_Value_Pair) and str(arg.n_name) == "InitialInput"
+                    and str(arg.n_value) == argument)
+        return isinstance(arg, a.Cell_Reference) and str(arg) == argument + "{:}"
+
+    if launch(body, definition, "varargin"):
+        return None
+    if len(body) == 2 and isinstance(body[0], a.Simple_Assignment_Statement):
+        first = body[0]
+        if (isinstance(first.n_rhs, a.Reference) and str(first.n_rhs.n_ident) == definition
+                and not first.n_rhs.l_args and launch(body[1:], str(first.n_lhs), "varargin")):
+            return None
+    if (len(body) == 2 and isinstance(body[0], a.Compound_Assignment_Statement)
+            and len(body[0].l_lhs) == 2 and isinstance(body[0].n_rhs, a.Reference)
+            and isinstance(body[1], a.If_Statement) and len(body[1].l_actions) == 2):
+        request = body[0].n_rhs
+        symbol = str(request.n_ident)
+        project, args = map(str, body[0].l_lhs)
+        normal, seeded = body[1].l_actions
+        if (symbol.startswith(package + ".") and [str(x) for x in request.l_args] == ["varargin"]
+                and str(normal.n_expr) == f"isempty({project})" and seeded.kind() == "else"
+                and launch(normal.n_body.l_statements, definition, args)
+                and launch(seeded.n_body.l_statements, definition, project, initial=True)):
+            target = evaluator.resolve(symbol, entry, request)
+            if target is not None:
+                return {"kind": "simple", "symbol": symbol, "file": target.relative_to(evaluator.root).as_posix()}
+    fail(primary, "declaration", "Unsupported launch wrapper. Expected a direct Definition launch "
+         "or a two-output launch request adapter.", code="invalid-app-entrypoint", symbol=entry.stem)
 
 
 def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None):
@@ -123,6 +167,7 @@ def evaluate_declaration(source_root, *, source_files=None, parsed_sources=None)
     if source_files is not None:
         source_files.update(evaluator.files)
         source_files.update(evaluator.sdk_files)
+    app["options"].launch_adapter = launch_adapter(primary, definition_path.parent.name[1:], evaluator, entry)
     return app["options"]
 
 
@@ -579,10 +624,6 @@ class DeclarationEvaluator:
             if (symbol == "repmat" and not options and len(args) == 3 and isinstance(args[0], Text)
                     and args[1] == 1 and type(args[2]) in (int, float) and 0 <= args[2] == int(args[2])):
                 return DeclarationStringRow([args[0]] * int(args[2]))
-            if (symbol == "exist" and not options and len(args) == 2
-                    and all(isinstance(arg, str) for arg in args)
-                    and tuple(args) in ABSENT_MATLAB_FUNCTIONS and self.resolve(symbol, source, node) is None):
-                return 0
             if symbol == "inputParser" and not args and not options:
                 return InputParser()
             if symbol in ("logical", "islogical", "isnumeric", "isscalar") and len(args) == 1 and not options:

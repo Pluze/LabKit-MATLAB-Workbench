@@ -1,23 +1,10 @@
 function app = definition()
-if exist("polyshape","class") == 8
-    layout=iontophoresis_design.workbench.buildLayout();
-    presenter=@iontophoresis_design.workbench.present;
-    create=@initialState;
-else
-    layout=iontophoresis_design.workbench.areaLayout();
-    presenter=@iontophoresis_design.workbench.areaSummary;
-    create=@areaState;
-end
 app = labkit.app.Definition(Entrypoint="labkit_IontophoresisDesign_app", ...
     AppId="iontophoresis_design",Title="Iontophoresis Design",DisplayName="Iontophoresis Design", ...
-    Family="Wearable",AppVersion="1.0.0",Updated="2026-12-12", ...
+    Family="Wearable",AppVersion="1.1.0",Updated="2026-12-14", ...
     Requirements=labkit.contract.requirements("app",">=3.8 <4"), ...
-    CreateState=create,Workbench=layout,PresentWorkbench=presenter);
-end
-
-function state=areaState(~,~)
-state=struct("project",struct("areaMM2",30,"current",0.13,"duration",300, ...
-    "gelThicknessMM",1,"gelConcentrationWtPct",2,"diameter",5));
+    CreateState=@initialState,Workbench=iontophoresis_design.workbench.buildLayout(), ...
+    PresentWorkbench=@iontophoresis_design.workbench.present);
 end
 
 function state = initialState(~,~)

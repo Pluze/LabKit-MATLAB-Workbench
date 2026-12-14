@@ -13,6 +13,8 @@ Use the same MATLAB App source for the MATLAB and Python targets. The builder ev
 
 The Python runtime renders the shared layout and appearance declarations, dispatches callbacks, and supplies platform services such as dialogs, graphics, and device access. After changing a formula, label, or layout value within the supported contract, rebuild the App to pick up the MATLAB source change. A new control, graphics behavior, or language construct can require new target support. Check the exact calls with preflight, then compare a representative interaction and result in the rebuilt archive against MATLAB.
 
+If a complete workflow cannot be translated at reasonable cost, keep the App available in MATLAB and omit it from Python distribution. Report the failed Preflight. Never branch to a reduced declaration or omit controls to make the check pass.
+
 ## Source contract
 
 | Area | Source convention |
@@ -30,7 +32,7 @@ These conventions apply across Apps. The executable boundary is the compiler for
 
 | Area | Use in a portable App |
 | --- | --- |
-| Calls and control flow | Use fixed package calls, private helpers, local functions, and supported function handles. Preflight checks reachable branches, loops, exception handling, argument blocks, named options, and requested output counts. Use an explicit capability guard around a MATLAB-only outcome such as workspace export. |
+| Calls and control flow | Use fixed package calls, private helpers, local functions, and supported function handles. Preflight checks reachable branches, loops, exception handling, argument blocks, named options, and requested output counts. Keep every product action reachable on both targets. A platform service can use an equivalent delivery mechanism. For example, a fixed base-workspace result export writes the same named variable to a MAT file in Python. |
 | Array semantics | Preserve MATLAB dimensions, one-based indices, column-major linear order, and the distinction between matrix and elementwise operators. Validate empty and missing data alongside ordinary arrays. Use the public facade where the operation already has a documented scientific contract. |
 | Data values | Use scalar struct App state. Omitted `CreateState` starts with an empty struct. The App defines its fields, including whether it uses project and session fields. Pass domain values and explicit records across callbacks and renderers. Verify shapes, cell indexing, text forms, table columns, and archive types against the actual workflow. Platform resources enter the App through shared SDK or facade contracts. |
 | UI and graphics | Express product structure with Definition and layout nodes. Keep render-time data in the prepared model and bind events through public SDK signatures. Graphics operations need a linked implementation for their specific axes, inputs, and options. |

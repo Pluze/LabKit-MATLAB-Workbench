@@ -10,6 +10,17 @@ events = parallel.pool.PollableDataQueue;
 future = parfeval(backgroundPool, @worker, 0, events, mode);
 end
 
+function [a,b,c] = collect(x)
+future = parfeval(backgroundPool, @triple, 3, x);
+[a,b,c] = fetchOutputs(future);
+end
+
+function [a,b,c] = triple(x)
+a = x;
+b = x+1;
+c = x+2;
+end
+
 function worker(events, mode)
 cleanup = onCleanup(@() send(events, struct("value", -1)));
 item = struct("value", 7);
@@ -43,14 +54,15 @@ with TemporaryDirectory(prefix="LabKit background ") as folder:
     root = Path(folder)
     path = root / "backgroundProbe.m"
     path.write_text(SOURCE, encoding="utf-8")
-    roles = {name: (path, name) for name in ("backgroundProbe", "getEvent", "stop", "finish")}
+    roles = {name: (path, name) for name in ("backgroundProbe", "getEvent", "stop", "finish", "collect")}
     targets = set()
     code, _ = link(roles, [root], declared_sources=roles, target_references=targets)
     assert runtime_requirements(targets) == ({"background_runtime.py"}, [])
     scope = {}
     exec(code, scope)
-    start, receive, stop, finish = (scope["ENTRIES"][name] for name in roles)
+    start, receive, stop, finish, collect = (scope["ENTRIES"][name] for name in roles)
 
+    assert collect(4) == (4, 5, 6)
     future, events = start("normal")
     finish(future)
     assert future["State"] == "finished"

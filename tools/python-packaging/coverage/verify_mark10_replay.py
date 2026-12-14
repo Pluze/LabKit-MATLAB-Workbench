@@ -43,7 +43,8 @@ def wait_for(predicate):
 
 with TemporaryDirectory(prefix="LabKit Qt replay ") as directory:
     root = Path(directory)
-    (root / "labkit_ReplayFixture_app.m").write_text("function labkit_ReplayFixture_app()\nend\n", encoding="utf-8")
+    (root / "labkit_ReplayFixture_app.m").write_text("function varargout = labkit_ReplayFixture_app(varargin)\n"
+        "[varargout{1:nargout}] = replay_fixture.definition().launch(varargin{:});\nend\n", encoding="utf-8")
     owner = root / "+replay_fixture"
     owner.mkdir()
     (owner / "definition.m").write_text("""function app = definition()

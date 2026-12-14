@@ -76,7 +76,8 @@ with TemporaryDirectory(prefix="LabKit startup ") as folder:
     os.environ["LABKIT_TEST_CLEANUP_DESTINATION"] = str(marker)
     owner = root / "+startup_fixture"
     owner.mkdir()
-    (root / "labkit_StartupFixture_app.m").write_text("function labkit_StartupFixture_app()\nend\n", encoding="utf-8")
+    (root / "labkit_StartupFixture_app.m").write_text("function varargout = labkit_StartupFixture_app(varargin)\n"
+        "[varargout{1:nargout}] = startup_fixture.definition().launch(varargin{:});\nend\n", encoding="utf-8")
     definition = owner / "definition.m"
     definition.write_text(SOURCE, encoding="utf-8")
     document, entries = compile_fixture(root)

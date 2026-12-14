@@ -1,6 +1,6 @@
 function writeLayout(path,pads)
 % Write the current planar contours into a complete millimetre AC1024 file.
-template=fullfile(fileparts(mfilename("fullpath")),"layout-template.dxf");
+template=fullfile(fileparts(mfilename("fullpath")),"assets","layout-template.dxf");
 lines=readlines(template,EmptyLineRule="read");
 codes=str2double(strip(lines(1:2:end-1)));
 values=strip(lines(2:2:end));

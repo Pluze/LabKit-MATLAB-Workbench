@@ -11,6 +11,9 @@ video = ["av==19.0.2"]
 workbooks = ["python-calamine==0.10.0"]
 mat = ["scipy==1.17.1"]
 mat-objects = ["mat-io==1.0.2; python_version == '3.13'"]
+geometry = [
+    "shapely==2.1.2",
+]
 
 [tool.uv]
 package = false

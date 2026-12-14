@@ -65,7 +65,8 @@ with TemporaryDirectory(prefix="LabKit Point Slots ") as folder:
     root = Path(folder)
     package = root / "+slot_fixture"
     package.mkdir()
-    (root / "labkit_SlotFixture_app.m").write_text("function labkit_SlotFixture_app()\nend\n", encoding="utf-8")
+    (root / "labkit_SlotFixture_app.m").write_text("function varargout = labkit_SlotFixture_app(varargin)\n"
+        "[varargout{1:nargout}] = slot_fixture.definition().launch(varargin{:});\nend\n", encoding="utf-8")
     (package / "definition.m").write_text(SOURCE, encoding="utf-8")
     _, document, code, _ = compile_declared(source_plan(root, "fixture"), root)
     scope = {}

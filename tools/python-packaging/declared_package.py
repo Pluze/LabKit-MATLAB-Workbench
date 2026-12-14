@@ -32,9 +32,9 @@ def compile_declared(document, source_root, *, source_files=None, target_referen
         ref = definition.pop(role, None)
         if ref:
             references.append({**ref, "owner": f"lifecycle.{role}"})
-    if definition["Entrypoint"] == "labkit_FigureStudio_app":
-        references.append({"owner": "launcher.PlotHandoff", "kind": "simple",
-                           "symbol": "figure_studio.launchRequest", "file": "+figure_studio/launchRequest.m"})
+    adapter = runtime.pop("launchAdapter", None)
+    if adapter:
+        references.append({**adapter, "owner": "launcher.PlotHandoff"})
     seen = {node["Id"] for node in runtime["nodes"]}
     if len(seen) != len(runtime["nodes"]):
         raise TranslationError(f"{app}: duplicate layout node")

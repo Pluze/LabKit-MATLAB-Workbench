@@ -2163,6 +2163,7 @@ end
     scope = {}
     exec(code, scope)
     spacing = scope["ENTRIES"]["spacingProbe"]
+    assert spacing(np.int64(15), _m_nargout=3)[0] == np.spacing(15.)
     for dtype in (np.float32, np.float64):
         info = np.finfo(dtype)
         subnormal = np.nextafter(dtype(0), dtype(1))

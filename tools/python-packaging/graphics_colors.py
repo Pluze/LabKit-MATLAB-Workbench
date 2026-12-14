@@ -87,8 +87,18 @@ def hot(count):
 def turbo(count):
     from turbo_colors import TURBO
 
+    return sampled_palette(count, TURBO)
+
+
+def parula(count=256):
+    from parula_colors import PARULA
+
+    return sampled_palette(count, PARULA)
+
+
+def sampled_palette(count, colors):
     count = colormap_size(count)
-    table = np.asarray(TURBO)
+    table = np.asarray(colors)
     if count == 1:
         return table[-1:]
     indices = np.arange(len(table))

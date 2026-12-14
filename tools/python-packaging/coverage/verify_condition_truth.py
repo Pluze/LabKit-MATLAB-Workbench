@@ -67,9 +67,6 @@ if exist("parula", "file") == 2
 else
     value = 17;
 end
-if exist("assignin", "builtin") == 5
-    assignin("base", "probe", value);
-end
 end
 """, encoding="utf-8")
     (root / "shadowProbe.m").write_text(
@@ -85,14 +82,54 @@ function value = exist(~, ~)
 value = 2;
 end
 """, encoding="utf-8")
-    (root / "unguardedProbe.m").write_text(
-        "function value = unguardedProbe()\nvalue = parula(16);\nend\n", encoding="utf-8")
+    (root / "guardProbe.m").write_text(
+        """function value = guardProbe()
+if exist("polyshape","class") == 8
+    value = unlinkedCapability();
+else
+    value = 0;
+end
+end
+""", encoding="utf-8")
     try:
-        link(["unguardedProbe"], [root])
+        link(["guardProbe"], [root])
     except TranslationError as error:
-        assert error.code == "unlinked-call" and error.symbol == "parula"
+        assert "guardProbe.m" in error.location
     else:
-        raise AssertionError("Unguarded Parula unexpectedly linked")
+        raise AssertionError("A missing capability silently selected a reduced workflow")
+
+    workspace_source = root / "workspaceProbe.m"
+    workspace_source.write_text(
+        """function value = workspaceProbe()
+value = 1;
+if exist("assignin", "builtin") == 5
+    assignin("base", "probe", value);
+else
+    value = 0;
+end
+end
+""", encoding="utf-8")
+    for check in (lambda: link(["workspaceProbe"], [root]),
+                  lambda: DeclarationEvaluator(root).function(workspace_source, "workspaceProbe")):
+        try:
+            check()
+        except TranslationError as error:
+            assert "workspaceProbe.m" in error.location
+        else:
+            raise AssertionError("Workspace export was silently removed")
+
+    (root / "variableProbe.m").write_text(
+        """function value = variableProbe(create)
+if create
+    sample = [];
+end
+value = exist("sample", "var");
+end
+""", encoding="utf-8")
+    code, _ = link(["variableProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    assert [scope["ENTRIES"]["variableProbe"](flag) for flag in (False, True)] == [0, 1]
 
     (root / "overflowProbe.m").write_text(
         "function value = overflowProbe()\nvalue = 1e309;\nend\n", encoding="utf-8")
@@ -131,7 +168,9 @@ end
     code, _ = link(["truthProbe", "availabilityProbe", "shadowProbe"], [root])
     scope = {}
     exec(code, scope)
-    assert scope["ENTRIES"]["availabilityProbe"]() == 17
+    palette = scope["ENTRIES"]["availabilityProbe"]()
+    assert palette.shape == (16, 3)
+    np.testing.assert_allclose(palette[0], [.2422, .1504, .6603])
     assert scope["ENTRIES"]["shadowProbe"]() == 23
     assert scope["ENTRIES"]["truthProbe"]() == {
         "loop": 2, "empty": False, "all": True, "some": False, "char": True,

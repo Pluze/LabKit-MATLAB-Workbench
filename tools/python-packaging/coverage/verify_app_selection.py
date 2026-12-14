@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from ast_probe import ParsedSources
+from ast_probe import ParsedSources, TranslationError
 from bundle_runtime import (
     PYTHON, RUNTIME_UV_VERSION, locked_distributions, locked_versions,
     runtime_entrypoint, runtime_uv_command,
@@ -200,7 +200,7 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert "mat-objects" in ecg_groups
     ecg_plan = json.loads(ecg_entries[ecg_manifest["apps"]["ecg_print"]["declaration"]])
     ecg_nodes = {node["Id"] for node in ecg_plan["nodes"]}
-    assert "exportRegionFile" in ecg_nodes and "exportRegionWorkspace" not in ecg_nodes
+    assert "exportRegionFile" in ecg_nodes and "exportRegionWorkspace" in ecg_nodes
 
     independent = root / "Independent checkout"
     app = independent / "apps" / "electrochem" / "selection"
@@ -299,6 +299,13 @@ with TemporaryDirectory(prefix="LabKit App selection ") as folder:
     assert "No App entry point" in records["labkit_missing_fixture_app"]["diagnostic"]
     assert set(root.rglob("*")) == files_before
     assert f"primary function must match {command}" in malformed_entry.stderr
+    selected_entry.write_bytes(entry_source.replace(b"[varargout", b"unlinkedStartup();\n[varargout", 1))
+    try:
+        source_plan(app, "fixture")
+    except TranslationError as error:
+        assert error.code == "invalid-app-entrypoint"
+    else:
+        raise AssertionError("A startup action was silently discarded")
     selected_entry.write_text("function [", encoding="utf-8")
     inventory = StringIO()
     with patch("package_labkit_app.app_candidates", return_value={command: {app}}), redirect_stdout(inventory):
