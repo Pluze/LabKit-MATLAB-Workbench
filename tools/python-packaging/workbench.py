@@ -12,6 +12,7 @@ from time import perf_counter
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
+from callback_runtime import ExportCancelled
 from matlab_table import Table, propose_table_edit
 from matlab_values import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
@@ -1295,7 +1296,7 @@ class Workbench(W.QWidget):
         self.pages.tabBar().hide()
         self.pages.setDocumentMode(True)
         control_nodes = [child for child in children if child["Kind"] != "workspace" and child["Id"] != action]
-        task_pages = (len(control_nodes) > 1 and all(child["Kind"] == "tab" for child in control_nodes))
+        task_pages = ((len(control_nodes) > 1 or root["Configuration"].get("LinkedPages")) and all(child["Kind"] == "tab" for child in control_nodes))
         def control_scroll(content):
             page = W.QScrollArea()
             page.verticalScrollBar().setObjectName("workbenchControlScroll")
@@ -1365,7 +1366,12 @@ class Workbench(W.QWidget):
             workspace_node, = [child for child in children if child["Kind"] == "workspace"]
             views = self.build(workspace_node["Id"])
             body.addWidget(views, 1)
-            if isinstance(views, W.QTabWidget) and views.count():
+            if root["Configuration"].get("LinkedPages"):
+                self.pages.setCurrentIndex(views.currentIndex())
+                self.pages.currentChanged.connect(views.setCurrentIndex)
+                views.currentChanged.connect(self.pages.setCurrentIndex)
+                title_bar.addStretch()
+            elif isinstance(views, W.QTabWidget) and views.count():
                 title_bar.addWidget(PageNavigation(views), 1)
             else:
                 title_bar.addStretch()
@@ -2849,6 +2855,9 @@ class Workbench(W.QWidget):
                     if changed is not None:
                         candidate = checked_state(changed)
             apply = self.prepare_view(self, candidate) if self.prepare_view else None
+        except ExportCancelled:
+            self.sync()
+            return False
         except (ValueError, OSError, MatlabUnsupported) as exc:
             self.sync()
             if self.prepare_view:

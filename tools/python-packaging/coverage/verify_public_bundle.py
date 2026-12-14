@@ -34,13 +34,6 @@ for app, entry in manifest["apps"].items():
     qt.setPalette(dark)
     document = json.loads((ROOT / entry["declaration"]).read_text(encoding="utf-8"))
     window = open_app(entry)
-    if app == "iontophoresis_design":
-        area = window.controls["areaMM2"]
-        area.setValue(60)
-        area.editingFinished.emit()
-        report = " ".join(panel.toPlainText() for panel in window.findChildren(W.QPlainTextEdit))
-        for expected in ("0.2167 mA/cm²", "39 mC", "60 µL", "1.2 mg", "19.63 mm²"):
-            assert expected in report, (app, expected, report)
     assert window.palette().color(QtGui.QPalette.ColorRole.Window).lightness() > 230, app
     assert window.findChild(W.QPushButton, "labkitToolsButton").menu().actions(), app
     for node in document["nodes"]:
@@ -98,7 +91,8 @@ for app, entry in manifest["apps"].items():
             base = scroll.viewport().palette().color(QtGui.QPalette.ColorRole.Base)
             assert base.lightness() > 230, (app, width, scroll.objectName(), base.name())
         tabs = [node for node in control_nodes if node["Kind"] == "tab"]
-        task_pages = len(tabs) > 1 and tabs == control_nodes
+        linked = root["Configuration"].get("LinkedPages")
+        task_pages = (len(tabs) > 1 or linked) and tabs == control_nodes
         assert window.pages.count() == (len(tabs) if task_pages else 0), app
         navigation_width = None
         for i, tab in enumerate(tabs if task_pages else []):
@@ -124,7 +118,8 @@ for app, entry in manifest["apps"].items():
             views = window.findChild(W.QTabWidget, node["Id"])
             assert views.count() == len(node["PageIds"]), app
             for i, page in enumerate(node["PageIds"]):
-                view = window.findChild(W.QPushButton, page + ".navigate")
+                target = tabs[i]["Id"] if linked else page
+                view = window.findChild(W.QPushButton, target + ".navigate")
                 assert view is not None, (app, page)
                 view.click()
                 rendered = views.currentWidget()
@@ -177,6 +172,9 @@ for app, entry in manifest["apps"].items():
                                 expected = 128 if child["Configuration"]["Layout"] == "single" else 100
                                 assert grid.stretch(row) == expected, (app, page, child["Id"])
             selector = window.findChild(W.QComboBox, node["Id"] + ".choosePage")
+            if linked:
+                assert selector is None and len(tabs) == views.count(), app
+                continue
             assert selector is not None and selector.count() == views.count(), app
             selector.activated.emit(0)
             assert views.currentWidget().objectName() == node["PageIds"][0], app

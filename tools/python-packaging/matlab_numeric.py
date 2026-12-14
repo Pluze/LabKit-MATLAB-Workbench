@@ -113,6 +113,8 @@ def in_polygon(x, y, vertices_x, vertices_y):
 
 
 def interpolate_grid(*args):
+    if len(args) in (5, 6) and not isinstance(args[3], str):
+        args = (*args, "linear", np.nan) if len(args) == 5 else (*args, np.nan)
     if len(args) in (4, 5):
         values, x_query, y_query, method, *fill = args
         grid = np.asarray(values)
@@ -152,7 +154,8 @@ def interpolate_grid(*args):
     rows, wy, valid_y = intervals(y, qy)
     above = blend(grid[rows, cols], grid[rows, cols + 1], wx)
     below = blend(grid[rows + 1, cols], grid[rows + 1, cols + 1], wx)
-    return np.where(valid_x & valid_y, blend(above, below, wy), outside)
+    result = np.where(valid_x & valid_y, blend(above, below, wy), outside)
+    return result.item() if not result.ndim else result
 
 
 def cumulative_max(value, dimension=None, missing=None):
@@ -305,6 +308,10 @@ def linear_subscripts(shape, indices, *, outputs):
 def convolve_same(value, kernel, shape):
     data = np.asarray(value)
     weights = np.atleast_2d(kernel)
+    if shape == "full" and data.ndim == weights.ndim == 2:
+        padded = np.pad(data, [(n - 1, n - 1) for n in weights.shape])
+        windows = np.lib.stride_tricks.sliding_window_view(padded, weights.shape)
+        return np.einsum("ijmn,mn->ij", windows, weights[::-1, ::-1])
     if (shape != "same" or data.ndim != 2 or weights.ndim != 2
             or not weights.size or data.dtype.kind not in "iuf" or weights.dtype.kind not in "iuf"):
         raise Unsupported("conv2 currently links same-size convolution of real matrices")
@@ -499,3 +506,66 @@ def evaluate_polynomial(coefficients, points):
     if not coefficients.size or points.dtype.kind not in "biuf":
         raise Unsupported("polyval requires real inputs and nonempty coefficients")
     return np.polyval(coefficients, points)
+
+
+def bit_xor(a, b):
+    values = [np.asarray(x) for x in (a, b)]
+    if any(np.any(x != np.floor(x)) or np.any(x < 0) for x in values):
+        raise NumericalError("Expected nonnegative integers")
+    dtype = next((x.dtype for x in values if x.dtype.kind == "u"), np.uint64)
+    return np.bitwise_xor(*(x.astype(dtype) for x in values))
+
+
+def bit_and(a, b):
+    return np.bitwise_and(np.asarray(a, dtype=np.int64), np.asarray(b, dtype=np.int64))
+
+
+def binary_digits(values, width=1):
+    data = np.ravel(values, order="F")
+    width = max(int(width), int(data.max(initial=0)).bit_length())
+    return np.asarray([list(format(int(x), f"0{width}b")) for x in data])
+
+
+def hex_digits(value, width=1):
+    return format(int(value), f"0{int(width)}X")
+
+
+def volume_gradient(data, dx, dy, dz):
+    return tuple(np.gradient(data, spacing, axis=axis) if data.shape[axis] > 1 else np.zeros_like(data)
+                 for axis, spacing in ((1, dx), (0, dy), (2, dz)))
+
+
+def permutations(values):
+    from itertools import permutations
+    return np.array(list(permutations(np.ravel(values, order="F")[::-1])))
+
+
+def is_sorted(value):
+    v = vector(value)
+    return np.all(v[:-1] <= v[1:])
+
+
+def vector_norms(value, order, dimension):
+    return np.linalg.norm(np.atleast_2d(value), ord=order, axis=int(dimension)-1, keepdims=True)
+
+
+def unique_tolerance(value, tolerance, *, ByRows=False, DataScale=None):
+    data = np.asarray(value)
+    if not ByRows or data.ndim != 2 or DataScale is None or tolerance < 0:
+        raise Unsupported("uniquetol links row comparisons with explicit data scale")
+    widths = np.broadcast_to(tolerance * np.asarray(DataScale), (data.shape[1],))
+    order = np.lexsort(data.T[::-1])
+    selected = []
+    inverse = np.empty((len(data), 1), dtype=int)
+    first = 0
+    for i in order:
+        while first < len(selected) and data[i, 0] - data[selected[first], 0] > widths[0]:
+            first += 1
+        for j in range(first, len(selected)):
+            if np.all(np.abs(data[i] - data[selected[j]]) <= widths):
+                inverse[i] = j + 1
+                break
+        else:
+            selected.append(i)
+            inverse[i] = len(selected)
+    return data[selected], np.asarray(selected, dtype=int)[:, None] + 1, inverse

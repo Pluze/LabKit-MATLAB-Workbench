@@ -124,8 +124,6 @@ def directory_entries(pattern):
 
 
 def exists(path, mode):
-    if isinstance(path, str) and path == "assignin" and mode == "builtin":
-        return 0
     if not isinstance(path, str) or mode not in ("dir", "file"):
         raise Unsupported("exist requires a scalar path and file or dir mode")
     if not path:
@@ -161,10 +159,23 @@ def make_directory(path, *, outputs=0):
     return (True, "", "")[:outputs]
 
 
-def replace_file(source, destination, mode):
+def replace_file(source, destination, mode, *, outputs=0):
     if mode != "f" or Path(source).resolve().parent != Path(destination).resolve().parent:
         raise Unsupported("movefile links forced replacement within one folder")
     try:
         Path(source).replace(destination)
     except OSError as error:
+        if outputs:
+            return False if outputs == 1 else (False, str(error))
         raise NumericalError("Unable to replace the destination file.") from error
+    if outputs:
+        return True if outputs == 1 else (True, "")
+
+
+def write_lines(lines, path, *, LineEnding="\\n"):
+    import numpy as np
+    newline = {"\\r\\n": "\r\n", "\\n": "\n", "\n": "\n", "\r\n": "\r\n"}.get(LineEnding)
+    if newline is None:
+        raise Unsupported("Expected LF or CRLF line endings")
+    Path(path).write_text("".join(str(v) + newline for v in np.ravel(lines, order="F")),
+                          encoding="utf-8", newline="")

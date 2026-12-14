@@ -144,6 +144,17 @@ def dialog_context(context, operation, *args, **options):
     return result
 
 
+class ExportCancelled(Exception):
+    """Stop a cancelled export before the callback reports success."""
+
+
+def export_variable(context, name, value, save):
+    choice = dialog_context(context, "chooseOutputFile", ["*.mat", "MAT variable"], name + ".mat")
+    if choice.cancelled:
+        raise ExportCancelled
+    save(choice.value, {name: value})
+
+
 def private_log_text(message):
     if not isinstance(message, str) or len(message.encode("utf-16-le", errors="surrogatepass")) > 1024:
         raise NumericalError("labkit:app:contract:InvalidValue: Invalid retained log message.")

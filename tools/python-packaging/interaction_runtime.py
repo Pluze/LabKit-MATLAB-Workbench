@@ -2,7 +2,7 @@
 import numpy as np
 from PySide6 import QtCore as C, QtGui as G
 
-from matlab_values import Cell, Unsupported
+from matlab_values import Cell, Text, Unsupported
 
 
 class PlotEditor:
@@ -267,6 +267,11 @@ class PointSlots(ImagePointEditor):
 
     def nearest(self, point):
         points = self.endpoints()
+        outlines = self.model.get("Outlines", [])
+        for i in reversed(range(len(outlines))):
+            path = self.outline_path(outlines[i]["vertices"] + points[i])
+            if path.contains(C.QPointF(*point)):
+                return i
         bounds = self.model["HitBounds"]
         origin, size = bounds[:, :2], bounds[:, 2:]
         offset = point - origin
@@ -287,6 +292,10 @@ class PointSlots(ImagePointEditor):
         point = self.location(mouse)
         if point is None:
             return False
+        if self.model.get("DrawShape"):
+            self.gesture = (None, point, self.model["Selected"])
+            self.cursor = point
+            return True
         if self.model["BackgroundOnly"]:
             self.commit("backgroundPressed", point)
             return True
@@ -318,7 +327,7 @@ class PointSlots(ImagePointEditor):
             points = self.endpoints().copy()
             moving = np.flatnonzero(np.isfinite(points).all(axis=1)) if self.model["Locked"] else (
                 selected if index in selected else [index])
-            if len(moving) == 1 and not self.model["Locked"]:
+            if len(moving) == 1 and not self.model["Locked"] and not self.model.get("Outlines"):
                 points[index] = point
             else:
                 group = points[moving] + point - start
@@ -335,7 +344,9 @@ class PointSlots(ImagePointEditor):
         index, start, selected = self.gesture
         points, point = self.preview, self.cursor
         self.gesture = self.preview = self.cursor = None
-        if index is None:
+        if self.model.get("DrawShape") and not np.array_equal(start, point):
+            self.commit("interactionChanged", {"reason": Text("draw"), "endpoints": np.vstack((start, point))})
+        elif index is None:
             if np.max(np.abs(point - start)) <= 2:
                 self.commit("backgroundPressed", point)
             else:
@@ -344,11 +355,33 @@ class PointSlots(ImagePointEditor):
                           & (candidates <= np.maximum(start, point))).all(axis=1)
                 self.commit("selectionChanged", np.flatnonzero(inside) + 1)
         else:
-            self.commit("interactionChanged", points)
+            if self.model.get("Outlines"):
+                indices = selected if index in selected else [index]
+                self.commit("interactionChanged", {
+                    "reason": Text("moveSet" if len(indices) > 1 else "move"), "points": points,
+                    "selectedIndex": index+1, "selectedIndices": np.asarray(indices)+1, "changedIndex": index+1})
+            else:
+                self.commit("interactionChanged", points)
             if index not in selected:
                 self.commit("selectionChanged", np.array([index + 1]))
         self.axis.update()
         return True
+
+    @staticmethod
+    def outline_path(vertices):
+        path = G.QPainterPath()
+        start = True
+        for x, y in vertices:
+            if np.isnan(x) or np.isnan(y):
+                path.closeSubpath()
+                start = True
+            elif start:
+                path.moveTo(x, y)
+                start = False
+            else:
+                path.lineTo(x, y)
+        path.closeSubpath()
+        return path
 
     def paint(self, painter):
         area = self.area()
@@ -361,6 +394,19 @@ class PointSlots(ImagePointEditor):
         for index, point in enumerate(points):
             if np.isfinite(point).all():
                 center = self.map_point(area, point, to_screen=True)
+                if self.model.get("Outlines"):
+                    item = self.model["Outlines"][index]
+                    vertices = item["vertices"] + point
+                    screen = np.array([self.map_point(area, p, to_screen=True).toTuple() for p in vertices])
+                    pen = G.QPen(G.QColor.fromRgbF(*item["color"]))
+                    pen.setWidthF(3 if index in self.model["Selected"] else 1.5)
+                    painter.setPen(pen)
+                    painter.setBrush(C.Qt.BrushStyle.NoBrush)
+                    painter.drawPath(self.outline_path(screen))
+                    label = self.map_point(area, point + item["labelOffset"], to_screen=True)
+                    painter.drawText(C.QRectF(label.x()-36, label.y()-12, 72, 24),
+                                     C.Qt.AlignmentFlag.AlignCenter, item["label"])
+                    continue
                 painter.setBrush(self.fill)
                 painter.drawEllipse(center, 4, 4)
                 if index in self.model["Selected"]:
@@ -373,7 +419,16 @@ class PointSlots(ImagePointEditor):
             painter.setBrush(C.Qt.BrushStyle.NoBrush)
             first = self.map_point(area, self.gesture[1], to_screen=True)
             second = self.map_point(area, self.cursor, to_screen=True)
-            painter.drawRect(C.QRectF(first, second).normalized())
+            shape = self.model.get("DrawShape")
+            if shape == "circle":
+                radius = C.QLineF(first, second).length()
+                painter.drawEllipse(first, radius, radius)
+            elif shape == "line":
+                painter.drawLine(first, second)
+                length = np.linalg.norm(self.gesture[1]-self.cursor) * self.model["DistanceScale"]
+                painter.drawText((first+second)*.5, f"{length:.4g} {self.model['DistanceUnit']}")
+            else:
+                painter.drawRect(C.QRectF(first, second).normalized())
         painter.restore()
 
 

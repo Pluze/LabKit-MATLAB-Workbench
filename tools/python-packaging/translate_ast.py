@@ -12,7 +12,10 @@ from ast_probe import TranslationError, fail, literal_number, literal_text, pars
 # Base imports are available in every generated module. Additional target
 # namespaces are imported only when the linker finds a reference.
 BASE_IMPORTS = {"_m_np": "numpy", "_m_runtime": "matlab_subset"}
-LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
+LINKED_IMPORTS = {"_m_graph": "graph_runtime",
+                  "_m_sparse": "sparse_runtime",
+                  "_m_polygon": "polygon_runtime",
+                  "_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
                   "_m_video": "video_runtime", "_m_graphics": "graphics_export",
                   "_m_numeric": "matlab_numeric", "_m_reduce": "matlab_reductions", "_m_timer": "timer_runtime",
                   "_m_snapshot": "snapshot_contract", "_m_callback": "callback_runtime",
@@ -22,6 +25,9 @@ LINKED_IMPORTS = {"_m_sdk": "sdk_links", "_m_streams": "file_stream_runtime",
 
 # Target functions with explicit keyword contracts outside MATLAB arguments blocks.
 TARGET_OPTIONS = {
+    "_m_numeric.unique_tolerance": {"ByRows", "DataScale"},
+    "_m_paths.write_lines": {"LineEnding"},
+    "_m_polygon.polyshape": {"Simplify", "KeepCollinearPoints"},
     "_m_runtime.timetable": {"VariableNames"},
     "_m_serial.open_port": {"Timeout"},
     "_m_runtime.read_cells": {"FileType", "Delimiter", "Sheet"},
@@ -38,28 +44,16 @@ TARGET_OPTIONS = {
 OPEN_NAMED_CALLS = {"struct", "labkit.app.event.ListSelection", "jsonencode", "arrayfun", "cellfun", "table"}
 
 
-# Literal MATLAB presence tests for facilities unavailable in Python bundles.
-ABSENT_MATLAB_FUNCTIONS = {("assignin", "builtin"): 5, ("parula", "file"): 2, ("polyshape", "class"): 8}
-
-
-def tests_absent_matlab_function(condition):
-    if not (isinstance(condition, a.Binary_Operation) and condition.t_op.value == "=="
-            and isinstance(condition.n_rhs, a.Number_Literal)):
-        return False
-    query = condition.n_lhs
-    if not (isinstance(query, a.Reference) and str(query.n_ident) == "exist"
-            and len(query.l_args) == 2
-            and all(isinstance(value, (a.String_Literal, a.Char_Array_Literal)) for value in query.l_args)):
-        return False
-    symbol = tuple(value.t_string.value for value in query.l_args)
-    return symbol in ABSENT_MATLAB_FUNCTIONS and str(condition.n_rhs) == str(ABSENT_MATLAB_FUNCTIONS[symbol])
-
-
 AXES_INTERACTIONS = {"panInteraction": "pan", "zoomInteraction": "zoom",
                      "dataTipInteraction": "dataTip"}
 
 # MATLAB name -> (target function, optional runtime module, dependency group).
 OPTIONAL_BUILTINS = {
+    **{name: ("_m_sparse." + name, None, "mat") for name in (
+        "spfun", "sparse", "speye", "spdiags", "diag", "full", "kron", "ichol", "pcg", "bicgstab")},
+    **{name: ("_m_polygon." + name, None, "geometry") for name in (
+        "area", "polyshape", "centroid", "boundingbox", "boundary", "numboundaries", "holes",
+        "triangulation", "incenter", "regions", "issimplified", "isinterior", "overlaps", "subtract", "union", "translate", "rotate", "scale")},
     "betainc": ("_m_numeric.incomplete_beta", None, "mat"),
     "betaincinv": ("_m_numeric.inverse_incomplete_beta", None, "mat"),
     "who": ("_m_mat.mat_inventory", None, "mat"),
@@ -70,6 +64,7 @@ OPTIONAL_BUILTINS = {
     "fminsearch": ("_m_numeric.minimize_simplex", None, "mat"),
     "fminbnd": ("_m_numeric.minimize_bounded", None, "mat"),
     "filter": ("_m_numeric.filter_values", None, "mat"),
+    "parula": ("_m_runtime.parula", "parula_colors.py", None),
     "turbo": ("_m_runtime.turbo", "turbo_colors.py", None),
     "sheetnames": ("_m_runtime.workbook_sheet_names", "workbook_runtime.py", "workbooks"),
     "readcell": ("_m_runtime.read_cells", "workbook_runtime.py", "workbooks"),
@@ -103,6 +98,7 @@ BUILTINS = {
     "NaT": "_m_runtime.not_a_time",
     "isnat": "_m_runtime.is_not_a_time",
     "log1p": "_m_np.log1p",
+    "writelines": "_m_paths.write_lines",
     "tempname": "_m_paths.tempname", "sign": "_m_np.sign", "setdiff": "_m_runtime.set_difference", "readlines": "_m_runtime.read_text_lines",
     "ismac": "_m_runtime.ismac", "ispc": "_m_runtime.ispc", "isunix": "_m_runtime.isunix",
     "inpolygon": "_m_numeric.in_polygon",
@@ -143,6 +139,16 @@ BUILTINS = {
     "timer": "_m_timer.fixed_spacing_timer", "start": "_m_timer.start_timer", "stop": "_m_timer.stop_timer",
     "polyfit": "_m_numeric.fit_polynomial", "polyval": "_m_numeric.evaluate_polynomial",
     "cummax": "_m_numeric.cumulative_max", "rank": "_m_numeric.matrix_rank",
+    "asin": "_m_np.arcsin", "prod": "_m_reduce.product", "cumtrapz": "_m_reduce.cumulative_trapezoid",
+    "graph": "_m_graph.graph", "numedges": "_m_graph.numedges", "biconncomp": "_m_graph.biconncomp",
+    "vecnorm": "_m_numeric.vector_norms", "uniquetol": "_m_numeric.unique_tolerance",
+    "atan": "_m_np.arctan",
+    "issorted": "_m_numeric.is_sorted",
+    "perms": "_m_numeric.permutations", "atan2": "_m_np.arctan2",
+    "cross": "_m_np.cross",
+    "bitand": "_m_numeric.bit_and", "expm1": "_m_np.expm1",
+    "dec2bin": "_m_numeric.binary_digits", "dec2hex": "_m_numeric.hex_digits",
+    "bitxor": "_m_numeric.bit_xor",
     "abs": "_m_np.abs", "sum": "_m_reduce.sum_values", "cumsum": "_m_reduce.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_reduce.minimum", "max": "_m_reduce.maximum",
     "sortrows": "_m_runtime.sort_rows",
@@ -228,7 +234,7 @@ def ident(node):
     name = str(node)
     if not name.isidentifier() or name.startswith("_m_"):
         fail(node, "semantic", f"unsupported identifier {name}")
-    return f"_m_kw_{name}" if keyword.iskeyword(name) else name
+    return f"_m_kw_{name}" if keyword.iskeyword(name) or name in ("len", "locals", "slice") else name
 
 
 def snapshot_expression(node, locals_with_snapshot):
@@ -285,6 +291,7 @@ class Emitter:
         self.named_targets = named_targets if named_targets is not None else {}
         self.variadic_targets = variadic_targets if variadic_targets is not None else set()
         self.asset_path = asset_path
+        self.event_callback = False
         self.index_target = None
         self.lambda_captures = None
 
@@ -451,10 +458,14 @@ class Emitter:
                 lines.append(pad + self.assignment(target, right))
             elif isinstance(node, a.Compound_Assignment_Statement):
                 ref = node.n_rhs
-                if not isinstance(ref, a.Reference):
-                    fail(node, "semantic", "multi-output assignment requires a linked call")
                 targets = node.l_lhs
-                right = self.call(ref, len(targets))
+                if isinstance(ref, a.Reference):
+                    right = self.call(ref, len(targets))
+                elif (isinstance(ref, a.Identifier) and str(ref) == "computer" and len(targets) == 2
+                      and str(targets[0]) == "~" and "computer" not in self.locals):
+                    right = "(None, 2**48 - 1)"
+                else:
+                    fail(node, "semantic", "multi-output assignment requires a linked call")
                 if all(isinstance(target, a.Identifier) for target in targets):
                     names = ["_m_discard" if str(target) == "~" else ident(target) for target in targets]
                     lines.append(f"{pad}{', '.join(names)} = {right}")
@@ -466,15 +477,6 @@ class Emitter:
                         if str(target) != "~":
                             lines.append(pad + self.assignment(target, name))
             elif isinstance(node, a.If_Statement):
-                first, *rest = node.l_actions
-                if ((not rest or len(rest) == 1 and rest[0].kind() == "else")
-                        and tests_absent_matlab_function(first.n_expr)
-                        and "exist" not in self.locals and "exist" not in self.targets
-                        and "exist" not in self.links
-                        and (self.resolve is None or self.resolve("exist", None) is None)):
-                    if rest:
-                        lines.extend(self.statements(rest[0].n_body, depth))
-                    continue
                 for action in node.l_actions:
                     kind = action.kind()
                     if kind == "else":
@@ -539,6 +541,9 @@ class Emitter:
             operation = "assign_index" if count == 1 else "assign_index2"
             value = (f"locals().get({left!r}, _m_runtime.MISSING)"
                      if count == 1 and isinstance(target.n_ident, a.Identifier) else left)
+            if count == 1 and isinstance(target.n_ident, a.Selection):
+                parent = self.expression(target.n_ident.n_prefix)
+                value = f"_m_runtime.indexed_field({parent}, {str(target.n_ident.n_field)!r})"
             return f"{left} = _m_runtime.{operation}({value}, {keys}, {right})"
         if isinstance(target, a.Cell_Reference) and len(target.l_args) in (1, 2):
             left = self.expression(target.n_ident)
@@ -611,7 +616,7 @@ class Emitter:
         self.features.add(type(node).__name__)
         if isinstance(node, a.Identifier):
             name = ident(node)
-            constants = {"true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "realmin": "_m_runtime.realmin", "pi": "_m_np.pi", "namelengthmax": "_m_runtime.name_length_max"}
+            constants = {"flintmax": "2**53", "realmax": "_m_np.finfo(float).max", "true": "True", "false": "False", "NaN": "_m_runtime.nan", "Inf": "_m_np.inf", "inf": "_m_np.inf", "nargin": "_m_nargin", "nargout": "_m_nargout", "eps": "_m_runtime.eps", "realmin": "_m_runtime.realmin", "pi": "_m_np.pi", "namelengthmax": "_m_runtime.name_length_max"}
             if name == "end" and self.index_target is not None:
                 target, axis, rank = self.index_target
                 return f"_m_runtime.end_index({target}, {axis}, {rank})"
@@ -653,7 +658,13 @@ class Emitter:
                 target = self.resolve(name, None, node)
             if target is not None:
                 return f"_m_runtime.NestedFunction({target[0]}, {target[1]})"
-            if name in ("isempty", "isfile") and name not in self.locals:
+            if name == "centroid" and name not in self.locals:
+                if lambda_outputs > 2:
+                    fail(node, "semantic", "centroid returns at most two coordinates")
+                if lambda_outputs == 1:
+                    return "_m_runtime.AnonymousFunction(lambda p: _m_polygon.centroid(p)[0], 1)"
+                return "_m_runtime.AnonymousFunction(_m_polygon.centroid, 1)"
+            if name in ("isempty", "isfile", "area") and name not in self.locals:
                 return f"_m_runtime.AnonymousFunction({BUILTINS[name]}, 1)"
             fail(node, "semantic", f"unlinked function handle {name}")
         if isinstance(node, a.Lambda_Function):
@@ -957,7 +968,7 @@ class Emitter:
                 result = f"{target}({args}, outputs={outputs})"
                 return result + "[0]" if outputs == 1 else result
             return f"{target}({args})"
-        guide_options = ("Color", "LineWidth", "LabelHorizontalAlignment",
+        guide_options = ("HitTest", "PickableParts", "Color", "LineWidth", "LabelHorizontalAlignment",
                          "LabelVerticalAlignment", "HandleVisibility", "DisplayName", "Tag", "LabelOrientation")
         plot_helpers = {
             "legend": ("graphics_legend", 1, 1, ("Interpreter", "Location", "Box", "AutoUpdate",
@@ -999,8 +1010,14 @@ class Emitter:
                      ("Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter", "Color",
                       "BackgroundColor", "Margin", "HandleVisibility", "Clipping", "HitTest", "PickableParts", "FontWeight", "FontSize", "FontName", "Rotation", "Tag")),
         }
+        if name == "area" and len(node.l_args) == 1:
+            del plot_helpers["area"]
         if (name in plot_helpers and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
+            if name in ("xticks", "yticks") and len(node.l_args) == 1 and outputs == 1:
+                return f"{self.expression(node.l_args[0])}[{(name[0].upper()+'Tick')!r}]"
+            if name == "view" and len(node.l_args) == 2 and isinstance(node.l_args[1], a.Number_Literal) and literal_number(node.l_args[1], "semantic") == 2:
+                return f"_m_runtime.graphics_view({self.expression(node.l_args[0])}, 0, 90)"
             helper, fixed, arity, option_names = plot_helpers[name]
             if outputs > arity or len(node.l_args) < fixed or any(
                     isinstance(arg, a.Name_Value_Pair) for arg in node.l_args[:fixed]):
@@ -1059,6 +1076,9 @@ class Emitter:
             if name in graphics and (len(args) == 2 or label_options):
                 function, attribute = graphics[name]
                 return f"_m_runtime.{function}({args[0]}, {attribute!r}, {', '.join(args[1:])})"
+            if (name == "cla" and len(args) == 2 and isinstance(node.l_args[1], (a.String_Literal, a.Char_Array_Literal))
+                    and node.l_args[1].t_string.value == "reset"):
+                return f"_m_runtime.graphics_reset({args[0]})"
             if name == "cla" and len(args) == 1:
                 return f"_m_runtime.graphics_clear_active({args[0]})"
             if name == "delete" and len(args) == 1:
@@ -1084,6 +1104,11 @@ class Emitter:
                 if count != 2 or outputs not in (2, 3):
                     fail(node, "semantic", "ind2sub links dimensions, indices and two or three outputs")
                 return f"_m_numeric.linear_subscripts({args}, outputs={outputs})"
+            if (name == "ifft2" and count in (2, 4) and outputs == 1
+                    and isinstance(node.l_args[-1], (a.String_Literal, a.Char_Array_Literal))
+                    and node.l_args[-1].t_string.value == "symmetric"):
+                args = ", ".join(self.expression(arg) for arg in node.l_args[:-1])
+                return f"_m_numeric.fft_matrix({args}, inverse=True).real"
             if count not in (1, 3) or outputs > 1:
                 fail(node, "semantic", f"{name} links a matrix with optional output dimensions")
             return f"_m_numeric.fft_matrix({args}, inverse={name == 'ifft2'!r})"
@@ -1110,13 +1135,20 @@ class Emitter:
                 fail(node, "semantic", f"multiple CallbackContext arguments for {name}")
             slot = contextual_arguments[0] if contextual_arguments else None
             resolved = self.resolve(name, slot, node) if self.resolve else None
-            target, arity = resolved or (BUILTINS.get(name), {"fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
+            target, arity = resolved or (BUILTINS.get(name), {"uniquetol": 3, "incenter": 2, "pcg": 2, "bicgstab": 2, "centroid": 2, "boundary": 2, "boundingbox": 2, "fileparts": 3, "meshgrid": 2, "sortrows": 2, "xcorr": 2}.get(name, 1))
         if target == "_m_video.read_video" and name == "read" and len(node.l_args) == 3:
             precision = node.l_args[2]
             if not isinstance(precision, (a.Char_Array_Literal, a.String_Literal)) or precision.t_string.value != "uint8":
                 fail(precision, "semantic", "serial read links explicit uint8 precision")
             target = "_m_serial.read_bytes"
-        if target in ("_m_serial.write_bytes", "_m_serial.flush", "_m_background.send", "_m_background.fetch_outputs",
+        if target == "_m_paths.replace_file" and outputs in (1, 2):
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"{target}({args}, outputs={outputs})"
+        if target == "_m_background.fetch_outputs":
+            if len(node.l_args) != 1:
+                fail(node, "semantic", "fetchOutputs requires one future")
+            return f"{target}({self.expression(node.l_args[0])}, outputs={outputs})"
+        if target in ("_m_serial.write_bytes", "_m_serial.flush", "_m_background.send",
                       "_m_background.cancel", "_m_background.pause"):
             arity = 0
         if target == "_m_runtime.function_input_count":
@@ -1145,11 +1177,27 @@ class Emitter:
                     or not re.fullmatch(r"%f[ A-Za-z]*", args[1].t_string.value)):
                 fail(node, "semantic", "sscanf links a single %f conversion and optional literal suffix")
             return f"_m_runtime.scan_float({self.expression(args[0])}, {args[1].t_string.value[2:]!r})"
+        if target == "_m_paths.exists":
+            args = node.l_args
+            if (outputs == 1 and len(args) == 2
+                    and all(isinstance(arg, (a.String_Literal, a.Char_Array_Literal)) for arg in args)
+                    and args[1].t_string.value == "var" and args[0].t_string.value.isidentifier()):
+                local = ident(args[0].t_string.value)
+                if local not in self.locals:
+                    return "0"
+                return f"(1 if locals().get({local!r}, _m_runtime.MISSING) is not _m_runtime.MISSING else 0)"
+            if (outputs != 1 or len(args) != 2 or not isinstance(args[1], (a.String_Literal, a.Char_Array_Literal))
+                    or args[1].t_string.value not in ("file", "dir")):
+                fail(node, "semantic", "Only file and directory path checks are supported",
+                     code="unsupported-exist-mode", symbol=name)
+            if (args[1].t_string.value == "file" and isinstance(args[0], (a.String_Literal, a.Char_Array_Literal))
+                    and args[0].t_string.value == "parula"):
+                return "2"
         if target is None and name == "isMATLABReleaseOlderThan":
             args = node.l_args
             if (outputs != 1 or len(args) != 1 or not isinstance(args[0], a.String_Literal)
-                    or args[0].t_string.value != "R2025a"):
-                fail(node, "semantic", 'The Python graphics target links only isMATLABReleaseOlderThan("R2025a")')
+                    or args[0].t_string.value not in ("R2023a", "R2025a")):
+                fail(node, "semantic", 'Expected a supported literal release (R2023a or R2025a)')
             # The staged export supports the SVG and figure padding introduced in R2025a.
             return "False"
         if target is None and name == "get":
@@ -1167,8 +1215,17 @@ class Emitter:
             return f"_m_runtime.graphics_get_property({self.expression(root)}, {self.expression(prop)})"
         if target is None:
             if name == "assignin":
-                fail(node, "semantic", "assignin requires a MATLAB workspace; use a file export for Python delivery",
-                     code="matlab-workspace-required", symbol=name)
+                args = node.l_args
+                if (outputs or not self.event_callback or not self.context or len(args) != 3
+                        or not all(isinstance(arg, (a.String_Literal, a.Char_Array_Literal)) for arg in args[:2])
+                        or args[0].t_string.value != "base"
+                        or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", args[1].t_string.value)
+                        or not isinstance(args[2], a.Identifier) or ident(args[2]) not in self.locals
+                        or ident(args[2]) == self.context):
+                    fail(node, "semantic", "Variable export requires a callback, literal base workspace, "
+                         "fixed variable name and local data", code="matlab-workspace-required", symbol=name)
+                return (f"_m_callback.export_variable({self.context}, {args[1].t_string.value!r}, "
+                        f"{self.expression(args[2])}, _m_mat.save_mat)")
             fail(node, "semantic", f"unlinked call {name}", code="unlinked-call", symbol=name)
         if target in ("_m_numeric.incomplete_beta", "_m_numeric.inverse_incomplete_beta") and (
                 len(node.l_args) != 3 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
@@ -1195,8 +1252,8 @@ class Emitter:
                 fail(node, "semantic", "multiple size outputs require one input")
             return f"_m_runtime.size({self.expression(node.l_args[0])}, outputs={outputs})"
         if target == "_m_runtime.array_fun" and outputs > 1:
-            if not node.l_args or not isinstance(node.l_args[0], a.Lambda_Function):
-                fail(node, "semantic", "Multiple arrayfun outputs require an inline anonymous function")
+            if not node.l_args or not isinstance(node.l_args[0], (a.Lambda_Function, a.Function_Pointer)):
+                fail(node, "semantic", "Expected a function handle for multiple arrayfun outputs")
             callback = self.expression(node.l_args[0], lambda_outputs=outputs)
             args = [callback]
             for arg in node.l_args[1:]:
@@ -1269,7 +1326,18 @@ class Emitter:
             return f"_m_runtime.values_equal({args}, missing_equal={name == 'isequaln'!r})"
         if target == "_m_runtime.assert_condition" and (outputs or not node.l_args):
             fail(node, "semantic", "assert requires a condition and no output")
+        if target == "_m_runtime.graphics_find" and any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+            args = []
+            for arg in node.l_args:
+                if isinstance(arg, a.Name_Value_Pair):
+                    args.extend([repr(str(arg.n_name)), self.expression(arg.n_value)])
+                else:
+                    args.append(self.expression(arg))
+            return f"_m_runtime.graphics_find({', '.join(args)})"
         if target == "_m_numeric.gradient":
+            if outputs == 3 and len(node.l_args) == 4:
+                args = ", ".join(self.expression(arg) for arg in node.l_args)
+                return f"_m_numeric.volume_gradient({args})"
             if outputs not in (1, 2) or len(node.l_args) != 1 or isinstance(node.l_args[0], a.Name_Value_Pair):
                 fail(node, "semantic", "gradient links one numeric array and one or two outputs")
             return f"_m_numeric.gradient({self.expression(node.l_args[0])}, outputs={outputs})"
@@ -1279,9 +1347,9 @@ class Emitter:
             options = tuple(arg.t_string.value for arg in node.l_args
                             if isinstance(arg, a.Char_Array_Literal))
             if (outputs or len(options) != len(node.l_args)
-                    or options not in (("nocallbacks",), ("limitrate", "nocallbacks"))):
-                fail(node, "semantic", "drawnow requires literal nocallbacks with optional limitrate")
-            return f"_m_runtime.drawnow(rate_limited={options[0] == 'limitrate'!r})"
+                    or options not in (("limitrate",), ("nocallbacks",), ("limitrate", "nocallbacks"))):
+                fail(node, "semantic", "Expected drawnow limitrate or nocallbacks")
+            return f"_m_runtime.drawnow(rate_limited={options[0] == 'limitrate'!r}, callbacks={'nocallbacks' not in options!r})"
         if target == "_m_mat.save_mat":
             selectors = node.l_args[1:]
             if outputs or not selectors or any(not isinstance(arg, (a.Char_Array_Literal, a.String_Literal))

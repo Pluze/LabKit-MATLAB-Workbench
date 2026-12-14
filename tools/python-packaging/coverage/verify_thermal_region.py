@@ -60,7 +60,8 @@ with TemporaryDirectory(prefix="LabKit thermal regions ") as directory:
     root = Path(directory)
     package = root / "+region_fixture"
     package.mkdir()
-    (root / "labkit_RegionFixture_app.m").write_text("function labkit_RegionFixture_app()\nend\n", encoding="utf-8")
+    (root / "labkit_RegionFixture_app.m").write_text("function varargout = labkit_RegionFixture_app(varargin)\n"
+        "[varargout{1:nargout}] = region_fixture.definition().launch(varargin{:});\nend\n", encoding="utf-8")
     (package / "definition.m").write_text(SOURCE, encoding="utf-8")
     _, document, code, _ = compile_declared(source_plan(root, "fixture"), root)
     scope = {}

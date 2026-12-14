@@ -68,7 +68,8 @@ def poll(channel, interval=0):
 
 
 class BackgroundFuture(RuntimeHandle):
-    def __init__(self, worker, inputs):
+    def __init__(self, worker, inputs, outputs):
+        self.outputs = outputs
         self.finished = Event()
         self.cancelled = Event()
         self.running = Event()
@@ -81,7 +82,7 @@ class BackgroundFuture(RuntimeHandle):
             with _pool:
                 checkpoint()
                 self.running.set()
-                invoke_handle(worker, 0, *inputs)
+                self.result = invoke_handle(worker, self.outputs, *inputs)
         except Cancelled:
             self.error = NumericalError("Background function execution was cancelled.")
         except Exception as error:
@@ -104,15 +105,21 @@ def background_pool():
 
 
 def parfeval(pool, worker, outputs, *inputs):
-    if pool is not _pool or outputs != 0:
-        raise Unsupported("parfeval links explicit backgroundPool and zero worker outputs")
-    return BackgroundFuture(worker, inputs)
+    if (pool is not _pool or not isinstance(outputs, Real) or not isfinite(outputs)
+            or outputs < 0 or int(outputs) != outputs):
+        raise Unsupported("parfeval links explicit backgroundPool and a nonnegative integer output count")
+    return BackgroundFuture(worker, inputs, int(outputs))
 
 
-def fetch_outputs(future):
+def fetch_outputs(future, *, outputs=0):
     future.finished.wait()
     if future.error is not None:
         raise future.error
+    if outputs > future.outputs:
+        raise NumericalError("Too many output arguments.", identifier="MATLAB:maxlhs")
+    if outputs:
+        values = (future.result,) if future.outputs == 1 else future.result
+        return clone(values[0] if outputs == 1 else values[:outputs])
 
 
 def cancel(future):

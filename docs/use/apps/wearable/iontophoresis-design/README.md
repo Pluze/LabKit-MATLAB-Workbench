@@ -7,7 +7,7 @@ audience: app-user
 summary: Compare DXF electrode layouts using steady conduction, parallel terminal currents and relative anodal exposure.
 ```
 
-The Python package provides area calculations only. Enter exposed anode area and delivered current to estimate mean current density, charge, gel volume and initial drug mass. Inlet diameter determines opening area. Use MATLAB for geometry, field and sweat simulations.
+The standalone Python package uses the same workbench as MATLAB. Select DXF regions, arrange pads, solve and inspect results using the linked pages. The package includes locked dependencies for polygon geometry and sparse solvers. Fine grids can require substantial time and memory. Check mesh convergence before interpreting small differences between solutions.
 
 Use **Iontophoresis Design** in the MATLAB Launcher to compare electrode spacing, footprint and parallel current sharing. The App requires Base MATLAB and LabKit. One solve computes the electrical field and estimates the carbachol response.
 

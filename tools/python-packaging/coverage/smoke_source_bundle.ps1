@@ -120,14 +120,12 @@ try {
         $slug = (($path -split '/')[-1] -replace '_', '-').ToUpperInvariant()
         $profileOptions = @()
         $builderOptions = @()
-        $runtimeGroups = @()
         $suffix = ""
         $env:UV_PROJECT_ENVIRONMENT = $foreignEnvironment
         if ($suite -ne "candidate") {
             $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage "object-build-env"
             $profileOptions = @("--python", "3.13.18", "--no-build", "--group", "mat-objects")
             $builderOptions = @("--mat-objects")
-            $runtimeGroups = @("--group", "mat")
             $suffix = "-mat-objects"
         }
         if ($suite -eq "video-source") { $profileOptions += @("--group", "video") }
@@ -136,6 +134,11 @@ try {
             --app-root "$sourceTree/apps/$path" @builderOptions --output-dir $stage
         Expand-Archive -LiteralPath "$stage/LabKit-Python-$slug$suffix.zip" -DestinationPath $stage
         $standaloneBundle = Join-Path $stage "LabKit Python $slug"
+        $runtimeGroups = @()
+        $standaloneManifest = Get-Content -LiteralPath "$standaloneBundle/manifest.json" -Raw | ConvertFrom-Json
+        foreach ($group in $standaloneManifest.apps.PSObject.Properties.Value.dependencyGroups) {
+            $runtimeGroups += @("--group", $group)
+        }
         & "$standaloneBundle/launch.ps1" --check
         if ($LASTEXITCODE -ne 0) { throw "$slug launcher integrity check failed" }
         $env:UV_PROJECT_ENVIRONMENT = Join-Path $standaloneBundle "app/.venv"

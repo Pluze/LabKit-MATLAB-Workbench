@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import numpy as np
 
 from callback_runtime import CallbackContext, Choice
-from graphics_colors import bone, cool, copper, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, turbo
+from graphics_colors import bone, cool, copper, graphics_color_order, graphics_lines, graphics_rgb, graphics_series_color, gray, hot, jet, parula, turbo
 from graphics_raster import image_pixels
 from matlab_datetime import (FIXED_DATETIME_FORMATS, DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
                              datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
@@ -69,7 +69,7 @@ def toc(start):
 _last_graphics_flush = float("-inf")
 
 
-def drawnow(*, rate_limited):
+def drawnow(*, rate_limited, callbacks=False):
     from PySide6.QtCore import QCoreApplication, QEvent, QThread
     from PySide6.QtWidgets import QApplication
 
@@ -83,6 +83,9 @@ def drawnow(*, rate_limited):
     if rate_limited and now - _last_graphics_flush < 0.05:
         return
     _last_graphics_flush = now
+    if callbacks:
+        app.processEvents()
+        return
     # Deliver widget paint requests without pumping input, timers or queued signals.
     QCoreApplication.sendPostedEvents(None, QEvent.Type.UpdateRequest)
 
@@ -434,6 +437,7 @@ class GraphicsAxis(GraphicsHandle):
     y_scale: str = "linear"
     tight: bool = False
     raster_handle: "GraphicsImage | None" = None
+    color_scale: str = "linear"
     raster: np.ndarray | None = None
     indexed_raster: tuple | None = None
     raster_domain: tuple | None = None
@@ -661,6 +665,12 @@ class GraphicsAxis(GraphicsHandle):
         raise Unsupported(f"Unlinked axes property: {property_name}")
 
     def __setitem__(self, property_name, value):
+        if property_name == "ColorScale" and value in ("linear", "log"):
+            self.color_scale = value
+            return
+        if property_name in ("XLimitMethod", "YLimitMethod") and value == "tight":
+            self.tight = self.raster_handle is None
+            return
         if property_name in ("Clipping", "ClippingStyle"):
             expected = "on" if property_name == "Clipping" else "rectangle"
             if not isinstance(value, str) or value != expected:
@@ -903,6 +913,8 @@ class GraphicsImage(GraphicsHandle):
             self.owner.raster = raster
             self.owner.indexed_raster = (data, limits) if raster is None else None
             self.data, self.mapping = data, str(mapping)
+        elif key == "AlphaData" and np.shape(value) == self.data.shape and np.array_equal(value, np.isfinite(self.data)):
+            self.alpha = np.array(value, copy=True)
         elif key in ("AlphaData", "AlphaDataMapping", "Interpolation") and value == self[key]:
             return
         else:
@@ -1059,13 +1071,15 @@ class AxesGuide(GraphicsHandle):
 
 def graphics_guide(axis, dimension, value, *arguments):
     axis = graphics_axis(axis)
-    if not isinstance(value, Real) or not np.isfinite(value):
+    if np.size(value) <= 1 and (not isinstance(value, Real) or not np.isfinite(value)):
         raise Unsupported("Reference lines require a finite real scalar coordinate")
     styles = ("-", "--", ":", "-.")
     style = "-"
     if arguments and isinstance(arguments[0], str) and arguments[0] in styles:
         style, *arguments = arguments
-    settings = {"Color": (.15, .15, .15), "LineWidth": .5, "Alpha": .7,
+    if np.size(value) > 1:
+        return GraphicsHandles([graphics_guide(axis, dimension, v, style, *arguments) for v in np.ravel(value)])
+    settings = {"HitTest": "on", "PickableParts": "visible", "Color": (.15, .15, .15), "LineWidth": .5, "Alpha": .7,
                 "LabelHorizontalAlignment": "right", "LabelVerticalAlignment": "top",
                 "LabelOrientation": "aligned",
                 "HandleVisibility": "on", "DisplayName": "", "Tag": ""}
@@ -1158,6 +1172,7 @@ class GraphicsLine(GraphicsHandle):
     kind: str = "line"
     primitive_line: bool = False
     color_order_slot: int | None = None
+    color_value: float | None = None
 
     def __getitem__(self, name):
         if name == "Parent":
@@ -1284,7 +1299,25 @@ def graphics_surface(axis, x, y, z, colors, *pairs):
     from surface_geometry import surface_coordinates
 
     axis = graphics_axis(axis)
-    name = named_arguments(pairs, {}, ("DisplayName",))["DisplayName"]
+    settings = named_arguments(pairs, {}, ("DisplayName", "EdgeColor", "FaceColor"))
+    if settings["EdgeColor"] is not MISSING or settings["FaceColor"] is not MISSING:
+        if (settings["EdgeColor"] != "none" or settings["FaceColor"] != "interp"
+                or not np.all(np.asarray(z) == 0) or not np.all(x == x[0, :]) or not np.all(y == y[:, :1])):
+            raise Unsupported("Expected a flat rectilinear interpolated surface without edges")
+        # Sample the piecewise-linear surface on a uniform raster, preserving duplicate layer edges.
+        xs, ys = x[0], y[:, 0]
+        if np.any(np.diff(ys) < 0) or np.any(np.diff(xs) <= 0) or ys[-1] <= ys[0]:
+            raise Unsupported("Surface coordinates must increase")
+        height, width = max(512, len(ys)), max(512, len(xs))
+        sample_y = ys[0] + (np.arange(height)+.5)*(ys[-1]-ys[0])/height
+        sample_x = xs[0] + (np.arange(width)+.5)*(xs[-1]-xs[0])/width
+        horizontal = np.stack([np.interp(sample_x, xs, row) for row in colors])
+        data = np.column_stack([np.interp(sample_y, ys, col) for col in horizontal.T])
+        image = graphics_scaled_image(axis, data)
+        axis.x_bounds, axis.y_bounds = (xs[0], xs[-1]), (ys[0], ys[-1])
+        axis.raster_domain = (*axis.x_bounds, *axis.y_bounds)
+        return image
+    name = settings["DisplayName"]
     if name is not MISSING and not isinstance(name, str):
         raise Unsupported("Surface DisplayName requires scalar text")
     vertices, colors = surface_coordinates(x, y, z, colors)
@@ -1871,7 +1904,9 @@ def raster_edges(values, count):
 
 
 def automatic_image_limits(data):
-    low, high = float(data.min()), float(data.max())
+    if np.isnan(data).all():
+        return (0., 1.)
+    low, high = float(np.nanmin(data)), float(np.nanmax(data))
     return (low, high) if low < high else graphics_color_limits([low - 1, high + 1])
 
 
@@ -1883,8 +1918,8 @@ def graphics_scaled_image(axis, *args):
     else:
         value = args[0]
     data = np.asarray(value)
-    if data.ndim != 2 or not data.size or data.dtype.kind not in "iuf" or not np.isfinite(data).all():
-        raise Unsupported("imagesc currently links nonempty finite real matrices")
+    if data.ndim != 2 or not data.size or data.dtype.kind not in "iuf" or np.isinf(data).any():
+        raise Unsupported("imagesc requires nonempty real matrices without infinities")
     limits = graphics_color_limits(args[1]) if len(args) == 2 else automatic_image_limits(data)
     if coordinates:
         x_bounds, y_bounds = raster_edges(x, data.shape[1]), raster_edges(y, data.shape[0])
@@ -1953,13 +1988,22 @@ def mapped_raster(axis):
     if axis.indexed_raster is None or axis.colormap is None:
         raise Unsupported("Indexed images require an explicit numeric colormap")
     data, limits = axis.indexed_raster
+    return image_pixels(map_colors(axis, data, limits))
+
+
+def map_colors(axis, data, limits):
     if limits is None:
         offset = 1 if data.dtype.kind == "f" else 0
         index = np.clip(np.trunc(data) - offset, 0, len(axis.colormap) - 1).astype(np.intp)
     else:
-        fraction = np.clip((data - limits[0]) / (limits[1] - limits[0]), 0, 1)
+        if axis.color_scale == "log":
+            if limits[0] <= 0:
+                raise NumericalError("Logarithmic color limits must be positive")
+            data = np.log(np.maximum(data, limits[0]))
+            limits = np.log(limits)
+        fraction = np.nan_to_num(np.clip((data - limits[0]) / (limits[1] - limits[0]), 0, 1))
         index = np.minimum((fraction * len(axis.colormap)).astype(np.intp), len(axis.colormap) - 1)
-    return image_pixels(axis.colormap[index])
+    return axis.colormap[index]
 
 
 def graphics_box(axis, mode):
@@ -2008,10 +2052,30 @@ def graphics_rectangle(axis, *options):
 
 def graphics_plot(axis, x, y, *options, advance_color=True):
     axis = graphics_axis(axis)
+    if isinstance(x, dict) and hasattr(x, "geometry"):
+        settings = named_arguments((y, *options), {}, ("FaceColor", "EdgeColor", "FaceAlpha"))
+        edge, face = settings["EdgeColor"], settings["FaceColor"]
+        handles = GraphicsHandles()
+        if not isinstance(face, str) or face != "none":
+            alpha = 1 if settings["FaceAlpha"] is MISSING else settings["FaceAlpha"]
+            for triangle in x.triangles():
+                handles.append(graphics_patch(axis, triangle[:, 0], triangle[:, 1], face, "FaceAlpha", alpha))
+        for ring in x.boundaries():
+            handles.append(graphics_line(axis, ring[:, 0], ring[:, 1], "Color", edge))
+        return handles
+    if np.ndim(y) == 2 and min(np.shape(y)) > 1 and np.size(x) == np.shape(y)[0]:
+        held = axis.held
+        if not held:
+            graphics_clear_active(axis)
+        axis.held = True
+        try:
+            return GraphicsHandles([graphics_plot(axis, x, col, *options) for col in y.T])
+        finally:
+            axis.held = held
     style, marker, color = "-", "", None
     if len(options) % 2:
         specification, *options = options
-        match = (re.fullmatch(r"([kr])?(?:(--|-\.|:|-)?([os.x])?|([os.x])(--|-\.|:|-))", specification)
+        match = (re.fullmatch(r"([krw])?(?:(--|-\.|:|-)?([os.x+])?|([os.x+])(--|-\.|:|-))", specification)
                  if isinstance(specification, str) else None)
         if match is None or not any(match.groups()):
             raise Unsupported("Unsupported plot LineSpec")
@@ -2044,7 +2108,7 @@ def graphics_plot(axis, x, y, *options, advance_color=True):
     visible = settings.get("Visible", "on")
     marker = settings.get("Marker", marker or "none")
     style = settings.get("LineStyle", style)
-    if visible not in ("on", "off") or marker not in ("none", "o", "s", ".", "x") or style not in ("-", "--", "-.", ":", "none"):
+    if visible not in ("on", "off") or marker not in ("none", "o", "s", ".", "x", "+") or style not in ("-", "--", "-.", ":", "none"):
         raise Unsupported("Unlinked plot visibility, marker or line style")
     x_values, y_values = graphics_line_vectors(x, y)
     color_slot = None
@@ -2118,6 +2182,21 @@ def graphics_scatter(axis, x, y, *options):
         raise NumericalError("Scatter marker alpha must be between zero and one")
     if color is None or np.asarray(color).size == 0:
         color = graphics_series_color(axis)
+    if np.size(color) == np.size(x) and np.size(color) > 1 and np.shape(color) != (3,):
+        if not axis.held:
+            graphics_clear_active(axis)
+        old_held = axis.held
+        axis.held = True
+        handles = GraphicsHandles()
+        try:
+            for px, py, c in zip(np.ravel(x), np.ravel(y), np.ravel(color), strict=True):
+                if np.isfinite(c):
+                    item = graphics_scatter(axis, px, py, area, np.zeros(3), *(["filled"] if filled else []), *positional)
+                    item.color_value = c
+                    handles.append(item)
+        finally:
+            axis.held = old_held
+        return handles
     face = graphics_rgb(color)
     edge_option = settings["MarkerEdgeColor"]
     if edge_option is MISSING:
@@ -2293,6 +2372,10 @@ def graphics_line_vectors(x, y):
 
 
 def graphics_set(handle, *pairs):
+    if isinstance(handle, GraphicsAxis):
+        for key, value in zip(pairs[::2], pairs[1::2], strict=True):
+            handle[key] = value
+        return
     if isinstance(handle, GraphicsLabel):
         if len(pairs) != 2 or not isinstance(pairs[0], str):
             raise Unsupported("set on a staged text label requires one property and value")
@@ -2323,7 +2406,7 @@ def graphics_set_lines(handles, *pairs):
         width, marker_size = graphics_line_sizes(options.get("linewidth", line.width),
                                                  options.get("markersize", line.appearance.marker_size))
         marker = options.get("marker", line.appearance.marker or "none")
-        if not isinstance(marker, str) or marker not in {"none", "o", "s", ".", "x"}:
+        if not isinstance(marker, str) or marker not in {"none", "o", "s", ".", "x", "+"}:
             raise Unsupported("Unlinked line marker")
         x, y = line.x, line.y
         if update_data:
@@ -2452,7 +2535,10 @@ def remove_graphics_appdata(handle, key):
     del state[key]
 
 
-def add_graphics_listener(axis, property_name, event, callback):
+def add_graphics_listener(axis, property_name, event, callback=None):
+    if property_name == "MarkedClean" and callback is None and isinstance(event, AnonymousFunction):
+        graphics_axis(axis).resize_callback = event
+        return event
     axis = graphics_axis(axis)
     if (property_name != "YLim" or event != "PostSet"
             or not isinstance(callback, AnonymousFunction) or callback.arity != 2):
@@ -3043,6 +3129,12 @@ def graphics_clear(axis):
     axis.raster_domain = None
 
 
+def graphics_reset(axis):
+    axis = graphics_axis(axis)
+    GraphicsAxis.__init__(axis, figure=axis.figure, pixel_position=axis.pixel_position,
+                          layout=axis.layout, geometry=axis.geometry, panel=axis.panel)
+
+
 def graphics_clear_active(axis):
     axis = graphics_axis(axis)
     if axis.right_y is None:
@@ -3143,6 +3235,12 @@ def graphics_axis_mode(axis, mode):
     has_raster = axes.raster is not None or axes.indexed_raster is not None
     if mode in ("off", "on"):
         axes.axes_visible = mode == "on"
+    elif mode == "equal":
+        axes.equal_data_units = True
+    elif mode == "auto":
+        if not has_raster:
+            axes.x_bounds = axes.y_bounds = None
+        axes.tight = False
     elif mode == "image" and has_raster:
         axes.equal_data_units = True
         axes.tight = False
@@ -3168,6 +3266,9 @@ def _annotation(axis, x, y, message, color, vertical, *, units="normalized",
 
 
 def graphics_annotation(axis, x, y, message, *pairs):
+    if np.size(x) > 1 and np.size(x) == np.size(y) == np.size(message):
+        return GraphicsHandles([graphics_annotation(axis, a, b, str(label), *pairs)
+                                for a, b, label in zip(np.ravel(x), np.ravel(y), np.ravel(message), strict=True)])
     axis = graphics_axis(axis)
     message = graphics_text_lines(message)
     supported = {"Units", "HorizontalAlignment", "VerticalAlignment", "Interpreter",
@@ -3238,6 +3339,8 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
+    if hasattr(value, "tocsc") or isinstance(value, dict) and hasattr(value, "geometry"):
+        return clone(value)
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsHandle, GraphicsHandles,
                           AnonymousFunction, NestedFunction, Choice, RuntimeHandle, MatlabMap, InputParser)):
         return value
@@ -3408,13 +3511,13 @@ def validate_attributes(value, classes, attributes, function="", argument=""):
     }
     attributes = iter(cell_spread(attributes))
     for name in attributes:
-        if name == "<=":
+        if name in (">=", "<="):
             bound = next(attributes, None)
             if not isinstance(bound, Real) or not isfinite(bound):
-                raise Unsupported("validateattributes <= requires a finite real scalar bound")
-            if not (values <= bound).all():
-                raise NumericalError(f"Expected input to have value <= {bound}.",
-                                     identifier=prefix + "notLessEqual")
+                raise Unsupported(f"validateattributes {name} requires a finite real scalar bound")
+            if not (values <= bound if name == "<=" else values >= bound).all():
+                raise NumericalError(f"Expected input to have value {name} {bound}.",
+                                     identifier=prefix + ("notLessEqual" if name == "<=" else "notGreaterEqual"))
             continue
         if not isinstance(name, str) or name not in checks:
             raise Unsupported(f"Unlinked validateattributes attribute: {name!r}")
@@ -3749,7 +3852,12 @@ def struct(*pairs, **named):
             raise Unsupported("Struct construction requires compatible cell dimensions")
         return StructVector(fields=fields)
     if any(numel(value) != 1 for value in cells):
-        raise Unsupported("Only scalar cell expansion in struct construction is linked")
+        shape = next(v.shape for v in cells if numel(v) != 1)
+        if 1 not in shape or any(numel(v) != 1 and v.shape != shape for v in cells):
+            raise NumericalError("Expected compatible cell vectors")
+        return StructVector(({name: cell_index(value, 1 if numel(value) == 1 else index)
+                              if isinstance(value, Cell) else clone(value) for name, value in fields.items()}
+                             for index in range(1, max(shape)+1)), column=shape[1] == 1)
     return {name: cell_index(value, 1) if isinstance(value, Cell) else value
             for name, value in fields.items()}
 
@@ -3930,9 +4038,11 @@ def array_fun(function, *inputs, _outputs=1, **named):
     if isinstance(function, AnonymousFunction):
         count = function.arity
         callback = function.function
-    elif isinstance(function, NestedFunction) and function.outputs == 1 and _outputs == 1:
+    elif isinstance(function, NestedFunction) and _outputs <= function.outputs:
         count = getattr(function.function, "_m_inputs", 0)
-        callback = function.function
+
+        def callback(*values):
+            return invoke_nested(function, _outputs, *values)
     else:
         raise Unsupported("arrayfun requires a linked function and compatible outputs")
     if count is None or count < 1:
@@ -4219,7 +4329,18 @@ def assign_scalar_field(record, key, value):
     return record
 
 
+def indexed_field(parent, field):
+    return parent.get(field, MISSING) if isinstance(parent, dict) else parent[field]
+
+
 def assign_index(value, key, replacement):
+    if isinstance(value, Real) and isinstance(key, (bool, np.bool_)):
+        if not key:
+            return value
+        if np.size(replacement) == 1:
+            return np.asarray(replacement).item()
+    if value is MISSING and isinstance(replacement, dict):
+        value = StructVector(({k: np.empty((0, 0)) for k in replacement} for _ in range(int(key)-1)))
     if isinstance(value, MatlabMap):
         value.store(key, replacement)
         return value
@@ -4544,14 +4665,14 @@ def discretize_values(value, edges):
     return np.where(inside, np.minimum(indices, bounds.size - 1), nan)[()]
 
 
-def accumulate_values(indices, values, shape=None):
+def accumulate_values(indices, values, shape=None, function=None):
     offsets = vector(np.atleast_1d(indices))
     weights = vector(np.atleast_1d(values))
     if (not np.isfinite(offsets).all() or np.any(offsets < 1)
             or np.any(offsets != np.trunc(offsets))):
         raise NumericalError("Accumulation indices must be positive integers.")
     required = int(offsets.max(initial=0))
-    if shape is None:
+    if shape is None or not np.size(shape):
         rows = required
     else:
         dimensions = vector(shape)
@@ -4561,6 +4682,15 @@ def accumulate_values(indices, values, shape=None):
         rows = int(dimensions[0])
     if weights.size not in (1, offsets.size):
         raise NumericalError("Accumulation values must be scalar or match the index count.")
+    if function is not None:
+        groups = [[] for _ in range(rows)]
+        for idx, value in zip(offsets, np.broadcast_to(weights, offsets.shape), strict=True):
+            groups[int(idx)-1].append(value)
+        result = [invoke_anonymous(function, np.asarray(group)[:, None]) if group else Cell([np.empty((0, 0))])
+                  for group in groups]
+        if not all(isinstance(v, Cell) and len(v) == 1 for v in result):
+            raise Unsupported("Expected one cell per group")
+        return Cell([v[0] for v in result], shape=(rows, 1))
     result = np.zeros((rows, 1))
     np.add.at(result[:, 0], offsets.astype(np.intp) - 1, weights)
     return result
@@ -4684,6 +4814,8 @@ def moving_median(x, width):
 
 
 def diff_values(value, count=1, dimension=None):
+    if hasattr(value, "tocsc") and count == 1 and dimension in (None, 1):
+        return value[1:, :] - value[:-1, :]
     data = np.asarray(value)
     if data.dtype.kind not in "bifu" or not isinstance(count, Real) or count < 0 or int(count) != count:
         raise Unsupported("diff requires real input and a nonnegative integer count")
@@ -4691,16 +4823,18 @@ def diff_values(value, count=1, dimension=None):
         data = np.atleast_1d(data)
     if dimension is None:
         axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
-    elif isinstance(dimension, Real) and dimension in (1, 2) and data.ndim == 2:
+    elif isinstance(dimension, Real) and 1 <= dimension <= data.ndim and int(dimension) == dimension:
         axis = int(dimension) - 1
     else:
-        raise Unsupported("Explicit diff dimensions require a matrix")
+        raise Unsupported("Expected an existing array dimension for diff")
     if data.dtype.kind == "b":
         data = data.astype(float)
     return np.diff(data, n=int(count), axis=axis)
 
 
 def interp1(x, y, query, mode="linear", outside=None):
+    if np.ndim(y) == 2 and np.shape(y)[1] > 1 and np.shape(y)[0] == np.size(x):
+        return np.column_stack([interp1(x, v, query, mode, outside) for v in np.asarray(y).T])
     x, y = vector(x), vector(y)
     outside_nan = isinstance(outside, Real) and np.isnan(outside)
     if mode != "linear" or (outside not in (None, "extrap") and not outside_nan):
@@ -4785,6 +4919,10 @@ def symmetric_matrix_sqrt(value):
 
 
 def times(left, right):
+    if hasattr(left, "tocsc") or hasattr(right, "tocsc"):
+        if np.isscalar(left) or np.isscalar(right):
+            return left * right
+        return left @ right
     if np.size(left) == 1 or np.size(right) == 1:
         return left * right
     left, right = real_double_matrix(left), real_double_matrix(right)
@@ -4828,6 +4966,17 @@ def left_divide(left, right):
 
 
 def pairwise(op, left, right):
+    if op == "subtract" and isinstance(left, np.ndarray) and left.dtype.kind == "U" and type(right) is str:
+        return left.view(np.uint32).astype(float) - ord(right)
+    if hasattr(left, "tocsc") or hasattr(right, "tocsc"):
+        if op == "multiply":
+            return left.multiply(right) if hasattr(left, "tocsc") else right.multiply(left)
+        if op == "add":
+            return left + right
+        if op == "subtract":
+            return left - right
+        if op == "divide":
+            return np.divide(left, right.toarray()) if hasattr(right, "tocsc") else left / right
     if isinstance(left, TableColumn) and left.ndim == 1:
         left = np.asarray(left).reshape(-1, 1)
     if isinstance(right, TableColumn) and right.ndim == 1:
@@ -4905,7 +5054,7 @@ def row(values):
                 elif set(fields) != set(record):
                     raise NumericalError("Structure concatenation requires matching fields",
                                          identifier="MATLAB:catenate:structFieldBad")
-                records.append({name: record[name] for name in fields})
+                records.append(record if type(record) is not dict else {name: record[name] for name in fields})
         return StructVector(records, fields=fields)
     if (any(type(item) is str for item in values)
             and all(type(item) is str or (isinstance(item, Real) and isfinite(item)
@@ -5088,6 +5237,8 @@ def size(value, dimension=None, *, outputs=1):
 
 
 def linear_space(first, last, count=100):
+    first, last, count = (x.item() if isinstance(x, np.ndarray) and x.size == 1 else x
+                          for x in (first, last, count))
     if not all(isinstance(value, Real) for value in (first, last, count)) or not np.isfinite(count):
         raise Unsupported("linspace requires real scalar endpoints and a finite count")
     count = max(0, int(count))
@@ -5115,7 +5266,7 @@ def integer_min(name):
 def reshape(value, *dimensions):
     if len(dimensions) == 1 and isinstance(dimensions[0], np.ndarray):
         dimensions = tuple(dimensions[0].flat)
-    if len(dimensions) not in (2, 3) or isinstance(value, Cell) and len(dimensions) != 2:
+    if len(dimensions) < 2 or isinstance(value, Cell) and len(dimensions) != 2:
         raise Unsupported("reshape currently supports matrices and numeric tensors")
     shape = []
     for dimension in dimensions:
@@ -5134,13 +5285,15 @@ def reshape(value, *dimensions):
         for index, item in enumerate(values):
             data[index] = item
     elif isinstance(value, StructVector) or isinstance(value, dict):
-        raise Unsupported("reshape does not yet link structure arrays")
+        rows, cols = np.empty(numel(value)).reshape(shape).shape
+        if 1 not in (rows, cols):
+            raise Unsupported("Expected a structure vector")
+        return StructVector([value] if isinstance(value, dict) else value, column=cols == 1,
+                            fields=tuple(value) if isinstance(value, dict) else value.fields)
     elif type(value) is str and len(value) != 1:
-        raise Unsupported("reshape does not yet link character matrices")
+        data = np.asarray(list(value))
     else:
         data = np.asarray(value)
-    if data.ndim > 3:
-        raise Unsupported("reshape does not yet link input above three dimensions")
     if -1 in shape and 0 in shape and not data.size:
         shape[shape.index(-1)] = 0
     try:
@@ -5190,9 +5343,9 @@ def squeeze_array(value):
 
 
 def transpose_vector(value, *, conjugate=False):
+    if hasattr(value, "tocsc"):
+        return value.conjugate().T if conjugate else value.T
     if isinstance(value, Cell):
-        if conjugate:
-            raise Unsupported("Conjugate transpose is not linked for cells")
         height, width = value.shape
         if isinstance(value, CellRows):
             return CellRows(zip(*value, strict=True), shape=(width, height))
@@ -5223,6 +5376,9 @@ def matrix_indices(value, row, column):
 
 
 def index2(value, row, column):
+    if hasattr(value, "tocsc"):
+        rows, cols = tensor_indices(value.shape, row, column)
+        return value.tocsr()[rows.ravel(), :][:, cols.ravel()]
     if isinstance(value, Cell):
         rows, columns = tensor_indices(value.shape, row, column)
         flat = cell_spread(value)
@@ -5313,6 +5469,13 @@ def assign_tensor(value, replacement, *indices):
 
 
 def assign_index2(value, row, column, replacement):
+    if hasattr(value, "tocsc") and np.isscalar(replacement) and replacement == 0:
+        rows, cols = tensor_indices(value.shape, row, column)
+        entries = value.tocoo(copy=True)
+        selected = np.isin(entries.row, rows) & np.isin(entries.col, cols)
+        entries.data[selected] = 0
+        entries.eliminate_zeros()
+        return entries.tocsc()
     if isinstance(value, Text):
         value = np.asarray([[value]], dtype=str)
     if isinstance(value, Cell):
@@ -5445,6 +5608,8 @@ def set_difference(first, second, order="sorted"):
 
 
 def set_intersection(first, second, order="sorted", *, outputs=1):
+    if isinstance(first, dict) and hasattr(first, "intersection") and outputs == 1:
+        return first.intersection(second)
     if not isinstance(order, str) or order not in ("sorted", "stable"):
         raise Unsupported("intersect links sorted and stable vector order")
     if not all(isinstance(value, (np.ndarray, Text, Real, np.bool_)) for value in (first, second)):
@@ -5511,6 +5676,8 @@ def empty(value):
 
 
 def hex2dec(value):
+    if isinstance(value, np.ndarray) and value.ndim == 2 and value.dtype.kind == "U":
+        return np.array([int("".join(row), 16) for row in value], dtype=float)[:, None]
     if not isinstance(value, str):
         raise Unsupported("Expected one hexadecimal scalar string")
     return int(value, 16)
@@ -5678,7 +5845,7 @@ _SCAN_FLOAT = re.compile(
 
 
 def scan_float(value, suffix):
-    if type(value) is not str:
+    if not isinstance(value, str):
         raise Unsupported("sscanf requires a character vector")
     literal = re.compile("".join(r"\s*" if item.isspace() else re.escape(item)
                                  for item in suffix), re.ASCII)
@@ -5925,6 +6092,12 @@ def compose(template, *values):
                 raise Unsupported("compose requires a real scalar or an integer for an integer conversion")
         return sprintf(format_text, *items)
 
+    if len(values) > 1 and any(isinstance(v, np.ndarray) for v in values):
+        arrays = np.broadcast_arrays(*values)
+        formatted = [format_row(items) for items in zip(*(a.ravel(order="F") for a in arrays), strict=True)]
+        if isinstance(template, Text):
+            return np.asarray(formatted, dtype=str).reshape(arrays[0].shape, order="F")
+        return Cell(formatted, shape=matlab_shape(arrays[0]))
     if len(values) == 1 and isinstance(values[0], np.ndarray):
         array = values[0]
         if array.ndim > 2 or array.ndim == 2 and 1 not in array.shape and array.size:
@@ -6206,6 +6379,10 @@ def make_cell(*dimensions):
 
 
 def num_to_cell(value):
+    if isinstance(value, StructVector):
+        return Cell(value, shape=value.shape)
+    if isinstance(value, dict):
+        return Cell([value])
     if isinstance(value, GraphicsHandles):
         return Cell(value, shape=value.shape)
     data = np.asarray(value)
@@ -6257,11 +6434,21 @@ def vector_dot(first, second):
     return np.dot(left, right)
 
 
-def repeat_elements(value, count):
-    data = np.asarray(value)
+def repeat_elements(value, count, columns=None):
+    if columns is not None:
+        data = np.atleast_2d(value)
+        if any(not isinstance(n, Real) or n < 0 or int(n) != n for n in (count, columns)):
+            raise NumericalError("Expected nonnegative integer repetition counts")
+        return np.repeat(np.repeat(data, int(count), axis=0), int(columns), axis=1)
+    data = np.atleast_1d(value)
     if (data.dtype.kind not in "biuf" or data.ndim not in (1, 2)
             or data.ndim == 2 and 1 not in data.shape):
         raise Unsupported("repelem links a real numeric or logical vector")
+    if isinstance(count, np.ndarray) and count.size == data.size:
+        if not np.all(np.isfinite(count) & (count >= 0) & (np.floor(count) == count)):
+            raise NumericalError("Invalid repetition counts")
+        axis = 0 if data.ndim == 1 or data.shape[1] == 1 else 1
+        return np.repeat(data, count.ravel().astype(int), axis=axis)
     if not isinstance(count, Real) or not np.isfinite(count) or int(count) != count or count < 0:
         raise NumericalError("Repetition count must be a nonnegative integer.")
     axis = 0 if data.ndim == 1 or data.shape[1] == 1 else 1
@@ -6690,6 +6877,8 @@ def rethrow(error):
 
 
 def switch_matches(value, case):
+    if isinstance(value, np.ndarray) and value.size == 1:
+        value = value.item()
     if isinstance(case, Cell):
         return any(switch_matches(value, item) for item in case)
     if isinstance(value, str) and isinstance(case, str):
@@ -6763,9 +6952,9 @@ def regex_match(value, pattern, *options):
         raise Unsupported("regexp currently links scalar text and char rows")
     if not all(isinstance(option, str) for option in options):
         raise Unsupported("regexp requires scalar text options")
-    if len(set(options)) != len(options) or set(options) - {"once", "tokens", "start", "split", "ignorecase"}:
-        raise Unsupported("regexp currently supports start, tokens, split, once and ignorecase")
-    if len(set(options) & {"tokens", "start", "split"}) > 1:
+    if len(set(options)) != len(options) or set(options) - {"once", "tokens", "start", "end", "split", "ignorecase"}:
+        raise Unsupported("regexp currently supports start, end, tokens, split, once and ignorecase")
+    if len(set(options) & {"tokens", "start", "end", "split"}) > 1:
         raise Unsupported("regexp currently links one output kind")
     try:
         pattern = re.compile(pattern, re.DOTALL | (re.IGNORECASE if "ignorecase" in options else 0))
@@ -6785,7 +6974,8 @@ def regex_match(value, pattern, *options):
         parts.append(value[start:])
         return np.asarray([parts], dtype=str) if isinstance(value, Text) else Cell(parts)
     if "tokens" not in options:
-        starts = [strlength(value[:match.start()]) + 1 for match in matches]
+        starts = [strlength(value[:match.end()]) if "end" in options else strlength(value[:match.start()]) + 1
+                  for match in matches]
         if not starts:
             return np.empty((0, 0))
         return starts[0] if once else np.asarray(starts)

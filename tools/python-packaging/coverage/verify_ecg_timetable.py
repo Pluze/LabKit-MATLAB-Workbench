@@ -45,6 +45,16 @@ with TemporaryDirectory(prefix="LabKit ECG ROI ") as folder:
     scope["ENTRIES"][symbol]({"session": {"cache": cache}}, context)
     assert not alerts, alerts
     assert logs[-1][1] == "ecg_print.resultfiles.exportanalysisregionfile.completed"
+    variable = "event.variable.pressed"
+    callback = source.with_name("exportAnalysisRegionWorkspace.m")
+    destination = output.with_name(output.stem + "-variable.mat")
+    context.dialog = lambda *_: Choice(str(destination))
+    code, _ = link([variable], [root], declared_sources={variable: (callback, callback.stem)},
+                   context_roles={variable: -1})
+    exec(code, scope)
+    scope["ENTRIES"][variable]({"session": {"cache": cache}}, context)
+    assert not alerts and destination.is_file()
+    assert logs[-1][1] == "ecg_print.resultfiles.exportanalysisregionworkspace.completed"
     region = load_from_mat(output, add_table_attrs=True)["ecgAnalysisRegion"]
     assert list(region) == ["SourceTimeSeconds", "RawSignal", "FilteredSignal", "DetectedPeak"]
     assert region.index.name == "AnalysisTime"

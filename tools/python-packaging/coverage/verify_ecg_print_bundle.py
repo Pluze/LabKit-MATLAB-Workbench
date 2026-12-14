@@ -55,7 +55,7 @@ with (TemporaryDirectory(prefix="LabKit ECG Print ") as directory,
             window.render(image)
             assert window.pages.currentWidget().horizontalScrollBar().maximum() == 0, window.pages.tabText(index)
         window.pages.setCurrentIndex(0)
-        assert "exportRegionWorkspace" not in window.nodes
+        assert "exportRegionWorkspace" in window.nodes
         window.commit(window.nodes["timeColumn"], "valueChanged", "Time")
         window.commit(window.nodes["timeUnit"], "valueChanged", "seconds")
         with patch.object(W.QFileDialog, "getOpenFileName", return_value=(str(source), "")):
@@ -85,6 +85,25 @@ with (TemporaryDirectory(prefix="LabKit ECG Print ") as directory,
             click("exportRegionFile")
 
         region = load_from_mat(output, add_table_attrs=True)["ecgAnalysisRegion"]
+        variable = stage / "variable.mat"
+        with (patch.object(W.QFileDialog, "getSaveFileName", return_value=("", "")) as picker,
+              patch.object(W.QMessageBox, "information") as notice):
+            before = window.state
+            click("exportRegionWorkspace")
+            assert picker.call_args.args[2] == "ecgAnalysisRegion.mat"
+            assert window.state is before and not notice.called and not variable.exists()
+            picker.return_value = (str(variable), "MAT variable (*.mat)")
+            click("exportRegionWorkspace")
+            assert notice.called
+        exported = load_from_mat(variable, add_table_attrs=True)["ecgAnalysisRegion"]
+        assert region.equals(exported) and exported.index.name == region.index.name
+        for field in ("Description", "varUnits"):
+            np.testing.assert_equal(exported.attrs[field], region.attrs[field])
+        details = exported.attrs["UserData"][0, 0]
+        original = region.attrs["UserData"][0, 0]
+        assert details.dtype.names == original.dtype.names
+        for field in original.dtype.names:
+            np.testing.assert_array_equal(details[field], original[field])
         assert region.index.name == "AnalysisTime"
         expected = cache["workingSignal"]
         assert len(region) == np.size(expected["values"])

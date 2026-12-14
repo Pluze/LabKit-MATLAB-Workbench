@@ -20,7 +20,7 @@ PALETTE = [[.066, .443, .745], [.866, .329, 0], [.929, .694, .125],
 CONTROLS = {"Label": "", "Value": [], "Limits": [], "Step": [],
             "ValueDisplayFormat": "", "Enabled": True, "Bind": "", "OnValueChanged": None}
 DEFAULTS = {
-    "workbench": {"Workspace": None, "Usage": [], "UsageTitle": "Usage", "HeaderAction": None},
+    "workbench": {"LinkedPages": False, "Workspace": None, "Usage": [], "UsageTitle": "Usage", "HeaderAction": None},
     "workspace": {"Title": "Workspace"},
     "workspacePage": {"Heading": "", "Subtitle": "", "Note": ""},
     "section": {}, "tab": {},
@@ -35,7 +35,7 @@ DEFAULTS = {
                  "ChooseTooltip": "", "EmptyText": "No files selected", "AllowDuplicatePaths": False, "PathFilter": [],
                  "PathFilterDescription": "supported", "Bind": "", "SelectionBind": "", "SourceRole": "",
                  "SourceIdPrefix": "", "OnSelectionChanged": None},
-    "plotArea": {"Title": "", "Layout": "single", "AxisIds": ["main"], "AxisTitles": [], "XLabels": [],
+    "plotArea": {"Title": "", "Layout": "single", "AxisIds": ["main"], "AxisTitles": [], "XLabels": [], "RowWeights": [],
                  "YLabels": [], "ColumnWidths": [], "ScrollZoomAxes": [], "ViewModes": [], "OnValueChanged": None, "Interactions": []},
     "button": {"BusyMessage": "", "Enabled": True, "Tooltip": ""},
     "dataTable": {"Title": "", "Columns": [], "RowNames": [], "ColumnEditable": False, "OnCellSelectionChanged": None, "OnCellEdited": None},
@@ -130,8 +130,11 @@ def source_plan(source_root, commit, *, source_files=None, parsed_sources=None):
     definition["Requirements"] = {"type": "labkit.requirements", "facades": [
         {"facade": name, "range": version} for name, version in requirements.items()]}
     appearance, layout, _ = workbench_presentation()
-    return {"schema": 1, "commit": commit, "definition": definition, "graphicsPalette": PALETTE,
+    plan = {"schema": 1, "commit": commit, "definition": definition, "graphicsPalette": PALETTE,
             "appearance": appearance, "layoutPolicy": layout, "nodes": layout_nodes(workbench)}
+    if definition.launch_adapter:
+        plan["launchAdapter"] = definition.launch_adapter
+    return plan
 
 
 def layout_nodes(layout):
@@ -210,6 +213,11 @@ def layout_nodes(layout):
         usage = config.pop("Usage")
         title = config.pop("UsageTitle")
         workspace, action = config.pop("Workspace"), config["HeaderAction"]
+        if not isinstance(config["LinkedPages"], bool) or config["LinkedPages"] and (
+                not workspace or not children or len(children) != len(workspace.get("pages", []))
+                or any(child["constructor"] != "labkit.app.layout.tab" for child in children)):
+            reject_options(options, "LinkedPages requires one control tab per workspace page",
+                           code="invalid-layout-options", symbol=symbol)
         if usage:
             section = _constructor("section", ["applicationUsageSection", title, [
                 _constructor("statusPanel", ["applicationUsage"], {"Title": title, "Text": usage})]])
@@ -235,6 +243,12 @@ def layout_nodes(layout):
                            code="invalid-layout-options", symbol=symbol)
         if "Layout" not in options:
             config["Layout"] = "stack" if len(axes) > 1 else "single"
+        if "RowWeights" in options:
+            weights = config["RowWeights"]
+            if (config["Layout"] != "stack" or not isinstance(weights, list) or len(weights) != len(axes)
+                    or any(type(w) not in (int, float) or not 1 <= w <= 2147483647 or int(w) != w for w in weights)):
+                reject_options(options, "RowWeights requires one positive integer per stacked axis",
+                               code="invalid-layout-options", symbol=symbol)
         scroll_zoom = config["ScrollZoomAxes"] or ["xy"] * len(axes)
         if isinstance(scroll_zoom, str):
             scroll_zoom = [scroll_zoom]

@@ -43,7 +43,9 @@ for k = 1:numel(plan.Nodes)
 end
 order = get(groot, "DefaultAxesColorOrder");
 document = struct("schema", 1, "commit", commit, "definition", metadata, ...
-    "graphicsPalette", lines(size(order, 1)), "nodes", plan.Nodes);
+    "graphicsPalette", lines(size(order, 1)), "nodes", plan.Nodes, ...
+    "appearance", labkit.app.internal.native.lightAppearance(), ...
+    "layoutPolicy", labkit.app.internal.native.NativeAdapterValues.layoutPolicy());
 fid = fopen(output, "wt", "n", "UTF-8");
 assert(fid >= 0, "Could not write extraction output.");
 cleanup = onCleanup(@() fclose(fid));

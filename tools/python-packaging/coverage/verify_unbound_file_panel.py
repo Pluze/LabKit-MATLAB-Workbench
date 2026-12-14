@@ -13,7 +13,8 @@ root = Path(sys.argv[1]).resolve()
 package = root / "+file_probe"
 package.mkdir(parents=True, exist_ok=True)
 (root / "labkit_FileProbe_app.m").write_text(
-    "function app = labkit_FileProbe_app()\napp = file_probe.definition();\nend\n"
+    "function varargout = labkit_FileProbe_app(varargin)\n"
+        "[varargout{1:nargout}] = file_probe.definition().launch(varargin{:});\nend\n"
 )
 (package / "definition.m").write_text(
     """function app = definition()

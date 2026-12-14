@@ -210,6 +210,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
             raise TranslationError(f"Unknown MATLAB entry symbol {entry}")
         public[entry] = schedule(entry, source, entry.rsplit(".", 1)[-1])[0]
 
+    events = {name for role, name in public.items() if role.startswith(("event.", "interaction."))}
     for role in runtime_entries:
         if role == PLOT_STYLE_ROLE:
             source = PLOT_STYLE_SOURCE
@@ -299,6 +300,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         encoder = Emitter({}, resolve=resolve, named_targets=named_targets, variadic_targets=variadic_targets,
                           asset_path=asset_path if app_assets is not None else None)
         python_name = schedule(owner, source, function)[0]
+        encoder.event_callback = python_name in events
         emitted[(owner, function)] = encoder.function(
             node, generated_name=python_name, context_slot=context_slots.get((owner, source, function)))
         source_functions[python_name] = node

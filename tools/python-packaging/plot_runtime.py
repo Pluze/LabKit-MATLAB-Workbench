@@ -11,7 +11,7 @@ from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 
 from graphics_colors import DEFAULT_STAGE_LINE_COLORS, GRAPHICS_PALETTE
 from graphics_raster import image_pixels, qt_image
-from matlab_subset import AxesAnnotation, AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, guide_values, linear_axis_exponent, linear_ruler_step, padded_plot_bounds, tick_aligned_bounds, mapped_raster, is_graphics
+from matlab_subset import AxesAnnotation, AxesGuide, AxisInteraction, GraphicsSurface, GraphicsArea, GraphicsAxis, GraphicsAxisLayout, GraphicsBar, GraphicsBoxChart, GraphicsLine, GraphicsPanel, GraphicsPatch, LineAppearance, NumericalError, graphics_tight_bounds, graphics_limits, graphics_get_limits, graphics_tick_labels, guide_values, linear_axis_exponent, linear_ruler_step, padded_plot_bounds, map_colors, tick_aligned_bounds, mapped_raster, is_graphics
 from matlab_values import RendererFactory
 from workbench import Axis, Unsupported
 
@@ -228,6 +228,7 @@ class PlotColorbar:
     labels: tuple
     font_size: float
     font_name: str
+    logarithmic: bool = False
 
     @property
     def horizontal(self):
@@ -242,7 +243,11 @@ class PlotColorbar:
         if self.ticks is None:
             spacing = max(25, metrics.height() * 1.5) if self.horizontal else max(20, metrics.height() * 1.35)
             count = floor(extent / spacing) if self.horizontal else round(extent / spacing)
-            ticks, labels = automatic_linear_ticks(*self.limits, max(2, min(10, count)))
+            if self.logarithmic:
+                ticks = np.geomspace(*self.limits, max(2, min(6, count)))
+                labels = tuple(format(value, ".3g") for value in ticks)
+            else:
+                ticks, labels = automatic_linear_ticks(*self.limits, max(2, min(10, count)))
         else:
             ticks = self.ticks
             labels = tuple(format(value, ".12g") for value in ticks)
@@ -1280,6 +1285,9 @@ class PlotView:
         for point in points:
             if appearance.marker == ".":
                 painter.drawEllipse(point, radius / 3, radius / 3)
+            elif appearance.marker == "+":
+                for offset in (C.QPointF(radius, 0), C.QPointF(0, radius)):
+                    painter.drawLine(point - offset, point + offset)
             elif appearance.marker == "x":
                 for direction in (-1, 1):
                     offset = C.QPointF(radius, direction * radius)
@@ -1937,7 +1945,7 @@ class PlotView:
         for value, label in bar.labels_for_extent(extent, metrics):
             if not low <= value <= high:
                 continue
-            fraction = (value - low) / (high - low)
+            fraction = np.log(value/low)/np.log(high/low) if bar.logarithmic else (value - low) / (high - low)
             width = metrics.horizontalAdvance(label)
             label_width = max(label_width, width)
             if bar.horizontal:
@@ -1970,13 +1978,13 @@ def raster_spec(axis):
     raster = mapped_raster(axis) if axis.indexed_raster is not None else axis.raster
     colorbar = None
     if axis.colorbar is not None:
-        if axis.indexed_raster is None or axis.indexed_raster[1] is None or axis.colormap is None:
+        data_limits = axis.indexed_raster[1] if axis.indexed_raster is not None else axis.surface_color_limits
+        if data_limits is None or axis.colormap is None:
             raise Unsupported("A linked colorbar requires a scaled image and an explicit colormap")
         handle = axis.colorbar
         label = handle.label["String"]
         if not isinstance(label, str):
             raise Unsupported("Colorbar label must be scalar text")
-        data_limits = axis.indexed_raster[1]
         limits = data_limits if handle.limits is None else handle.limits
         palette = axis.colormap
         if limits != data_limits:
@@ -1986,8 +1994,11 @@ def raster_spec(axis):
         horizontal = handle.location.startswith(("north", "south"))
         pixels = palette[None, :, :] if horizontal else palette[::-1, None, :]
         colorbar = PlotColorbar(qt_image(image_pixels(pixels)), limits, label, handle.location, handle.ticks,
-                               handle.labels, handle.font_size, handle.font_name)
-    return qt_image(raster) if raster is not None else None, colorbar
+                               handle.labels, handle.font_size, handle.font_name, axis.color_scale == "log")
+    image = qt_image(raster) if raster is not None else None
+    if image is not None and hasattr(axis.raster_handle, "alpha"):
+        image.setAlphaChannel(qt_image(image_pixels(axis.raster_handle.alpha.astype(float))))
+    return image, colorbar
 
 
 def automatic_bounds(values, logarithmic):
@@ -2078,6 +2089,15 @@ def staged_plot_spec(axis):
     if axis.axes_visible and axis.tick_label_interpreter != "none" and any(
             label and (axis.tick_label_interpreter == "latex" or re.search(r"[\\_^{}]", label)) for label in labels):
         raise Unsupported("Qt tick labels require literal text or plain TeX labels without markup")
+    scaled = [line for line in axis.vectors if line.color_value is not None]
+    if scaled:
+        if axis.colormap is None or axis.surface_color_limits is None:
+            raise Unsupported("Scatter scalar colors require a colormap and color limits")
+        colors = map_colors(axis, np.asarray([line.color_value for line in scaled]), axis.surface_color_limits)
+        for line, color in zip(scaled, colors, strict=True):
+            line.color = tuple(color)
+            if line.appearance.marker_face:
+                line.appearance = replace(line.appearance, marker_face=(*color, line.appearance.marker_face[-1]))
     raster, colorbar = raster_spec(axis)
     log_x, log_y = axis.x_scale == "log", axis.y_scale == "log"
     if (log_x or log_y) and (raster is not None or axis.data_aspect_mode == "manual"):
@@ -2444,7 +2464,9 @@ def renderer_for_callback(callback, node, palette=None):
                 axes[name].graphics_snapshot = partial(graphics_at_view, stage)
                 if stack is not None:
                     widget = axes[name]
-                    stretch = stage.layout.end - stage.layout.row + 1 if hidden else 0
+                    weights = config.get("RowWeights")
+                    stretch = (int(sum(weights[stage.layout.row-1:stage.layout.end])) if weights
+                               else stage.layout.end - stage.layout.row + 1 if hidden else 0)
                     stack.setStretchFactor(widget, stretch)
                     widget.setHidden(name in hidden)
                 if links[(name, "x")]:
