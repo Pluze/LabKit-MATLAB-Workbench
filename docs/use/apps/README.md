@@ -37,6 +37,7 @@ Choose an App by its input and result, or [browse by family](#browse-by-family).
 | Inspect RHS recordings and define channels | [RHS Preview](neurophysiology/rhs-preview/README.md) | RHS file or folder | Preview, protocol JSON, filter record | MATLAB · Python |
 | Detect trains and measure neural responses | [Nerve Response Analysis](neurophysiology/nerve-response-analysis/README.md) | Filter record and protocol JSON | Analysis JSON and CAP metrics | MATLAB · Python |
 | Review aligned responses and statistics | [Response Review and Stats](neurophysiology/response-review-stats/README.md) | Analysis JSON or segment CSV | Metrics CSV and summary | MATLAB · Python |
+| Compare Raman spectra and measure peaks | [Raman](spectroscopy/raman/README.md) | SPA, SPG, delimited text or workbook | Baseline, overlays, bands and peaks CSV | MATLAB (source) |
 | Compare groups with a reference using t-tests | [T-Test Wizard](statistics/ttest-wizard/README.md) | CSV, TSV, workbook, or entered values | Results, CSVs, and mean/SD or box plot | MATLAB · Python |
 | Compare electrode layouts and sweat inlet positions | [Iontophoresis Design](wearable/iontophoresis-design/README.md) | DXF or drawn contacts | Electric fields, branch currents and estimated inlet flow | MATLAB · Python |
 | Inspect ECG and measure per-beat SNR | [ECG Print](wearable/ecg-print/README.md) | BIOPAC ACQ, MAT, or delimited table | Per-beat measurements, ROI timetable, and waveform image | MATLAB · Python |
@@ -52,6 +53,7 @@ Choose an App by its input and result, or [browse by family](#browse-by-family).
 - [Image Measurement](image-measurement/README.md) - calibrated image, thermal, annotation, crop, fusion, and appearance workflows.
 - [LabKit Core](labkit-core/README.md) - the launcher and general MATLAB graphics tools.
 - [Neurophysiology](neurophysiology/README.md) - RHS inspection, response analysis, and review.
+- [Spectroscopy](spectroscopy/README.md) - Raman baseline correction and peak comparison.
 - [Statistics](statistics/README.md) - explicit first-versus-each t-tests and result-based group plotting.
 - [Wearable](wearable/README.md) - wearable biosignal workflows.
 
