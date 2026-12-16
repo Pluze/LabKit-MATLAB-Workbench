@@ -43,7 +43,7 @@ def _set_file_status(field, value, compact):
 def _resize_file_collection(wrapper, target, policy):
     listing = wrapper.findChild(W.QListWidget)
     status = wrapper.findChild(ReadonlyField, target + "_status")
-    base = policy.get("EmptyFileListHeight", 162) if listing.isHidden() else policy.get("FileListNoStatusHeight", 234)
+    base = policy.get("EmptyFileListHeight", 194) if listing.isHidden() else policy.get("FileListNoStatusHeight", 310)
     set_height = wrapper.setMinimumHeight if wrapper.property("fillsTab") else wrapper.setFixedHeight
     set_height(base + (0 if status.isHidden() else 64))
 

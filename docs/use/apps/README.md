@@ -59,7 +59,7 @@ Choose an App by its input and result, or [browse by family](#browse-by-family).
 
 ## Work in an App
 
-Use the buttons in the left pane to switch workflow steps. Choose a result view beside the App title. A dropdown replaces the buttons when there are more than three views or when the header is too narrow. The **LabKit ▾** button opens plot-copy and session diagnostics tools.
+Use the buttons in the left pane to switch workflow steps. Choose a result with the buttons below the App title. The buttons wrap onto additional rows in a narrow workspace. The **LabKit ▾** button opens plot-copy and session diagnostics tools.
 
 ## Start an App
 

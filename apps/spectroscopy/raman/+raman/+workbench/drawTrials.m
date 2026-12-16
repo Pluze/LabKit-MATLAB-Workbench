@@ -48,9 +48,9 @@ if band
 end
 for k = 1:3
     t = items(k);
-    label = labels(k)+sprintf("   |   Max %.3f   Height %.4g   Peaks %d",t.band(1),t.band(2),size(t.peaks,1));
+    label = labels(k)+sprintf("  |  %.3f cm⁻¹   H %.4g   %d peaks",t.band(1),t.band(2),size(t.peaks,1));
     if band
-        label = labels(k)+sprintf("   |   Max %.3f   Height %.4g   Area %.4g",t.band);
+        label = labels(k)+sprintf("  |  %.3f cm⁻¹   H %.4g   Area %.4g",t.band);
     end
     plot(signal,x,t.smooth,styles(k),Color=colors(k,:),DisplayName=label,LineWidth=1.7);
     if detection
@@ -80,7 +80,7 @@ limits = [min(amplitudes(:)) max(amplitudes(:))];
 if limits(2)>limits(1)
     ylim(signal,limits+[-1 1]*diff(limits)*0.08);
 end
-legend(signal,Location="best",Interpreter="none",Box="off");
+legend(signal,Location="northoutside",Interpreter="none",Box="off");
 hold(signal,"off");
 hold(effect,"off");
 end

@@ -51,7 +51,8 @@ classdef (Sealed, Hidden) NativeAdapterValues
         if isfield(labelHandle.Parent.UserData, "LabelPosition") && ...
                 labelHandle.Parent.UserData.LabelPosition == "top"
             labelHandle.Parent.ColumnWidth = {'1x'};
-            labelHandle.Parent.RowHeight = {22, 30};
+            policy = nativeLayoutPolicy();
+            labelHandle.Parent.RowHeight = {22, policy.SliderHeight};
             labelHandle.Parent.RowSpacing = 2;
             labelHandle.Layout.Row = 1;
             labelHandle.Layout.Column = 1;

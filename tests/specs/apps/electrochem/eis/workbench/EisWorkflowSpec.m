@@ -317,6 +317,12 @@ classdef EisWorkflowSpec < matlab.unittest.TestCase
             scope = findall(figureValue, "Tag", "selectionNote");
             testCase.verifySubstring(join(string(scope.Text), newline), "1 selected");
             axesValue = findall(figureValue, "Tag", "plot.main");
+            labkittest.pressPage(figureValue,"appearance");
+            for id = ["lineWidth","markerSize"]
+                spinner = findall(figureValue,"Tag",id);
+                testCase.verifyEqual(string(spinner.Visible),"on");
+            end
+            labkittest.captureAppPreview(figureValue,"eis-touch");
             slider = findall(figureValue,"Tag","lineWidth.slider");
             trace = findobj(axesValue,"Type","line");
             slider.ValueChangingFcn(slider, struct("Value",2.2));

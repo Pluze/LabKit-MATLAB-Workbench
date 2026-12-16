@@ -22,12 +22,11 @@ if sidebar && linked
     end
 end
 frame = uipanel(parent, BorderType="none", AutoResizeChildren="off", BackgroundColor=style.Surface);
-selector = [];
 if sidebar
     columns = min(2,numel(ids));
     rows = ceil(numel(ids)/columns);
-    parent.RowHeight = {32*rows+gap*(rows-1),'1x'};
-    bar = uigridlayout(parent,[rows columns],RowHeight=repmat({32},1,rows), ...
+    parent.RowHeight = {policy.ButtonHeight*rows+gap*(rows-1),'1x'};
+    bar = uigridlayout(parent,[rows columns],RowHeight=repmat({policy.ButtonHeight},1,rows), ...
         Padding=[0 0 0 0],ColumnSpacing=gap,RowSpacing=gap,BackgroundColor=parent.BackgroundColor);
     bar.Layout.Row = 1;
     frame.Layout.Row = 2;
@@ -39,32 +38,19 @@ elseif linked
     obj.Layouts.(char(node.Id))=frame;
     return
 else
+    % Give the page buttons the whole workspace width, independent of header actions.
     columns = numel(ids);
-    host = uipanel(obj.Header,BorderType="none",BackgroundColor=style.Surface,AutoResizeChildren="off");
+    parent.RowHeight = {policy.ButtonHeight,'1x'};
+    parent.RowSpacing = 0;
+    frame.Layout.Row = 2;
+    host = uipanel(parent,BorderType="none",BackgroundColor=style.Surface,AutoResizeChildren="off");
     host.Layout.Row = 1;
-    host.Layout.Column = find(strcmp(obj.Header.ColumnWidth,'1x'),1);
-    layers = uigridlayout(host,[1 1],Padding=[0 0 0 0],BackgroundColor=style.Surface);
-    bar = uigridlayout(layers,[1 columns+1],RowHeight={'1x'}, ...
-        ColumnWidth=[repmat({'fit'},1,columns),{'1x'}],Padding=[8 0 0 0], ...
-        RowSpacing=0,ColumnSpacing=gap,BackgroundColor=style.Surface);
-    bar.Layout.Row = 1;
-    bar.Layout.Column = 1;
+    bar = uigridlayout(host,[1 columns],RowHeight={policy.ButtonHeight}, ...
+        Padding=[policy.OuterInset 0 policy.OuterInset 0], ...
+        RowSpacing=gap,ColumnSpacing=gap,BackgroundColor=style.Surface);
     titles = arrayfun(@(page) string(page.Configuration.Title),pages);
-    selector = uidropdown(layers,Items=titles,ItemsData=ids,Value=active, ...
-        Tag=node.Id+".choosePage",Tooltip="Choose a workspace view", ...
-        ValueChangedFcn=@(source,~) obj.runUserInput(@() selectPage(source.Value)));
-    selector.Layout.Row = 1;
-    selector.Layout.Column = 1;
-    requiredWidth = sum(8*strlength(titles)+24) + gap*(columns-1) + 8;
-    actionWidth = 0;
-    root = obj.owningNode(node.Id);
-    if root.Configuration.HeaderAction ~= ""
-        action = obj.node(root.Configuration.HeaderAction);
-        actionWidth = 8*strlength(action.Configuration.Label)+28;
-    end
-    reservedWidth = 48 + 9*strlength(obj.DisplayName) + actionWidth;
-    split = obj.WorkbenchWorkspace.Parent;
-    host.SizeChangedFcn = @(source,~) fitNavigation(min(source.InnerPosition(3), availableWidth()));
+    buttonWidth = max(96,24+8*max(strlength(titles)));
+    split = parent.Parent;
     obj.Layouts.(char(node.Id)) = frame;
 end
 canvas = frame;
@@ -80,25 +66,30 @@ for i = 1:numel(ids)
 end
 paint(active,1:numel(ids));
 if ~sidebar
-    fitNavigation(availableWidth());
+    host.SizeChangedFcn = @(~,~) fitNavigation();
+    fitNavigation();
 end
-    function width = availableWidth()
-        width = obj.Figure.Position(3) - split.ColumnWidth{1} - split.ColumnWidth{2} - reservedWidth;
-    end
-    function fitNavigation(width)
-        % Keep long view lists accessible beside the header action at every width.
-        compact = numel(ids) > 3 || width < requiredWidth;
-        if strcmp(selector.Visible, labkit.app.internal.native.NativeAdapterValues.onOff(compact)) && ...
-                strcmp(bar.Visible, labkit.app.internal.native.NativeAdapterValues.onOff(~compact))
+    function fitNavigation()
+        if ~isvalid(bar)
             return
         end
-        selector.Visible = labkit.app.internal.native.NativeAdapterValues.onOff(compact);
-        bar.Visible = labkit.app.internal.native.NativeAdapterValues.onOff(~compact);
+        width = obj.Figure.Position(3)-split.ColumnWidth{1}-split.ColumnWidth{2};
+        available = width-2*policy.OuterInset;
+        count = max(1,min(numel(ids),floor((available+gap)/(buttonWidth+gap))));
+        if isequal(host.UserData,count)
+            return
+        end
+        host.UserData = count;
+        rowsNeeded = ceil(numel(ids)/count);
+        parent.RowHeight = {policy.ButtonHeight*rowsNeeded+gap*(rowsNeeded-1),'1x'};
+        for index = 1:numel(ids)
+            buttons(index).Layout.Row = ceil(index/count);
+            buttons(index).Layout.Column = mod(index-1,count)+1;
+        end
+        bar.ColumnWidth = repmat({'1x'},1,count);
+        bar.RowHeight = repmat({policy.ButtonHeight},1,rowsNeeded);
     end
     function paint(id,indices)
-        if ~isempty(selector)
-            selector.Value = id;
-        end
         for j = indices
             if ids(j) == id
                 buttons(j).FontColor = style.Primary;

@@ -670,7 +670,7 @@ classdef AppSdkSpec < matlab.unittest.TestCase
             label = oneTagged(fig, "amount.label");
             testCase.verifyEqual(label.Parent.ColumnWidth, {'1x'});
             testCase.verifyEqual(label.Layout.Row, 1);
-            testCase.verifyEqual(spinner.UserData.LayoutContainer.RowHeight, {22, 30});
+            testCase.verifyEqual(spinner.UserData.LayoutContainer.RowHeight, {22, 48});
             testCase.verifyEqual(string(spinner.Visible), "off");
             testCase.verifyEqual(spinner.UserData.Slider.Parent.Layout.Row, 2);
             testCase.verifyGreaterThan(spinner.UserData.Slider.Position(3), 80);
@@ -1294,6 +1294,10 @@ classdef AppSdkSpec < matlab.unittest.TestCase
                 labkit.app.layout.statusPanel("firstStatus"));
             workspace = workspace.page("secondPage", "Second", ...
                 labkit.app.layout.statusPanel("secondStatus"));
+            workspace = workspace.page("thirdPage","Third comparison", ...
+                labkit.app.layout.statusPanel("thirdStatus"));
+            workspace = workspace.page("fourthPage","Fourth comparison", ...
+                labkit.app.layout.statusPanel("fourthStatus"));
             layout = labkit.app.layout.workbench({}, Workspace=workspace);
             app = AppSdkSpec.definition(layout);
             root = testCase.applyFixture( ...
@@ -1311,10 +1315,26 @@ classdef AppSdkSpec < matlab.unittest.TestCase
 
             testCase.verifyEqual(group.UserData,"secondPage");
             testCase.verifyEqual(string(secondPage.Visible),"on");
-            selector = oneTagged(figureValue,"workspace.choosePage");
-            testCase.verifyEqual(string(selector.Value),"secondPage");
-            selector.Value = "firstPage";
-            selector.ValueChangedFcn(selector,[]);
+            first = oneTagged(figureValue,"firstPage.navigate");
+            last = oneTagged(figureValue,"fourthPage.navigate");
+            host = first.Parent.Parent;
+            % Hidden figures do not deliver native resize notifications consistently.
+            figureValue.Position(3) = 820;
+            drawnow;
+            host.SizeChangedFcn(host,[]);
+            testCase.verifyGreaterThan(last.Layout.Row,first.Layout.Row);
+            figureValue.Position(3) = 1330;
+            drawnow;
+            host.SizeChangedFcn(host,[]);
+            testCase.verifyEqual(last.Layout.Row,first.Layout.Row);
+            testCase.verifyGreaterThanOrEqual(first.Parent.RowHeight{1},48);
+            for page = ["firstPage","secondPage","thirdPage","fourthPage"]
+                button = oneTagged(figureValue,page+".navigate");
+                testCase.verifyEqual(string(button.Visible),"on");
+                labkittest.pressPage(figureValue,page);
+                testCase.verifyEqual(group.UserData,page);
+            end
+            labkittest.pressPage(figureValue,"firstPage");
             testCase.verifyEqual(group.UserData,"firstPage");
             testCase.verifyEqual(string(secondPage.Visible),"off");
             clear cleanup

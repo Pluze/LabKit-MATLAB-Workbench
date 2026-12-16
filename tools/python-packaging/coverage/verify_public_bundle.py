@@ -98,7 +98,7 @@ for app, entry in manifest["apps"].items():
         for i, tab in enumerate(tabs if task_pages else []):
             button = window.findChild(W.QPushButton, tab["Id"] + ".navigate")
             assert button is not None, (app, tab["Id"])
-            assert button.height() == 32, (app, tab["Id"], button.height())
+            assert button.height() == policy["ButtonHeight"] >= 48, (app, tab["Id"], button.height())
             if navigation_width is None:
                 navigation_width = button.width()
             assert abs(button.width() - navigation_width) <= 1, (app, tab["Id"], button.width())
@@ -142,7 +142,7 @@ for app, entry in manifest["apps"].items():
                     reset = row.findChild(W.QPushButton, "resetTimeRange")
                     caption = row.findChild(W.QLabel, "analysisEnd_label")
                     inset = policy["WorkspaceGroupVerticalInset"]
-                    assert row.height() == policy["ButtonHeight"]
+                    assert row.height() == policy["ButtonHeight"] + 2 * inset
                     for control in (start, end, reset):
                         bounds = (width, control.objectName(), control.size().toTuple())
                         assert control.height() == row.height() - 2 * inset, bounds
@@ -171,20 +171,19 @@ for app, entry in manifest["apps"].items():
                             if child["Kind"] == "plotArea":
                                 expected = 128 if child["Configuration"]["Layout"] == "single" else 100
                                 assert grid.stretch(row) == expected, (app, page, child["Id"])
-            selector = window.findChild(W.QComboBox, node["Id"] + ".choosePage")
             if linked:
-                assert selector is None and len(tabs) == views.count(), app
+                assert len(tabs) == views.count(), app
                 continue
-            assert selector is not None and selector.count() == views.count(), app
-            selector.activated.emit(0)
+            buttons = [window.findChild(W.QPushButton, page + ".navigate") for page in node["PageIds"]]
+            assert all(button and button.isVisibleTo(window) and button.height() >= 48 for button in buttons), app
+            buttons[0].click()
+            assert buttons[0].isChecked(), app
             assert views.currentWidget().objectName() == node["PageIds"][0], app
     for node in document["nodes"]:
         config = node["Configuration"]
         if node["Kind"] == "field" and config["Kind"] in ("choice", "numeric", "text"):
             field = window.controls[node["Id"]]
             minimum_height = policy["FieldHeight"]
-            if app == "mark10_monitor" and node["Id"] in ("analysisStart", "analysisEnd"):
-                minimum_height -= 2 * policy["WorkspaceGroupVerticalInset"]
             assert field.minimumHeight() >= minimum_height, (app, node["Id"])
         if node["Kind"] != "slider":
             continue
