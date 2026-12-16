@@ -31,6 +31,43 @@ classdef RamanWorkflowSpec < matlab.unittest.TestCase
             labkittest.captureAppPreview(fig,"raman");
             runtime.invokeAction("exportData");
             testCase.verifyEqual(height(readtable(output)),2*numel(x));
+            labkittest.pressPage(fig,"playground");
+            testCase.verifyEqual(runtime.State.session.preview.index,2);
+            testCase.verifyNumElements(runtime.State.session.preview.items,3);
+            runtime.applyControlValue("parameter","Window");
+            runtime.applyControlValue("trialB",81);
+            preview = runtime.State.session.preview;
+            testCase.verifyEqual(preview.values,[21 0 81]);
+            testCase.verifyNotEqual(preview.items(3).smooth,items(2).smooth);
+            trialAxis = findall(fig,"Tag","trialPlot.signal");
+            amplitudes = [preview.items.smooth];
+            testCase.verifyGreaterThan(trialAxis.YLim(2),max(amplitudes(:)));
+            testCase.verifyLessThan(trialAxis.YLim(1),min(amplitudes(:)));
+            labkittest.captureAppPreview(fig,"raman-trials");
+            runtime.applyControlValue("trialB",8);
+            testCase.verifyEmpty(runtime.State.session.preview.items);
+            for option = ["Asymmetry","Lower limit","Upper limit","Min width","Prominence"]
+                runtime.applyControlValue("parameter",option);
+                testCase.verifyNumElements(runtime.State.session.preview.items,3);
+                if option=="Lower limit"
+                    labkittest.captureAppPreview(fig,"raman-band");
+                end
+            end
+            labkittest.captureAppPreview(fig,"raman-detection");
+            testCase.verifyEqual(runtime.State.session.result,items);
+            runtime.invokeAction("exportData");
+            exported = readtable(output);
+            testCase.verifyEqual(unique(exported.window),21);
+            runtime.applyControlValue("focus",items(1).name);
+            testCase.verifyEqual(runtime.State.session.preview.index,1);
+            labkittest.pressPage(fig,"overlay");
+            labkittest.pressPage(fig,"method");
+            for id = ["lambda","asymmetry","window","band","noiseFactor","minWidth"]
+                guide = findall(fig,"Tag",id+"Guide");
+                testCase.assertNumElements(guide,1);
+                testCase.verifyNotEmpty(guide.Value);
+            end
+            labkittest.captureAppPreview(fig,"raman-processing");
             runtime.applyControlValue("window",11);
             testCase.verifyEmpty(findall(ax,"Type","line"));
             runtime.invokeAction("analyze");

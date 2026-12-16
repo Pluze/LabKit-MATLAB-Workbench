@@ -17,6 +17,23 @@ classdef RamanScientificSpec < matlab.unittest.TestCase
             testCase.verifyTrue(all(isnan(r.normalized)));
         end
 
+        function centeredPlateausAndShoulders(testCase)
+            p = raman.initialData().settings;
+            p.lambda = 0;
+            p.window = 0;
+            p.minWidth = 1;
+            p.noiseFactor = 0;
+            y = [0;2;4;4;2;3;2;0;1;1;1;0];
+            s = struct("x",(1:numel(y))',"y",y);
+            r = raman.analysisRun.analyze(s,p);
+            [mask,prom] = islocalmax(y,"FlatSelection","center");
+            testCase.verifyEqual(r.peaks(:,1),find(mask));
+            testCase.verifyEqual(r.peaks(:,4),prom(mask));
+            s.y = zeros(size(y));
+            r = raman.analysisRun.analyze(s,p);
+            testCase.verifyEmpty(r.peaks);
+        end
+
         function cubicAndOffset(testCase)
             p = raman.initialData().settings;
             p.lambda = 0;

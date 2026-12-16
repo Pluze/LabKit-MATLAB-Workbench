@@ -15,5 +15,9 @@ for k = 1:numel(items)
     parts{k}.MinProminence = repmat(t.threshold,n,1);
 end
 data = vertcat(parts{:});
-data = [data,repmat(struct2table(settings),height(data),1)];
+names = fieldnames(settings);
+for k = 1:numel(names)
+    key = names{k};
+    data.(key) = repmat(settings.(key),height(data),1);
+end
 end

@@ -41,7 +41,8 @@ for i = 1:numel(items)
     end
 end
 if ~isempty(items)
-    ylim(processed,"padded");
+    limits = ylim(processed);
+    ylim(processed,limits+[-1 1]*diff(limits)*0.04);
     legend(raw,Location="best",Interpreter="none",Box="off",NumColumns=ceil(numel(items)/5));
 else
     title(raw,"Add spectra and choose Analyze selected");

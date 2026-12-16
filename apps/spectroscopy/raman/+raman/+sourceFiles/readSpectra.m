@@ -49,24 +49,25 @@ item = struct("name",name,"x",x,"y",y);
 end
 
 function spectra = omnic(path,group)
-fid = fopen(path,"r","ieee-le");
+fid = fopen(path,"r");
 assert(fid>=0,"raman:Open","Cannot open spectrum.");
 cleanup = onCleanup(@() fclose(fid));
-fseek(fid,0,"eof");
-bytes = ftell(fid);
-signature = readAt(fid,0,18,"uint8");
+% OMNIC offsets are zero-based and blocks use little-endian numeric values.
+raw = fread(fid,inf,"*uint8");
+bytes = numel(raw);
+signature = readAt(raw,0,18,"uint8");
 assert(isequal(char(signature'), 'Spectral Data File'),"raman:Signature","Invalid OMNIC signature.");
-count = readAt(fid,294,1,"uint16");
+count = readAt(raw,294,1,"uint16");
 blocks = cell(1,count);
 pending = false;
 for i = 1:count
     entry = 304+16*(i-1);
-    key = readAt(fid,entry,1,"uint8");
+    key = readAt(raw,entry,1,"uint8");
     if ~ismember(key,[2 3 107])
         continue
     end
-    start = readAt(fid,entry+2,1,"uint32");
-    len = readAt(fid,entry+6,1,"uint32");
+    start = readAt(raw,entry+2,1,"uint32");
+    len = readAt(raw,entry+6,1,"uint32");
     assert(start>=304+16*count && start+len<=bytes,"raman:Bounds","Invalid OMNIC block.");
     switch key
         case 2
@@ -74,35 +75,44 @@ for i = 1:count
             pending = true;
             name = "";
             if ~group
-                name = titleAt(fid,30);
+                name = titleAt(raw,30);
             end
-            n = readAt(fid,start+4,1,"uint32");
-            assert(readAt(fid,start+8,1,"uint8")==32 && readAt(fid,start+12,1,"uint8")==31, ...
+            n = readAt(raw,start+4,1,"uint32");
+            assert(readAt(raw,start+8,1,"uint8")==32 && readAt(raw,start+12,1,"uint8")==31, ...
                 "raman:Units","Expected Raman shift and Raman intensity.");
-            ends = readAt(fid,start+16,2,"single");
+            ends = readAt(raw,start+16,2,"single");
         case 107
             assert(pending && len>=256,"raman:Title","Invalid spectrum title block.");
-            name = titleAt(fid,start);
+            name = titleAt(raw,start);
         case 3
             assert(pending && len==4*n,"raman:Length","Invalid OMNIC intensity block.");
             x = linspace(ends(1),ends(2),n)';
-            blocks{i} = trace(name,x,readAt(fid,start,n,"single"));
+            blocks{i} = trace(name,x,readAt(raw,start,n,"single"));
             pending = false;
     end
 end
-spectra = [blocks{~cellfun(@isempty,blocks)}];
+blocks = blocks(~cellfun(@isempty,blocks));
+spectra = [blocks{:}];
 assert(~pending && ~isempty(spectra) && (group || isscalar(spectra)), ...
     "raman:Group","Incomplete or unsupported OMNIC group.");
 end
 
-function name = titleAt(fid,start)
-bytes = readAt(fid,start,256,"uint8");
+function name = titleAt(raw,start)
+bytes = readAt(raw,start,256,"uint8");
 last = find([bytes;0]==0,1)-1;
 name = strip(string(char(bytes(1:last)')));
 end
 
-function v = readAt(fid,offset,n,precision)
-ok = fseek(fid,offset,"bof");
-v = fread(fid,n,precision);
-assert(ok==0 && numel(v)==n,"raman:Truncated","Truncated OMNIC file.");
+function v = readAt(raw,offset,n,precision)
+switch precision
+    case "uint8"
+        width = 1;
+    case "uint16"
+        width = 2;
+    otherwise
+        width = 4;
+end
+last = offset+n*width;
+assert(last<=numel(raw),"raman:Truncated","Truncated OMNIC file.");
+v = double(typecast(raw(offset+1:last),precision));
 end

@@ -5,6 +5,6 @@ if choice.Cancelled
 end
 session = applicationState.session;
 data = raman.resultFiles.resultsTable(session.result,session.settings);
-writetable(data,choice.Value,FileType="text",Delimiter=",");
+writetable(data,choice.Value);
 callbackContext.log("info","raman.export.completed","Exported Raman spectra and peaks.");
 end

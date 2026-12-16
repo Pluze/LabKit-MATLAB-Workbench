@@ -22,6 +22,8 @@ session.paths = paths;
 session.revision = session.revision+1;
 session.focus = "All spectra";
 session.reference = "None";
+session.preview = [];
 applicationState.session = session;
+applicationState = raman.analysisRun.previewChanged(applicationState,[],callbackContext);
 callbackContext.log("info","raman.analysis.completed","Raman analysis complete.");
 end

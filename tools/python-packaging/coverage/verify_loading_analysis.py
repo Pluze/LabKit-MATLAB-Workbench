@@ -42,6 +42,24 @@ end
 
 print("PASS compiled cumulative maxima and shape-preserving valid convolution")
 
+with TemporaryDirectory(prefix="LabKit sparse system ") as directory:
+    root = Path(directory)
+    (root / "solveProbe.m").write_text(r"""function x = solveProbe(A, b)
+x = sparse(A) \ b;
+end
+""", encoding="utf-8")
+    source, _ = link(["solveProbe"], [root])
+    scope = {}
+    exec(source, scope)
+    solve = scope["ENTRIES"]["solveProbe"]
+    matrix = np.array([[3., -1.], [-1., 2.]])
+    expected = np.array([[2.], [1.]])
+    np.testing.assert_allclose(solve(matrix, matrix @ expected), expected, rtol=1e-14)
+    np.testing.assert_allclose(solve(matrix, matrix), np.eye(2), atol=1e-14)
+    with np.testing.assert_raises(NumericalError):
+        solve(matrix, np.ones((3, 1)))
+print("PASS compiled sparse square left division and right-hand side dimensions")
+
 
 spacing = np.finfo(float).eps
 near_singular = np.diag([1, 2 * spacing])

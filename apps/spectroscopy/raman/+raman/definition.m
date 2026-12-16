@@ -9,7 +9,7 @@ end
 
 function applicationState = create(context, ~)
 applicationState.project = raman.initialData();
-applicationState.session.revision = 0;
+applicationState.session = struct("revision",0);
 applicationState = refresh(applicationState, context);
 end
 
@@ -17,5 +17,6 @@ function applicationState = refresh(applicationState, ~)
 n = numel(applicationState.project.sources);
 applicationState.session = struct("files", labkit.app.event.ListSelection(Indices=1:n), ...
     "revision", applicationState.session.revision+1, "result", [], ...
-    "focus", "All spectra", "reference", "None");
+    "focus", "All spectra", "reference", "None", ...
+    "parameter","Stiffness","trialA",0,"trialB",0,"preview",[]);
 end

@@ -24,6 +24,15 @@ labkit_Raman_app
 4. Compare **Corrected** to **Normalized**. Use **Stacked** to separate crowded lines. It scales each trace to its own range and offsets successive curves by 1.2. Only the corrected view preserves absolute intensity differences.
 5. Check **Band comparison** for the strongest sample in the interval and **Peaks** for resolved candidates. A maximum at a band edge or a maximum without an accepted candidate deserves inspection. Use **Export results CSV** for all analyzed traces, including those hidden by the comparison controls.
 
+## Compare settings in the Parameter Playground
+
+1. Analyze the files and select a spectrum with **Show**. **All spectra** previews the first analyzed trace. The other member in a pair stays outside the preview.
+2. Open **Playground** from the workspace navigation. **Run** in the legend identifies the last analyzed setting. The App immediately shows two alternatives. Use **Vary** to change one parameter. Edit **Trial A** or **Trial B** and press Enter to recompute only the preview. Switching parameters or traces restores suggested trial values.
+3. Inspect the band maximum in cm⁻¹, height and peak count in the legend. For stiffness, asymmetry and smoothing, the lower plot subtracts the run from each trial. For detection settings it places each accepted peak on a separate row for each setting. For either band limit it zooms to the integration intervals and the legend gives signed area.
+4. If a trial is invalid, follow the guidance above the plots. Choose limits inside the measured grid. To keep a setting, enter it in **Processing** and choose **Analyze selected**. Trial edits alone leave the run and its CSV unchanged.
+
+![A synthetic spectrum compared with smoothing off and a longer window. The difference plot shows the loss at the tallest peak.](../../../../../tools/docs/assets/raman-playground.webp)
+
 ## Prepare data
 
 - For routine exchange use one CSV with a header such as `Shift_cm1,Before,After` when shifts match. Use separate files for different grids. Keep native files and acquisition metadata.
@@ -34,6 +43,21 @@ labkit_Raman_app
 ## How the measurements are made
 
 The stages follow the separation of preprocessing and measurement used in [RamanSPy, Analytical Chemistry (2024)](https://doi.org/10.1021/acs.analchem.4c00383). The numeric defaults are starting points for fingerprint spectra sampled near 0.5 cm⁻¹ per point. They are empirical choices. Review them for each instrument, sample and grid.
+
+### Choose settings in Processing
+
+Read the notes below each control before changing the value. Start with one representative spectrum and a blank. Change one setting at a time, analyze again and compare peak positions and heights against the raw trace.
+
+| Control | Evidence or trial values | What to check |
+| --- | --- | --- |
+| Stiffness λ | [Eilers and Boelens](https://prod-dcd-datasets-public-files-eu-west-1.s3.eu-west-1.amazonaws.com/dd7c1919-302c-4ba0-8f88-8aa61e86bb9d) suggest 10²–10⁹ as a broad search range. Try factors of ten. | Raise λ if the baseline cuts into broad peaks. Lower it if the background still curves after subtraction. |
+| Asymmetry p | The same report suggests 0.001–0.1 for positive peaks. | Decrease p to give points above the baseline less influence. Too small a value can leave a positive offset. Increasing p can subtract part of the peaks. |
+| Odd points | Published Raman examples include [11 points with a cubic](https://pmc.ncbi.nlm.nih.gov/articles/PMC13303631/) and [21 points with a quadratic](https://pmc.ncbi.nlm.nih.gov/articles/PMC7320044/). This App always uses a cubic when enabled. | Increase to reduce noise or decrease to resolve close peaks. A 21-point window spans 10 cm⁻¹ at 0.5 cm⁻¹ per step. |
+| Lower and upper limits | The 1400–1490 cm⁻¹ example is specific to a target band. Choose endpoints inside every trace. | Raising the lower limit removes the low-shift side. Lowering the upper limit removes the high-shift side. Keep both shoulders and exclude competing peaks. The limits affect the band area, maximum and normalization. Peak detection still uses the full trace. |
+| Prominence / noise | Try 3, 4 and 5 times the noise estimate on a blank and a positive control. | Higher values reject more noise but can miss weak peaks. Lower values admit more candidates. |
+| Min width | Try 5–9 sample intervals only near 0.5 cm⁻¹ per step. For another grid divide the desired physical width by the step. | Raising the cutoff filters narrow spikes and can discard real sharp peaks. Lower it to retain sharper features. |
+
+The last two ranges are App sensitivity checks. A [Raman study of spike detection](https://pubmed.ncbi.nlm.nih.gov/38355231/) illustrates why width and prominence matter. It does not establish universal cutoffs for this detector. Confirm reproducibility across replicates before assigning a peak.
 
 ### Background and smoothing
 

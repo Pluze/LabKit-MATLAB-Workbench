@@ -4945,6 +4945,21 @@ def right_divide(left, right):
 
 
 def left_divide(left, right):
+    if hasattr(left, "tocsc"):
+        from scipy.sparse.linalg import splu
+
+        matrix = left.tocsc()
+        rhs = real_double_matrix(right)
+        rows, columns = matrix.shape
+        if (not rows or rows != columns or matrix.dtype != np.float64
+                or not np.isfinite(matrix.data).all() or not np.isfinite(rhs).all()):
+            raise Unsupported("Sparse left division requires a finite real double square system")
+        if rows != rhs.shape[0]:
+            raise NumericalError("Matrix left division requires matching row counts")
+        try:
+            return splu(matrix).solve(rhs)
+        except RuntimeError as error:
+            raise Unsupported("Singular sparse left division is not linked") from error
     divisor = np.asarray(left)
     if divisor.size == 1:
         return np.divide(right, divisor.item())
