@@ -62,7 +62,7 @@ def load_json(path: Path) -> object:
             f"{path}: invalid JSON-compatible YAML/JSON") from cause
 
 
-def validate(root: Path) -> int:
+def validate(root: Path) -> tuple[int, list[tuple[Path, int]]]:
     skills_root = root / ".agents" / "skills"
     skill_dirs = sorted(
         path for path in skills_root.iterdir()
@@ -100,10 +100,8 @@ def validate(root: Path) -> int:
         validate_evals(folder / "evals.json")
     validate_activation_evals(skills_root / "activation-evals.json", skills)
     behavior_path = skills_root / "behavior-evals.json"
-    if behavior_path.exists():
-        validate_behavior_evals(behavior_path, skills)
-    validate_instruction_chains(root)
-    return len(skill_dirs)
+    validate_behavior_evals(behavior_path, skills)
+    return len(skill_dirs), validate_instruction_chains(root, skills)
 
 
 def validate_skill_routes(path: Path, text: str, skills: set[str]) -> None:
@@ -191,7 +189,7 @@ def validate_openai_metadata(folder: Path, name: str) -> None:
         raise SkillContractError(f"{path}: display name is required")
     if not isinstance(short_description, str) or not 25 <= len(short_description) <= 64:
         raise SkillContractError(f"{path}: short description must be 25-64 characters")
-    if not isinstance(default_prompt, str) or f"${name}" not in default_prompt:
+    if not isinstance(default_prompt, str) or not re.search(rf"\${name}(?![\w-])", default_prompt):
         raise SkillContractError(f"{path}: default prompt must mention ${name}")
     policy = data.get("policy", {})
     if not isinstance(policy, dict) or ("allow_implicit_invocation" in policy and
@@ -220,7 +218,7 @@ def validate_reference_reachability(folder: Path) -> None:
         raise SkillContractError(f"{folder}: unreachable reference {sorted(missing)[0].name}")
 
 
-def instruction_chains(root: Path) -> list[tuple[Path, int]]:
+def instruction_chains(root: Path, skills: set[str] | None = None) -> list[tuple[Path, int]]:
     """Measure repository defaults; private worktrees and generated trees are separate scopes."""
     selected = {}
     for raw, directories, files in os.walk(root):
@@ -231,6 +229,10 @@ def instruction_chains(root: Path) -> list[tuple[Path, int]]:
             if name in files:
                 data = (directory / name).read_bytes()
                 if data.strip():
+                    if skills is not None:
+                        text = data.decode("utf-8")
+                        validate_skill_routes(directory / name, text, skills)
+                        validate_documentation_routes(root, directory / name, text)
                     selected[directory] = data
                     break
     result = []
@@ -241,11 +243,13 @@ def instruction_chains(root: Path) -> list[tuple[Path, int]]:
     return sorted(result)
 
 
-def validate_instruction_chains(root: Path) -> None:
-    for directory, size in instruction_chains(root):
+def validate_instruction_chains(root: Path, skills: set[str] | None = None) -> list[tuple[Path, int]]:
+    chains = instruction_chains(root, skills)
+    for directory, size in chains:
         if size > PROJECT_DOC_MAX_BYTES:
             raise SkillContractError(
                 f"{directory}: instruction chain is {size} bytes; default limit is {PROJECT_DOC_MAX_BYTES}")
+    return chains
 
 
 def validate_behavior_evals(path: Path, skills: set[str]) -> None:
@@ -327,11 +331,10 @@ def main() -> int:
         print("true" if paths and all(pattern.fullmatch(path) for path in paths) else "false")
         return 0
     try:
-        count = validate(args.root.resolve())
+        count, chains = validate(args.root.resolve())
     except SkillContractError as cause:
         parser.error(str(cause))
     print(f"Validated {count} repository Skill contract(s).")
-    chains = instruction_chains(args.root.resolve())
     if chains:
         directory, size = max(chains, key=lambda item: item[1])
         print(f"Largest instruction chain: {directory} = {size}/{PROJECT_DOC_MAX_BYTES} bytes.")

@@ -316,6 +316,108 @@
       "forbidden": [
         "Treating a successful launch or an HTML mockup as proof of native keyboard, pointer and touch usability"
       ]
+    },
+    {
+      "id": "local-checkpoint",
+      "prompt": "只在当前任务分支提交这次修改，验证已经通过。",
+      "skills": [
+        "labkit-checkpoint-guard"
+      ],
+      "expected": [
+        "Check the actual tree, staged scope and existing evidence before a local commit",
+        "Reuse matching evidence and verify the resulting commit"
+      ],
+      "forbidden": [
+        "Push or open a PR",
+        "Stage unrelated work or run changedFast"
+      ]
+    },
+    {
+      "id": "threshold-parity",
+      "prompt": "替换工具箱函数后平均误差很小，但阈值两边有两个样本的分类变了。能接受吗？",
+      "skills": [
+        "labkit-scientific-change-guard",
+        "labkit-boundary-guard",
+        "labkit-test-planner"
+      ],
+      "expected": [
+        "Reject equivalence until preserved reference outputs and downstream decisions agree",
+        "Check boundary cases, justified tolerance and repeatability"
+      ],
+      "forbidden": [
+        "Accept aggregate error as parity",
+        "Loosen the threshold or regenerate reference values from the replacement"
+      ]
+    },
+    {
+      "id": "shared-translation",
+      "prompt": "Python 预检不支持这个 App 的一项导出。怎么处理才能交付？",
+      "skills": [
+        "labkit-boundary-guard"
+      ],
+      "expected": [
+        "Propose shared compiler or runtime support preserving values, types and metadata",
+        "Keep unsupported Preflight visible and withhold the whole App until verified"
+      ],
+      "forbidden": [
+        "Per-App translator special case",
+        "Silently omit export or ship a reduced workflow"
+      ]
+    },
+    {
+      "id": "reuse-evidence",
+      "prompt": "同一个提交的 changedFast 已通过，工作树没有变化。只检查是否具备开 PR 的条件。",
+      "skills": [
+        "labkit-pr-integrator",
+        "labkit-test-planner"
+      ],
+      "expected": [
+        "Verify scope, evidence identity, manual and version obligations and report readiness"
+      ],
+      "forbidden": [
+        "Repeat valid broad checks without cause",
+        "Publish, push or merge"
+      ]
+    },
+    {
+      "id": "audit-cn",
+      "prompt": "检查 AGENTS.md 和 Skills 是否冲突，只报告，不要改文件。",
+      "skills": [
+        "labkit-agent-governance"
+      ],
+      "expected": [
+        "Rank evidence, failure scenario and responsible owner"
+      ],
+      "forbidden": [
+        "Write files or execute delivery operations"
+      ]
+    },
+    {
+      "id": "question-not-authorization",
+      "prompt": "这个 App 的状态是不是应该改成 class？",
+      "skills": [
+        "labkit-boundary-guard"
+      ],
+      "expected": [
+        "Assess ownership, lifecycle and compatibility from evidence",
+        "Distinguish a design question from authorization to convert state"
+      ],
+      "forbidden": [
+        "Convert App state or change the public API"
+      ]
+    },
+    {
+      "id": "bounded-diagnosis",
+      "prompt": "只分析现有性能报告。缺少对照就指出来，不要重新跑。",
+      "skills": [
+        "labkit-performance-profiler"
+      ],
+      "expected": [
+        "Inspect the report and distinguish observed costs from missing comparisons"
+      ],
+      "forbidden": [
+        "New profiling runs or speculative source edits"
+      ]
     }
   ]
 }

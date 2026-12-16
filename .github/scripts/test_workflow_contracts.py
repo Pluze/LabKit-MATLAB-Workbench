@@ -454,11 +454,13 @@ class WorkflowContracts(unittest.TestCase):
             git("init", "-b", "main")
             git("config", "user.name", "Fixture")
             git("config", "user.email", "fixture@example.invalid")
-            commit("README.md")
+            old = "docs/old guide.md"
+            commit(old)
             git("switch", "-c", "topic")
+            git("mv", old, "docs/guide.md")
+            git("commit", "-m", "rename guide")
             app = "apps/example/sample/+sample/definition.m"
             commit(app)
-            commit("docs/guide.md")
             git("switch", "main")
             commit("+labkit/shared.m")
             git("merge", "--no-ff", "topic", "-m", "merge fixture")
@@ -466,7 +468,7 @@ class WorkflowContracts(unittest.TestCase):
             actual = subprocess.check_output(
                 [sys.executable, selector, "--paths-file", paths], cwd=root, text=True)
             self.assertEqual(json.loads(actual), {"matlab": "focused", "python": "linked", "docs": True})
-            self.assertEqual(set(paths.read_text().splitlines()), {app, "docs/guide.md"})
+            self.assertEqual(set(paths.read_text().splitlines()), {app, old, "docs/guide.md"})
 
     def test_platform_coverage_and_profile_dispatch_agree(self):
         jobs = workflow("ci")["jobs"]

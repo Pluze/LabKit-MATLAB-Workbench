@@ -14,7 +14,8 @@ including reordered/multiline fields and supported optional metadata; LabKit
 additionally requires UI name, short description, and invocation prompt.
 
 The validator checks entrypoints, names, YAML semantics, local links and Skill
-routes in entrypoints/references, reachable references, activation/behavior
+routes in entrypoints, references and effective AGENTS files, reachable
+references, required activation/behavior
 scenario structure, and repository AGENTS chains against Codex's default
 32 KiB budget. It includes intermediate scopes and override precedence, but
 does not measure user-global instructions or custom host fallback settings.

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -55,14 +56,36 @@ def git_text(revision: str, path: str) -> str | None:
 
 
 def changed_paths(base_sha: str, head_sha: str) -> list[str]:
-    output = command("git", "diff", "--name-only", base_sha, head_sha)
-    assert output is not None
-    return [line for line in output.splitlines() if line]
+    raw = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
+                                   base_sha, head_sha, "--"])
+    return [os.fsdecode(path) for path in raw.split(b"\0") if path]
+
+
+def tree_paths(revision: str) -> set[str]:
+    raw = subprocess.check_output(["git", "ls-tree", "-rz", "--name-only", revision])
+    return {os.fsdecode(path) for path in raw.split(b"\0") if path}
+
+
+def owning_manual(files: set[str], owner: str) -> str | None:
+    if owner == LAUNCHER_METADATA:
+        manual = "docs/use/apps/labkit-core/launcher/README.md"
+    elif owner == "+labkit/+app/version.m":
+        manual = "docs/develop/framework/README.md"
+    elif owner.startswith("+labkit/"):
+        area = PurePosixPath(owner).parts[1].removeprefix("+")
+        manual = f"docs/develop/libraries/{area}/README.md"
+    else:
+        slug = PurePosixPath(owner).parts[2].replace("_", "-")
+        matches = [path for path in files if path.startswith("docs/use/apps/")
+                   and path.count("/") == 5 and path.endswith(f"/{slug}/README.md")]
+        return matches[0] if len(matches) == 1 else None
+    return manual if manual in files else None
 
 
 def parse_version(path: str, source: str | None) -> tuple[str, str] | None:
     if source is None:
         return None
+    source = matlab_contract_text(source)
     if path.startswith("apps/") and path.endswith("/definition.m"):
         version = APP_VERSION.search(source)
         component = APP_ENTRYPOINT.search(source)
@@ -115,9 +138,9 @@ def version_for_owner(
     if path != LAUNCHER_METADATA:
         return parse_version(path, read(path))
     for candidate in LAUNCHER_METADATA_PATHS:
-        parsed = parse_version(candidate, read(candidate))
-        if parsed is not None:
-            return parsed
+        source = read(candidate)
+        if source is not None:
+            return parse_version(candidate, source)
     return None
 
 
@@ -175,24 +198,29 @@ def validate_versions(
     paths: list[str],
     read_base: Callable[[str], str | None],
     read_head: Callable[[str], str | None],
+    head_files: set[str],
 ) -> list[str]:
     errors = []
-    metadata = {
-        path
-        for path in paths
-        if path.endswith("/definition.m") or path.endswith("/version.m")
-    }
-    for path in paths:
-        owner = metadata_path_for_source(path)
-        if owner:
-            metadata.add(owner)
-
+    metadata = {owner for item in paths if (owner := metadata_path_for_source(item))}
     transitions: list[tuple[str, str, str]] = []
     for path in sorted(metadata):
         before = version_for_owner(path, read_base)
         after = version_for_owner(path, read_head)
         if after is None:
+            # The contract package has no independent product version. A retired
+            # component has no surviving MATLAB sources under its owner.
+            if path in head_files:
+                errors.append(f"{path}: invalid component version metadata.")
+            elif path != "+labkit/+contract/version.m" and any(
+                metadata_path_for_source(item) == path for item in head_files if item.endswith(".m")
+            ):
+                errors.append(f"{path}: missing version metadata for surviving source.")
             continue
+        if before != after:
+            manual = owning_manual(head_files, path)
+            if not manual or manual not in paths:
+                errors.append(f"{after[0]}: update the current owning manual "
+                              f"({manual or 'missing or ambiguous'}).")
         if before is None:
             component_after, version_after = after
             transitions.append((component_after, "new", version_after))
@@ -290,6 +318,7 @@ def main() -> int:
             paths,
             lambda path: git_text(args.base_sha, path),
             lambda path: git_text(args.head_sha, path),
+            tree_paths(args.head_sha),
         )
     )
     if errors:

@@ -34,6 +34,31 @@ class IntegrationPolicyTest(unittest.TestCase):
             ["Pull requests to main must come from a distinct task branch."],
         )
 
+    def test_metadata_failure_is_distinct_from_retirement(self):
+        owner = "+labkit/+sample/version.m"
+        source = "+labkit/+sample/read.m"
+        base = {owner: 'versionInfo("sample", "1.2.3")', source: "function read; end"}
+        for head in ({source: base[source]}, {owner: "% " + base[owner]}, {owner: "broken"}):
+            for original in (base, {}):
+                with self.subTest(head=head, original=original):
+                    errors = MODULE.validate_versions(list(base), original.get, head.get, set(head))
+                    self.assertTrue(any("metadata" in error for error in errors))
+        self.assertEqual(MODULE.validate_versions(list(base), base.get, {}.get, set()), [])
+        utility = "+labkit/+contract/example.m"
+        self.assertEqual(MODULE.validate_versions([utility], {}.get, {}.get, {utility}), [])
+
+    def test_manual_must_be_unique_present_and_changed(self):
+        owner = "apps/example/sample_app/+sample_app/definition.m"
+        manual = "docs/use/apps/examples/sample-app/README.md"
+        other = "docs/use/apps/other/sample-app/README.md"
+        head = {owner: 'Entrypoint="sample" AppVersion="1.0.0"',
+                "docs/changes/2026/CHG-test.md": "component: sample | new -> 1.0.0"}
+        for files in (set(head), {*head, manual}, {*head, manual, other}):
+            errors = MODULE.validate_versions(list(head), {}.get, head.get, files)
+            self.assertTrue(any("owning manual" in error for error in errors))
+        self.assertIsNone(MODULE.owning_manual({manual, other}, owner))
+        self.assertEqual(MODULE.owning_manual({manual}, owner), manual)
+
     def test_direct_semantic_steps_accept_one_public_transition(self):
         for before, after in [
             ("2.0.1", "2.0.2"),
@@ -64,7 +89,7 @@ class IntegrationPolicyTest(unittest.TestCase):
         unchanged_version_head[source_path] = "function workbench; disp(1); end"
 
         errors = MODULE.validate_versions(
-            [definition_path, source_path], base.get, unchanged_version_head.get
+            [definition_path, source_path], base.get, unchanged_version_head.get, set(unchanged_version_head)
         )
         self.assertEqual(
             errors,
@@ -73,10 +98,12 @@ class IntegrationPolicyTest(unittest.TestCase):
 
         head = dict(unchanged_version_head)
         head[definition_path] = definition.replace("1.2.3", "1.2.4")
+        manual = "docs/use/apps/examples/sample/README.md"
+        head[manual] = "# Sample"
         head[change_path] = "component: sample_app | 1.2.3 -> 1.2.4"
         self.assertEqual(
             MODULE.validate_versions(
-                [definition_path, source_path, change_path], base.get, head.get
+                [definition_path, source_path, change_path, manual], base.get, head.get, set(head)
             ),
             [],
         )
@@ -86,6 +113,8 @@ class IntegrationPolicyTest(unittest.TestCase):
         app = "apps/examples/sample/+sample/definition.m"
         change = "docs/changes/2026/CHG-20260825-new-components.md"
         head = {
+            "docs/develop/libraries/sample/README.md": "# Sample",
+            "docs/use/apps/examples/sample/README.md": "# App",
             facade: 'labkit.contract.versionInfo("sample", "1.0.0", ">=1 <2")',
             app: (
                 'labkit.app.Definition(Entrypoint="labkit_Sample_app", '
@@ -97,7 +126,7 @@ class IntegrationPolicyTest(unittest.TestCase):
             ]),
         }
         self.assertEqual(
-            MODULE.validate_versions([facade, app, change], {}.get, head.get),
+            MODULE.validate_versions(list(head), {}.get, head.get, set(head)),
             [],
         )
 
@@ -106,7 +135,8 @@ class IntegrationPolicyTest(unittest.TestCase):
         before = 'labkit.contract.versionInfo("app", "2.0.1", ">=2 <3")'
         after = before.replace("2.0.1", "2.0.3")
         errors = MODULE.validate_versions(
-            [path], lambda _: before, lambda _: after
+            [path, "docs/develop/framework/README.md"], lambda _: before, lambda _: after,
+            {path, "docs/develop/framework/README.md"}
         )
         self.assertEqual(
             errors,
@@ -134,7 +164,7 @@ class IntegrationPolicyTest(unittest.TestCase):
             ]),
         }
         errors = MODULE.validate_versions(
-            [version_path, first, second], base.get, head.get
+            [version_path, first, second], base.get, head.get, set(head)
         )
         self.assertIn(
             "labkit.app: change records contain `2.1.0 -> 2.2.0` more "
@@ -146,7 +176,7 @@ class IntegrationPolicyTest(unittest.TestCase):
         change = "docs/changes/2026/CHG-20260601-backfill.md"
         head = {change: "component: labkit.app | 1.0.0 -> 1.1.0"}
         self.assertEqual(
-            MODULE.validate_versions([change], {}.get, head.get),
+            MODULE.validate_versions([change], {}.get, head.get, set(head)),
             [],
         )
 
@@ -156,13 +186,14 @@ class IntegrationPolicyTest(unittest.TestCase):
         current = "docs/changes/2026/CHG-20260825-current.md"
         before = 'labkit.contract.versionInfo("app", "2.1.0", ">=2 <3")'
         head = {
+            "docs/develop/framework/README.md": "# Framework",
             version: before.replace("2.1.0", "2.1.1"),
             historical: "component: labkit.app | 1.0.0 -> 1.1.0",
             current: "component: labkit.app | 2.1.0 -> 2.1.1",
         }
         self.assertEqual(
             MODULE.validate_versions(
-                [version, historical, current], {version: before}.get, head.get
+                list(head), {version: before}.get, head.get, set(head)
             ),
             [],
         )
@@ -174,7 +205,7 @@ class IntegrationPolicyTest(unittest.TestCase):
         base = {version: metadata, source: "% Old owner\nvalue = 1;"}
         head = {version: metadata, source: "% Current owner\nvalue = 1;"}
         self.assertEqual(
-            MODULE.validate_versions([source], base.get, head.get),
+            MODULE.validate_versions([source], base.get, head.get, set(head)),
             [],
         )
 
@@ -182,7 +213,7 @@ class IntegrationPolicyTest(unittest.TestCase):
         path = "docs/history/records/2026/07/LK-existing.md"
         base = {path: "component: `sample_app` | `1.0.0 -> 1.1.0`"}
         self.assertEqual(
-            MODULE.validate_versions([path], base.get, {}.get),
+            MODULE.validate_versions([path], base.get, {}.get, set()),
             [],
         )
 
@@ -190,7 +221,7 @@ class IntegrationPolicyTest(unittest.TestCase):
         path = "docs/changes/2026/CHG-20260825-existing.md"
         base = {path: "component: sample_app | 1.0.0 -> 1.1.0"}
         self.assertEqual(
-            MODULE.validate_versions([path], base.get, {}.get),
+            MODULE.validate_versions([path], base.get, {}.get, set()),
             [f"{path}: accepted Change records cannot be deleted."],
         )
 
@@ -202,11 +233,12 @@ class IntegrationPolicyTest(unittest.TestCase):
         base = {metadata: before}
         head = {
             metadata: after,
+            "docs/use/apps/labkit-core/launcher/README.md": "# Launcher",
             change: "component: labkit_launcher | 1.7.1 -> 1.7.2",
         }
         self.assertEqual(
             MODULE.validate_versions(
-                ["labkit_launcher.m", metadata, change], base.get, head.get
+                ["labkit_launcher.m", *head], base.get, head.get, set(head)
             ),
             [],
         )
@@ -220,10 +252,11 @@ class IntegrationPolicyTest(unittest.TestCase):
         base = {legacy: before}
         head = {
             current: after,
+            "docs/use/apps/labkit-core/launcher/README.md": "# Launcher",
             change: "component: labkit_launcher | 1.8.2 -> 1.8.3",
         }
         self.assertEqual(
-            MODULE.validate_versions([legacy, current, change], base.get, head.get),
+            MODULE.validate_versions([legacy, *head], base.get, head.get, set(head)),
             [],
         )
 
