@@ -315,6 +315,11 @@ class ValidateAgentSkillsTest(unittest.TestCase):
             data = {"schema_version": 1, "cases": [case]}
             path.write_text(json.dumps(data))
             MODULE.validate_behavior_evals(path, {"probe"})
+            path.write_text(json.dumps(dict(data, cases=[dict(case, trial_language="zh-CN")])))
+            MODULE.validate_behavior_evals(path, {"probe"})
+            path.write_text(json.dumps(dict(data, cases=[dict(case, trial_language="")])))
+            with self.assertRaisesRegex(MODULE.SkillContractError, "trial language"):
+                MODULE.validate_behavior_evals(path, {"probe"})
             data["cases"].append(case)
             path.write_text(json.dumps(data))
             with self.assertRaisesRegex(MODULE.SkillContractError, "duplicate behavior"):

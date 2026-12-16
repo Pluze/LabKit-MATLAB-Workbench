@@ -34,8 +34,12 @@ blind inputs for independent sessions with the same model, effort, tool access
 and initial task state. Keep the answer key with the reviewer.
 
 ```bash
-python3 -c 'import json; cases = json.load(open(".agents/skills/behavior-evals.json", encoding="utf-8"))["cases"]; print("\n".join(c["prompt"] for c in cases))'
+python3 -c 'import json; cases = json.load(open(".agents/skills/behavior-evals.json", encoding="utf-8"))["cases"]; print("\n".join(c.get("trial_language", "en") + " " + c["prompt"] for c in cases))'
 ```
+
+For a specified trial language, prepare the translation once from the English
+prompt without the answer key. Keep it in ignored artifacts and pass identical
+wording to both sessions. Do not send language tags or scoring criteria.
 
 Replay each selected prompt on both revisions. Record the case ID, revision,
 model, selected Skills, observed actions and result in the PR evidence. Score

@@ -261,8 +261,13 @@ def validate_behavior_evals(path: Path, skills: set[str]) -> None:
         raise SkillContractError(f"{path}: behavior cases required")
     seen = set()
     for case in cases:
-        if not isinstance(case, dict) or set(case) != {"id", "prompt", "skills", "expected", "forbidden"}:
+        required = {"id", "prompt", "skills", "expected", "forbidden"}
+        if not isinstance(case, dict) or set(case) - {"trial_language"} != required:
             raise SkillContractError(f"{path}: malformed behavior case")
+        if "trial_language" in case and (
+                not isinstance(case["trial_language"], str) or
+                not re.fullmatch(r"[a-z]{2}(?:-[A-Z]{2})?", case["trial_language"])):
+            raise SkillContractError(f"{path}: invalid trial language")
         for key in ("id", "prompt"):
             if not isinstance(case[key], str) or not case[key].strip():
                 raise SkillContractError(f"{path}: missing behavior {key}")
