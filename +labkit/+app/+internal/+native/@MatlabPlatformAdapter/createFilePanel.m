@@ -32,7 +32,7 @@ function list = createFilePanel(~, node, parent)
     panel.Title = "";
     panel.BorderType = "none";
     grid = uigridlayout(panel, [5 1], Padding=[0 4 0 4], ...
-        RowHeight={24, 2 * policy.ButtonHeight + policy.ButtonGap, '1x', 0, 0}, RowSpacing=5);
+        RowHeight={24, 2 * policy.ButtonHeight + policy.ButtonGap, '1x', 0, 0}, RowSpacing=policy.ButtonGap);
     grid.Tag = char(node.Id + ".layout");
     uilabel(grid, Text=config.Label, FontSize=16, FontWeight="bold");
     addButtons = uigridlayout(grid, [2 2], Padding=[0 0 0 0], ...
@@ -56,7 +56,7 @@ function list = createFilePanel(~, node, parent)
     empty.Layout.Row = 3;
     empty.Layout.Column = 1;
     selectionButtons = uigridlayout(grid, [1 3], Visible="off", ...
-        Padding=[0 0 0 0], ColumnWidth={'1x', '1.4x', '1x'}, ColumnSpacing=5);
+        Padding=[0 0 0 0], ColumnWidth={'1x', '1.4x', '1x'}, ColumnSpacing=policy.ButtonGap);
     selectionButtons.Layout.Row = 4;
     count = [];
     selectAll = [];

@@ -11,7 +11,7 @@ EIS overlays impedance data from one or more Gamry `ZCURVE` tables, supports Nyq
 
 ![EIS with synthetic data showing Nyquist, impedance magnitude, and phase plots](../../../../../tools/docs/assets/eis-workbench.webp)
 
-Add DTA files in **Source scans**. Start with **Nyquist + Bode** to inspect impedance across frequencies. Use **Groups** to compare repeated scans or **Custom plot** to choose the quantities for **Export custom CSV**. Change units and styling in **Plot appearance**.
+Add DTA files in **Source scans**. Start with **Nyquist + Bode** to inspect impedance across frequencies. Use **Groups** to compare repeated scans or **Custom plot** to choose the quantities for **Export custom CSV**. In **Plot appearance**, type an exact line width or marker size in the field above its slider, use the step arrows, or drag the slider. These controls change only the display.
 
 Use the frequency controls to inspect part of each raw scan in the overview. The custom plot and CSV export keep the full frequency range.
 

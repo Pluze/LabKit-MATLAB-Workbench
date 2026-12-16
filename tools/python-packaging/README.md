@@ -90,7 +90,7 @@ The Python target supports Parula. The literal file capability probe for
 Parula resolves to present. Other file queries keep their path semantics.
 
 The source linker includes the geometry group for polygon operations
-(Shapely) and the mat group for sparse matrices and iterative solves
+(Shapely) and the mat group for sparse matrices, nonsingular real double sparse square left division with dense right-hand sides and iterative solves
 (SciPy). The runtime supports planar polygons with holes, threshold
 incomplete Cholesky, preconditioned CG and BiCGSTAB. Only the linked
 signatures are supported. Polygon boundary ordering, iterative rounding

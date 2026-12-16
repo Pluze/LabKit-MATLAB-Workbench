@@ -68,6 +68,10 @@ reader needs them for the requested audit, science, safety, or compatibility.
   Preserve a compatibility path only for an identified external consumer or
   saved-data promise, with an explicit owner and retirement condition. Resolve
   uncertain scientific or external compatibility changes before removing them.
+- In every LabKit target, switch pages in both the left control pane and the
+  right workspace with directly visible, tiled buttons. Wrap buttons onto
+  additional rows when space is tight. Never replace page buttons with a
+  dropdown, menu, or overflow selector. Linked pages share one button set.
 - Keep one authoritative App entry and workflow across compiler targets.
   Extend shared compiler and runtime semantics for missing capabilities and
   let Preflight report unsupported source. Never specialize translation by App

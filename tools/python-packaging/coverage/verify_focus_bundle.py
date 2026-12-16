@@ -65,7 +65,7 @@ with TemporaryDirectory(prefix="Focus Stack workflow ") as temporary:
     press("sourceImages_SelectAll")
     assert len(panel.selectedIndexes()) == 2
     first, second = (panel.visualItemRect(panel.item(index)) for index in range(2))
-    assert first.height() == second.height() == 19, (first, second)
+    assert first.height() == second.height() >= 44, (first, second)
     assert first.bottom() + 1 == second.top(), (first, second)
     press("runFocusStack")
     result = window.state["session"]["cache"]["result"]

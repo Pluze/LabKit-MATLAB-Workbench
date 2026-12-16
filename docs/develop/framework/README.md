@@ -9,7 +9,15 @@ summary: Understand the labkit.app lifecycle, layout, transactions, execution, s
 
 `labkit.app` is the MATLAB App SDK above LabKit's GUI-free domain libraries. Apps own scientific workflow, calculations, units, wording, plots, and exports. The SDK owns semantic layout, transactions, execution queues, lifecycle, runtime source lists, diagnostics, dialogs, resources, and native components.
 
-The native workbench uses a single light appearance, a product header, a data sidebar and workspace view buttons that collapse into a selector for more than three views or when space is limited. With `LinkedPages=true`, selecting a left control tab also selects the corresponding workspace page in declaration order. The sidebar then provides the only page selector. An optional `HeaderAction` on `layout.workbench` places an existing semantic button in the header and routes it through the usual App transaction. Workspace pages can declare `Heading` and `Note` for a page heading and a short footer. A `statusPanel` can use `Presentation="label"` for a short summary or `Presentation="note"` for explanatory text. Multi-file lists provide Select all, removal and clearing alongside the standard source import actions.
+The native workbench uses a single light appearance, a product header, a data sidebar and visible page buttons in both panes. Workspace buttons occupy a row below the header and wrap into additional rows as the workspace narrows. With `LinkedPages=true`, selecting a left control tab also selects the corresponding workspace page in declaration order. The sidebar buttons then switch both panes together. An optional `HeaderAction` on `layout.workbench` places an existing semantic button in the header and routes it through the usual App transaction. Workspace pages can declare `Heading` and `Note` for a page heading and a short footer. A `statusPanel` can use `Presentation="label"` for a short summary or `Presentation="note"` for explanatory text. Multi-file lists provide Select all, removal and clearing alongside the standard source import actions.
+
+## Touch interaction
+
+The workbench reserves 48 logical layout units for page buttons, header actions, form rows and slider rows. Adjacent action buttons have an eight-unit gap. File panels reserve space for the taller rows. A native slider thumb, checkbox glyph or table cell may have a smaller hit area than its row.
+
+Use a visible action for essential operations. Keep keyboard access and pair precise sliders with numeric entry in the same units. Give important instructions beside controls so a user can see them without hovering. Test the shortest supported window and both splitter extremes with a real screen before claiming device suitability.
+
+These desktop defaults draw on [Apple button guidance](https://developer.apple.com/design/human-interface-guidelines/buttons), [Apple gesture guidance](https://developer.apple.com/design/human-interface-guidelines/gestures) and [Android touch target guidance](https://developer.android.com/codelabs/jetpack-compose-accessibility). Apple points and Android density-independent pixels are platform measurements. Actual desktop hit areas depend on scaling, the window system and native widgets.
 
 ## Start Here
 

@@ -832,7 +832,7 @@ class WorkbenchChoice(W.QComboBox):
 
 
 class PageNavigation(W.QWidget):
-    def __init__(self, pages, *, sidebar=False):
+    def __init__(self, pages, policy, *, sidebar=False):
         super().__init__()
         self.pages = pages
         self.sidebar = sidebar
@@ -841,65 +841,46 @@ class PageNavigation(W.QWidget):
                            W.QSizePolicy.Policy.Fixed)
         layout = W.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.bar = W.QWidget()
-        grid = W.QGridLayout(self.bar)
-        grid.setContentsMargins(0 if sidebar else 8, 0, 0, 0)
-        grid.setSpacing(8)
-        columns = min(2, pages.count()) if sidebar else pages.count()
-        if sidebar:
-            for column in range(columns):
-                grid.setColumnStretch(column, 1)
+        self.grid = W.QGridLayout()
+        layout.addLayout(self.grid)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(policy.get("ButtonGap", 8))
+        self.target_height = policy.get("ButtonHeight", 48)
         self.buttons = []
-        self.required_width = 8 + (columns - 1) * 8 + sum(8 * len(pages.tabText(i)) + 24 for i in range(pages.count()))
+        self.columns = 0
+        self.button_width = 96
         for index in range(pages.count()):
             title = pages.tabText(index)
-            label = title.replace("&", "&&")
-            button = RailButton(label, bold=True) if sidebar else W.QPushButton(label)
-            if sidebar:
-                button.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Fixed)
+            button = RailButton(title.replace("&", "&&"), bold=True)
+            button.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Fixed)
             page = pages.widget(index)
             content = page.widget() if isinstance(page, W.QScrollArea) else page
             button.setObjectName(content.objectName() + ".navigate")
             button.setCheckable(True)
-            if sidebar:
-                button.setFixedHeight(32)
-            else:
-                button.setFont(workbench_font(bold=True))
-                button.setFixedSize(button.fontMetrics().horizontalAdvance(title) + 10, 30)
+            button.setFixedHeight(self.target_height)
             button.clicked.connect(lambda _checked=False, index=index: self.select(index))
-            grid.addWidget(button, index // columns, index % columns)
+            self.button_width = max(self.button_width, button.fontMetrics().horizontalAdvance(title) + 24)
             self.buttons.append(button)
-        if not sidebar:
-            grid.setColumnStretch(columns, 1)
-        layout.addWidget(self.bar)
-        self.selector = WorkbenchChoice()
-        self.selector.setObjectName(pages.objectName() + ".choosePage")
-        self.selector.setToolTip("Choose a workspace view")
-        self.selector.setFixedHeight(30)
-        self.selector.addItems([pages.tabText(index) for index in range(pages.count())])
-        self.selector.activated.connect(self.select)
-        layout.addWidget(self.selector)
-        self.selector.hide()
         self.pages.currentChanged.connect(self.sync)
         self.sync(pages.currentIndex())
-        if not sidebar:
-            self._fit()
-
-    def minimumSizeHint(self):
-        hint = super().minimumSizeHint()
-        if not self.sidebar:
-            hint.setWidth(0)
-        return hint
+        self._fit()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if not self.sidebar:
-            self._fit()
+        self._fit()
 
     def _fit(self):
-        compact = len(self.buttons) > 3 or self.width() < self.required_width
-        self.bar.setVisible(not compact)
-        self.selector.setVisible(compact)
+        gap = self.grid.spacing()
+        capacity = 2 if self.sidebar else max(1, (self.contentsRect().width() + gap) // (self.button_width + gap))
+        columns = min(capacity, len(self.buttons))
+        if columns == self.columns:
+            return
+        for column in range(max(columns, self.columns)):
+            self.grid.setColumnStretch(column, int(column < columns))
+        self.columns = columns
+        for index, button in enumerate(self.buttons):
+            self.grid.addWidget(button, *divmod(index, columns))
+        self.setFixedHeight(self.target_height + ((len(self.buttons) - 1) // columns) * (self.target_height + gap))
 
     def select(self, index):
         self.pages.setCurrentIndex(index)
@@ -908,8 +889,6 @@ class PageNavigation(W.QWidget):
     def sync(self, index):
         for number, button in enumerate(self.buttons):
             button.setChecked(number == index)
-        with C.QSignalBlocker(self.selector):
-            self.selector.setCurrentIndex(index)
 
 
 class DividerHandle(W.QSplitterHandle):
@@ -1122,7 +1101,7 @@ class PlotOptions(W.QScrollArea):
         content = W.QWidget()
         self.grid = W.QGridLayout(content)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(layout_policy.get("ContentSpacing", 6))
+        self.grid.setSpacing(layout_policy.get("ContentSpacing", 8))
         self.setWidget(content)
         self.reflow()
 
@@ -1204,7 +1183,7 @@ class Workbench(W.QWidget):
         inset = policy.get("OuterInset", 24)
         initial_rail = policy.get("ControlPaneWidth", 316)
         header_top = policy.get("HeaderTopInset", 16)
-        header_height = policy.get("HeaderContentHeight", 30)
+        header_height = policy.get("HeaderContentHeight", 48)
         header_gap = policy.get("HeaderBottomGap", 11)
         self.setFont(workbench_font())
         if appearance:
@@ -1341,7 +1320,7 @@ class Workbench(W.QWidget):
         if not task_pages:
             content_layout.addStretch()
         if self.pages.count() > 1:
-            control_layout.addWidget(PageNavigation(self.pages, sidebar=True))
+            control_layout.addWidget(PageNavigation(self.pages, policy, sidebar=True))
         if self.pages.count():
             control_layout.addWidget(self.pages, 1)
         if has_workspace:
@@ -1372,7 +1351,10 @@ class Workbench(W.QWidget):
                 views.currentChanged.connect(self.pages.setCurrentIndex)
                 title_bar.addStretch()
             elif isinstance(views, W.QTabWidget) and views.count():
-                title_bar.addWidget(PageNavigation(views), 1)
+                title_bar.addStretch()
+                navigation = PageNavigation(views, policy)
+                navigation.setContentsMargins(inset, 0, inset, 0)
+                body.insertWidget(1, navigation)
             else:
                 title_bar.addStretch()
             if action:
@@ -1670,7 +1652,7 @@ class Workbench(W.QWidget):
         declared = [self.nodes[child] for child in children]
         buttons_only = bool(declared) and all(child["Kind"] == "button" for child in declared)
         actions = buttons_only and direction in ("auto", "horizontal") and not config.get("ColumnWidths")
-        spacing = self.layout_policy.get("ContentSpacing", 6)
+        spacing = self.layout_policy.get("ContentSpacing", 8)
         if actions:
             layout = W.QGridLayout(widget)
             layout.setContentsMargins(0, 0, 0, 0)
@@ -1691,21 +1673,13 @@ class Workbench(W.QWidget):
             # The native grid distributes the last pixel upward from its bottom edge.
             layout.setDirection(W.QBoxLayout.Direction.BottomToTop)
         owner = self.parents.get(node["Id"])
-        compact_form = (node["Kind"] == "group" and direction == "horizontal" and owner
-                        and owner["Kind"] == "workspacePage" and not owner["Configuration"]["Heading"]
-                        and declared and all(child["Kind"] == "button" or
-                                             child["Kind"] == "field" and child["Configuration"]["Kind"] in
-                                             ("choice", "numeric", "text") for child in declared))
-        compact_padding = self.layout_policy.get("WorkspaceGroupVerticalInset", 4)
-        compact_height = 0
+        row_inset = self.layout_policy.get("WorkspaceGroupVerticalInset", 4)
         if node["Kind"] == "group":
             workspace_row = (direction == "horizontal" and owner and owner["Kind"] == "workspacePage"
-                             and owner["Configuration"]["Heading"] and not self.grows(node["Id"]))
+                             and not self.grows(node["Id"]))
             if workspace_row:
-                layout.setContentsMargins(0, compact_padding, 0, compact_padding)
+                layout.setContentsMargins(0, row_inset, 0, row_inset)
                 layout.setSpacing(self.layout_policy.get("ButtonGap", 8))
-            elif compact_form:
-                layout.setContentsMargins(0, compact_padding, 0, compact_padding)
             else:
                 layout.setContentsMargins(0, 0, 0, 0)
         else:
@@ -1714,14 +1688,6 @@ class Workbench(W.QWidget):
         widths = config.get("ColumnWidths") or [None] * len(children)
         for child, width in zip(children, widths, strict=True):
             component = self.build(child)
-            if compact_form:
-                # MATLAB pads the controls inside the existing row height.
-                compact_height = max(compact_height, component.minimumHeight())
-                component.setMinimumHeight(max(0, component.minimumHeight() - 2 * compact_padding))
-                if self.nodes[child]["Kind"] == "field":
-                    field = self.controls[child]
-                    field.setMinimumHeight(max(0, field.minimumHeight() - 2 * compact_padding))
-                    field.setSizePolicy(field.sizePolicy().horizontalPolicy(), W.QSizePolicy.Policy.Expanding)
             table_row = direction != "horizontal" and node["Kind"] != "workspacePage" and len(children) > 1 and (
                 self.nodes[child]["Kind"] == "dataTable")
             if table_row:
@@ -1739,8 +1705,6 @@ class Workbench(W.QWidget):
                     layout.addWidget(component, weight)
             else:
                 add_layout_column(layout, component, width)
-        if compact_form:
-            widget.setFixedHeight(compact_height)
         return layout
 
     def grows(self, node_id):
@@ -1984,7 +1948,7 @@ class Workbench(W.QWidget):
                     if in_controls or not self.grows(node_id):
                         heading.setFixedHeight(24)
                         if config["Layout"] in ("vertical", "auto"):
-                            spacing = self.layout_policy.get("ContentSpacing", 6)
+                            spacing = self.layout_policy.get("ContentSpacing", 8)
                             chrome = self.layout_policy.get("SectionChromeHeight", 44)
                             left, _, right, _ = self.layout_policy.get("ContentPadding", (8, 8, 8, 8))
                             if in_controls:
@@ -2041,7 +2005,7 @@ class Workbench(W.QWidget):
                     selector.setObjectName(node_id + "_viewMode")
                     selector.addItems([view_modes] if isinstance(view_modes, str) else view_modes)
                     selector.setToolTip("Choose a plot view")
-                    selector.setFixedHeight(self.layout_policy.get("FieldHeight", 34))
+                    selector.setFixedHeight(self.layout_policy.get("FieldHeight", 48))
                     selector.setProperty("committedMode", selector.currentText())
                     selector.textActivated.connect(partial(self.activate_plot_mode, node))
                     self.controls[node_id] = selector
@@ -2177,7 +2141,7 @@ class Workbench(W.QWidget):
                 widget = self.build_file_panel(node)
             case "button":
                 widget = RailButton(config["Label"].replace("&", "&&"))
-                widget.setMinimumHeight(self.layout_policy.get("ButtonHeight", 36))
+                widget.setMinimumHeight(self.layout_policy.get("ButtonHeight", 48))
                 widget.setToolTip(config["Tooltip"])
                 widget.clicked.connect(lambda: self.commit(node, "pressed", None))
             case "field" | "rangeField" | "slider":
@@ -2204,7 +2168,7 @@ class Workbench(W.QWidget):
         font.setPixelSize(14 if compact else 16)
         label.setFont(font)
         layout.addWidget(label)
-        button_height = self.layout_policy.get("ButtonHeight", 36)
+        button_height = self.layout_policy.get("ButtonHeight", 48)
 
         def action(key):
             button = RailButton(config[key].replace("&", "&&"), allow_wrap=True)
@@ -2226,7 +2190,7 @@ class Workbench(W.QWidget):
         listing = W.QListWidget()
         listing.setObjectName(node_id + "_list")
         listing.setStyleSheet("""
-            QListWidget::item { min-height: 19px; padding-left: 3px; }
+            QListWidget::item { min-height: 44px; padding-left: 3px; }
             QListWidget::item:!selected { color: #212121; }
             QListWidget::item:selected:!active { background: #bfbfbf; color: #212121; }
         """)
@@ -2241,14 +2205,14 @@ class Workbench(W.QWidget):
         status.setObjectName(f"{node_id}_status")
         status.setAccessibleName(config["Label"])
         if compact:
-            panel.setFixedHeight(self.layout_policy.get("CompactFileHeight", 118))
+            panel.setFixedHeight(self.layout_policy.get("CompactFileHeight", 134))
             listing.setParent(panel)
             listing.hide()
         else:
             fills_tab = self.grows(node_id)
             panel.setProperty("fillsTab", fills_tab)
             set_height = panel.setMinimumHeight if fills_tab else panel.setFixedHeight
-            set_height(self.layout_policy.get("EmptyFileListHeight", 162))
+            set_height(self.layout_policy.get("EmptyFileListHeight", 194))
             status.setFixedHeight(64)
             folders = W.QHBoxLayout()
             folders.setSpacing(self.layout_policy.get("ButtonGap", 8))
@@ -2271,7 +2235,7 @@ class Workbench(W.QWidget):
             selection.setObjectName(node_id + "_selectionActions")
             row = W.QHBoxLayout(selection)
             row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(5)
+            row.setSpacing(self.layout_policy.get("ButtonGap", 8))
             if multiple:
                 select_all = RailButton("Select all")
                 select_all.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Fixed)
@@ -2351,8 +2315,8 @@ class Workbench(W.QWidget):
         config = node["Configuration"]
         wrapper = W.QWidget()
         policy = self.layout_policy
-        field_height = policy.get("FieldHeight", 34)
-        slider_height = policy.get("SliderHeight", 30)
+        field_height = policy.get("FieldHeight", 48)
+        slider_height = policy.get("SliderHeight", 48)
         slider = node["Kind"] == "slider"
         slider_entry = slider and config["ShowValue"]
         label_on_top = config.get("LabelPosition") == "top" and not slider_entry
@@ -2392,6 +2356,7 @@ class Workbench(W.QWidget):
         match kind:
             case "choice":
                 control = WorkbenchChoice()
+                control.view().setStyleSheet("QAbstractItemView::item { min-height: 44px; }")
                 control.setSizeAdjustPolicy(W.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
                 control.setMinimumContentsLength(7)
                 choices = config["Choices"]
