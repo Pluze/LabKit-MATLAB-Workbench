@@ -4,6 +4,8 @@ effect = axesById.effect;
 for ax = [signal effect]
     legend(ax,"off");
     delete(findall(ax,"Type","line"));
+    cla(ax);
+    axis(ax,"on");
     axis(ax,"auto");
     box(ax,"on");
     xlabel(ax,"Raman shift (cm⁻¹)");
@@ -13,9 +15,8 @@ for ax = [signal effect]
 end
 p = model.preview;
 if isempty(p) || isempty(p.items)
-    title(signal,"See the guidance above");
-    hold(signal,"off");
-    hold(effect,"off");
+    raman.workbench.emptyView(signal,effect,"Parameter Playground", ...
+        "Compare two trial settings with the current run.");
     return
 end
 colors = [0.14 0.23 0.35;0.00 0.52 0.47;0.83 0.33 0.08];

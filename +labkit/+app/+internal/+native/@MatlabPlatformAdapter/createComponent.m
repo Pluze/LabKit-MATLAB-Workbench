@@ -36,10 +36,10 @@ function component = createComponent(obj, node, parent, inControls)
                 end
                 heading = uilabel(component, Text=title, FontWeight="bold", FontSize=16);
                 if title == upper(title)
-                    heading.FontSize = 11;
+                    heading.FontSize = 13;
                     heading.FontColor = obj.Appearance.Muted;
                 elseif node.Kind == "group"
-                    heading.FontSize = 12;
+                    heading.FontSize = 13;
                     heading.FontWeight = "normal";
                 end
                 heading.Tag = char(node.Id + ".heading");
@@ -126,7 +126,7 @@ function component = createComponent(obj, node, parent, inControls)
                 subtitle.Layout.Column = [1 2];
                 host = frame;
                 if config.Note ~= ""
-                    note = uilabel(frame, Text=config.Note, FontSize=11, FontColor=obj.Appearance.Muted);
+                    note = uilabel(frame, Text=config.Note, FontSize=12, FontColor=obj.Appearance.Muted);
                     note.Layout.Row = 3;
                 end
             end

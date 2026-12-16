@@ -755,13 +755,13 @@ class RailButton(W.QPushButton):
         super().__init__(text)
         self.bold_label = bold
         self.allow_wrap = allow_wrap
-        self.setFont(workbench_font(bold=bold))
+        self.setFont(workbench_font(14, bold=bold))
         self.setSizePolicy(W.QSizePolicy.Policy.Preferred, W.QSizePolicy.Policy.Fixed)
 
     def minimumSizeHint(self):
         hint = super().minimumSizeHint()
         if self.property("role") == "header-action":
-            metrics = G.QFontMetrics(workbench_font(bold=True))
+            metrics = G.QFontMetrics(workbench_font(14, bold=True))
             hint.setWidth(metrics.horizontalAdvance(self.text().replace("&&", "&")) + 12)
         else:
             # Fit the text within the rail instead of widening the entire pane.
@@ -770,11 +770,11 @@ class RailButton(W.QPushButton):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        font = workbench_font(bold=self.bold_label or self.property("role") == "header-action")
+        font = workbench_font(14, bold=self.bold_label or self.property("role") == "header-action")
         label = self.text().replace("&&", "&")
         available = (self.file_label_rect().width() if self.allow_wrap
                      else self.contentsRect().width() - 12)
-        while G.QFontMetrics(font).horizontalAdvance(label) > available and font.pixelSize() > 8:
+        while G.QFontMetrics(font).horizontalAdvance(label) > available and font.pixelSize() > 12:
             if self.wrapped_label(label, font, available):
                 break
             font.setPixelSize(font.pixelSize() - 1)
@@ -831,6 +831,31 @@ class WorkbenchChoice(W.QComboBox):
         painter.end()
 
 
+class PlotModes(W.QWidget):
+    def __init__(self, modes, policy, activate):
+        super().__init__()
+        self.setProperty("role", "workspace-navigation")
+        layout = W.QGridLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(policy.get("ButtonGap", 8))
+        columns = ceil(len(modes) / ceil(len(modes) / 3))
+        self.buttons = {}
+        for index, label in enumerate(modes):
+            button = RailButton(label.replace("&", "&&"), bold=True, allow_wrap=True)
+            button.setCheckable(True)
+            button.setFixedHeight(policy.get("ButtonHeight", 48))
+            button.clicked.connect(lambda _, value=label: activate(value))
+            layout.addWidget(button, *divmod(index, columns))
+            layout.setColumnStretch(index % columns, 1)
+            self.buttons[label] = button
+        self.select(modes[0])
+
+    def select(self, value):
+        self.selected = value
+        for label, button in self.buttons.items():
+            button.setChecked(label == value)
+
+
 class PageNavigation(W.QWidget):
     def __init__(self, pages, policy, *, sidebar=False):
         super().__init__()
@@ -851,7 +876,7 @@ class PageNavigation(W.QWidget):
         self.button_width = 96
         for index in range(pages.count()):
             title = pages.tabText(index)
-            button = RailButton(title.replace("&", "&&"), bold=True)
+            button = RailButton(title.replace("&", "&&"), bold=True, allow_wrap=True)
             button.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Fixed)
             page = pages.widget(index)
             content = page.widget() if isinstance(page, W.QScrollArea) else page
@@ -872,7 +897,8 @@ class PageNavigation(W.QWidget):
     def _fit(self):
         gap = self.grid.spacing()
         capacity = 2 if self.sidebar else max(1, (self.contentsRect().width() + gap) // (self.button_width + gap))
-        columns = min(capacity, len(self.buttons))
+        rows = ceil(len(self.buttons) / capacity)
+        columns = ceil(len(self.buttons) / rows)
         if columns == self.columns:
             return
         for column in range(max(columns, self.columns)):
@@ -880,7 +906,7 @@ class PageNavigation(W.QWidget):
         self.columns = columns
         for index, button in enumerate(self.buttons):
             self.grid.addWidget(button, *divmod(index, columns))
-        self.setFixedHeight(self.target_height + ((len(self.buttons) - 1) // columns) * (self.target_height + gap))
+        self.setFixedHeight(rows * self.target_height + (rows - 1) * gap)
 
     def select(self, index):
         self.pages.setCurrentIndex(index)
@@ -1185,7 +1211,7 @@ class Workbench(W.QWidget):
         header_top = policy.get("HeaderTopInset", 16)
         header_height = policy.get("HeaderContentHeight", 48)
         header_gap = policy.get("HeaderBottomGap", 11)
-        self.setFont(workbench_font())
+        self.setFont(workbench_font(13))
         if appearance:
             self.use_appearance(appearance)
 
@@ -1252,7 +1278,7 @@ class Workbench(W.QWidget):
         brand.addWidget(self.tools_button)
         family = W.QLabel(definition.get("Family", ""))
         family.setObjectName("labkitFamily")
-        family.setFont(workbench_font())
+        family.setFont(workbench_font(13))
         family.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
         brand.addWidget(family)
         if not has_workspace:
@@ -1267,7 +1293,7 @@ class Workbench(W.QWidget):
         control_pane = W.QWidget()
         control_pane.setObjectName("workbenchControlPane")
         control_layout = W.QVBoxLayout(control_pane)
-        control_layout.setContentsMargins(inset, 12, rail_end, 16)
+        control_layout.setContentsMargins(inset, 0, rail_end, 16)
         control_layout.setSpacing(7)
         vertical.addWidget(control_pane, 1)
         self.pages = W.QTabWidget()
@@ -1302,7 +1328,7 @@ class Workbench(W.QWidget):
             title.setObjectName("workbenchDataTitle")
             font = title.font()
             font.setBold(True)
-            font.setPixelSize(11)
+            font.setPixelSize(12)
             title.setFont(font)
             title.setFixedHeight(18)
             title.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
@@ -1336,7 +1362,7 @@ class Workbench(W.QWidget):
             title = W.QLabel(definition.get("DisplayName", definition["Title"]))
             font = title.font()
             font.setBold(True)
-            font.setPixelSize(15)
+            font.setPixelSize(policy.get("TitleFontSize", 20))
             title.setFont(font)
             title.setObjectName("labkitAppTitle")
             title.setMinimumHeight(header_height)
@@ -1372,7 +1398,7 @@ class Workbench(W.QWidget):
         footer.setFixedHeight(22)
         footer.setContentsMargins(inset, 2, rail_end, 2)
         footer.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
-        footer.setFont(workbench_font(11))
+        footer.setFont(workbench_font(12))
         vertical.addWidget(footer)
         self.status = W.QLabel()
         self.status.setTextFormat(C.Qt.TextFormat.PlainText)
@@ -1423,13 +1449,13 @@ class Workbench(W.QWidget):
         self.setStyleSheet(f"""
             QPushButton {{
                 background: {colors['Paper']}; color: {colors['Text']};
-                border: 1px solid #7d7d7d; border-radius: 4px; padding: 2px 4px;
+                border: 1px solid #98a9bf; border-radius: 8px; padding: 2px 4px;
             }}
             QPushButton:hover:enabled, QPushButton:focus:enabled {{ border-color: {colors['Primary']}; }}
             QPushButton:pressed:enabled {{ background: {colors['Line']}; }}
             QPushButton:disabled {{ color: #a7b0b9; border-color: #c4c9ce; }}
             QLineEdit, QDoubleSpinBox, QPlainTextEdit, QListWidget {{
-                background: {colors['Surface']}; border: 1px solid #7d7d7d;
+                background: {colors['Surface']}; border: 1px solid #98a9bf; border-radius: 6px;
             }}
             QLineEdit, QDoubleSpinBox {{ padding: 2px 5px; }}
             QDoubleSpinBox {{ padding-right: 0; }}
@@ -1438,7 +1464,7 @@ class Workbench(W.QWidget):
             }}
             WorkbenchChoice {{
                 background: {colors['Surface']}; color: {colors['Text']};
-                border: 1px solid #7d7d7d; border-radius: 4px; padding: 2px 6px;
+                border: 1px solid #98a9bf; border-radius: 8px; padding: 2px 6px;
             }}
             WorkbenchChoice:focus {{ border-color: {colors['Primary']}; }}
             WorkbenchChoice:disabled {{ color: #aeb5bc; border-color: #c8c8c8; }}
@@ -1478,18 +1504,14 @@ class Workbench(W.QWidget):
             QPushButton[role="header-action"]:disabled {{
                 background: #aac3dc; color: {colors['OnPrimary']}; border-color: #aac3dc; font-weight: bold;
             }}
-            QWidget[role="control-navigation"] QPushButton {{
-                background: {colors['Surface']}; color: {colors['Muted']};
-            }}
-            QWidget[role="control-navigation"] QPushButton:checked {{
-                background: {colors['Primary']}; color: {colors['OnPrimary']};
-            }}
+            QWidget[role="control-navigation"] QPushButton,
             QWidget[role="workspace-navigation"] QPushButton {{
                 background: {colors['Surface']}; color: {colors['Muted']};
-                border: 1px solid #7d7d7d; border-radius: 3px;
+                border: 1px solid #a4b3c6; border-radius: 8px;
             }}
+            QWidget[role="control-navigation"] QPushButton:checked,
             QWidget[role="workspace-navigation"] QPushButton:checked {{
-                background: {colors['Paper']}; color: {colors['Primary']};
+                background: {colors['Selected']}; color: {colors['Primary']}; border-color: {colors['Primary']};
             }}
             QTabWidget::pane {{ border: 0; }}
             QSplitter::handle:horizontal {{ background: {colors['Background']}; border: 0; }}
@@ -1757,7 +1779,7 @@ class Workbench(W.QWidget):
             note.setTextFormat(C.Qt.TextFormat.PlainText)
             note.setWordWrap(True)
             font = note.font()
-            font.setPixelSize(11)
+            font.setPixelSize(12)
             note.setFont(font)
             note.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
             note.setFixedHeight(18 * config["Lines"] + 4)
@@ -1783,7 +1805,7 @@ class Workbench(W.QWidget):
             content.setFont(font)
             heading.setForegroundRole(G.QPalette.ColorRole.PlaceholderText)
             caption_font = heading.font()
-            caption_font.setPixelSize(10)
+            caption_font.setPixelSize(12)
             heading.setFont(caption_font)
             layout.addWidget(content, 1)
             heading.setFixedHeight(16)
@@ -1860,7 +1882,7 @@ class Workbench(W.QWidget):
         layout.setSpacing(12)
         frame.addWidget(content, 1)
         if config["Note"]:
-            frame.addWidget(label("note", config["Note"], 22, 11))
+            frame.addWidget(label("note", config["Note"], 22, 12))
 
     def is_control_node(self, node_id):
         while owner := self.parents.get(node_id):
@@ -1879,7 +1901,7 @@ class Workbench(W.QWidget):
         caption = title == title.upper()
         group = node["Kind"] == "group"
         font = label.font()
-        font.setPixelSize(11 if caption else 12 if group else 16)
+        font.setPixelSize(13 if caption or group else 16)
         font.setBold(caption or not group)
         label.setFont(font)
         if in_controls:
@@ -1968,6 +1990,10 @@ class Workbench(W.QWidget):
                 children = node["ChildIds"]
                 child_owns_heading = len(children) == 1 and self.nodes[children[0]]["Kind"] in (
                     "plotArea", "dataTable", "statusPanel", "fileList")
+                if len(children) > 1:
+                    first = self.nodes[children[0]]
+                    child_owns_heading = (first["Kind"] == "fileList"
+                                          and first["Configuration"]["Label"] == config["Title"])
                 has_heading = bool(config["Title"]) and not child_owns_heading
                 if self.is_control_node(node_id):
                     left = right = 0
@@ -2001,13 +2027,9 @@ class Workbench(W.QWidget):
                 title.setVisible(bool(title.text()))
                 layout.addWidget(title)
                 if view_modes:
-                    selector = WorkbenchChoice(widget)
+                    modes = [view_modes] if isinstance(view_modes, str) else view_modes
+                    selector = PlotModes(modes, self.layout_policy, partial(self.activate_plot_mode, node))
                     selector.setObjectName(node_id + "_viewMode")
-                    selector.addItems([view_modes] if isinstance(view_modes, str) else view_modes)
-                    selector.setToolTip("Choose a plot view")
-                    selector.setFixedHeight(self.layout_policy.get("FieldHeight", 48))
-                    selector.setProperty("committedMode", selector.currentText())
-                    selector.textActivated.connect(partial(self.activate_plot_mode, node))
                     self.controls[node_id] = selector
                     layout.addWidget(selector)
                 axes_host = W.QWidget()
@@ -2550,19 +2572,12 @@ class Workbench(W.QWidget):
             self.writers[config["Bind"]] = (control, write)
         return wrapper
 
-    def set_plot_mode(self, node_id, value):
-        selector = self.controls[node_id]
-        selector.setCurrentText(value)
-        selector.setProperty("committedMode", value)
-
     def activate_plot_mode(self, node, value):
-        node_id = node["Id"]
-        selector = self.controls[node_id]
-        previous = selector.property("committedMode")
-        if self.commit(node, "valueChanged", value):
-            self.set_plot_mode(node_id, selector.currentText())
-        else:
-            self.set_plot_mode(node_id, previous)
+        selector = self.controls[node["Id"]]
+        previous = selector.selected
+        selector.select(value)
+        if previous != value and not self.commit(node, "valueChanged", value):
+            selector.select(previous)
 
     def set_choices(self, node_id, choices):
         control = self.controls[node_id]

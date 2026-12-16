@@ -81,8 +81,7 @@ with TemporaryDirectory(prefix="LabKit nerve export ") as folder:
         view = window.findChild(Axis, "main").plot_view
         assert view.spec.paint_order[0].y == (5, 2, 0, 2)
         mode = window.controls["preview"]
-        mode.setCurrentText("Issues")
-        mode.textActivated.emit("Issues")
+        mode.buttons["Issues"].click()
         assert window.state["session"]["view"]["previewMode"] == "Issues"
         assert window.findChild(Axis, "main").plot_view.spec.title == "Analysis Issues"
         click("exportAnalysis")

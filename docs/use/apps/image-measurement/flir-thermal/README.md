@@ -13,7 +13,7 @@ FLIR Thermal decodes radiometric FLIR JPEG/RJPEG files, displays calibrated temp
 
 You can right-click the thermal image to open the plot menu while measuring a point or region.
 
-Open a thermal image in **Image & display**. Use **Readings & export** to inspect temperatures and save measurements.
+Open a thermal image in **Images** and adjust the color limits in **Display range**. Use **Readings & export** to inspect temperatures and save measurements.
 
 ## Requirements And Launch
 

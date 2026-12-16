@@ -18,9 +18,9 @@ labkit_Raman_app
 
 ## Compare two measurements
 
-1. Choose **Add spectra**, select the files and choose **Analyze selected**. An SPG contributes all members. Numbers before each title identify the file and member by position.
+1. The plot area shows a prompt until results are available. Choose **Add spectra**, select the files and choose **Analyze selected**. An SPG contributes all members. Numbers before each title identify the file and member by position.
 2. Under **Show**, choose the first trace. Choose the second under **Compare with**. Inspect the dashed background against the raw data. Check for saturation, isolated spikes and background curves that cut through broad bands.
-3. Under **Processing**, set limits around a band covered by both spectra. Choose **Analyze selected** again after changing settings or inputs. A fresh analysis resets the view to all traces. Reanalyze after modifying a file on disk.
+3. Under **Processing**, read the guidance below each control and set limits around a band covered by both spectra. Choose **Analyze selected** again after changing settings or inputs. A fresh analysis resets the view to all traces. Reanalyze after modifying a file on disk.
 4. Compare **Corrected** to **Normalized**. Use **Stacked** to separate crowded lines. It scales each trace to its own range and offsets successive curves by 1.2. Only the corrected view preserves absolute intensity differences.
 5. Check **Band comparison** for the strongest sample in the interval and **Peaks** for resolved candidates. A maximum at a band edge or a maximum without an accepted candidate deserves inspection. Use **Export results CSV** for all analyzed traces, including those hidden by the comparison controls.
 

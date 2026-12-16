@@ -43,6 +43,7 @@ classdef EcgPrintWorkflowSpec < matlab.unittest.TestCase
             cleanup=onCleanup(@()runtime.close());
             testCase.assertFalse(runtime.StartupFailed);
             testCase.assertEqual(string(runtime.figureHandle().Visible),"off");
+            testCase.verifyEmpty(findall(runtime.figureHandle(),"Tag","recordingSection.heading"));
             testCase.verifyEqual(runtime.State.project.parameters.roiEnd,70,AbsTol=1e-8);
             for id=["roiStart","roiEnd"]
                 spinner=findall(runtime.figureHandle(),'Tag',id);

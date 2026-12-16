@@ -8,7 +8,14 @@ function applyValue(obj, component, value)
     end
     mode = labkit.app.internal.native.NativeAdapterValues.linkedPlotMode(component);
     if ~isempty(mode)
-        mode.Value = value;
+        buttons = mode.UserData.Buttons;
+        chosen = string({buttons.Text}) == string(value);
+        if ~any(chosen)
+            error("labkit:app:contract:InvalidValue","Unknown plot view.");
+        end
+        mode.UserData.Selected = string(value);
+        set(buttons(~chosen),BackgroundColor=obj.Appearance.Surface,FontColor=obj.Appearance.Muted);
+        set(buttons(chosen),BackgroundColor=obj.Appearance.Selected,FontColor=obj.Appearance.Primary);
         return
     end
     rangeEnd = labkit.app.internal.native.NativeAdapterValues.linkedRangeEnd(component);

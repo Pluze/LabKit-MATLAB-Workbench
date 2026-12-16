@@ -3,7 +3,10 @@ project = applicationState.project;
 session = applicationState.session;
 items = session.result;
 labels = strings(1,0);
-message = "Select files, then analyze.";
+message = "Add spectra to begin.";
+if ~isempty(session.files.Indices)
+    message = "Choose Analyze selected to process the selection.";
+end
 if ~isempty(items)
     labels = string({items.name});
     if ~isequal(project.settings,session.settings) || ~isequal(session.files.Indices,session.indices) ...
@@ -32,7 +35,8 @@ if ready && project.display=="Normalized"
     end
 end
 [summary,peaks] = raman.workbench.tables(items);
-model = struct("items",items,"mode",project.display,"markers",project.markPeaks);
+model = struct("items",items,"mode",project.display,"markers",project.markPeaks, ...
+    "message",message);
 revision = string(jsonencode({session.revision,ready,project.display, ...
     find(labels==session.focus),find(labels==session.reference)}));
 preview = [];

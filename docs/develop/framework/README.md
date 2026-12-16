@@ -11,7 +11,11 @@ summary: Understand the labkit.app lifecycle, layout, transactions, execution, s
 
 The native workbench uses a single light appearance, a product header, a data sidebar and visible page buttons in both panes. Workspace buttons occupy a row below the header and wrap into additional rows as the workspace narrows. With `LinkedPages=true`, selecting a left control tab also selects the corresponding workspace page in declaration order. The sidebar buttons then switch both panes together. An optional `HeaderAction` on `layout.workbench` places an existing semantic button in the header and routes it through the usual App transaction. Workspace pages can declare `Heading` and `Note` for a page heading and a short footer. A `statusPanel` can use `Presentation="label"` for a short summary or `Presentation="note"` for explanatory text. Multi-file lists provide Select all, removal and clearing alongside the standard source import actions.
 
-## Touch interaction
+## Desktop controls and navigation
+
+Use a filled header action for the main task. A tinted button marks the current page or plot view. When a row cannot hold all workspace pages, the workbench balances the columns across the available rows. Four pages that fit three across use two rows of two. Long navigation labels can wrap within a button. When the first file panel repeats its section title, the file label supplies the heading. `plotArea` displays `ViewModes` as direct buttons. Keep dynamic data choices such as channels and file names in selection fields.
+
+The visual hierarchy uses 20 logical units for App titles, 16 for section headings, 14 for ordinary buttons, 13 for form text and 12 for notes. This hierarchy draws on [Apple’s platform typography guidance](https://developer.apple.com/design/human-interface-guidelines/typography) and the [Material 3 type scale](https://developer.android.com/develop/ui/compose/designsystems/material3). Font metrics depend on the host. Plot typography remains under App control.
 
 The workbench reserves 48 logical layout units for page buttons, header actions, form rows and slider rows. Adjacent action buttons have an eight-unit gap. File panels reserve space for the taller rows. A native slider thumb, checkbox glyph or table cell may have a smaller hit area than its row.
 

@@ -120,15 +120,16 @@ def prepare_snapshot(workbench, operations, renderers):
 
             planned.append((0, widget, replace))
         elif kind == "value":
-            if isinstance(widget, W.QComboBox) and isinstance(value, str):
+            if node["Kind"] == "plotArea":
+                if not isinstance(value, str) or value not in getattr(widget, "buttons", {}):
+                    raise Unsupported(f"Snapshot plot view is unavailable: {target}/{value}")
+                apply = widget.select
+            elif isinstance(widget, W.QComboBox) and isinstance(value, str):
                 allowed = choices.get(target, [widget.itemText(i) for i in range(widget.count())])
                 empty_selection = node["Kind"] == "field" and not allowed and value == ""
                 if not empty_selection and value not in allowed:
                     raise Unsupported(f"Snapshot choice value is unavailable: {target}/{value}")
-                if node["Kind"] == "plotArea":
-                    apply = lambda value, target=target: workbench.set_plot_mode(target, value)
-                else:
-                    apply = widget.setCurrentText
+                apply = widget.setCurrentText
             elif isinstance(widget, W.QCheckBox) and type(value) is bool:
                 apply = widget.setChecked
             elif isinstance(widget, ReadonlyField):

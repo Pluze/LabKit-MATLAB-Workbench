@@ -8,7 +8,7 @@ function applyEnabled(~, component, enabled)
     end
     mode = labkit.app.internal.native.NativeAdapterValues.linkedPlotMode(component);
     if ~isempty(mode)
-        mode.Enable = value;
+        set(mode.UserData.Buttons,Enable=value);
     end
     linked = labkit.app.internal.native.NativeAdapterValues.linkedPannerSlider(component);
     if ~isempty(linked)

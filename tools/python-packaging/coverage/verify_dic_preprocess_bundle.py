@@ -54,6 +54,7 @@ with TemporaryDirectory(prefix="LabKit DIC Preprocess ") as directory:
     try:
         click("referenceFile_ChooseLabel")
         click("movingFile_ChooseLabel")
+        click("registration.navigate")
         click("startPointMatching")
         reference, moving = window.interactions["matchPoints"].editors
         for fixed, shifted in (((20, 15), (17, 17)), ((30, 24), (27, 26))):
@@ -70,7 +71,7 @@ with TemporaryDirectory(prefix="LabKit DIC Preprocess ") as directory:
         np.testing.assert_array_equal(cropped, cache["currentMovingImage"])
         assert cropped.shape == (31, 31)
 
-        window.pages.setCurrentIndex(1)
+        click("mask.navigate")
         click("startMaskEdit")
         window.controls["boundaryStyle"].textActivated.emit("Straight lines")
         editor = window.interactions["maskPoints"]
@@ -85,7 +86,7 @@ with TemporaryDirectory(prefix="LabKit DIC Preprocess ") as directory:
         expected[3:18, 3:22] = 255
         np.testing.assert_array_equal(observed, expected)
 
-        window.pages.setCurrentIndex(0)
+        click("registration.navigate")
         click("saveCurrentImages")
         for name in ("reference", "moving"):
             image = G.QImage(str(folder / f"current_{name}.png"))

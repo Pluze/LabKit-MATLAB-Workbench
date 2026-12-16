@@ -25,10 +25,10 @@ classdef ResponseReviewWorkflowSpec < matlab.unittest.TestCase
             preview = findall(plotPanel, "-isa", "matlab.ui.control.UIAxes");
             testCase.assertNumElements(preview, 1);
             testCase.verifyEqual(preview.XTick, [1 2]);
-            mode = findall(figureValue, "Tag", "preview.viewMode");
+            mode = findall(figureValue, "Tag", "preview.viewMode.2");
             testCase.assertNumElements(mode, 1);
-            mode.Value = "Aligned";
-            mode.ValueChangedFcn(mode, []);
+            mode.ButtonPushedFcn(mode, []);
+            testCase.verifyEqual(mode.Parent.UserData.Selected,"Aligned");
             drawnow;
             testCase.verifyEqual(string(preview.XTickLabelMode), "auto");
             testCase.verifyEqual(preview.XTickLabelRotation, 0);

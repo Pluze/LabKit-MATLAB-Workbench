@@ -71,8 +71,7 @@ with TemporaryDirectory(prefix="LabKit Image Match workflow ") as directory:
             assert window.project["parameters"][name] == value
         click("applyMatch")
         preview = window.controls["preview"]
-        preview.setCurrentText("Before | After")
-        preview.textActivated.emit("Before | After")
+        preview.buttons["Before | After"].click()
         assert window.state["session"]["view"]["previewMode"] == "Before | After"
         axis = window.findChild(W.QWidget, "preview").findChild(Axis, "image")
         raster = axis.plot_view.spec.raster

@@ -21,7 +21,7 @@ The window paints before app discovery completes. The session log shows discover
 
 ## Launcher Window
 
-Type a name, family, description or command into the search field to narrow the catalog as you type. Use the family and public/private filters to refine the list. Checked apps remain in the package selection across filters.
+In the filter row below **Applications**, type a name, family, description or command into the search field to narrow the catalog as you type. Use the family and public/private filters to refine the list. Checked apps remain in the package selection across filters.
 
 Select an application in the catalog on the right to read its purpose above the launch controls. The read-only session log groups progress, results and errors under timestamped operation names. Scroll through the log or select and copy its text. Documentation generation, code analysis and startup profiling offer **Open report** while the generated HTML file exists. Use **Open Selected App** to launch the selected application. Open **Workbench tools** below the launch controls for profiling, maintenance and version management. Checking apps in the catalog reveals **Package Checked** at the right of the Applications heading.
 

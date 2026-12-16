@@ -13,6 +13,8 @@ Use **Iontophoresis Design** in the MATLAB Launcher to compare electrode spacing
 
 ![Simulated sweat volume at a circular inlet near synthetic electrodes, with a section and time curves](../../../../../tools/docs/assets/iontophoresis-design-workbench.webp)
 
+Use the paired **Add anode (+)** and **Add cathode (-)** buttons to assign polarity when placing an opening.
+
 ## Solve a layout
 
 Choose a step in the left sidebar. Its controls and the right canvas switch together.

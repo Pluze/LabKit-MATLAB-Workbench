@@ -13,7 +13,7 @@ Batch Image Crop defines one crop task per image, previews rotation and edge-con
 
 You can adjust the crop while zoomed in. The preview keeps its current zoom and position.
 
-Choose your images and set the crop in **Images & crop**. Use **Calibration** when you need a physical scale. Check the output in **Results & export**.
+Choose files in **Images** and set the crop in **Crop geometry**. Use **Calibration** when you need a physical scale. Check the output in **Results & export**.
 
 ## Requirements And Launch
 
