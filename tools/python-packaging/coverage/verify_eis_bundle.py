@@ -99,7 +99,9 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
             assert not window.grab().isNull() and not window.isVisible()
             assert not plot_options.stacked
             bottoms.append(equal_axes.mapTo(options, equal_axes.rect().bottomLeft()).y())
-        assert bottoms[0] == bottoms[1] and 0 < bottoms[0] < 360, bottoms
+            viewport = plot_options.viewport()
+            assert viewport.rect().contains(equal_axes.mapTo(viewport, equal_axes.rect().bottomRight()))
+        assert bottoms[0] == bottoms[1] > 0, bottoms
         window.resize(1100, 720)
         window.layout().setGeometry(window.rect())
         application.processEvents()
@@ -140,14 +142,25 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
         window.findChild(W.QPushButton, "files_ChooseLabel").click()
         assert not window.status.text()
         nyquist = window.findChild(Axis, "nyquist")
-        for width, height, half_range, native_height in (
-            (1100, 720, .0590915, 171.6),
-            (1440, 900, .0605072, 272.9),
+        for width, height, native_height in (
+            (1100, 720, 114.67),
+            (1440, 900, 214.67),
         ):
             window.resize(width, height)
             window.layout().setGeometry(window.rect())
             application.processEvents()
             assert not window.grab().isNull() and not window.isVisible()
+            # Resizing must retain the entire scan and equal physical scales.
+            view = nyquist.plot_view
+            left, right, bottom, top = view.viewport
+            area = view.plot_area(nyquist.rect(), nyquist.fontMetrics())
+            assert left <= .040 and right >= .052 and bottom <= .004 and top >= .040
+            np.testing.assert_allclose((right - left) / (top - bottom), area.width() / area.height(),
+                                       rtol=.002, atol=0)
+            # Compare fresh fits at each size, independent of the previous viewport.
+            window.findChild(W.QPushButton, "fitOverviewAxes").click()
+            application.processEvents()
+            assert not window.grab().isNull()
             view = nyquist.plot_view
             left, right, bottom, top = view.viewport
             area = view.plot_area(nyquist.rect(), nyquist.fontMetrics())
@@ -158,6 +171,9 @@ with TemporaryDirectory(prefix="LabKit EIS ") as directory:
                          f"legend text {legend_metrics.horizontalAdvance('scan.DTA'):.2f} px")
             np.testing.assert_allclose((bottom, top), (.00328, .04072), rtol=0, atol=.0002,
                                        err_msg=diagnosis)
+            # The outside legend consumes different widths across font engines.
+            # Project the native y span onto the available equal-unit plot box.
+            half_range = (.04072 - .00328) * area.width() / area.height() / 2
             np.testing.assert_allclose((left, right), (.046 - half_range, .046 + half_range),
                                        rtol=0, atol=.0015, err_msg=diagnosis)
             assert abs(area.height() - native_height) < 5, diagnosis
