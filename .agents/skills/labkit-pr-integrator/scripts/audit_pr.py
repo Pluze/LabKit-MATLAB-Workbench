@@ -46,29 +46,6 @@ def metadata(source: str | None, name: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def owning_manual(root: pathlib.Path, component: str, owner: str) -> str | None:
-    if component == "labkit.app":
-        return "docs/develop/framework/README.md"
-    if component == "labkit_launcher":
-        return "docs/use/apps/labkit-core/launcher/README.md"
-    if component.startswith("labkit."):
-        area = component.removeprefix("labkit.")
-        manual = root / "docs" / "develop" / "libraries" / area / "README.md"
-        if manual.is_file():
-            return manual.relative_to(root).as_posix()
-        return None
-    parts = pathlib.PurePosixPath(owner).parts
-    if len(parts) < 3 or parts[0] != "apps":
-        return None
-    slug = parts[2].replace("_", "-")
-    matches = sorted(
-        (root / "docs" / "use" / "apps").glob(f"*/{slug}/README.md")
-    )
-    if len(matches) != 1:
-        return None
-    return matches[0].relative_to(root).as_posix()
-
-
 def report_integration_update(policy, base: str, head: str, previous: str) -> None:
     """Compare task deltas across accepted main changes; never approve a push."""
     previous_base = command("git", "merge-base", base, previous)
@@ -113,6 +90,7 @@ def main() -> int:
         previous_sha = command("git", "rev-parse", args.previous_head)
         if command("git", "merge-base", base_sha, head_sha) != base_sha:
             parser.error("--head must descend from --base for an integration update")
+    files = policy.tree_paths(head_sha)
     paths = policy.changed_paths(base_sha, head_sha)
     commits = command("git", "rev-list", "--count", f"{base_sha}..{head_sha}")
 
@@ -160,6 +138,8 @@ def main() -> int:
     print("# PR boundary")
     print(f"- Base: `{base_sha}` ({args.base})")
     print(f"- Head: `{head_sha}` ({args.head})")
+    if command("git", "merge-base", base_sha, head_sha) != base_sha:
+        print("- Warning: base is not an ancestor. This tree comparison includes baseline drift.")
     print(f"- Commits: {commits}")
     print(f"- Changed paths: {len(paths)}")
     if previous_sha:
@@ -177,7 +157,7 @@ def main() -> int:
             )
         )
         record = ", ".join(f"`{path}`" for path in records) or "missing"
-        manual = owning_manual(root, component, owner)
+        manual = policy.owning_manual(files, owner)
         manual_status = (
             f"`{manual}` ({'changed' if manual in paths else 'UNCHANGED'})"
             if manual else "not resolved"
@@ -205,6 +185,7 @@ def main() -> int:
         paths,
         lambda path: git_text(base_sha, path),
         lambda path: git_text(head_sha, path),
+        files,
     )
     print("\n# Integration policy")
     if errors:

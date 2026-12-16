@@ -24,9 +24,9 @@ science.
 - Keep constants semantically named with nearby scientific rationale.
 - Preserve output shapes, units, saved data, and export meaning unless the
   user explicitly changes the contract.
-- When replacing Toolbox behavior, use `labkit-boundary-guard` and the root
-  dependency contract. Prove idempotency plus parity against preserved reference
-  evidence on App-consumed outputs within a justified tolerance.
+- For Toolbox replacement apply `labkit-boundary-guard` and the root parity
+  contract. Compare downstream decisions at thresholds as well as numerical
+  errors. Aggregate agreement cannot justify changed classifications.
 - Prefer synthetic edge cases around valid boundaries, malformed values,
   selector alternatives, and repeated identical inputs.
 - Test the calculation directly and every downstream result or presentation

@@ -36,8 +36,8 @@ choose one direct transition from main and reconcile requirements, public help,
 exact test expectations, saved-data compatibility, and release metadata.
 Consolidate one Change for each accepted logical decision, combining components
 when they share that decision. Preserve accepted mainline Change identity.
-Update current manuals or record why their contracts and entry points did not
-change. Derive titles and the PR body from the final result.
+Update the owning manual for each version transition. For other changes,
+record verified no-documentation decisions in the PR. Derive titles and the PR body from the final result.
 
 ## Validate and publish the requested state
 

@@ -2,21 +2,11 @@
 
 Read when creating or materially changing tests, fixtures, or App workflow coverage.
 
-Use calculation/parser/migration, presenter/renderer/callback/state, generic
-hidden-GUI structure, and App workflow as distinct evidence semantics rather
-than substitutes ordered only by cost. Every App requires at least one bounded
-native core journey from its production source boundary to a useful result,
-continuation, or supported failure. Add further journeys only for distinct
-user goals, reachable state-dependent chains, or failure/recovery boundaries.
-Hidden GUI does not prove native dialog, visual quality, pointer feel,
-real-data suitability, or scientific validity.
-
-Audit changed App workflows through their executable specifications. Require
-an owning assertion over domain state, presentation, artifacts, or supported
-failures. Textual invocation counts and absence of exceptions do not establish
-behavior. Do not generate a control
-Cartesian product; partition equivalent values and combinations by scientific
-meaning, reachable workflow state, failure risk, and platform sensitivity.
+Apply the workflow and assertion criteria in `tests/AGENTS.md`. Distinguish
+calculation/parser/migration, presenter/renderer/callback/state, generic
+hidden-GUI structure and real App journeys. Select additional journeys by
+distinct goals, scientific meaning, state transitions, failure recovery or
+platform sensitivity. Inspect the executable assertions for each outcome.
 
 For test maintenance, apply the oracle, retirement, and assertion boundaries in
 `tests/AGENTS.md` and the Evidence Design section of `docs/develop/testing.md`.

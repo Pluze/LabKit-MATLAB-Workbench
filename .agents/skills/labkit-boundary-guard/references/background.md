@@ -1,9 +1,10 @@
 # Background execution
 
-Use `labkit-performance-profiler` first and reject background execution when
-foreground blocking has not been measured in the affected workflow. Do not
-infer a responsiveness problem from callback length, a progress message, or a
-single unmeasured run.
+For consultation, describe ownership, risks and missing measurements without
+executing unrequested work. Before adopting background execution use
+`labkit-performance-profiler` to establish foreground blocking in the affected
+workflow. Reject adoption without measured need. Callback size, progress text
+and an unmeasured run are insufficient.
 
 Accept a background boundary only when the work is one of these shapes:
 

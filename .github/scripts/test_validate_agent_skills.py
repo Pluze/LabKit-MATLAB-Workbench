@@ -45,6 +45,11 @@ class ValidateAgentSkillsTest(unittest.TestCase):
                  "rationale": "out of scope"},
             ],
         }), encoding="utf-8")
+        (folder.parent / "behavior-evals.json").write_text(json.dumps({
+            "schema_version": 1,
+            "cases": [{"id": "probe", "prompt": "Review", "skills": [name],
+                       "expected": ["Findings"], "forbidden": ["Writes"]}],
+        }), encoding="utf-8")
         self.write_activation_evals(root, [name])
         return folder
 
@@ -66,11 +71,38 @@ class ValidateAgentSkillsTest(unittest.TestCase):
             ],
         }), encoding="utf-8")
 
+    def test_effective_instruction_routes_and_required_behavior_cases(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = pathlib.Path(raw)
+            folder = self.make_skill(root)
+            scoped = root / "apps"
+            scoped.mkdir()
+            (scoped / "AGENTS.md").write_text("`labkit-unknown`")
+            with self.assertRaisesRegex(MODULE.SkillContractError, "unknown Skill"):
+                MODULE.validate(root)
+            override = scoped / "AGENTS.override.md"
+            override.write_text("`docs/missing.md`")
+            with self.assertRaisesRegex(MODULE.SkillContractError, "missing documentation"):
+                MODULE.validate(root)
+            override.write_text("Valid override")
+            MODULE.validate(root)
+            (folder.parent / "behavior-evals.json").unlink()
+            with self.assertRaisesRegex(MODULE.SkillContractError, "behavior-evals"):
+                MODULE.validate(root)
+
+    def test_ui_invocation_requires_whole_name(self):
+        with tempfile.TemporaryDirectory() as raw:
+            folder = self.make_skill(pathlib.Path(raw))
+            prompt = folder / "agents/openai.yaml"
+            prompt.write_text(prompt.read_text().replace("$probe", "$probe-other"))
+            with self.assertRaisesRegex(MODULE.SkillContractError, "default prompt"):
+                MODULE.validate(pathlib.Path(raw))
+
     def test_accepts_complete_contract_with_positive_and_negative_evals(self):
         with tempfile.TemporaryDirectory() as raw:
             root = pathlib.Path(raw)
             self.make_skill(root)
-            self.assertEqual(MODULE.validate(root), 1)
+            self.assertEqual(MODULE.validate(root)[0], 1)
 
     def test_rejects_incomplete_skill_directory(self):
         # A second broken Skill must not disappear from an otherwise valid catalog.
@@ -89,7 +121,7 @@ class ValidateAgentSkillsTest(unittest.TestCase):
             path = folder / "SKILL.md"
             original = path.read_text(encoding="utf-8")
             path.write_text(original + "Use `labkit-probe`.\n", encoding="utf-8")
-            self.assertEqual(MODULE.validate(root), 1)
+            self.assertEqual(MODULE.validate(root)[0], 1)
             path.write_text(original + "Use `labkit-missing`.\n", encoding="utf-8")
             with self.assertRaisesRegex(MODULE.SkillContractError,
                                         "unknown Skill route labkit-missing"):
@@ -106,7 +138,7 @@ class ValidateAgentSkillsTest(unittest.TestCase):
             original = path.read_text(encoding="utf-8")
             path.write_text(original + "Read `docs/develop/tool.md#usage`.\n",
                             encoding="utf-8")
-            self.assertEqual(MODULE.validate(root), 1)
+            self.assertEqual(MODULE.validate(root)[0], 1)
             manual.unlink()
             with self.assertRaisesRegex(MODULE.SkillContractError,
                                         "missing documentation route"):
@@ -126,7 +158,7 @@ class ValidateAgentSkillsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             root = pathlib.Path(raw)
             self.make_skill(root)
-            self.assertEqual(MODULE.validate(root), 1)
+            self.assertEqual(MODULE.validate(root)[0], 1)
 
     def test_rejects_unportable_content(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -149,7 +181,7 @@ class ValidateAgentSkillsTest(unittest.TestCase):
                 str(script), dfile="/".join(["", "Users", "Example", "probe.py"]),
                 doraise=True,
             )
-            self.assertEqual(MODULE.validate(root), 1)
+            self.assertEqual(MODULE.validate(root)[0], 1)
 
     def test_rejects_missing_ui_metadata_and_one_sided_evals(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -202,7 +234,7 @@ class ValidateAgentSkillsTest(unittest.TestCase):
                 "  short_description: Exercise the repository Skill validator\n"
                 "  display_name: Probe\n"
                 "dependencies:\n  tools:\n    - type: mcp\n      value: example\n")
-            self.assertEqual(MODULE.validate(root), 1)
+            self.assertEqual(MODULE.validate(root)[0], 1)
 
     def test_rejects_ambiguous_yaml_and_invalid_invocation_policy(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -229,7 +261,7 @@ class ValidateAgentSkillsTest(unittest.TestCase):
             mode.write_text("Read [details](details.md).\n")
             detail = refs / "details.md"
             detail.write_text("# Details\n")
-            self.assertEqual(MODULE.validate(root), 1)
+            self.assertEqual(MODULE.validate(root)[0], 1)
             detail.write_text("Use `labkit-missing`.\n")
             with self.assertRaisesRegex(MODULE.SkillContractError, "unknown Skill route"):
                 MODULE.validate(root)
@@ -283,6 +315,11 @@ class ValidateAgentSkillsTest(unittest.TestCase):
             data = {"schema_version": 1, "cases": [case]}
             path.write_text(json.dumps(data))
             MODULE.validate_behavior_evals(path, {"probe"})
+            path.write_text(json.dumps(dict(data, cases=[dict(case, trial_language="zh-CN")])))
+            MODULE.validate_behavior_evals(path, {"probe"})
+            path.write_text(json.dumps(dict(data, cases=[dict(case, trial_language="")])))
+            with self.assertRaisesRegex(MODULE.SkillContractError, "trial language"):
+                MODULE.validate_behavior_evals(path, {"probe"})
             data["cases"].append(case)
             path.write_text(json.dumps(data))
             with self.assertRaisesRegex(MODULE.SkillContractError, "duplicate behavior"):

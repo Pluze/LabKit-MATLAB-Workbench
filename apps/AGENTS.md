@@ -79,30 +79,17 @@ find the exact owner and contract; App authors never invent test paths.
 
 ## Ownership and behavior
 
-- Keep formulas, units, thresholds, defaults, result fields, plot labels,
-  exports, failure policy, alert text, and workflow order app-local.
-- Every App owns at least one native hidden-GUI core journey from its real
-  source-entry boundary to a useful result, saved continuation, or supported
-  failure. Every custom signal declared by the App has App-owned evidence for
-  its reachable state transition and user-visible or domain outcome; generic
-  framework wiring and an assertion-free callback smoke do not satisfy this
-  requirement.
-- Solve new behavior inside its owning capability first. If framework support
-  is necessary, prefer a natural extension to an existing focused SDK
-  contract or private runtime behavior. Request a new public API only for a
-  stable need shared by multiple Apps or when the existing API would otherwise
-  become an ambiguous bucket.
+- Apply root App ownership and public API rules within the owning capability.
+  Keep defaults, alert text and workflow order local.
+- Every App needs a real source-to-outcome hidden-GUI journey and evidence for
+  every reachable custom signal transition and its user-visible or domain
+  outcome. Apply `tests/AGENTS.md` for the evidence contract.
 - Use `labkit.dta`, `rhs`, `biosignal`, `image`, `thermal`, `mark10`, and
   `nidmm` only for their
   documented reusable contracts. Do not duplicate a facade primitive in an
   app or push app policy into the facade.
-- Production App code uses only Base MATLAB, its own App package, and public
-  LabKit facades declared by its Definition. Do not call or conditionally
-  accelerate with an optional MathWorks Toolbox or directly name a vendor SDK,
-  secondary runtime, or native handle. Hardware dependencies remain inside an
-  explicitly approved facade under the root architecture boundary.
-- Numeric UI values are finite scalars before entering state. Scientific
-  constants have semantic names and nearby rationale.
+- Apply root dependency and scientific constant rules. Numeric UI values
+  must be finite scalars before entering state.
 - State enums and repeated user-visible choices have one app-local owner.
 - File commands register selections cheaply and load only what the current
   view requires. Large batches stay lazy unless a useful first view requires
@@ -170,14 +157,10 @@ find the exact owner and contract; App authors never invent test paths.
 
 ## Version, docs, and tests
 
-- Document framework-provided default lifecycle and interaction behavior only
-  in the owning framework manual and public API help. Family manuals own
-  family-domain meaning; App manuals own only App-specific meaning or explicit
-  deviations. Never restate an SDK default across family or App pages, and
-  never copy one shared-behavior paragraph across every App page.
-- Source or user-visible behavior changes update `AppVersion` and `Updated` in
-  the App's `definition.m`, owned documentation, and component history before
-  its task-branch PR is merge-ready.
+- Document SDK defaults only in framework help/manuals, family meaning once
+  in family guides, and only App-specific behavior or deviations in App guides.
+- For source or user-visible changes update `AppVersion` and `Updated` in
+  `definition.m` and apply root manual and Change obligations.
 - Test GUI wiring semantically: controls, choices, events, workflow outcomes,
   viewport behavior, and traces. Launch only the minimal App input needed by
   the owning behavior specification; test calculations and exports
@@ -186,5 +169,3 @@ find the exact owner and contract; App authors never invent test paths.
   project guardrails for entrypoint, boundary, fixture, or validation-policy
   changes. Exact commands belong in
   `docs/develop/testing.md`.
-- Create `.agents/migration_guide.md` only for concrete active compatibility or
-  transitional retirement work, and delete it when that work closes.

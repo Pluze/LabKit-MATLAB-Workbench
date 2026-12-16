@@ -24,40 +24,9 @@ do not compensate for an incomplete user-facing summary.
 
 ## Version and publication constraints
 
-- Version semantics belong only in dedicated facade/App version metadata,
-  dependency requirements, saved-data migration branches, current
-  compatibility documentation, and release records. Do not encode versions in
-  package, folder, file,
-  function, class, type, protocol, test, or current-architecture names; use one
-  stable semantic name and let the version contract express compatibility.
-- Before a task-branch PR is merge-ready, source changes to a
-  versioned app/facade or launcher update its source version and current owning
-  manual. Compare the PR base and head: each existing component advances by
-  exactly one direct patch, minor, or major step. Record the direct transition
-  in one structured change record for the accepted logical change; a
-  cross-component change uses one record and lists every affected component.
-- Change records preserve the human explanation of why a change happened, its
-  accepted choice, relevant rejected alternatives, net behavior, user and
-  developer impact, compatibility, and remaining limits. When a later change
-  replaces an earlier choice, link it with `supersedes`; do not create a
-  separate decision record. Change records do not preserve commit order, raw
-  test inventories, hashes, or CI mechanics.
-- Each published LabKit version owns one GitHub Release matching its `vX.Y.Z`
-  tag. GitHub is the single source for that published version summary; do not
-  create a parallel page under `docs/`, maintain an unreleased changelog, or
-  duplicate Change narratives.
-- Before drafting or publishing release notes, identify the immediately
-  preceding published release tag and audit the complete
-  `<previous-published-tag>..<release-tag>` boundary. Reconcile its commits,
-  changed paths, structured Change records, and component version transitions
-  so every added, changed, or retired user-visible App, workflow, public
-  contract, compatibility condition, and required user action is represented
-  in Highlights, Fixes, or Upgrade Note. Explicitly classify remaining changes
-  as non-user-visible in the release work record. Never infer release scope
-  from only the latest PR, merge commit, branch, or remembered delivery.
-- After writing or editing a GitHub Release, read back the published title,
-  tag, body, and assets and compare the body once more with that complete tag
-  boundary before considering the release complete.
+- Use the root version policy and the release manual for component transitions,
+  current manuals and Change records. Keep one published GitHub Release per
+  version and no parallel changelog.
 - New release tags are `vX.Y.Z`; do not rename published legacy tags. Release
   titles contain only `VX.Y.Z` with an uppercase `V` and relevant `Highlights`,
   `Fixes`, `Upgrade Note`, and `Validation` sections.
@@ -73,6 +42,8 @@ do not compensate for an incomplete user-facing summary.
   creates the validated tag and a draft GitHub Release. Review its notes and
   asset before publishing; ordinary CI never creates tags, and CI runners never
   install optional Toolboxes.
-- Release assets come from the tag blob, not the worktree. Verify byte count
-  and SHA-256 before and after upload; replace a mismatched asset without moving
-  a published tag.
+- Verify all assets against the accepted release commit. Compare the MATLAB
+  Launcher to its tag blob, check the Python Launcher archive built from the
+  tag, and verify prebuilt archives against the release source. Compare sizes
+  and SHA-256 digests before and after upload. Replace any mismatched asset
+  without moving a published tag.

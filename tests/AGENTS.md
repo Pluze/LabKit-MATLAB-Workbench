@@ -79,12 +79,10 @@ conformance launches clean default state. App-specific input builders are
 ordinary owner-level fixtures, not a Definition or Runtime capability, and
 exist only while an automated behavior specification consumes them.
 
-A fixture constrains only the contract under test; do not add unrelated facade
-version ranges or compatibility assertions that can turn a focused fixture
-into a stale cross-component test. A direct test that constructs native Runtime
-owns and restores its hidden-visibility fixture even when its catalog tag is
-GUI. Callback tests use a contract-complete context or a narrow fake covering
-every operation the callback invokes.
+Constrain fixtures only to the tested contract. Omit unrelated version and
+compatibility assertions. Direct native Runtime tests own and restore hidden
+visibility even with a GUI tag. Use a complete context or a narrow fake
+covering every callback operation.
 
 Every App owns at least one `Contract:workflow`, `Env:hidden-gui` core journey
 that enters through its production source boundary and reaches a useful
@@ -95,27 +93,16 @@ supported failures. Source-text call inventories do not establish execution
 or behavior and must not gate coverage. Select additional cases by distinct
 outcomes and failure risks, not by control counts.
 
-`headless` and `apps` are the full catalog profiles. `apps` runs all hidden-GUI
-identities and the reset-path isolation group in one build while preserving
-their environment tags.
-`changedFast` is focused local evidence: an App or facade path maps to its
-bounded closure, while framework, build, and repository-policy paths map to
-explicit system evidence. Documentation paths are explicitly ignored because
-`docsCheck` owns them; local generated `site/` output is ignored by Git. An
-unclassified path fails planning; add
-a production role or an explicit no-test classification rather than widening
-the run. Run artifacts use `artifacts/runs/` by default; Build tasks use
-`artifacts/test-results/`. Neither is tracked. A plan may also name an explicit manual check; it is a handoff for
-native interaction or scientific review, never passing test evidence. A
-state-only geometry assertion does not prove pointer ownership or native
-control creation; add hidden-GUI structure evidence when either is the
-regression boundary.
+Use `docs/develop/testing.md` for profiles, isolation and artifact paths.
+Keep `changedFast` evidence bounded to the catalog closure for Apps and
+facades and explicit system evidence for framework/build/policy changes.
+`docsCheck` owns docs. An unclassified path requires a production role or
+explicit no-test classification. Never widen coverage to hide a planning error.
 
-GUI action combinations follow reachable workflow states and risk partitions
-rather than a mechanical Cartesian product. Native dialogs, pointer feel,
-visual design, real-data suitability, and scientific interpretation remain
-explicit manual evidence and cannot be replaced by hidden figures.
-
+Partition GUI combinations by reachable state and risk. Geometry assertions
+alone cannot prove native creation or pointer ownership. Keep native dialogs,
+pointer feel, visual design, real-data suitability and scientific interpretation
+as explicit manual evidence. A planned manual check never counts as passed.
 All durable suite runners use `labkittest.ProgressPlugin` so the console and
 event artifact identify suite size, the active test, completed/total work, and
 a heartbeat no less often than every 30 seconds during a long test. Detailed

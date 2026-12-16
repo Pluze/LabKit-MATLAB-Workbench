@@ -42,12 +42,9 @@ compatibility promise.
 
 Use `labkit-boundary-guard` for ownership or public surfaces,
 `labkit-scientific-change-guard` for scientific meaning, and
-`labkit-test-planner` for removal evidence. Reject removal when it would lose a required outcome for a supported consumer.
-Migrate current consumers with a coherent replacement and remove the old owner.
-Do not preserve internal interfaces or add compatibility wrappers merely to
-minimize the diff. Retain compatibility only for a named external consumer or
-saved-data promise; explain its owner and retirement condition. Reject changes
-that only relocate complexity without improving the supported design.
+`labkit-test-planner` for removal evidence. Apply root compatibility and
+migration rules. Reject reductions that lose supported outcomes or merely
+relocate complexity.
 
 For an audit, report ranked evidence without editing. For implementation,
 replace the flawed ownership boundary coherently, migrating consumers and

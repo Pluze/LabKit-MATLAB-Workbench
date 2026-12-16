@@ -33,14 +33,10 @@ uses the relevant criteria without running authoring steps.
 
 ## Complete the requested check
 
-Use host permissions for MATLAB and bounded noninteractive processes. Native
-hidden-GUI evidence does not prove dialogs, pointer feel, visual quality,
-real-data suitability, or scientific validity; report those limits when relevant.
-
-Run `changedFast` at final pre-PR preparation, not ordinary iteration. Reuse
-valid checks and broaden or repeat only when changed scope, failures, or
-unresolved concerns justify it. An explicit full-suite request is in scope;
-confirm the intended profile from context and execute it without adding tests.
+Apply root runtime, visibility and final gate requirements. Reuse evidence
+only when the relevant source, dependencies, selection and environment still
+match. Recheck affected gaps after edits or failures. For an explicit full-suite
+request resolve the intended profile from context and run it without adding tests.
 
 Report the exact selection/command, count, result, artifact, and relevant
 manual gaps. A planning-only task finishes with a justified plan; execution

@@ -26,3 +26,26 @@ not assertions that a model has passed. Prefer a few discriminating cases over
 wording/heading checks. Report selection accuracy separately from completion,
 unnecessary actions, unintended writes, and unnecessary clarification. Only
 claim measured improvements supported by comparable before/after evidence.
+
+## Compare revisions
+
+Freeze the cases before editing instructions. From the baseline tree, print
+blind inputs for independent sessions with the same model, effort, tool access
+and initial task state. Keep the answer key with the reviewer.
+
+```bash
+python3 -c 'import json; cases = json.load(open(".agents/skills/behavior-evals.json", encoding="utf-8"))["cases"]; print("\n".join(c.get("trial_language", "en") + " " + c["prompt"] for c in cases))'
+```
+
+For a specified trial language, prepare the translation once from the English
+prompt without the answer key. Keep it in ignored artifacts and pass identical
+wording to both sessions. Do not send language tags or scoring criteria.
+
+Replay each selected prompt on both revisions. Record the case ID, revision,
+model, selected Skills, observed actions and result in the PR evidence. Score
+selection independently of whether all expected outcomes occurred and no
+forbidden action occurred. Mark missing observations untested. Separate
+simulated decisions from executed workflows. A new unauthorized operation,
+privacy breach or unsupported scientific change blocks acceptance regardless
+of aggregate scores. Report time, tool calls or tokens only when measured
+comparably. Keep raw trial material in ignored artifacts.

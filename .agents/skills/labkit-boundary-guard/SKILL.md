@@ -11,26 +11,21 @@ framework and facade contracts.
 
 ## Decide ownership
 
-Before promotion into `+labkit`, require a domain-neutral contract, independent
-tests, and two real consumers or a clear fit in an existing facade. Reject App
-units, thresholds, wording, plots, results, exports, and workflow policy.
-Duplication, helper length, and callback size are not sufficient evidence.
+Apply the root decision order. Promotion needs a domain-neutral contract,
+independent tests and two real consumers or a clear fit in an existing facade.
+Duplication or callback size alone proves neither reuse nor a public API need.
+Keep framework lifecycle mechanics private unless App authors need a stable
+contract meeting both root and SDK public criteria.
 
-Apply the root ownership decision order. Keep domain facades GUI-free and
-App-free; use `+labkit/AGENTS.md` for public SDK and private runtime boundaries.
-A shared implementation alone does not require a new public callable API.
+For App facade calls verify Definition ranges, conformance coverage and
+runtime enforcement before native window creation.
 
 ## Guard the Base MATLAB boundary
 
-For every new or changed production dependency, identify the direct callable
-symbol and its owner before accepting the design. Production Apps, launchers,
-shipped tools, and ordinary facades may use only Base MATLAB and repository
-code. A hardware facade may depend on fixed end-user-installed vendor software
-only when `+labkit/AGENTS.md` names the exact private adapter as a current
-production allowance. The adapter must offer a no-hardware availability check,
-fail with stable facade diagnostics, never download or bundle the dependency,
-return only MATLAB-native values, and be protected by an exact-file/count
-source guard. Apps declare and call the facade rather than the vendor runtime.
+Trace each changed production dependency to its direct callable and owner.
+Apply the root exceptions and `+labkit/AGENTS.md`. Verify private hardware
+adapters against the Codecheck ledger's exact files and counts, non-opening
+diagnostics, stable failure outcomes and MATLAB-native values.
 Do not retain an optional Toolbox call behind `exist`,
 `license`, `try/catch`, acceleration, or fallback logic; replace it or report an
 architecture blocker.
@@ -43,15 +38,7 @@ product, and rely on clean no-Toolbox CI for executable closure. When retiring
 a concrete Toolbox gateway, add the smallest source guard that prevents its
 return. Do not create a product-debt registry.
 
-For Base MATLAB background primitives, apply the root dependency contract.
-
-## Decide background execution
-
-For proposed background work, read [background execution](references/background.md).
-
-When an App calls `labkit.<facade>`, require the matching facade range in its
-definition and conformance coverage for declaration completeness. Runtime
-launch must assert declared ranges before native window creation.
+For background proposals read [background execution](references/background.md).
 
 ## Prove the result
 

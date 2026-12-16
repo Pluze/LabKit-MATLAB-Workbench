@@ -2,10 +2,9 @@
 import argparse
 from dataclasses import dataclass
 import json
-import os
 from pathlib import Path
 import re
-import subprocess
+from check_integration_policy import changed_paths
 
 GOVERNANCE = re.compile(Path(__file__).with_name("agent_governance_text.pattern").read_text().strip())
 PYTHON_TOOL = "tools/python-packaging/"
@@ -96,11 +95,6 @@ def path_scope(path):
     if re.fullmatch(r"\+labkit/\+[^/]+/.+\.m", path) or re.fullmatch(r"apps/[^/]+/[^/]+/.+", path):
         return "focused", "linked", True
     return None, None, False
-
-
-def changed_paths(base, head):
-    raw = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"])
-    return [os.fsdecode(path) for path in raw.split(b"\0") if path]
 
 
 def main():
