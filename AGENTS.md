@@ -4,70 +4,47 @@ LabKit is a MATLAB app workbench. Apps are products; `+labkit` is a small
 reusable foundation. Prefer the same results with clearer ownership and less
 code.
 
-## Read order
+## Scope and guidance
 
-Read this file and every applicable ancestor `AGENTS.md` for the affected
-paths, including intermediate scopes. Reuse already-loaded guidance. Start
-with affected source/tests/docs; read component manuals for changed contracts:
-
-- architecture: `docs/develop/app-authoring/architecture.md`
-- framework: `docs/develop/framework/README.md`
-- app development: `docs/develop/app-authoring/app-development.md`
-- testing: `docs/develop/testing.md`
-- release: `docs/develop/release.md`
-- libraries: `docs/develop/libraries/<area>/README.md`
-- apps: `docs/use/apps/README.md`
-
-Use `.agents/migration_guide.md` only while a concrete architecture migration
-or compatibility retirement is active. Create it with the first owned entry
-and delete it when the last entry closes. Active migration roadmaps live only
-there; current supported behavior belongs under `docs/`.
-
-## Agent guidance
+Read applicable ancestor `AGENTS.md` files including intermediate scopes, reusing
+loaded guidance. Start with affected source, tests and docs. Read the owning
+manual for changed contracts under `docs/develop/` (app-authoring, framework,
+libraries, testing or release) or `docs/use/apps/`.
 
 Use `labkit-agent-governance` for agent instructions, metadata, evaluations,
-scripts, or an active migration ledger. Durable rules have one authoritative
-owner: global invariants here, local invariants in scoped AGENTS, procedures
-in Skills, and fragile repeatable mechanics in their owning scripts. Read
-conditional references only for the current operation. A supporting Skill
-inherits the caller's scope and delivery mode; review stays read-only and
-invocation does not authorize unrelated changes or external actions.
+agent scripts and the active migration ledger. Give each rule one owner:
+global invariants here, local contracts in scoped AGENTS, procedures in Skills,
+repeatable mechanics beside the consumer. Keep CI helpers in `.github/scripts/`,
+catalog support in `tests/+labkittest/` and agent helpers in the owning Skill.
+Never add root `scripts/`. Automate recurring cost within scope or report it.
+Validate changed governance through its Skill.
 
-Use `labkit-scientific-plotting` when creating or revising plots, figure
-collections, reports, or data-driven slides using supplied or referenced data
-or existing scientific figures. Apply it alongside the destination authoring
-workflow even when the user only says “plot it.”
+Read conditional references only as needed. Supporting Skills inherit task
+mode and authorization. Reviews stay read-only. Continue authorized work,
+asking only for consequential unresolved choices or permission boundaries
+and identifying the blocking instruction. Honor explicit durable policy.
+Require repeated current evidence before generalizing a one-off correction.
 
-User instructions and existing authorization determine the task. Continue
-routine authorized work; ask only for consequential unresolved choices or
-permission boundaries, identifying the exact instruction when it blocks work.
-Honor explicit durable policy requests. Promote one-off corrections only when
-repeated current evidence establishes a stable rule. Avoid turning transient
-failures, example filenames, or a single App's details into general procedure.
+Use `.agents/migration_guide.md` only for active architecture migrations or
+compatibility retirements, creating it with the first owned entry and deleting
+it at closure. Keep roadmaps there, current facts in source/tests/manuals,
+accepted rationale in structured Changes and delivery evidence in the PR.
+Derive artifacts from accepted baseline, outcome and evidence. Omit discarded
+drafts and session corrections. Keep historical comparisons only for necessary
+audit, scientific, safety or compatibility context.
 
-Keep automation beside its consumer: `.github/scripts/` for CI,
-`tests/+labkittest/` for catalog support, and the owning Skill for agent-only
-helpers. Never create a root `scripts/` directory. Improve repeated mechanics
-when that removes recurring cost within the task; otherwise report the follow-up.
-Validate changed guidance and scripts through the governance Skill.
-
-Derive final artifacts from the accepted baseline, final result, and evidence.
-Discarded drafts and session corrections are control data, not project history.
-Keep current facts in source/tests/manuals, rationale in structured Changes,
-and delivery evidence in the PR. Retain historical comparisons only when a
-reader needs them for the requested audit, science, safety, or compatibility.
+Use `labkit-scientific-plotting` alongside destination authoring for creating
+or revising plots, collections, reports or data-driven slides from supplied
+or referenced data or existing scientific figures, including quick plots.
 
 ## Architecture and implementation
-
-- Preserve required scientific meaning and supported user outcomes unless the
-  task changes them. Existing implementation shape, internal interfaces, and
-  accidental behavior are not compatibility obligations.
-- For refactoring, prefer a coherent replacement of a flawed design over a
-  smaller diff that adds wrappers, aliases, or parallel state. Trace supported
-  consumers and migrate them with the owner; remove superseded code and tests.
-  Preserve a compatibility path only for an identified external consumer or
-  saved-data promise, with an explicit owner and retirement condition. Resolve
-  uncertain scientific or external compatibility changes before removing them.
+- Preserve required science and supported user outcomes unless explicitly
+  changed. Replace flawed designs coherently. Trace and migrate consumers,
+  removing superseded code and tests. Internal shape and accidental behavior
+  alone never justify wrappers, aliases or parallel state. Retain compatibility
+  only for identified external consumers or saved-data promises, with an owner
+  and retirement condition. Resolve scientific or compatibility uncertainty
+  before removal.
 - In every LabKit target, switch pages in both the left control pane and the
   right workspace with directly visible, tiled buttons. Wrap buttons onto
   additional rows when space is tight. Never replace page buttons with a
@@ -81,17 +58,13 @@ reader needs them for the requested audit, science, safety, or compatibility.
   If translation is impossible or prohibitively expensive, withhold the whole
   App from that target. Keep the failed Preflight visible and exclude the
   App from that target's distribution until equivalence is verified.
-- Apps own formulas, thresholds, units, workflow decisions, plots, results,
-  exports, failures, and wording. Promote code into `+labkit` only when it is a
-  stable domain-neutral contract useful beyond one app.
-- Treat a new public framework API as the last boundary option. Prefer, in
-  order, App-local ownership, a natural extension of an existing focused API,
-  or a private framework capability. Add a public API only when multiple Apps
-  need the stable contract or extending an existing API would turn it into an
-  ambiguous bucket.
-- `apps/AGENTS.md` owns App shape, callbacks, persistence, and diagnostics;
-  `+labkit/AGENTS.md` owns library and SDK contracts, including public package
-  boundaries.
+- Apps own formulas, thresholds, units, workflows, plots, results, exports,
+  failures and wording. See `apps/AGENTS.md` for product contracts and
+  `+labkit/AGENTS.md` for libraries and SDK boundaries. Promote only stable
+  domain-neutral contracts useful beyond one App. Prefer App-local ownership,
+  then extending a focused API, then private framework support. A new public
+  API requires multiple Apps needing the contract or a verified need that
+  would make an existing API ambiguous. Use `labkit-boundary-guard` to decide.
 - Converting App struct state to classes, merging all Apps into one entrypoint,
   or changing implementation language requires an explicit user decision.
 - Call fixed production symbols directly so static analysis, dependency
@@ -110,47 +83,35 @@ reader needs them for the requested audit, science, safety, or compatibility.
   indices, UI geometry, versions, and synthetic fixtures are exempt.
 
 ## Dependencies and scientific replacements
-
-- Production Apps use Base MATLAB, their own App package, and public LabKit
-  facades declared in their Definition requirements. They must never call or
-  conditionally accelerate with an optional MathWorks Toolbox, Python/Conda,
-  Java, .NET, shell commands, MEX/native libraries, ActiveX/COM, or a vendor
-  SDK directly. Vendor types and handles never enter App state or callbacks.
-- Facades, launchers, and shipped maintainer tools otherwise use only Base
-  MATLAB and repository code. An explicitly approved hardware facade may use
-  a narrowly identified end-user-installed official vendor runtime only from
-  exact package-private adapter files recorded by the codecheck allowance
-  ledger. The facade exposes MATLAB-native values and opaque repository-owned
-  tokens, provides a non-opening availability diagnostic, revalidates on
-  connect, and turns missing, incompatible, busy, disconnected, and read
-  failures into documented outcomes. It never downloads, installs, bundles,
-  or redistributes the vendor runtime. A new facade or dependency remains an
-  architecture decision, not an implied precedent for other packages.
-- The private MATLAB Launcher packaging boundary may call the fixed, locked
-  LabKit Python build CLI through the exact codecheck-ledgered process call.
-  It passes a data-only Package Request and reports build progress and exit
-  status. Native App execution and other MATLAB tooling stay within Base MATLAB.
-- MATLAB source otherwise stays in the MATLAB language runtime. Test
-  infrastructure may use only the exact marked shell boundaries owned by the
-  codecheck allowance ledger for isolated MATLAB, Git, or filesystem-link
-  fixtures. The exact NI-DMM private adapters and the Launcher packaging call
-  are the only production secondary-runtime allowances. Every additional call is a
-  violation.
+- Production Apps use only Base MATLAB, their own package and public LabKit
+  facades declared by their Definition. No optional Toolbox calls or
+  acceleration, direct Python/Conda, Java, .NET, shell, MEX/native, ActiveX/COM
+  or vendor SDK access. No vendor types or handles in App state or callbacks.
+- MATLAB code including facades, launchers and shipped tools otherwise uses
+  Base MATLAB and repository code only. The only production secondary-runtime
+  calls are the exact Codecheck-ledgered private NI-DMM adapters and Launcher
+  packaging call. New dependencies and facades require architecture decisions.
+  Hardware adapters use only approved user-installed official runtimes,
+  never downloaded, installed, bundled or redistributed by LabKit. Expose
+  MATLAB values and opaque repository tokens, diagnose availability without
+  opening hardware, revalidate on connect and return documented outcomes
+  for missing, incompatible, busy, disconnected and read failures.
+- Only private Launcher packaging may call the fixed locked LabKit Python
+  build CLI with a data-only Package Request and progress/exit reporting.
+  Native execution stays within Base MATLAB. Test shell calls are limited to
+  exact marked ledger entries for isolated MATLAB, Git or filesystem-link fixtures.
 - Product ownership follows the documented MATLAB function contract, not a
   namespace prefix. Base MATLAB `backgroundPool`, explicit
   `parfeval(backgroundPool,...)`, and `parallel.pool.PollableDataQueue` are
   permitted background primitives; without Parallel Computing Toolbox they
   provide one worker. Do not use `parpool`, `parfor`, `spmd`, Toolbox pool or
   cluster objects, or implicit `parfeval` dispatch in production.
-- Do not treat `backgroundPool` as the default App responsiveness architecture,
-  move a state/UI callback onto it wholesale, or add a generic SDK task layer
-  merely to make a synchronous workflow appear asynchronous. Use
-  `labkit-boundary-guard` before adopting background execution.
-- When a GUI or diagnostic viewer must remain usable after the client event
-  loop hangs, use a user- or environment-managed independent MATLAB process;
-  `backgroundPool`, timers, and additional figures in the same client are not
-  fault isolation. Repository production code must not spawn that process
-  through a shell command.
+- Use `labkit-boundary-guard` before adopting background execution. Never
+  default to background workers, move whole UI/state callbacks onto them or
+  add generic SDK tasks to mask synchronous work. A viewer that must survive
+  a hung client needs an independent MATLAB process managed by the user or
+  environment. Workers, timers and same-client figures cannot isolate it.
+  Production code must never shell out to start it.
 - Clean CI runtimes without optional Toolboxes are the executable dependency
   boundary. Keep fixed production symbols directly visible, exercise shipped
   paths there, and add a focused source guard when retiring a concrete Toolbox
@@ -184,64 +145,53 @@ tests, history, and details out of the public repository.
 ## Validation
 
 Use `labkit-test-planner` for selectors, test design/execution, fixtures, GUI
-checks, or CI repair. Reuse source-aligned evidence and add tests only for real
-contract gaps. The final pre-PR `changedFast` gate includes `codecheck` and
-`docsCheck`; required PR CI owns the full platform claim. After CI failures,
-repair and rerun the failed owner rather than repeating broad local gates,
-unless the repair intentionally widens scope.
+checks and CI repair. Reuse matching evidence and test real contract gaps.
+Final pre-PR `changedFast` includes `codecheck` and `docsCheck`. Required CI
+owns full platform evidence. Repair and rerun failed owners without repeating
+broad gates unless scope intentionally widens. Development Feedback is
+non-gating. Inspect it only on request, for checkpoint evidence or blockers.
 
 Run MATLAB and every `gh` command with host runtime/network permissions from
-the first attempt. Sandboxed `gh` cannot access the macOS Keychain; do not
-request reauthentication from that output. Diagnose launcher access when MATLAB
-exits before its build banner. Never open MATLAB IDE/Desktop; use bounded
-noninteractive processes. Do not run interactive workflows in `-batch`.
-Agent-driven execution and validation must never display, raise, or focus
-windows, figures, dialogs, or browser surfaces. Create MATLAB App test windows
-hidden from the outset (`LABKIT_GUI_TEST_MODE=hidden` and
-`DefaultFigureVisible=off`); do not show a window and hide it afterward.
-Use hidden rendering and exported artifacts for visual inspection.
+the first attempt. Sandboxed Keychain failures do not justify reauthentication.
+Diagnose launcher access before treating pre-banner failures as MATLAB errors.
+Use bounded noninteractive processes, never the MATLAB Desktop/IDE or interactive
+workflows in `-batch`. Never display, raise or focus windows, dialogs, figures
+or browser surfaces. Set `LABKIT_GUI_TEST_MODE=hidden` and
+`DefaultFigureVisible=off` before creating MATLAB test windows.
 
-Before an App edit that risks unintended visual differences, capture the
-baseline unless the task deliberately changes the design. For any change
-that could affect a GUI, finish hidden iteration and behavioral tests, then
-visually inspect the final rendered interface before delivery. Cover the
-affected states and sizes, check readability, clipping, alignment, and visible
-interaction feedback, and record what was inspected. Use MATLAB `exportapp`
-for MATLAB App screenshots and a stable target figure in a bounded
-noninteractive process. A hidden screenshot and callback tests cannot
-establish native dialogs, pointer feel, scientific validity, or real-data
-suitability. Report evidence and any limits that remain.
+Capture a baseline before an App edit risking unintended visual changes unless
+deliberately redesigning. For any GUI impact, finish hidden behavioral checks
+then visually inspect final hidden renders across affected sizes and states.
+Check readability, clipping, alignment and visible feedback. Use `exportapp`
+with a stable MATLAB App figure. Report coverage and limits including native
+dialogs, pointer feel, scientific validity and real-data suitability.
 
-Do not add Code Analyzer suppression pragmas. Keep scratch artifacts under
-ignored `artifacts/`. Validation lasting over 30 seconds exposes named stages,
-completed/total work, and a heartbeat at least every 30 seconds, through the
-owning progress facility. Development Feedback is non-gating; inspect it only
-when requested, needed for checkpoint evidence, or blocking current work.
+No Code Analyzer suppression pragmas. Keep scratch under ignored `artifacts/`.
+Validation over 30 seconds uses its owning progress facility for named stages,
+completed/total work and heartbeats at least every 30 seconds.
 
 ## Delivery and authorization
-
 - Use a new linked worktree under `artifacts/worktrees/<task-name>/` for every
   delivery branch. Before editing, inspect local work, fetch `origin/main`,
   and branch from that exact commit. Keep the primary checkout clean on main;
   preserve unrelated worktrees and never reuse a merged branch.
-- Use `labkit-checkpoint-guard` for ordinary commits and authorized pushes;
-  use `labkit-pr-integrator` for preparing, opening, updating, or merging a PR.
-  A merge request includes necessary replay, conflict repair, and exact-lease
-  task updates. A request only to prepare or open a PR stops at that state.
-- Main accepts same-repository PRs only. Preserve required `CI Gate`, review
-  flow, conversation resolution, linear history, and administrator enforcement.
-  Never bypass protection, push directly to main, force-push main, or delete it.
-- Never merge main into a task branch for bookkeeping. A non-fast-forward task
-  update requires integration authorization and
-  `--force-with-lease=refs/heads/<task>:<verified-old-sha>`. If the remote head
-  changes, inspect the new work before preparing another candidate. Other
-  history rewrites require explicit authorization.
-- Keep a PR's scope fixed after opening, except accepted scope changes,
-  baseline reconciliation, and validation repairs. Bundle related improvements
-  when their combined ownership, evidence, and delivery boundary are clear.
-- After an authorized merge, verify its exact main-push policy run and complete
-  accepted-task cleanup through the integration reference. Preserve dirty or
-  unaccepted work; fast-forward the clean primary checkout to accepted main.
+- Use `labkit-checkpoint-guard` for ordinary commits and authorized pushes,
+  `labkit-pr-integrator` for PR preparation, opening, updates or merge.
+  Stop at the requested state. After opening, keep scope fixed except accepted
+  changes, baseline reconciliation and validation repairs. Bundle related
+  improvements when ownership, evidence and delivery boundaries are clear.
+- Main accepts same-repository PRs only. Preserve required `CI Gate`, review,
+  conversation resolution, linear history and administrator enforcement.
+  Never bypass protection, push directly or force-push to main, or delete main.
+- Never merge main into task branches for bookkeeping. Merge authorization
+  includes necessary replay, conflict repair and task updates. Non-fast-forward
+  updates require integration authorization and
+  `--force-with-lease=refs/heads/<task>:<verified-old-sha>`. Inspect changed
+  remote heads before preparing another candidate. Other history rewrites need
+  explicit authorization.
+- After merge verify the exact main-push policy run and complete the integration
+  reference's cleanup. Preserve dirty or unaccepted work and fast-forward
+  clean primary main to the accepted commit.
 - Use the matching `.github/` template for Issues, PRs, and Release notes.
   Before writing GitHub Markdown, run
   `.github/scripts/normalize_github_markdown.py`; use `--check` for templates.

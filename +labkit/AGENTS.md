@@ -5,17 +5,9 @@ than the apps that consume it.
 
 ## Read before editing
 
-Read `docs/develop/app-authoring/architecture.md`, the affected source and
-tests, and the one owning manual:
-
-- UI: `docs/develop/framework/README.md`
-- image: `docs/develop/libraries/image/README.md`
-- thermal: `docs/develop/libraries/thermal/README.md`
-- DTA: `docs/develop/libraries/dta/README.md`
-- RHS: `docs/develop/libraries/rhs/README.md`
-- biosignal: `docs/develop/libraries/biosignal/README.md`
-- Mark-10: `docs/develop/libraries/mark10/README.md`
-- NI-DMM: `docs/develop/libraries/nidmm/README.md`
+Read `docs/develop/app-authoring/architecture.md`, affected code and tests,
+and the owning manual in `docs/develop/framework/README.md` for UI or
+`docs/develop/libraries/<area>/README.md` for a domain facade.
 
 Library behavior specifications mirror the package below
 `tests/specs/labkit/<area>/`.
@@ -25,8 +17,7 @@ Use `labkittest.explain` to find the exact owner and contract.
 
 - Apply the root public-boundary decision order; `labkit-boundary-guard` owns
   promotion and API design procedure.
-- Keep experiment formulas, thresholds, units, result schemas, plot wording,
-  exports, file queues, and workflow decisions in apps.
+- Apply root App ownership, including App-specific schemas and file queues.
 - Do not add public helper-dump packages such as `analysis`, `data`, `io`, or
   `util`.
 - `labkit.image`, `thermal`, `dta`, `rhs`, `biosignal`, `mark10`, and `nidmm` stay GUI-free and
@@ -38,16 +29,13 @@ Use `labkittest.explain` to find the exact owner and contract.
   budget is an explicit caller-owned product decision, not a facade default.
 - `labkit.contract` owns MATLAB-native version requirements and range checks,
   not app discovery or package management.
-- A private class is an ordinary implementation choice when it fits existing
-  SDK ownership and lifecycle contracts. Converting App struct state to classes
-  or introducing a public inheritance/state model requires an explicit design
-  decision from the user; existing task authorization can supply that decision.
-  Runtime dependencies follow the root contract, including the private
-  Launcher packaging process. Only `labkit.nidmm` may use
-  its exact codecheck-ledgered `niDmmAvailability.m`, `niDmmDiscovery.m`, and
-  `openNiDmmBackend.m` private adapters for the end-user-installed NI-DMM and
-  NI System Configuration .NET runtimes. That exception does not extend to
-  `labkit.app`, another facade, or any public API value.
+- Private classes within SDK lifecycle boundaries are ordinary implementation
+  choices. Public inheritance or state model changes need an explicit user
+  decision, as do App struct conversions. Existing authorization counts.
+- Only the exact private NI-DMM adapters in
+  `tools/codecheck/private/findSecondaryRuntimeCalls.m` may use
+  end-user-installed NI-DMM and NI System Configuration .NET runtimes.
+  The root Launcher packaging exception is separate.
 - The App SDK is a stable composition-only contract: no public inheritance
   hierarchy, mutable handle-state model, version-named namespace, or adapter
   back to retired author-facing transport structs.
@@ -131,15 +119,9 @@ Use `labkittest.explain` to find the exact owner and contract.
 
 ## API and release contract
 
-- Every non-private public function documents syntax, inputs, outputs, options,
-  defaults, legal values, errors, and related APIs immediately after its
-  declaration. `Example:` blocks are executable; file-dependent sketches use
-  `Typical Call:`.
-- Private helper comments follow `docs/AGENTS.md`: explain non-obvious
-  assumptions, data meaning, or side effects without repeating the signature.
-- An app-facing facade change updates its `version.m`, current owning manual,
-  and one lightweight structured change record before its task-branch PR is
-  merge-ready.
+- Follow `docs/AGENTS.md` for complete public help, executable examples,
+  interactive sketches and meaningful private comments.
+- Apply root version, manual and Change rules using facade `version.m`.
 
 ## Validation
 

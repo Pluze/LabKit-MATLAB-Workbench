@@ -37,23 +37,14 @@ touch checks. An HTML prototype can settle layout choices; verify the resulting
 controls in MATLAB. Report which panels and operations were exercised and
 which still need hands-on inspection.
 
-Make layout read in workflow order. Keep each capability's layout, direct
-actions, presentation, and renderer together when they change together. Use
-SDK bindings and defaults before callback glue; pass narrow domain values below
-the callback boundary.
-
-Build the capabilities needed by the requested workflow, generally in this order.
-Omit readers, calculation, batch/export, and persistence stages for Apps that
-do not need them:
-
-1. identity, requirements, layout, and only the in-memory state the App uses;
-2. GUI-free readers, calculations, results, and synthetic tests;
-3. feature-owned presentation, rendering, and managed interactions;
-4. lazy batch input, preview/full-resolution separation, and exports;
-5. App-owned persistence and compatibility imports only for an explicit
-   continuation workflow;
-6. direct calculation, state, renderer, export, then bounded GUI evidence;
-7. version, manual, and component history for the delivered contract.
+Arrange controls in workflow order. Use SDK bindings and defaults before
+callback glue. For new Apps start with identity, layout and minimal state.
+Add GUI-free readers and calculations, feature presentation, managed
+interactions, lazy batch input and full-resolution exports only as needed.
+Persist state only for an explicit continuation workflow. For refactors
+follow affected contracts and existing evidence. Verify calculations, state,
+renderers and exports directly before bounded GUI checks. Apply root version,
+manual and Change requirements.
 
 For Apps with input readers, validate anonymous synthetic input through the
 production reader. For every App, validate its useful native-runtime outcome
