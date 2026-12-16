@@ -11,16 +11,16 @@ policy = labkit.app.internal.native.NativeAdapterValues.layoutPolicy();
 topInset = policy.HeaderTopInset;
 outerInset = 20;
 headingHeight = policy.HeaderContentHeight;
-catalog = uigridlayout(body, [3 1], RowHeight={headingHeight,32,'1x'}, ...
+catalog = uigridlayout(body, [3 1], RowHeight={headingHeight,policy.FieldHeight,'1x'}, ...
     Padding=[16 outerInset outerInset topInset], RowSpacing=8);
 catalog.Layout.Row = 1;
 catalog.Layout.Column = 2;
 titleGroup = uigridlayout(catalog,[1 5],ColumnWidth={'fit','fit','1x','fit','fit'}, ...
     Padding=[0 0 0 0],ColumnSpacing=6);
-count = uilabel(titleGroup,Text="",FontSize=12);
+count = uilabel(titleGroup,Text="",FontSize=13);
 count.Layout.Row = 1;
 count.Layout.Column = 2;
-catalogTitle = uilabel(titleGroup,Text="Applications",FontSize=18,FontWeight="bold");
+catalogTitle = uilabel(titleGroup,Text="Applications",FontSize=policy.TitleFontSize,FontWeight="bold");
 catalogTitle.Layout.Row = 1;
 catalogTitle.Layout.Column = 1;
 packageButton = uibutton(titleGroup,Text="Package Checked",Visible="off");
@@ -31,7 +31,7 @@ packageTarget = uidropdown(titleGroup, Items=["MATLAB", "Python", "Python with R
     Visible="off", Tooltip="Choose the packaging target");
 packageTarget.Layout.Row = 1;
 packageTarget.Layout.Column = 4;
-catalogBar = uigridlayout(catalog,[1 4],ColumnWidth={'1x',132,82,106}, ...
+catalogBar = uigridlayout(catalog,[1 4],ColumnWidth={'1x',138,86,116}, ...
     Padding=[0 0 0 0],ColumnSpacing=6);
 search = uieditfield(catalogBar,"text",Placeholder="Search applications…");
 family = uidropdown(catalogBar,Items="All families");
@@ -43,7 +43,7 @@ appTable = uitable(catalog, ...
     "ColumnEditable", [true false false false false false], ...
     "RowName", {}, ...
     "ColumnWidth", {88,'2x','3x',80,78,90}, ...
-    "FontSize", 12);
+    "FontSize", 13);
 appTable.ColumnSortable = true(1, 6);
 if isprop(appTable, "ColumnFormat")
     appTable.ColumnFormat = { ...
@@ -51,7 +51,7 @@ if isprop(appTable, "ColumnFormat")
 end
 
 style = labkit.app.internal.native.lightAppearance();
-side = uigridlayout(body,[6 1],RowHeight={headingHeight,1,131,32,1,'1x'}, ...
+side = uigridlayout(body,[6 1],RowHeight={headingHeight,1,166,policy.ButtonHeight,1,'1x'}, ...
     Padding=[outerInset outerInset 20 topInset],RowSpacing=policy.HeaderBottomGap,BackgroundColor=style.Background);
 side.Layout.Row = 1;
 side.Layout.Column = 1;
@@ -62,14 +62,14 @@ brandButton = uibutton(brand,Text="LabKit MATLAB Workbench",FontSize=14, ...
     FontWeight="bold",FontColor=style.Text,BackgroundColor=style.Background, ...
     Tooltip="Open the LabKit MATLAB Workbench repository on GitHub");
 uilabel(side,Text="",BackgroundColor=style.Line);
-selection = uigridlayout(side,[4 2],RowHeight={14,26,48,34}, ...
-    ColumnWidth={'1x',106},Padding=[0 0 0 0],RowSpacing=3,ColumnSpacing=8, ...
+selection = uigridlayout(side,[4 2],RowHeight={18,28,60,policy.ButtonHeight}, ...
+    ColumnWidth={'1x',110},Padding=[0 0 0 0],RowSpacing=4,ColumnSpacing=8, ...
     BackgroundColor=style.Background);
-eyebrow = uilabel(selection,Text="Selected app",FontSize=11,FontColor=style.Muted);
+eyebrow = uilabel(selection,Text="Selected app",FontSize=12,FontColor=style.Muted);
 eyebrow.Layout.Column = [1 2];
-selectionTitle = uilabel(selection,Text="Loading…",FontSize=18,FontWeight="bold",WordWrap="off");
+selectionTitle = uilabel(selection,Text="Loading…",FontSize=policy.TitleFontSize,FontWeight="bold",WordWrap="off");
 selectionTitle.Layout.Column = [1 2];
-description = uilabel(selection,Text="",WordWrap="on",VerticalAlignment="top",FontSize=12);
+description = uilabel(selection,Text="",WordWrap="on",VerticalAlignment="top",FontSize=13);
 description.Layout.Column = [1 2];
 openButton = uibutton(selection, Text="Open Selected App", FontWeight="bold");
 appDocsButton = uibutton(selection, Text="Open App Guide");
@@ -132,6 +132,9 @@ end
         description.FontColor = style.Muted;
         set(openButton, 'BackgroundColor', style.Primary, 'FontColor', style.OnPrimary);
         buttons = [refreshButton appDocsButton toolsButton packageButton reportButton];
+        set([buttons openButton], 'FontSize',13);
+        set([family scope packageTarget], 'FontSize',13);
+        search.FontSize = 13;
         set(buttons, 'BackgroundColor', style.Paper, 'FontColor', style.Text);
         set([buttons openButton brandButton], 'Interruptible','off','BusyAction','cancel');
         set(menu.Children,'Interruptible','off','BusyAction','cancel');

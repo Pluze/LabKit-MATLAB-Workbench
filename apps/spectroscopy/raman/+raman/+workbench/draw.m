@@ -4,10 +4,16 @@ processed = axesById.processed;
 for ax = [raw,processed]
     legend(ax,"off");
     delete(findall(ax,"Type","line"));
+    cla(ax);
+    axis(ax,"on");
     axis(ax,"auto");
     hold(ax,"on");
     xlabel(ax,"Raman shift (cm⁻¹)");
     box(ax,"on");
+end
+if isempty(model.items)
+    raman.workbench.emptyView(raw,processed,"Spectra",model.message);
+    return
 end
 title(raw,"Raw intensity and dashed baseline");
 ylabel(raw,"Intensity (source units)");
@@ -40,13 +46,9 @@ for i = 1:numel(items)
         plot(processed,t.x(ids),y(ids),"o",Color=color,MarkerSize=5,HandleVisibility="off");
     end
 end
-if ~isempty(items)
-    limits = ylim(processed);
-    ylim(processed,limits+[-1 1]*diff(limits)*0.04);
-    legend(raw,Location="best",Interpreter="none",Box="off",NumColumns=ceil(numel(items)/5));
-else
-    title(raw,"Add spectra and choose Analyze selected");
-end
+limits = ylim(processed);
+ylim(processed,limits+[-1 1]*diff(limits)*0.04);
+legend(raw,Location="best",Interpreter="none",Box="off",NumColumns=ceil(numel(items)/5));
 hold(raw,"off");
 hold(processed,"off");
 end

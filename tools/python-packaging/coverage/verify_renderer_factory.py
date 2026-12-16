@@ -103,14 +103,12 @@ for path, handler, modes in consumers:
         selector = window.controls["preview"]
         title = window.findChild(QLabel, "preview_title")
         assert title.text() == f"Preview: {modes[0]}"
-        assert selector.currentText() == modes[0]
-        selector.setCurrentText(modes[1])
-        selector.textActivated.emit(modes[1])
+        assert selector.selected == modes[0]
+        selector.buttons[modes[1]].click()
         assert window.state["session"]["view"]["previewMode"] == modes[1]
-        assert selector.currentText() == modes[1] and commits.count() == 1
-        selector.setCurrentText("Rejected")
-        selector.textActivated.emit("Rejected")
-        assert selector.currentText() == modes[1] and commits.count() == 1
+        assert selector.selected == modes[1] and commits.count() == 1
+        selector.buttons["Rejected"].click()
+        assert selector.selected == modes[1] and commits.count() == 1
         assert title.text() == f"Preview: {modes[1]}"
         assert window.status.text() == "Synthetic rejection"
     finally:

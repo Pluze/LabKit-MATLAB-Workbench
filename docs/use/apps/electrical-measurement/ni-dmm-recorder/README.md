@@ -15,6 +15,8 @@ The preview uses simulated resistance readings with no device attached. Live USB
 
 Choose the meter and measurement in **Connect & configure**. Start recording in **Acquire & save**. Use **Live Plot** to see the trend or **Recent Data** to read individual samples. Choose **Export CSV + MAT** to save the recording. If the meter is unavailable, open **Device diagnostics**.
 
+The **Connect** and **Disconnect** buttons share a row under the device selector. Disconnecting stops recording and releases the device.
+
 ## Prepare And Connect
 
 Install the 64-bit NI-DMM driver with .NET and NI System Configuration support, then confirm the device appears in NI MAX. LabKit never downloads or installs these dependencies. Run `labkit_NIDMMRecorder_app`; it automatically discovers local NI-DMM devices and selects the first result. Choose another device from **NI-DMM device** when several are present, or use **Refresh Devices** after changing the USB connection. Operators do not need to enter or know a NI MAX resource name. Missing software and empty discovery results are reported without crashing the App.

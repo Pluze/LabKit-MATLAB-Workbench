@@ -75,7 +75,7 @@ with TemporaryDirectory(prefix="LabKit enhancement export ") as folder:
         assert len(annotation()["steps"]) == 2
         click("undoHistory")
         assert len(annotation()["steps"]) == 1
-        choose("preview", "Before | After")
+        window.controls["preview"].buttons["Before | After"].click()
         choose("exportFormat", "PNG")
         click("chooseOutputFolder")
         click("exportImages")

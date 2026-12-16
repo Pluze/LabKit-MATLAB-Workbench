@@ -50,10 +50,10 @@ function installCallbacks(obj)
             case "plotArea"
                 mode = labkit.app.internal.native.NativeAdapterValues.linkedPlotMode(component);
                 if ~isempty(mode)
-                    mode.ValueChangedFcn = @(src, ~) ...
-                        obj.runUserInput(@() ...
-                        obj.Runtime.applyControlValue( ...
-                            node.Id, string(src.Value)));
+                    for button = mode.UserData.Buttons
+                        button.ButtonPushedFcn = @(src,~) obj.runUserInput( ...
+                            @() selectMode(node.Id,component,string(src.Text)));
+                    end
                 end
             case "workspace"
                 hasPageChanged = any(cellfun( ...
@@ -72,6 +72,21 @@ function installCallbacks(obj)
                 error("labkit:app:runtime:InvariantFailure", ...
                     "No native callback policy for Layout kind %s.", ...
                     node.Kind);
+        end
+    end
+
+    function selectMode(id,panel,value)
+        strip = labkit.app.internal.native.NativeAdapterValues.linkedPlotMode(panel);
+        previous = strip.UserData.Selected;
+        if previous == value
+            return
+        end
+        obj.applyValue(panel,value);
+        try
+            obj.Runtime.applyControlValue(id,value);
+        catch exception
+            obj.applyValue(panel,previous);
+            rethrow(exception);
         end
     end
 end

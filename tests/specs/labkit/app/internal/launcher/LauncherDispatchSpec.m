@@ -226,7 +226,7 @@ classdef LauncherDispatchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(appTable.ColumnEditable, ...
                 [true false false false false false]);
             testCase.verifyTrue(all(appTable.ColumnSortable));
-            testCase.verifyEqual(appTable.FontSize, 12);
+            testCase.verifyEqual(appTable.FontSize, 13);
             view = getappdata(fig,"labkitLauncherView");
             sidebar = view.openButton.Parent.Parent;
             catalog = appTable.Parent;

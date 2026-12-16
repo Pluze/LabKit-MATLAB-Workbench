@@ -29,9 +29,22 @@ function createAxes(obj, node, parent)
     mode = [];
     if hasModes
         policy = labkit.app.internal.native.NativeAdapterValues.layoutPolicy();
-        layout.RowHeight = [{policy.FieldHeight}, layout.RowHeight];
-        mode = uidropdown(layout, Items=config.ViewModes, Value=config.ViewModes(1), ...
-            Tag=char(node.Id + ".viewMode"), Tooltip="Choose a plot view");
+        count = numel(config.ViewModes);
+        across = min(count,3);
+        rowsNeeded = ceil(count/across);
+        across = ceil(count/rowsNeeded);
+        height = rowsNeeded*policy.ButtonHeight + (rowsNeeded-1)*policy.ButtonGap;
+        layout.RowHeight = [{height}, layout.RowHeight];
+        mode = uigridlayout(layout,[rowsNeeded across],Padding=[0 0 0 0], ...
+            ColumnSpacing=policy.ButtonGap,RowSpacing=policy.ButtonGap, ...
+            BackgroundColor=obj.Appearance.Surface,Tag=node.Id+".viewMode");
+        buttons = gobjects(1,count);
+        for index = 1:count
+            buttons(index) = uibutton(mode,Text=config.ViewModes(index), ...
+                FontSize=policy.ButtonFontSize,FontWeight="bold",WordWrap="on", ...
+                Tag=node.Id+".viewMode."+index,Interruptible="off",BusyAction="cancel");
+        end
+        mode.UserData = struct("Buttons",buttons,"Selected","");
         mode.Layout.Row = 1;
         if columns > 1
             mode.Layout.Column = [1 columns];
@@ -69,4 +82,7 @@ function createAxes(obj, node, parent)
         obj.Axes(char(key)) = ax;
     end
     parent.UserData = struct("ValueControl", mode);
+    if hasModes
+        obj.applyValue(parent,config.ViewModes(1));
+    end
 end

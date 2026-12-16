@@ -20,11 +20,13 @@ switch control.Type
     case {'uigridlayout','uitab'}
         control.BackgroundColor = containerColor;
     case 'uibutton'
-        control.FontSize = 12;
+        policy = labkit.app.internal.native.NativeAdapterValues.layoutPolicy();
+        control.FontSize = policy.ButtonFontSize;
         control.BackgroundColor = style.Paper;
         control.FontColor = style.Text;
     case 'uilabel'
         if endsWith(string(control.Tag), ".label")
+            control.FontSize = 13;
             control.HorizontalAlignment = "left";
             grid = control.Parent;
             if numel(grid.ColumnWidth) == 2 && isnumeric(grid.ColumnWidth{1}) && strlength(string(control.Text)) > 0
@@ -40,6 +42,7 @@ switch control.Type
         end
         control.FontColor = style.Text;
     case {'uicheckbox','uislider'}
+        control.FontSize = 13;
         control.FontColor = style.Text;
     case {'uitextarea','uieditfield','uinumericeditfield','uispinner', ...
             'uidropdown','uilistbox'}

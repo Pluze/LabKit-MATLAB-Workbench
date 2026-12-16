@@ -71,7 +71,7 @@ for app, entry in manifest["apps"].items():
         origin = QtCore.QPoint()
         assert brand.height() == sum(policy[key] for key in ("HeaderTopInset", "HeaderContentHeight", "HeaderBottomGap"))
         assert pane.mapTo(window, origin).y() == brand.height(), app
-        assert pane.layout().contentsMargins().top() == 12, app
+        assert pane.layout().contentsMargins().top() == 0, app
         assert footer.mapTo(window, origin).y() == height - 22 and footer.height() == 22, app
         assert window.status.isHidden(), app
         if app == "image_enhance":
@@ -196,8 +196,14 @@ for app, entry in manifest["apps"].items():
         elif config["LabelPosition"] == "top":
             caption = window.findChild(W.QLabel, node["Id"] + "_label")
             assert caption.height() == 22, (app, node["Id"])
-    final_action = {"batch_crop": "useImageYCenter", "rhs_preview": "resetWorkflow"}.get(app)
-    if final_action:
+    if app == "rhs_preview":
+        workbench = next(node for node in document["nodes"] if node["Kind"] == "workbench")
+        assert workbench["Configuration"]["HeaderAction"] == "refreshPreviewWindow"
+        zoom = window.findChild(W.QPushButton, "zoomToRoiWindow")
+        reset = window.findChild(W.QPushButton, "resetWorkflow")
+        assert reset.y() == zoom.y() and reset.x() > zoom.x()
+    if app == "batch_crop":
+        final_action = "useImageYCenter"
         button = window.findChild(W.QPushButton, final_action)
         action_grid = button.parentWidget().layout()
         _, first_column, _, column_span = action_grid.getItemPosition(action_grid.indexOf(button))

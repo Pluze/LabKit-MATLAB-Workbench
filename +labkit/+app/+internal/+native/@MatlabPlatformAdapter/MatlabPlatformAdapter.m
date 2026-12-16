@@ -731,10 +731,11 @@ classdef (Hidden, Sealed) MatlabPlatformAdapter < handle
                         count = count + numel(inputs);
                     case "plotArea"
                         linked = labkit.app.internal.native.NativeAdapterValues. ...
-                        linkedPlotMode(component);
+                            linkedPlotMode(component);
                         if ~isempty(linked)
-                            count = count + 1;
-                            handles{count} = linked;
+                            inputs = num2cell(linked.UserData.Buttons);
+                            handles(count + (1:numel(inputs))) = inputs;
+                            count = count + numel(inputs);
                         end
                 end
             end

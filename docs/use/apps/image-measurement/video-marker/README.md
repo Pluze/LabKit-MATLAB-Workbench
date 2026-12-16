@@ -11,7 +11,7 @@ Video Marker defines an ordered landmark skeleton, records coordinates across vi
 
 ![Video Marker with synthetic data showing connected landmarks on a video frame](../../../../../tools/docs/assets/video-marker-workbench.webp)
 
-Define the landmarks in **Skeleton & scale**, then mark their positions in **Track frames**. Check predicted points in **Review & predict**. Use **Save MAT** to resume later, or open **Import & export** for coordinate files.
+Define the landmarks in **Keypoints**, edit the links in **Connections** and set the scale in **Calibration**, then mark their positions in **Track frames**. Check predicted points in **Review & predict**. Use **Save MAT** to resume later, or open **Import & export** for coordinate files.
 
 ## Requirements And Launch
 

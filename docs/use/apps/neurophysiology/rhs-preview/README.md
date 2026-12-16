@@ -27,7 +27,7 @@ labkit_RHSPreview_app
 2. The app reads the header, lists the amplifier channels, selects up to eight channels, and displays a short waveform window.
 3. Drag **Pan** to move the window through the recording. Scroll over the plot to change the displayed duration around the pointer.
 4. Edit the plotted interval on the graph when you need to mark a smaller region. Choose **Zoom to ROI** to make that interval the current window.
-5. Choose **Refresh Preview** to reread the current window from disk.
+5. Choose **Refresh Preview** in the header to reread the current window from disk.
 
 Only the displayed window is decoded. This keeps navigation practical for long recordings and does not change the source file.
 

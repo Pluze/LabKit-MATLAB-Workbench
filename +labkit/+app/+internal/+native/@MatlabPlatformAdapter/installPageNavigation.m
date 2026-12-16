@@ -58,7 +58,8 @@ canvas.UserData = active;
 buttons = gobjects(size(ids));
 for i = 1:numel(ids)
     buttons(i) = uibutton(bar,Text=pages(i).Configuration.Title,Tag=ids(i)+".navigate", ...
-        FontWeight="bold",BackgroundColor=style.Surface,Interruptible="off",BusyAction="cancel", ...
+        FontSize=policy.ButtonFontSize,FontWeight="bold",WordWrap="on", ...
+        BackgroundColor=style.Surface,Interruptible="off",BusyAction="cancel", ...
         ButtonPushedFcn=@(~,~) ...
         obj.runUserInput(@() selectPage(ids(i))));
     buttons(i).Layout.Row = ceil(i/columns);
@@ -76,11 +77,13 @@ end
         width = obj.Figure.Position(3)-split.ColumnWidth{1}-split.ColumnWidth{2};
         available = width-2*policy.OuterInset;
         count = max(1,min(numel(ids),floor((available+gap)/(buttonWidth+gap))));
+        % Use the fewest columns that preserve the row count (four pages split 2 + 2).
+        rowsNeeded = ceil(numel(ids)/count);
+        count = ceil(numel(ids)/rowsNeeded);
         if isequal(host.UserData,count)
             return
         end
         host.UserData = count;
-        rowsNeeded = ceil(numel(ids)/count);
         parent.RowHeight = {policy.ButtonHeight*rowsNeeded+gap*(rowsNeeded-1),'1x'};
         for index = 1:numel(ids)
             buttons(index).Layout.Row = ceil(index/count);
@@ -92,13 +95,8 @@ end
     function paint(id,indices)
         for j = indices
             if ids(j) == id
+                buttons(j).BackgroundColor = style.Selected;
                 buttons(j).FontColor = style.Primary;
-                if sidebar
-                    buttons(j).BackgroundColor = style.Primary;
-                    buttons(j).FontColor = style.OnPrimary;
-                else
-                    buttons(j).BackgroundColor = style.Paper;
-                end
             else
                 buttons(j).FontColor = style.Muted;
                 buttons(j).BackgroundColor = style.Surface;

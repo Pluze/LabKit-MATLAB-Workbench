@@ -26,7 +26,7 @@ labkit_NerveResponseAnalysis_app
 1. On **Setup**, choose the filter JSON created by RHS Preview.
 2. On **Protocol**, choose the protocol JSON that assigns channel roles. A protocol is optional, but strongly recommended.
 3. Set **Max recordings** or **Max duration** only when you want a shorter test run. A value of zero means no limit.
-4. Choose **Analyze Filtered Files**.
+4. Choose **Analyze Filtered Files** in the header. Use **Counts** and **Issues** above the plot to switch views.
 5. On **Review & export**, inspect the counts and switch the plot between **Counts** and **Issues**.
 6. On the same page, choose an output folder and then **Export Analysis**.
 

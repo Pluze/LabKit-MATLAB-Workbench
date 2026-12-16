@@ -11,7 +11,7 @@ T-Test Wizard captures numeric categories, compares selected categories against 
 
 ![T-Test Wizard with synthetic data showing box plots for reference and treatment groups](../../../../../tools/docs/assets/ttest-wizard-workbench.webp)
 
-Use **Data & groups** to prepare observations and **Run tests** to compare groups. The workspace shows the source values in **Data**, group definitions in **Categories**, and results in **Plot**. Adjust **Plot appearance** or use **Export** to save the tables.
+Use **Source data** and **Edit groups** to prepare observations and **Run tests** to compare groups. The workspace shows the source values in **Data**, group definitions in **Categories**, and results in **Plot**. Adjust **Plot appearance** or use **Export** to save the tables.
 
 ## Open T-Test Wizard
 
@@ -27,10 +27,11 @@ The App requires Base MATLAB and the LabKit App Framework. It does not require S
 
 Use the four pages on the left to prepare, run, and export a comparison:
 
-1. **Data & groups** — open a table, choose where selected values go, or clear data.
-2. **Run tests** — choose the reference and comparison categories, run the t-test, and review result rows.
-3. **Plot appearance** — adjust the presentation of the completed comparison plot.
-4. **Export** — save all group observations and result rows as separate CSVs.
+1. **Source data** — open a table or paste observations.
+2. **Edit groups** — assign selected values to categories.
+3. **Run tests** — choose the reference and comparison categories, run the t-test, and review result rows.
+4. **Plot appearance** — adjust the presentation of the completed comparison plot.
+5. **Export** — save all group observations and result rows as separate CSVs.
 
 The right workspace has three user-selectable pages:
 

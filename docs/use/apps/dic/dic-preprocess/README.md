@@ -11,7 +11,7 @@ DIC Preprocess registers a moving optical image to a reference image, applies re
 
 ![DIC Preprocess with synthetic data showing an outlined region and its binary mask](../../../../../tools/docs/assets/dic-preprocess-workbench.webp)
 
-Align and crop the image pair in **Register & crop**, outline the region to keep in **Mask ROI**, then check the outputs in **Summary**.
+Choose the pair in **Images**, align and crop it in **Register & crop**, outline the region to keep in **Mask ROI**, then check the outputs in **Summary**.
 
 ## Requirements And Launch
 
@@ -29,15 +29,15 @@ Choosing a new reference or moving file clears operations derived from the old p
 
 ## Basic Workflow
 
-1. Choose the reference and moving images.
+1. In **Images**, choose the reference and moving images.
 2. Select **Current pair** or **False-color overlay** to assess the initial displacement.
-3. Run manual point matching or **Auto align current pair**.
+3. Open **Register & crop**. Run manual point matching or **Auto align current pair**.
 4. Inspect the false-color result and undo or reset if necessary.
 5. Start the crop ROI, drag or resize the square, and apply it to both images.
 6. Start ROI editing, place a boundary, and add or subtract it from the mask.
 7. Save the prepared images and ROI mask.
 
-Alignment and crop actions form an ordered edit history. **Undo align/crop** removes the most recent applied operation. **Reset to originals** discards the derived working pair and replays no edits.
+Alignment and crop actions form an ordered edit history. **Undo align/crop** removes the most recent applied operation. **Restore originals** discards the derived working pair and replays no edits.
 
 ## Preview Modes
 
@@ -54,7 +54,7 @@ Changing preview mode does not change project data. Loading a different image pa
 
 Press **Start point matching**. The preview switches to the current reference and current moving images. Click a feature in the reference image, then click the same feature in the moving image. Repeat this reference/moving order for at least two complete pairs. Numbered markers show correspondence and the preview subtitle states which image expects the next point.
 
-Markers are displayed as numbered points without connecting lines. Drag an existing marker to refine it. **Undo point pair** removes the newest complete pair. **Cancel point matching** discards the pending point set without changing the current images. **Apply point alignment** estimates and applies a rigid two-dimensional transform.
+Markers are displayed as numbered points without connecting lines. Drag an existing marker to refine it. **Undo point pair** removes the newest complete pair. **Cancel matching** discards the pending point set without changing the current images. **Apply alignment** estimates and applies a rigid two-dimensional transform.
 
 Manual alignment uses all pairs in a least-squares rotation-and-translation fit. It does not estimate scale or shear and prevents a reflected solution. Choose points that are visually unambiguous and spread across the specimen; clustered points provide weak rotational leverage.
 
@@ -78,7 +78,7 @@ The session log records automatic alignment as one workflow result. Image-depend
 
 ## Outputs
 
-**Save current images** writes two images to the selected folder using stable reference and moving result names. **Save ROI mask** writes a binary image to the selected file. The App has no task archive; source selections, preview choices, edits, crop state, and mask state last only for the open session.
+**Save current images** in the header writes two images to the selected folder using stable reference and moving result names. **Save ROI mask** writes a binary image to the selected file. The App has no task archive; source selections, preview choices, edits, crop state, and mask state last only for the open session.
 
 ## Use Without The GUI
 

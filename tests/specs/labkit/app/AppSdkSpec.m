@@ -1247,9 +1247,9 @@ classdef AppSdkSpec < matlab.unittest.TestCase
             testCase.verifyEqual(afterNoOp.totalRecordCount, ...
                 afterCommit.totalRecordCount);
 
-            mode = oneTagged(figureValue, "nativePlot.viewMode");
-            mode.Value = "Second";
-            invokeNativeCallback(mode.ValueChangedFcn, mode, struct());
+            mode = oneTagged(figureValue, "nativePlot.viewMode.2");
+            invokeNativeCallback(mode.ButtonPushedFcn, mode, struct());
+            testCase.verifyEqual(mode.Parent.UserData.Selected,"Second");
 
             tableHandle = oneTagged(figureValue, "nativeTable");
             tableHandle.Data = {2};
@@ -1319,10 +1319,12 @@ classdef AppSdkSpec < matlab.unittest.TestCase
             last = oneTagged(figureValue,"fourthPage.navigate");
             host = first.Parent.Parent;
             % Hidden figures do not deliver native resize notifications consistently.
-            figureValue.Position(3) = 820;
+            figureValue.Position(3) = 920;
             drawnow;
             host.SizeChangedFcn(host,[]);
-            testCase.verifyGreaterThan(last.Layout.Row,first.Layout.Row);
+            testCase.verifyEqual(last.Layout.Row,2);
+            testCase.verifyEqual(last.Layout.Column,2);
+            testCase.verifyEqual(oneTagged(figureValue,"thirdPage.navigate").Layout.Row,2);
             figureValue.Position(3) = 1330;
             drawnow;
             host.SizeChangedFcn(host,[]);

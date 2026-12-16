@@ -13,6 +13,8 @@ Figure Studio turns visible MATLAB graphics into an editable scientific-figure d
 
 Start in **Source figure**. Use **Axes & color** to set scales and colors, **Annotations** to edit plot objects, and **Text & lines** to style them. Arrange panels in **Layout**. Review the **Preview** and **Legend** views before opening **Check & export**.
 
+Use **Recalculate X/Y limits** in the header to fit the axes. Open **Check & export** for **Open figure**, **Copy figure** and the quick export formats.
+
 ## Open Figure Studio
 
 From the launcher, select **Figure Studio** and choose **Open Selected App**. From a source checkout, run:

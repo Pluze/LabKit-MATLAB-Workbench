@@ -24,6 +24,7 @@ classdef DicPreprocessWorkflowSpec < matlab.unittest.TestCase
             runtime.applyFileSelection("referenceFile", string(reference), 1);
             runtime.applyFileSelection("movingFile", string(moving), 1);
             runtime.applyControlValue("previewMode", "Original pair");
+            labkittest.pressPage(figureValue,"registration");
             runtime.invokeAction("startPointMatching");
             testCase.verifyEqual( ...
                 runtime.State.project.parameters.previewMode, ...
@@ -75,6 +76,7 @@ classdef DicPreprocessWorkflowSpec < matlab.unittest.TestCase
                 [.5 croppedSize(2) + .5], AbsTol=1e-12);
             testCase.verifyEqual(referenceAxes.YLim, ...
                 [.5 croppedSize(1) + .5], AbsTol=1e-12);
+            labkittest.pressPage(figureValue,"mask");
             runtime.invokeAction("startMaskEdit");
             testCase.verifyEqual(runtime.State.session.workflow.mode, "mask");
             runtime.applyControlValue("boundaryStyle", "Straight lines");
@@ -107,6 +109,7 @@ classdef DicPreprocessWorkflowSpec < matlab.unittest.TestCase
             testCase.verifyTrue(isfile(fullfile(folder, "current_moving.png")));
             testCase.verifyTrue(isfile(maskPath));
             testCase.verifyTrue(isfile(runtime.State.project.results.currentImagesOutputPath));
+            labkittest.pressPage(figureValue,"registration");
             runtime.invokeAction("resetToOriginals");
             testCase.verifyEmpty(runtime.State.project.annotations.editSteps);
             clear cleanup

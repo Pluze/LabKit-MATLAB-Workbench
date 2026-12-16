@@ -2,7 +2,7 @@ function textArea = createTextPanel(obj, node, parent, config)
 % Class-folder implementation of MatlabPlatformAdapter.createTextPanel.
     title = string(config.Title);
     if config.Presentation == "note"
-        textArea = uilabel(parent,Text="",WordWrap="on",FontSize=11, ...
+        textArea = uilabel(parent,Text="",WordWrap="on",FontSize=12, ...
             FontColor=obj.Appearance.Muted,VerticalAlignment="center");
         return
     end
@@ -11,7 +11,7 @@ function textArea = createTextPanel(obj, node, parent, config)
             Padding=[8 3 8 3],RowSpacing=0,BackgroundColor=obj.Appearance.Background);
         textArea = uilabel(grid,Text="",FontSize=16,FontWeight="bold",WordWrap="on", ...
             FontColor=obj.Appearance.Text);
-        uilabel(grid,Text=title,FontSize=10,FontColor=obj.Appearance.Muted);
+        uilabel(grid,Text=title,FontSize=12,FontColor=obj.Appearance.Muted);
         textArea.UserData = struct("LayoutContainer",grid);
         return
     end
@@ -22,7 +22,7 @@ function textArea = createTextPanel(obj, node, parent, config)
         string(owner.Configuration.Title) == title;
     policy = labkit.app.internal.native.NativeAdapterValues.layoutPolicy();
     if title == "Status" && ~isempty(owner) && owner.Kind == "section" && ...
-            ~obj.sectionDrawsOwnTitle(owner)
+            isscalar(owner.ChildIds) && ~obj.sectionDrawsOwnTitle(owner)
         title = string(owner.Configuration.Title);
     end
     showHeading = ~redundantTitle && title ~= "" && title ~= "Status";

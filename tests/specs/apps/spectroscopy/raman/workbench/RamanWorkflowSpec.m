@@ -16,6 +16,8 @@ classdef RamanWorkflowSpec < matlab.unittest.TestCase
             journal = labkittest.temporarySessionJournal(definition,folder);
             runtime = labkittest.createMatlabRuntime(definition,[],backend,journal);
             cleanup = onCleanup(@() runtime.close());
+            ax = findall(runtime.figureHandle(),"Tag","spectra.processed");
+            testCase.verifyEqual(string(ax.Visible),"off");
             runtime.applyFileSelection("files",file,1);
             runtime.invokeAction("analyze");
             items = runtime.State.session.result;
@@ -26,7 +28,7 @@ classdef RamanWorkflowSpec < matlab.unittest.TestCase
             fig = runtime.figureHandle();
             testCase.verifyEqual(string(fig.Visible),"off");
             ax = findall(fig,"Tag","spectra.processed");
-            testCase.assertNotEmpty(ax);
+            testCase.verifyEqual(string(ax.Visible),"on");
             testCase.verifyNumElements(findall(ax,"Type","line"),4);
             labkittest.captureAppPreview(fig,"raman");
             runtime.invokeAction("exportData");
@@ -65,11 +67,12 @@ classdef RamanWorkflowSpec < matlab.unittest.TestCase
             for id = ["lambda","asymmetry","window","band","noiseFactor","minWidth"]
                 guide = findall(fig,"Tag",id+"Guide");
                 testCase.assertNumElements(guide,1);
-                testCase.verifyNotEmpty(guide.Value);
+                testCase.verifyNotEmpty(guide.Text);
             end
             labkittest.captureAppPreview(fig,"raman-processing");
             runtime.applyControlValue("window",11);
             testCase.verifyEmpty(findall(ax,"Type","line"));
+            testCase.verifyEqual(string(ax.Visible),"off");
             runtime.invokeAction("analyze");
             testCase.verifyEqual(runtime.State.session.settings.window,11);
         end

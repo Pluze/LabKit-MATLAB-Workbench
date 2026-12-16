@@ -24,7 +24,7 @@ function root = installWorkbenchLayout(obj, node, parent)
             Padding=[inset 0 railEnd policy.HeaderTopInset],ColumnSpacing=8,BackgroundColor=sideColor);
         brand.Layout.Row = 1;
         brand.Layout.Column = 1;
-        widths = {'fit','1x'};
+        widths = {'1x','fit'};
         if node.Configuration.HeaderAction ~= ""
             widths{end+1} = 'fit';
         end
@@ -49,8 +49,8 @@ function root = installWorkbenchLayout(obj, node, parent)
     obj.BrandButton = uibutton(brand, Text="LabKit  ▾", FontSize=14, FontWeight="bold", ...
         BackgroundColor=sideColor, FontColor=style.Text, Tooltip="Open LabKit tools", ...
         Tag="labkitAppToolsButton");
-    uilabel(brand, Text=obj.Family, FontSize=12, FontColor=style.Muted);
-    uilabel(obj.Header, Text=obj.DisplayName, FontSize=15, FontWeight="bold", FontColor=style.Text);
+    uilabel(brand, Text=obj.Family, FontSize=13, FontColor=style.Muted);
+    uilabel(obj.Header, Text=obj.DisplayName, FontSize=policy.TitleFontSize, FontWeight="bold", FontColor=style.Text);
 
     if hasWorkspace
         rule = uilabel(brand,Text="",BackgroundColor=style.Line);
@@ -58,14 +58,14 @@ function root = installWorkbenchLayout(obj, node, parent)
         rule.Layout.Column = [1 4];
     end
     controls = nodes(kinds ~= "workspace" & string({nodes.Id}) ~= node.Configuration.HeaderAction);
-    side = uigridlayout(root,[2 1], RowHeight={18,'1x'}, Padding=[inset 16 railEnd 12], ...
+    side = uigridlayout(root,[2 1], RowHeight={18,'1x'}, Padding=[inset 16 railEnd 0], ...
         RowSpacing=7, BackgroundColor=sideColor);
     side.Layout.Row = 2;
     side.Layout.Column = 1;
     if numel(controls) > 1 && all(string({controls.Kind}) == "tab")
         obj.WorkbenchControls = obj.installPageNavigation(node,side,controls);
     else
-        uilabel(side, Text="DATA WORKSPACE", FontSize=11, FontWeight="bold", FontColor=style.Muted);
+        uilabel(side, Text="DATA WORKSPACE", FontSize=12, FontWeight="bold", FontColor=style.Muted);
         obj.WorkbenchControls = uigridlayout(side,[max(1,numel(controls)) 1], ...
             Padding=[0 0 0 0], RowSpacing=7, Scrollable="on", BackgroundColor=sideColor);
         if ~isempty(controls)
@@ -87,5 +87,5 @@ function root = installWorkbenchLayout(obj, node, parent)
     footer = uigridlayout(root,[1 1], Padding=[inset 2 railEnd 2], BackgroundColor=sideColor);
     footer.Layout.Row = 3;
     footer.Layout.Column = 1;
-    uilabel(footer, Text=obj.Figure.Name, FontSize=11, FontColor=style.Muted);
+    uilabel(footer, Text=obj.Figure.Name, FontSize=12, FontColor=style.Muted);
 end
