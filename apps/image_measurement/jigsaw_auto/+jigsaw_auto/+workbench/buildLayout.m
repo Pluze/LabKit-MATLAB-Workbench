@@ -6,8 +6,15 @@ art=labkit.app.layout.fileList("artwork",Label="Optional reference",Bind="projec
     SourceRole="art",SourceIdPrefix="art",SelectionMode="single",MaxFiles=1, ...
     ChooseLabel="Choose artwork",Filters=["*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff" "Artwork"]);
 inputs=labkit.app.layout.tab("inputs","Assemble",{labkit.app.layout.section("tiles","1   Add photos of one puzzle",{files, ...
+    labkit.app.layout.button("freeform","Join irregular fragments",@freeform,BusyMessage="Comparing torn edges"), ...
     labkit.app.layout.button("example","Try six tiles",@example)}),labkit.app.layout.section("guide","Completed artwork", ...
     {art,labkit.app.layout.button("clearArt","Remove reference",@clearArt)})});
+create=labkit.app.layout.tab("create","Create",{labkit.app.layout.section("puzzle","Use artwork or one complete photo",{ ...
+    labkit.app.layout.field("rows",Kind="numeric",Label="Rows (2–8)",Bind="session.rows",Limits=[2 8]), ...
+    labkit.app.layout.field("columns",Kind="numeric",Label="Columns (2–8)",Bind="session.columns",Limits=[2 8]), ...
+    labkit.app.layout.field("seed",Kind="numeric",Label="Shuffle seed",Bind="session.seed",Limits=[0 4294967295]), ...
+    labkit.app.layout.button("generate","Shuffle, solve and grade",@generate,BusyMessage="Solving shuffled pieces"), ...
+    labkit.app.layout.field("grade",Kind="readonly",Label="Result")})});
 review=labkit.app.layout.tab("review","Check joins",{labkit.app.layout.section("joins","2   Inspect the yellow seam",{ ...
     labkit.app.layout.group("stages",{ ...
         labkit.app.layout.button("detect","Mask",@mask), ...
@@ -16,14 +23,22 @@ review=labkit.app.layout.tab("review","Check joins",{labkit.app.layout.section("
     labkit.app.layout.group("browse",{labkit.app.layout.button("previous","Previous",@previous),labkit.app.layout.button("next","Next",@next)},Layout="horizontal"), ...
     labkit.app.layout.field("score",Kind="readonly",Label="Local fit"), ...
     labkit.app.layout.button("reject","Wrong join · Reassemble",@reject,BusyMessage="Searching without this join"), ...
-    labkit.app.layout.button("undo","Undo correction",@undo),labkit.app.layout.field("note",Kind="readonly",Label="Evidence")}), ...
-    labkit.app.layout.section("output","3   Save the assembly",{labkit.app.layout.button("smooth","Blend seams",@smooth), ...
-    labkit.app.layout.button("exportImage","Save PNG",@saveImage)})});
+    labkit.app.layout.field("note",Kind="readonly",Label="Evidence")})});
+repair=labkit.app.layout.tab("repair","Repair",{labkit.app.layout.section("output","Rotate and save",{labkit.app.layout.button("rotate","Rotate left 90°",@rotateLeft), ...
+    labkit.app.layout.button("smooth","Blend seams",@smooth), ...
+    labkit.app.layout.button("exportImage","Save PNG",@saveImage), ...
+    labkit.app.layout.button("undo","Undo last change",@undo)}), ...
+    labkit.app.layout.section("constraint","Require two pieces to touch",{ ...
+    labkit.app.layout.button("numbers","Show piece numbers",@numbers), ...
+    labkit.app.layout.field("first",Kind="numeric",Label="First piece",Bind="session.first",Limits=[1 2147483647]), ...
+    labkit.app.layout.field("second",Kind="numeric",Label="Second piece",Bind="session.second",Limits=[1 2147483647]), ...
+    labkit.app.layout.button("require","Keep together and solve",@require,BusyMessage="Applying required neighbors"), ...
+    labkit.app.layout.field("locks",Kind="readonly",Label="Required pairs")})});
 pick=labkit.app.interaction.regionSelection("pick",@region,Axis="canvas", ...
     OnBackgroundPressed=@selectJoin);
 canvas=labkit.app.layout.plotArea("board",@jigsaw_auto.workbench.draw,AxisIds=["canvas" "detail"], ...
     Layout="stack",RowWeights=[4 1],Interactions={pick});
-layout=labkit.app.layout.workbench({inputs,review},HeaderAction=labkit.app.layout.button("solve","Solve puzzle",@solve, ...
+layout=labkit.app.layout.workbench({inputs,create,review,repair},HeaderAction=labkit.app.layout.button("solve","Solve puzzle",@solve, ...
     BusyMessage="Comparing cuts and artwork"),Workspace=labkit.app.layout.workspace(canvas,Title="Assembly"));
 end
 
@@ -47,7 +62,7 @@ if ~isempty(state.project.reference)
     art=char(labkit.app.source.paths(state.project.reference));
 end
 [stage,advance]=jigsaw_auto.assembly.progress(@publish);
-R=jigsaw_auto.assembly.solveImages(paths,stage,@(v)advance(.96*v),@observe,art);
+R=jigsaw_auto.assembly.solveImages(paths,stage,@reportProgress,@observe,art);
 s=jigsaw_auto.createSession(state.project);
 s.result=jigsaw_auto.assembly.reviewBoard(R);
 s.revision=state.session.revision+1;
@@ -58,12 +73,61 @@ if isempty(s.result.matrix) || any(R.layout(:)==0)
 end
 state.session=s;
 advance(1)
+    function reportProgress(fraction)
+        advance(.96*fraction)
+    end
     function publish(message)
         context.log("info","jigsaw.assembly.progress",message,Audience="user");
     end
     function observe(varargin)
         % Request accepted observations from the original solver.
     end
+end
+
+function state=generate(state,~)
+paths=labkit.app.source.paths(state.project.reference);
+if isempty(paths),paths=labkit.app.source.paths(state.project.sources);end
+old=state.session;
+r=jigsaw_auto.assembly.challenge(paths(1),[old.rows old.columns],old.seed);
+s=jigsaw_auto.createSession(state.project);
+s.rows=old.rows;s.columns=old.columns;s.seed=old.seed;
+s.result=r;
+s.note=r.score.summary;
+s.revision=old.revision+1;
+state.session=s;
+end
+
+function state=freeform(state,~)
+[images,masks]=jigsaw_auto.sourceFiles.fragments(labkit.app.source.paths(state.project.sources));
+r=jigsaw_auto.assembly.fragments(images,masks);
+s=jigsaw_auto.createSession(state.project);
+s.result=r;
+s.note=compose("%d fragments · %d separate groups",numel(images),numel(unique(r.groups)));
+s.revision=state.session.revision+1;
+state.session=s;
+end
+
+function state=numbers(state,~)
+state.session.mode="Numbers";
+end
+
+function state=rotateLeft(state,~)
+s=state.session;r=s.result;
+r.image=rot90(r.image);
+r.labels=rot90(r.labels);
+if ~isempty(r.board)
+    r.board=jigsaw_auto.assembly.turnBoard(r.board,1);
+    if isfield(r,'truth'),r.truth=jigsaw_auto.assembly.turnBoard(r.truth,1);end
+    r=jigsaw_auto.assembly.describeJoins(r);
+else
+    r.rotation=-1i*r.rotation;
+    r.shift=-1i*r.shift+1i*(size(r.image,1)+1);
+end
+s.previous=s.result;
+s.result=r;
+s.seam=1;s.mode="Board";s.clean=[];s.smooth=false;
+s.revision=s.revision+1;s.note="Rotated the output 90° left.";
+state.session=s;
 end
 
 function state=previous(state,~)
@@ -77,6 +141,16 @@ end
 function state=reject(state,~)
 s=state.session;
 [result,message]=jigsaw_auto.assembly.reconsider(s.result,s.seam);
+state.session=revision(s,result,message);
+end
+
+function state=require(state,~)
+s=state.session;
+[result,message]=jigsaw_auto.assembly.reconsider(s.result,s.seam,[s.first s.second]);
+state.session=revision(s,result,message);
+end
+
+function s=revision(s,result,message)
 s.mode="Board";
 s.previous=s.result;
 s.result=result;
@@ -84,7 +158,6 @@ s.note=message;
 s.smooth=false;
 s.clean=[];
 s.revision=s.revision+1;
-state.session=s;
 end
 
 function state=undo(state,~)
@@ -92,6 +165,7 @@ s=state.session;
 s.mode="Board";
 s.result=s.previous;
 s.previous=[];
+s.seam=1;
 s.note="Restored the previous board and exclusions.";
 s.clean=[];
 s.smooth=false;

@@ -21,7 +21,6 @@ for left=1:step:w
  for k=find(take)'
   mask(parts{k}+h*(lo-1))=true;
  end
- clear parts
  if lo==1 && hi==w,return,end
 end
 end

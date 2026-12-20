@@ -26,7 +26,7 @@ for j=1:numel(costs)
  a=jigsaw_auto.assembly.LayoutSearch.lns(a,V,f,.5,120);
  if any(cellfun(@(x)isequal(x,a),starts)),continue,end
  starts{j}=a;
- [q,e]=jigsaw_auto.assembly.globalSearch(a,C,f,13,120000,progress,[],[],[],watch);
+ [q,e]=jigsaw_auto.assembly.globalSearch(a,C,f,13,120000,progress,[],[],watch);
  if e<best,best=e;L=q;end
 end
 if isempty(L),error('No full rectangular candidate.');end

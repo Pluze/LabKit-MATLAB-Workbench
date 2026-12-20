@@ -13,7 +13,8 @@ squared=min(i,j).^2;
 d=inf(h,w,'single');
 index=zeros(h,w,'uint32');
 sites=zeros(1,w);
-cuts=zeros(1,w+1);
+cuts=zeros(1,w);
+columns=1:w;
 for y=1:h
     f=squared(y,:);
     count=0;
@@ -31,15 +32,12 @@ for y=1:h
         sites(count)=x;
     end
     if count==0,continue,end
-    cuts(count+1)=Inf;
-    pos=1;
-    for x=1:w
-        if x>cuts(pos+1)
-            while x>cuts(pos+1),pos=pos+1;end
-        end
-        col=sites(pos);
-        d(y,x)=sqrt(f(col)+(x-col)^2);
-        index(y,x)=up(y,col)+(col-1)*h;
-    end
+    % The site changes at the first integer strictly beyond the cut.
+    % Several cuts may cross the same pixel. Retain the left site on ties.
+    changes=max(1,min(w+1,floor(cuts(1:count))+1));
+    position=cumsum(accumarray(changes(:),1,[w+1 1]));
+    col=sites(position(1:w));
+    d(y,:)=single(sqrt(f(col)+(columns-col).^2));
+    index(y,:)=uint32(up(y,col)+(col-1)*h);
 end
 end

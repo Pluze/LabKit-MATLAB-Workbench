@@ -8,7 +8,6 @@ W=exp(-5*(cost./max(eps,cost(:,1))-1));
 W(~isfinite(cost))=0;
 G=sparse(repmat(rows,size(idx,2),1),idx(:),W(:),N,N);
 Q=G+G'+sparse(rows,partner,double(partner(partner)==rows),N,N);
-clear W G
 [y,x]=ndgrid(1:size(L,1),1:size(L,2));step=[-1 0;0 1;1 0;0 -1];
 nbr=zeros(n,4);parity=mod(y(:)+x(:),2);
 for d=1:4
@@ -44,7 +43,6 @@ lookup=sparse(piece(first),opposing(first),1:count,n,N);
 group=zeros(size(piece));group(first)=1;group=cumsum(group);
 values=zeros(count,4);
 values(group+mod(face-1,4)*count)=affinity;
-clear face opposing affinity piece first group P
 dirty=true(n,1);cells=(1:n)';
 rotation=zeros(n,4);
 short=ceil(idx(:,1:min(3,size(idx,2)))/4);

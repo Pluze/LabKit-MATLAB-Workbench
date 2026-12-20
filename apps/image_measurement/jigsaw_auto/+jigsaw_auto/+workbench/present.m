@@ -19,7 +19,17 @@ view=view.enabled("assembly",ready);
 view=view.enabled("solve",~isempty(state.project.sources)).enabled("reject",canCorrect && s.mode~="Mask");
 view=view.enabled("previous",s.mode~="Mask" && s.seam>1).enabled("next",s.mode~="Mask" && hasJoin && s.seam<numel(r.cost));
 view=view.enabled("clearArt",~isempty(state.project.reference)).enabled("undo",~isempty(s.previous));
-view=view.enabled("smooth",ready).enabled("exportImage",ready);
+grade="Select one complete image in Assemble.";
+locks="None";
+if ready && isfield(r,'score'),grade=r.score.summary;end
+if canCorrect && ~isempty(r.required)
+    locks=strjoin(compose("%d + %d",r.required),", ");
+end
+view=view.value("grade",grade).value("locks",locks);
+view=view.enabled("generate",~isempty(state.project.reference) || isscalar(state.project.sources));
+view=view.enabled("freeform",~isempty(state.project.sources)).enabled("rotate",ready);
+view=view.enabled("require",canCorrect).enabled("numbers",hasJoin);
+view=view.enabled("smooth",hasJoin).enabled("exportImage",ready);
 if s.smooth,view=view.text("smooth","Restore cuts");else,view=view.text("smooth","Blend seams");end
 dims=[];
 interactive=hasJoin && s.mode=="Board";

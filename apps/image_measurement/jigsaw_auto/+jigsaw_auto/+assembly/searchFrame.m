@@ -1,32 +1,90 @@
-function L=searchFrame(D,flat,grid,width)
-n=prod(grid);N=n*4;idx=(1:N)';id=ceil(idx/4);
-turn=@(d)idx+mod(idx-1+d,4)-mod(idx-1,4);
-D=D-.5*(min(D,[],2)+min(D));
-L=[];best=inf;
-for direction=1:4
- cost=0;states=zeros(1,n);used=false(1,n);
- for k=1:n
-  [y,x]=ind2sub(grid,k);
-  reverse=direction>2;
-  if reverse,y=grid(1)+1-y;end
-  border=[y==1 x==grid(2) y==grid(1) x==1];
-  penalty=zeros(N,1);
-  for r=find(border),penalty=penalty+flat(turn(r-1));end
-  C=cost+penalty';
-  if mod(k-1,grid(1))>0
-   t=turn(2-2*reverse);C=C+D(t(states(:,k-1)),turn(2*reverse));
-  end
-  if x>1,t=turn(1);C=C+D(t(states(:,k-grid(1))),turn(3));end
-  C(used(:,id))=inf;
-  [cost,u]=mink(C(:),min(width,nnz(isfinite(C))));
-  if isempty(u),break,end
-  [parent,state]=ind2sub(size(C),u);
-  states=states(parent,:);states(:,k)=state;
-  used=used(parent,:);used((1:numel(u))'+(id(state)-1)*numel(u))=true;
- end
- if ~isempty(cost) && cost(1)<best
-  L=reshape(states(1,:),grid);if reverse,L=flipud(L);end;best=cost(1);
- end
- grid=fliplr(grid);
- end
+function layout = searchFrame(distance, rim, grid, width, required)
+% Each beam row is a partial permutation of pieces with four poses apiece.
+% Traverse both frame orientations from the top and bottom. Mirroring the
+% traversal preserves the grid adjacency used by the constraint check.
+if nargin < 5
+    required = [];
+end
+pieceCount = prod(grid);
+poses = (1:4*pieceCount)';
+piece = ceil(poses/4);
+edge = @(direction) poses + mod(poses-1+direction,4) - mod(poses-1,4);
+% Subtract the mean of each endpoint's best contact so a universally
+% difficult cut does not displace an otherwise consistent partial board.
+distance = distance - .5*(min(distance,[],2) + min(distance));
+layout = [];
+best = inf;
+for direction = 1:4
+    reverse = direction > 2;
+    cost = 0;
+    states = zeros(1,pieceCount);
+    used = false(1,pieceCount);
+    for slot = 1:pieceCount
+        [row,column] = ind2sub(grid,slot);
+        physicalRow = row;
+        if reverse
+            physicalRow = grid(1)+1-row;
+        end
+        border = [physicalRow==1 column==grid(2) physicalRow==grid(1) column==1];
+        penalty = zeros(numel(poses),1);
+        for side = find(border)
+            penalty = penalty + rim(edge(side-1));
+        end
+        costs = cost + penalty';
+        if row > 1
+            previous = edge(2-2*reverse);
+            costs = costs + distance(previous(states(:,slot-1)),edge(2*reverse));
+        end
+        if column > 1
+            left = edge(1);
+            costs = costs + distance(left(states(:,slot-grid(1))),edge(3));
+        end
+        costs(used(:,piece)) = inf;
+        if ~isempty(required)
+            costs = reserveNeighbors(costs,states,used,piece,required,grid,slot,row,column);
+        end
+        [cost,indices] = mink(costs(:),min(width,nnz(isfinite(costs))));
+        if isempty(indices)
+            break
+        end
+        [parent,pose] = ind2sub(size(costs),indices);
+        states = states(parent,:);
+        states(:,slot) = pose;
+        used = used(parent,:);
+        beamSize = numel(indices);
+        used((1:beamSize)' + (piece(pose)-1)*beamSize) = true;
+    end
+    if ~isempty(cost) && cost(1) < best
+        layout = reshape(states(1,:),grid);
+        if reverse
+            layout = flipud(layout);
+        end
+        best = cost(1);
+    end
+    grid = fliplr(grid);
+end
+end
+
+function costs = reserveNeighbors(costs,states,used,piece,required,grid,slot,row,column)
+% The only later neighbors in column-major order are below and to the
+% right. Force the partner at the last opportunity before pruning the beam.
+for pairIndex = 1:size(required,1)
+    pair = required(pairIndex,:);
+    for endpoint = 1:2
+        anchor = pair(endpoint);
+        partner = pair(3-endpoint);
+        waiting = used(:,anchor) & ~used(:,partner);
+        if ~any(waiting)
+            continue
+        end
+        [~,at] = max(ceil(states(waiting,:)/4)==anchor,[],2);
+        [y,x] = ind2sub(grid,at);
+        adjacent = abs(y-row) + abs(x-column) == 1;
+        last = at + (y < grid(1));
+        last(x < grid(2)) = at(x < grid(2)) + grid(1);
+        rows = find(waiting);
+        costs(rows(~adjacent),piece==partner) = inf;
+        costs(rows(last==slot),piece~=partner) = inf;
+    end
+end
 end

@@ -10,12 +10,18 @@ if nargin<4,live=[];end
 R=[];I=jigsaw_auto.pixels.bytes(imread(path));if min(size(I,[1 2]))<3||size(I,3)~=3,return,end
 bg=bgColor(I);
 table=min(size(I,[1 2]))>=128 && min(bg)<190 && (max(bg)-min(bg)>6 || std(single(jigsaw_auto.pixels.luminance(I(1,:,:))))>25);
+% A light paper background with a visible brightness gradient also needs
+% local substrate modelling. Keep uniform scans on the scan path.
+border=single(I([1:3 end-2:end],:,:));
+paper=min(bg)>=190 && min(size(I,[1 2]))>=512 && std(border(:,:,2),0,'all')>6;
+table=table || paper;
 minimum=80;
 if deep && table && isempty(reference)
  R=jigsaw_auto.assembly.explore(path,I,progress,advance,live);return
 end
 trial=nargin>=9 && isstruct(components);
 provided=nargin>=9 && iscell(components) && ~isempty(components);
+if trial,table=true;end
 if provided
  table=true;bw=false(size(I,[1 2]));
  for z=1:numel(components),bw(components{z})=true;end
@@ -41,7 +47,6 @@ if varying
  for c=1:3
   I(:,:,c)=uint8(single(I(:,:,c)).*gain);
  end
- clear gain
  b=reshape(single([I(1:3,:,:);I(end-2:end,:,:)]),[],3);
  bg=median(b,1);noise=median(max(abs(b-bg),[],2));
  if noise>14,return,end
@@ -78,8 +83,6 @@ end
 if level<24
  bw=jigsaw_auto.pixels.closeMask(bw,ones(3));
 end
-clear band strong probe sample chroma values
-if level>=24,clear delta contrast,end
 bw=jigsaw_auto.assembly.fillSheet(bw);
 if min(bg)>180 && ~varying
  % Estimate a common dark sidewall only when the perimeter contains
@@ -94,7 +97,6 @@ if min(bg)>180 && ~varying
   end
  end
 end
-clear gray rim inside wall
 end
 if provided
  cc.PixelIdxList=components(:)';cc.NumObjects=numel(components);
@@ -110,12 +112,28 @@ if numel(keep)<minimum && (~table || numel(keep)<5)
  return
 end
 area=median(areas(keep));
-if provided
+plane=[];
+if trial && paper
+ keep=keep(areas(keep)>.18*area);
+ area=median(areas(keep));
+end
+if trial
+ coords=fliplr(componentCenters(cc,keep,size(bw)))-size(bw,[2 1])/2;
+ [local,plane]=jigsaw_auto.geometry.areaPlane(coords/max(size(bw)),areas(keep));
+end
+if ~isempty(plane) && any(areas(keep)>1.68*local')
+ plane=[];
+end
+if provided || ~isempty(plane)
  island=zeros(size(areas));
 elseif table
  [cc,areas,island]=splitGroups(cc,areas,area,size(bw));
 end
-keep=find(areas>.54*area & areas<(1.48+.2*table)*area);
+if isempty(plane)
+ keep=find(areas>.54*area & areas<(1.48+.2*table)*area);
+else
+ keep=keep(areas(keep)>.54*local' & areas(keep)<1.68*local');
+end
 % Perspective can enlarge a valid isolated piece beyond the global cap.
 % Check rejected components against nearby accepted pieces only.
 oversized=find(areas>=1.48*area & areas<2*area);
@@ -147,7 +165,6 @@ if level<24 && 5*noise<level && any(areas>.08*area & areas<=.54*area)
  end
  [cc,areas,keep]=includeComponents(cc,areas,keep,extra.PixelIdxList(accepted));
 end
-clear contrast faint extra
 % Rejoin isolated fragments only outside the immediate footprint of
 % accepted pieces. Keep the original segmentation for all good components.
 if ~isempty(keep) && any(areas>.15*area & areas<=.54*area)
@@ -279,6 +296,12 @@ if varying
   good=abs(scale-target)<.15;
  end
  scale=max(.75,min(1.25,scale));
+ if ~isempty(plane)
+  camera=xy.*size(bw,[2 1])/max(size(bw));
+  depth=1+camera*plane;
+  scale=depth.^1.5;
+  scale=scale/sqrt(mean(scale.^2));
+ end
 end
 alpha=[];
 if ~table && n>=2048 && isempty(reference) && strcmp(policy,'auto')
@@ -329,8 +352,18 @@ for pass=1:numel(pitches)
     ~(m(1:end-2,2:end-1) & m(3:end,2:end-1) & m(2:end-1,1:end-2) & m(2:end-1,3:end));
    [v,u]=find(rim);u=u+x0;v=v+y0;
    % Vote for two parallel shoulders a pitch apart on each axis.
+   basis=eye(2);
+   if ~isempty(plane)
+    % A normal lens approximates one frame width in focal pixels. Undo
+    % the local anisotropy before shoulder voting, preserving area.
+    basis=(eye(2)+camera(j,:)'*plane')/(eye(2)+plane*plane')^.5;
+    basis=basis/sqrt(det(basis));
+    anchor=[mean(x) mean(y)];
+    uv=([u v]-anchor)/basis';
+    u=uv(:,1);v=uv(:,2);
+   end
    [cx,cy,a]=shoulders(u,v,pitch*scale(j));
-   if table && hypot(cx-median(x),cy-median(y))>.23*pitch
+   if table && isempty(plane) && hypot(cx-median(x),cy-median(y))>.23*pitch
     % Keep detached fibres from attracting the shoulder vote.
     core=jigsaw_auto.pixels.distance(~jigsaw_auto.pixels.surround(m,[1 1]));core=core(2:end-1,2:end-1);
     [rr,ss]=find(core>.75*max(core(:)));
@@ -349,6 +382,11 @@ for pass=1:numel(pitches)
     T=T/M;
     offset=T*[bx(1);by(1)];cx=cx+offset(1);cy=cy+offset(2);
     T=T*diag(1+2*[bx(2) by(2)]/span);
+    a=atan2(T(2,1),T(1,1));
+   end
+   if ~isempty(plane)
+    center=anchor+[cx cy]*basis';
+    cx=center(1);cy=center(2);T=basis*T;
     a=atan2(T(2,1),T(1,1));
    end
    transforms(:,:,j)=T;centers(j,:)=[cx cy a];
@@ -448,7 +486,6 @@ for pass=1:numel(pitches)
   if n>256 && isfinite(R.residual)
    D=jigsaw_auto.matching.stripCost(images,soft,jigsaw_auto.matching.contactModel(images,soft));
    [candidate,moves]=jigsaw_auto.assembly.stripReview(R.layout,D);
-   clear D
    if moves
     [residual,local]=jigsaw_auto.matching.seamResidual(candidate,soft,images);
     if residual<R.residual
@@ -479,6 +516,13 @@ for pass=1:numel(pitches)
   R.coarseSupport=best.support;
  end
  [R.image,R.labels]=jigsaw_auto.reconstruction.composeLayout(R.layout,images,masks,live);
+ % Under strong perspective a low seam residual can hide a clipped
+ % observation. Measure retained area independently of contact scores.
+ R.missingArea=0;
+ if ~isempty(plane)
+  coverage=cellfun(@nnz,masks)/p^2;
+  R.missingArea=max(0,1-min(coverage)/median(coverage));
+ end
  R.centers=centers;R.nativePitch=pitch;R.workingPitch=p;
  if ~isempty(live)
   % Keep the accepted rectification for interactive inspection without resampling.

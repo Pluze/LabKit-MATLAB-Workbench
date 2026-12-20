@@ -76,8 +76,8 @@ for mode=1:2
 end
 if n==1,e=H{1};kind='single image';
 else
- cohort=H{7};nm=@(e)sum(cellfun(@(x)size(x,1)>1,e));total=sum(arrayfun(@(d)numel(d.im),ds));
- if nm(cohort)>=.35*total,e=cohort;kind='cohort';
+ cohort=H{7};total=sum(arrayfun(@(d)numel(d.im),ds));
+ if sharedCount(cohort)>=.35*total,e=cohort;kind='cohort';
  else
   cut=nan(n,n);
   for j=2:n
@@ -89,7 +89,7 @@ else
   cut=cut(isfinite(cut));threshold=.14;if ~isempty(cut),threshold=max(.12,min(.26,median(cut)));end
   [~,k]=min(abs(cuts-threshold));e=H{k};kind=sprintf('gap %.3f',threshold);
  end
- if nm(cohort)>nm(e)&&nm(cohort)>=.50*min(arrayfun(@(d)numel(d.im),ds)),e=cohort;kind='source cohort hypothesis';end
+ if sharedCount(cohort)>sharedCount(e)&&sharedCount(cohort)>=.50*min(arrayfun(@(d)numel(d.im),ds)),e=cohort;kind='source cohort hypothesis';end
 end
 rep=zeros(numel(e),2);q=[40 40;140 40;140 140;40 140];
 for k=1:numel(e)
@@ -222,4 +222,8 @@ end
 function groups=appendUnmatched(groups,source,rows)
 extra=arrayfun(@(row)[source row],rows(:)','UniformOutput',false);
 groups=[groups extra];
+end
+
+function count=sharedCount(entities)
+count=sum(cellfun(@(x)size(x,1)>1,entities));
 end

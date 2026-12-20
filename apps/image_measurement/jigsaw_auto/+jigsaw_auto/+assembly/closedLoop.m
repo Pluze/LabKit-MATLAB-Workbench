@@ -15,7 +15,7 @@ q=median(Q,3);C=base+.26*q;Z=mean(Z,4);old=L;im=frames(1).im;m=frames(1).mask;
 % the annealing objective directly, rather than being a post-hoc diagnostic.
 region=struct('Z',Z,'T',T,'ok',ok,'weight',.65);
 advance(.82);progress('Joint four-piece region search');
-[L,~]=jigsaw_auto.assembly.globalSearch(L,C,f,74,180000,progress,region,[],[],watch);
+[L,~]=jigsaw_auto.assembly.globalSearch(L,C,f,74,180000,progress,region,[],watch);
 [L,itr]=jigsaw_auto.assembly.RegionLayout.optimize(L,C,f,Z,T,ok,2,.65);
 progress('Learning the regional artwork prior from intact tile interiors');
 model=jigsaw_auto.matching.ArtworkPrior.train(im,m);
@@ -27,14 +27,14 @@ region.weight=3;
  seeds=[13 74];
  for run=1:2
   seed=seeds(run);
-  [v,~]=jigsaw_auto.assembly.globalSearch(L,C,f,seed,300000,progress,region,@(x)advance(.83+.036*(run-1+x)),[],watch);
+  [v,~]=jigsaw_auto.assembly.globalSearch(L,C,f,seed,300000,progress,region,@(x)advance(.83+.036*(run-1+x)),watch);
   e=jigsaw_auto.assembly.RegionLayout.scoreAll(v,C,f,Z,T,ok,model);candidateScores(run+1)=e;
   if e<bestScore,bestScore=e;best=v;end
  end
 L=best;
 region.model=model;
 advance(.91);progress('Joint learned-region layout refinement');
-[proposal,~]=jigsaw_auto.assembly.globalSearch(L,C,f,74,180000,progress,region,[],[],watch);
+[proposal,~]=jigsaw_auto.assembly.globalSearch(L,C,f,74,180000,progress,region,[],watch);
 e=jigsaw_auto.assembly.RegionLayout.scoreAll(proposal,C,f,Z,T,ok,model);candidateScores(4)=e;if e<bestScore-.01*max(1,abs(bestScore)),L=proposal;end
 % Alternating continuous and discrete optimization. A global contour bundle
 % updates all tile poses and shared source-camera parameters.

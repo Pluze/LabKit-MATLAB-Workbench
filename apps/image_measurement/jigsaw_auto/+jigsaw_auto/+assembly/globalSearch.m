@@ -1,61 +1,153 @@
-function [L,E]=globalSearch(L,C,f,seed,iterations,progress,region,advance,period,watch)
-if nargin<10,watch=[];end
-% Native rigid-region annealing: targeted adjacent seam, tile swaps, rotated
-% block exchanges, region turns and strip cyclic moves. No external runtime.
-if nargin<8||isempty(advance),advance=@(~)[];end
-if nargin<6,progress=@(~)[];end
-if nargin<7,region=[];end
-if nargin<5,iterations=3500000;end
-if nargin<4,seed=74;end
-[R,K]=size(L);N=numel(f);M=R*K;[S,B]=jigsaw_auto.assembly.layoutModel(L,C,f,.5);
-for g=1:4,S{g}(~isfinite(S{g}))=1e4;end
-candidates=cell(4,1);for g=1:4,[~,candidates{g}]=mink(S{g},min(16,N),2);end
-rngs=RandStream('mt19937ar','Seed',seed);best=L;current=L;E=score(L);e=E;
-% Short cooling cycles allow early exit after repeated stagnant restarts.
-if nargin<9||isempty(period)
- period=12000;
- if ~isempty(region),period=1500;end
+function [best,bestCost] = globalSearch(layout,contacts,rim,seed,iterations,progress,region,advance,watch)
+% Anneal complete boards under one objective. Restart from the best board
+% so accepting a temporary uphill step cannot lose a previous solution.
+[rows,columns] = size(layout);
+positions = numel(layout);
+poses = numel(rim);
+relativeWeight = .5;
+[seams,border] = jigsaw_auto.assembly.layoutModel(layout,contacts,rim,relativeWeight);
+% Directed proposals sample only the first ten poses. A finite barrier
+% keeps energy differences defined when the starting board has a bad join.
+forbiddenCost = 1e4;
+neighborCount = min(10,poses);
+neighbors = cell(4,1);
+for direction = 1:4
+    seams{direction}(~isfinite(seams{direction})) = forbiddenCost;
+    [~,neighbors{direction}] = mink(seams{direction},neighborCount,2);
 end
-stale=0;previous=inf;
-for it=0:iterations-1
- j=mod(it,period);T=.045+1.0*(1-j/period)^1.8;
- if j==0
-  if E<previous-1e-7,stale=0;else,stale=stale+1;end
-  if stale>=3,break,end
-  if ~isempty(watch),watch(best);end
-  previous=E;advance(it/iterations);
-  current=best;e=E;
-  if mod(it,10*period)==0,progress(sprintf('Search seed %d | cycle %d | objective %.3f',seed,1+it/period,E));end
- end
- A=current;mode=randi(rngs,100);a=randi(rngs,M);b0=randi(rngs,M);sa=A(a);sb=A(b0);
- [y,x]=ind2sub([R K],a);[z,t]=ind2sub([R K],b0);
- if mode<=28
-  g=randi(rngs,4);dy=[-1 0 1 0];dx=[0 1 0 -1];ny=y+dy(g);nx=x+dx(g);if ny<1||ny>R||nx<1||nx>K,continue,end
-  b0=sub2ind([R K],ny,nx);v=candidates{g}(sa,randi(rngs,min(10,N)));c=find(ceil(A/4)==ceil(v/4),1);if isempty(c)||c==a,continue,end
-  A(b0)=v;
-  if c~=b0,A(c)=4*floor((current(b0)-1)/4)+randi(rngs,4);end
- elseif mode<=52
-  A(a)=4*floor((sb-1)/4)+randi(rngs,4);if a~=b0,A(b0)=4*floor((sa-1)/4)+randi(rngs,4);end
- elseif mode<=79
-  h=randi(rngs,min(3,R));w=randi(rngs,min(4,K));
-  if y+h-1>R||z+h-1>R||x+w-1>K||t+w-1>K||~(y+h<=z||z+h<=y||x+w<=t||t+w<=x),continue,end
-  a0=current(y:y+h-1,x:x+w-1);b1=current(z:z+h-1,t:t+w-1);k=2*(randi(rngs,2)-1);
-  aa=rot90(a0,k);bb=rot90(b1,k);A(y:y+h-1,x:x+w-1)=4*floor((bb-1)/4)+mod(bb-1+k,4)+1;A(z:z+h-1,t:t+w-1)=4*floor((aa-1)/4)+mod(aa-1+k,4)+1;
- elseif mode<=92
-  h=randi(rngs,min(4,R));w=randi(rngs,min(4,K));if y+h-1>R||x+w-1>K,continue,end
-  v=rot90(current(y:y+h-1,x:x+w-1),2);A(y:y+h-1,x:x+w-1)=4*floor((v-1)/4)+mod(v-1+2,4)+1;
- else
-  if randi(rngs,2)==1
-   y=randi(rngs,R);ab=sort(randi(rngs,K,[1 2]));A(y,ab(1):ab(2))=circshift(A(y,ab(1):ab(2)),2*randi(rngs,2)-3,2);
-  else
-   x=randi(rngs,K);ab=sort(randi(rngs,R,[1 2]));A(ab(1):ab(2),x)=circshift(A(ab(1):ab(2),x),2*randi(rngs,2)-3,1);
-  end
- end
- ne=score(A);if ne<e||rand(rngs)<exp((e-ne)/T),current=A;e=ne;if e<E,E=e;best=A;end,end
+stream = RandStream('mt19937ar','Seed',seed);
+best = layout;
+bestCost = score(best);
+% Region factors require a new four-piece evaluation at each step.
+period = 12000;
+if ~isempty(region)
+    period = 1500;
 end
-if isempty(region),[L,E]=jigsaw_auto.assembly.blockRefine(best,C,f,.5);else,L=best;E=score(L);end
- function v=score(A)
-  v=sum(B(sub2ind(size(B),(1:M)',A(:))));u=A(:,1:end-1);w=A(:,2:end);v=v+sum(S{2}(sub2ind([N N],u(:),w(:))));u=A(1:end-1,:);w=A(2:end,:);v=v+sum(S{3}(sub2ind([N N],u(:),w(:))));
-  if ~isempty(region),[p,q]=jigsaw_auto.assembly.RegionLayout.factors(A,region.Z,region.T,region.ok);v=v+region.weight*sum(p(:))+.15*sum(q(:));if isfield(region,'model'),p=jigsaw_auto.matching.ArtworkPrior.cost(A,region.model);v=v+2*sum(p(:));end,end
- end
+staleLimit = 3;
+improvementTolerance = 1e-7;
+stale = 0;
+previous = inf;
+% Empirical proposal shares in percent. Preserve draw order for replay.
+moveLimits = cumsum([28 24 27 13 8]);
+stepY = [-1 0 1 0];
+stepX = [0 1 0 -1];
+for iteration = 0:iterations-1
+    phase = mod(iteration,period);
+    if phase == 0
+        if bestCost < previous-improvementTolerance
+            stale = 0;
+        else
+            stale = stale+1;
+        end
+        if stale >= staleLimit
+            break
+        end
+        if ~isempty(watch)
+            watch(best);
+        end
+        previous = bestCost;
+        if ~isempty(advance)
+            advance(iteration/iterations);
+        end
+        current = best;
+        currentCost = bestCost;
+        if mod(iteration,10*period) == 0
+            progress(sprintf('Search seed %d | cycle %d | objective %.3f', ...
+                seed,1+iteration/period,bestCost));
+        end
+    end
+    trial = current;
+    move = randi(stream,100);
+    first = randi(stream,positions);
+    second = randi(stream,positions);
+    [y,x] = ind2sub([rows columns],first);
+    [otherY,otherX] = ind2sub([rows columns],second);
+    if move <= moveLimits(1)
+        % Place a promising neighbor, returning the displaced piece to its slot.
+        side = randi(stream,4);
+        ny = y+stepY(side);
+        nx = x+stepX(side);
+        if ny<1 || ny>rows || nx<1 || nx>columns
+            continue
+        end
+        destination = sub2ind([rows columns],ny,nx);
+        pose = neighbors{side}(current(first),randi(stream,neighborCount));
+        origin = find(ceil(current/4)==ceil(pose/4),1);
+        if isempty(origin) || origin==first
+            continue
+        end
+        trial(destination) = pose;
+        if origin ~= destination
+            trial(origin) = 4*floor((current(destination)-1)/4)+randi(stream,4);
+        end
+    elseif move <= moveLimits(2)
+        trial(first) = 4*floor((current(second)-1)/4)+randi(stream,4);
+        if first ~= second
+            trial(second) = 4*floor((current(first)-1)/4)+randi(stream,4);
+        end
+    elseif move <= moveLimits(3)
+        % Swap disjoint blocks. Half turns preserve nonsquare footprints.
+        h = randi(stream,min(3,rows));
+        w = randi(stream,min(4,columns));
+        disjoint = abs(y-otherY)>=h || abs(x-otherX)>=w;
+        if max(y,otherY)+h-1>rows || max(x,otherX)+w-1>columns || ~disjoint
+            continue
+        end
+        turns = 2*(randi(stream,2)-1);
+        block = current(y:y+h-1,x:x+w-1);
+        other = current(otherY:otherY+h-1,otherX:otherX+w-1);
+        trial(y:y+h-1,x:x+w-1) = jigsaw_auto.assembly.turnBoard(other,turns);
+        trial(otherY:otherY+h-1,otherX:otherX+w-1) = jigsaw_auto.assembly.turnBoard(block,turns);
+    elseif move <= moveLimits(4)
+        h = randi(stream,min(4,rows));
+        w = randi(stream,min(4,columns));
+        if y+h-1>rows || x+w-1>columns
+            continue
+        end
+        block = current(y:y+h-1,x:x+w-1);
+        trial(y:y+h-1,x:x+w-1) = jigsaw_auto.assembly.turnBoard(block,2);
+    elseif randi(stream,2)==1
+        y = randi(stream,rows);
+        ends = sort(randi(stream,columns,[1 2]));
+        strip = ends(1):ends(2);
+        trial(y,strip) = circshift(current(y,strip),2*randi(stream,2)-3,2);
+    else
+        x = randi(stream,columns);
+        ends = sort(randi(stream,rows,[1 2]));
+        strip = ends(1):ends(2);
+        trial(strip,x) = circshift(current(strip,x),2*randi(stream,2)-3,1);
+    end
+    trialCost = score(trial);
+    % Cool in seam-cost units, retaining a small chance of crossing ties.
+    temperature = .045 + (1-phase/period)^1.8;
+    if trialCost < currentCost || rand(stream) < exp((currentCost-trialCost)/temperature)
+        current = trial;
+        currentCost = trialCost;
+        if currentCost < bestCost
+            bestCost = currentCost;
+            best = current;
+        end
+    end
+end
+if isempty(region)
+    [best,bestCost] = jigsaw_auto.assembly.blockRefine(best,contacts,rim,relativeWeight);
+end
+
+    function value = score(board)
+        value = sum(border(sub2ind(size(border),(1:positions)',board(:))));
+        left = board(:,1:end-1);
+        right = board(:,2:end);
+        value = value + sum(seams{2}(sub2ind([poses poses],left(:),right(:))));
+        upper = board(1:end-1,:);
+        lower = board(2:end,:);
+        value = value + sum(seams{3}(sub2ind([poses poses],upper(:),lower(:))));
+        if ~isempty(region)
+            [fit,secondary] = jigsaw_auto.assembly.RegionLayout.factors(board,region.Z,region.T,region.ok);
+            value = value + region.weight*sum(fit(:)) + .15*sum(secondary(:));
+            if isfield(region,'model')
+                prior = jigsaw_auto.matching.ArtworkPrior.cost(board,region.model);
+                value = value + 2*sum(prior(:));
+            end
+        end
+    end
 end

@@ -1,28 +1,60 @@
 function [R,image]=solvePieces(images,masks,grid,reference,live,policy,soft,audit,frameHint)
-if nargin<9,frameHint=[];end
-if nargin<8,audit=false;end
-trace=[];
-if nargin<6,policy='auto';end
-policy=validatestring(policy,{'auto','raster','fixedScale'});
-fixed=strcmp(policy,'fixedScale');if fixed,policy='auto';end
-refined=0;joins=0;shift=[0 0];support=0;fallback=false;
-if nargin<5,live=[];end
-% Rectified puzzles. A larger grid allows missing pieces. Each 2p-by-2p crop contains a centered
-% p-by-p nominal tile. Input rotations are multiples of 90 degrees.
-% Optional second output composites the observed cutouts, never the reference.
-auto=nargin<3||isempty(grid);if auto,grid=[];else,validateattributes(grid,{'numeric'},{'vector','numel',2,'integer','positive'});
-grid=double(grid(:)');end;tic0=tic;n=numel(images);
-assert(iscell(images)&&iscell(masks)&&n>=2,'Provide at least two RGB tiles and masks.');
-p=size(images{1},1)/2;
-assert((auto||prod(grid)>=n)&&numel(masks)==n&&mod(p,4)==0&&p>=16)
-assert(all(cellfun(@(x)isequal(size(x),[2*p 2*p 3]),images))&&...
- all(cellfun(@(x)isequal(size(x),[2*p 2*p]),masks)),'Nonuniform tile or mask sizes.');
-if nargin<4,reference=[];end
-if ~auto && prod(grid)>n && ~isempty(reference)
- info=jigsaw_auto.matching.referenceLayout(images,[],live,grid);
- info.status='fallback';info.message='Blind fallback: incomplete grid';
+% Each centered tile occupies half its crop width. A larger grid may have
+% holes. The optional composite uses observed pixels even with a reference.
+if nargin < 9
+    frameHint = [];
+end
+if nargin < 8
+    audit = false;
+end
+if nargin < 6
+    policy = 'auto';
+end
+if nargin < 5
+    live = [];
+end
+if nargin < 4
+    reference = [];
+end
+policy = validatestring(policy, {'auto','raster','fixedScale'});
+fixed = strcmp(policy, 'fixedScale');
+if fixed
+    policy = 'auto';
+end
+auto = nargin < 3 || isempty(grid);
+if auto
+    grid = [];
 else
- info=jigsaw_auto.matching.referenceLayout(images,reference,live,grid);
+    validateattributes(grid, {'numeric'}, {'vector','numel',2,'integer','positive'});
+    grid = double(grid(:)');
+end
+tic0 = tic;
+n = numel(images);
+assert(iscell(images) && iscell(masks) && n >= 2, 'Provide at least two RGB tiles and masks.');
+p = size(images{1},1)/2;
+assert((auto || prod(grid) >= n) && numel(masks) == n && mod(p,4) == 0 && p >= 16)
+assert(all(cellfun(@(x) isequal(size(x),[2*p 2*p 3]), images)) && ...
+    all(cellfun(@(x) isequal(size(x),[2*p 2*p]), masks)), 'Nonuniform tile or mask sizes.');
+
+% These inherited search budgets are not evidence about the pieces.
+% Dense local exchanges grow quadratically. At 2048 pieces the directed
+% edge matrix alone has 8192^2 entries, so ranking uses a shorter profile.
+denseRepairLimit = 640;
+shortProfileStart = 2048;
+useDenseRepair = n <= denseRepairLimit;
+useShortProfile = n >= shortProfileStart;
+trace = [];
+refined = 0;
+joins = 0;
+shift = [0 0];
+support = 0;
+fallback = false;
+if ~auto && prod(grid) > n && ~isempty(reference)
+    info = jigsaw_auto.matching.referenceLayout(images, [], live, grid);
+    info.status = 'fallback';
+    info.message = 'Blind fallback: incomplete grid';
+else
+    info = jigsaw_auto.matching.referenceLayout(images, reference, live, grid);
 end
 guided=strcmp(info.status,'guided');
 splits=0;changed=0;
@@ -30,17 +62,19 @@ if guided
  L=info.layout;grid=size(L);groups=[];unanchored=0;
 else
  if ~isempty(live),live('Extracting seam profiles',images(1:min(36,n)));end
- square=n>=4 && n<2048 && strcmp(policy,'auto');
+ square=n>=4 && ~useShortProfile && strcmp(policy,'auto');
  if square
   ideal=false(2*p);q=p/2+(1:p);ideal(q,q)=true;
   square=all(cellfun(@(m)isequal(m,ideal),masks));
  end
  useSoft=nargin>=7 && any(isfinite(soft(:))) && strcmp(policy,'auto');
- [F,H,S,W,last,innerRow,folded,lip]=edges(images,masks,p,square,n>=2048 && useSoft);
+ [F,H,S,W,last,innerRow,folded,lip]=edges(images,masks,p,square,useShortProfile && useSoft);
  if ~isempty(live),evidence.height=single(H);evidence.color=jigsaw_auto.pixels.bytes(F);end
  % Exposure-independent seam texture for very low chromatic contrast.
  flat=~any(H(:,p/4+1:3*p/4),2);
- exact=mean(ismember(S(:,1),S(:,2)))>.9;
+ % Shared raster signatures distinguish aligned cuts from sampled photos.
+ signatureAgreement = .90;
+ exact = mean(ismember(S(:,1),S(:,2))) > signatureAgreement;
  progressive=useSoft && ~exact;
  if progressive
   valid=isfinite(soft(:,1));H(valid,:)=soft(valid,:);
@@ -60,17 +94,22 @@ else
   F=movmean(W,3,2);
  end
  chrom=W-mean(W,3);
- chroma=sqrt(mean(chrom(:).^2));weak=chroma<.05;
+ % Empirical RMS thresholds in normalized [0,1] color units. Weak
+ % chroma can still carry texture above the adjacent-sample noise floor.
+ chromaFloor = .05;
+ textureFloor = .025;
+ chroma = sqrt(mean(chrom(:).^2));
+ weak = chroma < chromaFloor;
  % Low chroma does not imply weak intensity structure. Preserve brightness
  % in the color descriptor on textured large sheets, but keep the more
  % conservative contour smoothing for weak chroma.
  useIntensity=false;
  if progressive
   texture=median(sqrt(mean(diff(last,1,2).^2,[2 3])));
-  if n>=2048 && chroma<1/255
+  if useShortProfile && chroma<1/255
    extrapolate=jigsaw_auto.matching.predictableStrip(mean(W,3));
   end
-  if weak && n>=2048 && texture>=.025 && nnz(folded)<=numel(folded)/2
+  if weak && useShortProfile && texture>=textureFloor && nnz(folded)<=numel(folded)/2
    % Multiple crossings can create an apparent intensity jump at a lip.
    gradient=diff(mean(W,3),1,2);
    useIntensity=median(sqrt(mean(gradient.^2,2)))>chroma;
@@ -100,7 +139,7 @@ else
   % Normalize appearance against the observed variation across seams.
   H=H*max(3,min(10,std(F(:))/max(.01,std(H(:)))));
   % Smooth artwork needs samples beyond the cast shadow and bevel.
-  if texture<.025
+  if texture<textureFloor
    F=movmean(last,5,2);
    H=movmean(H,5,2)/max(1,std(H(:))/.06);
   end
@@ -120,13 +159,12 @@ else
    % Preserve the deeper average for weak color or smooth artwork.
    % Otherwise compare against the first interior row on matched corners.
    shallow=[];
-   if ~square && n>=2048 && ~weak && texture>=.025
+   if ~square && useShortProfile && ~weak && texture>=textureFloor
     narrow=movmean(innerRow,3,2);
     shallow=mixColor(normalizeColor(narrow),narrow);
    end
    [gain,scores,preferNear]=jigsaw_auto.matching.seamScale(F,H,shallow);
    if preferNear,F=shallow;end
-   clear shallow narrow
   end
   if audit,trace.shapeGain=gain;trace.loopScores=scores;end
   H=H*gain;
@@ -149,7 +187,7 @@ else
  A=[reshape(F,4*n,[]) H];B=[reshape(flip(F,2),4*n,[]) -fliplr(H)];
  fullA=A;fullB=B;
  if progressive
-  if n>=2048
+  if useShortProfile
    % Exclude the same corner samples as the fractional shift fit.
    cols=reshape(1:4*p,p,4);cols=cols(2:end-1,:);
    A=A(:,cols(:));B=B(:,cols(:));
@@ -158,7 +196,7 @@ else
   B=reshape(mean(reshape(B,4*n,2,[]),2),4*n,[]);
   % For single-crossing profiles retain native contour samples. Each
   % pair has unit weight in both the squared and absolute distances.
-  detail=n>=2048 && nnz(folded)<=numel(folded)/2;
+  detail=useShortProfile && nnz(folded)<=numel(folded)/2;
   if detail
    t=3*(p-2)/2;
    A=[A(:,1:t) fullA(:,3*p+2:end-1)/sqrt(2)];
@@ -202,7 +240,7 @@ else
  for j=1:blockSize:numel(q)
    z=q(j:min(j+blockSize-1,end));
    D=max(0,sum(A(z,:).^2,2)+norms-2*A(z,:)*B');
-   if progressive && n>=2048
+   if progressive && useShortProfile
     % Preserve the large-sheet absolute-distance ranking without a
     % preliminary squared-distance shortlist.
     for row=1:numel(z)
@@ -225,12 +263,12 @@ else
   if detail,ambiguous(:)=false;end
   refined=nnz(ambiguous);
   % Save coarse evidence for local repair without changing rigid groups.
-  if n>=2048 && ~detail
+  if useShortProfile && ~detail
    priorIdx=candidates(:,1:8);
    priorCost=cost(:,1:8)./max(eps,cost(:,1));
   end
   if refined
-   [candidates(ambiguous,:),cost(ambiguous,:)]=jigsaw_auto.reconstruction.refineSeams(A(ambiguous,:),B,candidates(ambiguous,:),p,n>=2048);
+   [candidates(ambiguous,:),cost(ambiguous,:)]=jigsaw_auto.reconstruction.refineSeams(A(ambiguous,:),B,candidates(ambiguous,:),p,useShortProfile);
   end
   if audit,trace.refinedTop=candidates(:,1:8);end
   % Fuse calibrated strips and subpixel residuals before capacity projection.
@@ -244,13 +282,12 @@ else
    [fused,ord]=sort(fused,2);
    candidates=candidates(rows+(ord-1)*4*n);
    cost=1+fused-fused(:,1);
-   clear Q
   end
   [candidates,cost]=jigsaw_auto.matching.balanceEdges(candidates,cost);
   reserve=candidates(:,9:end);
   candidates=candidates(:,1:8);cost=cost(:,1:8);
   if audit,trace.balancedTop=candidates;end
-  if n>=2048,[candidates,cost]=jigsaw_auto.matching.gradientRank(A,B,candidates,cost);end
+  if useShortProfile,[candidates,cost]=jigsaw_auto.matching.gradientRank(A,B,candidates,cost);end
   partner=candidates(:,1);margin=1-cost(:,1)./max(eps,cost(:,2));
  end
  if ~isempty(live)
@@ -259,14 +296,14 @@ else
  end
  if exact&&nnz(flat)<=2*n+2,margin(flat)=-1;end
  if ~isempty(live),live('Edge match margins',reshape(max(0,margin),[],4)');end
- if square || weak || ~exact || (n>=2048 && ~strcmp(policy,'raster'))
-  large=progressive && n>=2048;
+ if square || weak || ~exact || (useShortProfile && ~strcmp(policy,'raster'))
+  large=progressive && useShortProfile;
   [partner,margin,splits]=jigsaw_auto.assembly.relink(partner,margin,candidates,cost,1+2*large,large);
  end
  shapes=sort(grid);
  if auto && ~exact,shapes=[f(:) n./f(:)];end
  measured=[];
- if auto && progressive && n>=2048
+ if auto && progressive && useShortProfile
   measured=jigsaw_auto.assembly.perimeterShape(profile,shapes);
   % Retain prior perimeter evidence only when this scale is inconclusive.
   if isempty(measured) && ~isempty(frameHint) && any(ismember(shapes,frameHint,'rows'))
@@ -300,23 +337,31 @@ else
  end
  graph=(square || progressive) && n>=8;
  rim=[];
- if progressive && n>=2048,rim=profile;end
+ if progressive && useShortProfile,rim=profile;end
  assembly={partner,margin,grid,A,B,shapes,border,candidates,cost,graph,rim};
  [L,groups,unanchored,joins,anchored,partner]=assemble(assembly{:});
  if ~isempty(live),evidence.firstLayout=L;end
  if audit,trace.anchored=anchored;end
- partial=numel(L)>n;
- if progressive && ~partial && groups(1)<.8*n && n<2048
+ partial = numel(L) > n;
+ % Retry loop propagation when over a fifth of the pieces are detached.
+ connectedTarget = .80;
+ if progressive && ~partial && groups(1)<connectedTarget*n && ~useShortProfile
   % Rebuild only fragmented graphs with two further loop propagation rounds.
   [alt,confidence,removed]=jigsaw_auto.assembly.relink(partner,min(margin,.99),candidates,cost,3);
   confidence(margin<0)=-1;
   [trial,parts,left,extraJoins]=assemble(alt,confidence,grid,A,B,shapes,border,candidates,cost,true);
-  if jigsaw_auto.assembly.layoutSupport(trial,partner)+jigsaw_auto.assembly.layoutSupport(trial,alt)>jigsaw_auto.assembly.layoutSupport(L,partner)+jigsaw_auto.assembly.layoutSupport(L,alt)
-   joins=extraJoins;L=trial;groups=parts;unanchored=left;partner=alt;splits=splits+removed;
+  originalSupport = combinedSupport(L, partner, alt);
+  if combinedSupport(trial, partner, alt) > originalSupport
+   joins = extraJoins;
+   L = trial;
+   groups = parts;
+   unanchored = left;
+   partner = alt;
+   splits = splits + removed;
   end
  end
  grid=size(L);
- if ~partial && ((weak && groups(1)>n/2) || (progressive && n<2048))
+ if ~partial && ((weak && groups(1)>n/2) || (progressive && ~useShortProfile))
   [trial,moves]=jigsaw_auto.assembly.repairLayout(L,A,B,partner,border);
   if ~progressive || jigsaw_auto.assembly.layoutSupport(trial,partner)>=jigsaw_auto.assembly.layoutSupport(L,partner)
    L=trial;changed=moves;
@@ -324,7 +369,7 @@ else
  end
  if audit,trace.fine=candidates;trace.partner=partner;end
  support=jigsaw_auto.assembly.layoutSupport(L,partner);
- if auto && ~partial && progressive && n<2048 && (groups(1)>n/2 || support>n)
+ if auto && ~partial && progressive && ~useShortProfile && (groups(1)>n/2 || support>n)
   % Preserve a competitive raster solution when the refined graph fragments.
   base=jigsaw_auto.assembly.solvePieces(images,masks,[],[],[],'raster',[],audit);
   if numel(base.layout)==n && base.groups(1)>n/2 && isequal(sort(size(base.layout)),sort(size(L))) && ...
@@ -339,7 +384,7 @@ else
   support=jigsaw_auto.assembly.layoutSupport(L,partner);
  end
 end
-if ~guided && progressive && ~partial && ~fallback && n<=640 && ...
+if ~guided && progressive && ~partial && ~fallback && useDenseRepair && ...
    min(size(L))>=2 && groups(1)>n/2 && groups(1)<n
  trial=jigsaw_auto.assembly.squareRefine({L},A,B,partner,candidates,cost,border);
  if jigsaw_auto.assembly.layoutSupport(trial,partner)+sqrt(support)>=support && jigsaw_auto.matching.seamEnergy(trial,A,B)<jigsaw_auto.matching.seamEnergy(L,A,B)
@@ -348,7 +393,7 @@ if ~guided && progressive && ~partial && ~fallback && n<=640 && ...
 end
 % On compact boards with a majority component, check the original
 % normalization if the adaptive graph still has unresolved reciprocal links.
-if ~guided && progressive && ~partial && ~fallback && n<=640 && ...
+if ~guided && progressive && ~partial && ~fallback && useDenseRepair && ...
    gain~=1 && groups(1)>n/2 && groups(1)<n && support<nnz(partner(partner)==(1:4*n)')/2
  base=jigsaw_auto.assembly.solvePieces(images,masks,grid,[],[],'fixedScale',soft,audit);
  if jigsaw_auto.matching.seamEnergy(base.layout,A,B)<jigsaw_auto.matching.seamEnergy(L,A,B)
@@ -358,7 +403,7 @@ if ~guided && progressive && ~partial && ~fallback && n<=640 && ...
   shift=base.frameShift;refined=base.refinedEdges;
  end
 end
-if ~guided && progressive && ~partial && ~fallback && n>640
+if ~guided && progressive && ~partial && ~fallback && ~useDenseRepair
  if audit,trace.beforeRepair=L;trace.profile=profile;end
  if large && ~detail
   % Keep the fine list first for swap proposals. Sparse affinities sum
@@ -379,10 +424,11 @@ if ~guided && progressive && ~partial && ~fallback && n>640
    if isequal(original,trial) || isequal(previous,trial),continue,end
    previous=trial;
    [alt,m]=jigsaw_auto.assembly.sparseRepair(trial,candidates,cost,partner,true);
-   [a,b,c,d]=jigsaw_auto.assembly.layoutSupport(L,partner);
-   [x,y,z,w]=jigsaw_auto.assembly.layoutSupport(alt,partner);
+   [links,loops,component,shared] = jigsaw_auto.assembly.layoutSupport(L,partner);
+   [newLinks,newLoops,newComponent,newShared] = jigsaw_auto.assembly.layoutSupport(alt,partner);
    % Summed margins need corroboration from adjacent closed squares.
-   if x>a && z>=c && ((~sumMargins && y>b) || (sumMargins && w>d))
+   corroborated = (~sumMargins && newLoops > loops) || (sumMargins && newShared > shared);
+   if newLinks > links && newComponent >= component && corroborated
     L=alt;moves=m;groups=parts;unanchored=left;joins=extra;shift=offset;
     if audit,trace.beforeRepair=trial;trace.anchored=fixedFrame;end
    end
@@ -391,7 +437,7 @@ if ~guided && progressive && ~partial && ~fallback && n>640
  changed=changed+moves;
  support=jigsaw_auto.assembly.layoutSupport(L,partner);
 end
-if ~guided && square && ~partial && n<=640 && min(size(L))>=2
+if ~guided && square && ~partial && useDenseRepair && min(size(L))>=2
  seeds={L};
  if groups(1)<n
   % Opposite ordering and a quarter turn change the anchoring of tied merges.
@@ -428,12 +474,18 @@ if ~isempty(live) && ~guided && exist('candidates','var') && exist('cost','var')
  % Preserve local proposals independently of the final global layout.
  R.localEdges=candidates;R.localCosts=cost;evidence.partner=partner;R.evidence=evidence;
 end
-if ~guided && progressive && n>=2048 && ~partial && ~fallback
+if ~guided && progressive && useShortProfile && ~partial && ~fallback
  R.measuredFrame=measured;
  [~,R.closedSquares]=jigsaw_auto.assembly.layoutSupport(L,partner);
 end
 if nargout>1,image=jigsaw_auto.reconstruction.composeLayout(L,images,masks,live);end
 end
+function score = combinedSupport(layout, original, revised)
+% Compare both boards under the same two graphs. Ties keep the incumbent.
+score = jigsaw_auto.assembly.layoutSupport(layout, original) + ...
+    jigsaw_auto.assembly.layoutSupport(layout, revised);
+end
+
 function F=cutSignal(samples)
 % Halve DC amplitude while retaining the tangential brightness variation.
 L=movmean(mean(samples,3),3,2);
@@ -470,7 +522,7 @@ for first=1:32:n
  M=logical(cat(3,masks{ids}));
  tiles=images(ids);
  if ~all(cellfun(@(a)isa(a,class(tiles{1})),tiles))
-  tiles=cellfun(@im2double,tiles,'UniformOutput',false);
+  tiles=cellfun(@labkit.image.im2double,tiles,'UniformOutput',false);
  end
  I=cat(4,tiles{:});
  patch=reshape(double(M(patches(:)+offset)),[],edgesInBatch)-.5;

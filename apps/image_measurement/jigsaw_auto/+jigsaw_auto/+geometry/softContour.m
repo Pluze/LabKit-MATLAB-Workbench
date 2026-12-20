@@ -1,7 +1,7 @@
 function H=softContour(m,x,y,adaptive)
 % Integrate fractional pixel coverage through each directed edge strip.
-p=size(x,1)/2;w=round(.3*p);
 persistent q oldPitch samples scatter
+p=size(x,1)/2;w=round(.3*p);
 if isempty(oldPitch) || p~=oldPitch
 oldPitch=p;
 a=p/2-w+1:p/2+w;b=p/2+(1:p);

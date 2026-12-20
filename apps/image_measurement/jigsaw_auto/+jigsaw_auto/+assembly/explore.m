@@ -1,23 +1,70 @@
-function R=explore(path,I,progress,advance,live)
-% Compare re-solved hypotheses using perimeter and seam residuals.
-models=4;
-R=[];scores=inf(1,models);counts=zeros(1,models);alts=cell(1,models);
-for j=1:models
- if j==models && any(isfinite(scores) & arrayfun(@jigsaw_auto.assembly.compactGrid,counts))
-  break
- end
- advance((j-1)/models);progress(sprintf('Evaluating segmentation %d of %d',j,models));
- mask=jigsaw_auto.sourceFiles.tableMask(I,j-1);
- if j==1,original=mask;elseif isequal(mask,original),continue,end
- S=jigsaw_auto.assembly.largeSheet(path,progress,@(x)advance((j-1+x)/models),live,[],[],'auto',false,struct('mask',mask));
- if isempty(S),continue,end
- if ~isfield(S,'residual'),if j==1,R=S;return,end;continue,end
- scores(j)=S.residual;counts(j)=size(S.centers,1);alts{j}=S;
+function result = explore(path, image, progress, advance, live)
+% Compare full assemblies under distinct foreground hypotheses.
+% The green channel probes neutral paper with less sensitivity to warm light.
+brightPaperLevel = 190; % Empirical 8-bit cue, only adds a candidate.
+border = single(image([1:3 end-2:end], :, 2));
+includePaper = median(border(:)) >= brightPaperLevel;
+modelCount = 4 + includePaper;
+result = [];
+scores = inf(1, modelCount);
+counts = zeros(1, modelCount);
+solutions = cell(1, modelCount);
+masks = cell(1, modelCount);
+for model = 1:modelCount
+    % The last chromatic split targets implausible counts. A compact
+    % factorization alone cannot justify skipping it on an incomplete fit.
+    if model == modelCount && any(isfinite(scores) & ...
+            arrayfun(@jigsaw_auto.assembly.compactGrid, counts))
+        break
+    end
+    advance((model-1)/modelCount);
+    progress(sprintf('Evaluating segmentation %d of %d', model, modelCount));
+    if includePaper && model == 1
+        mask = jigsaw_auto.sourceFiles.paperMask(image);
+    else
+        mask = jigsaw_auto.sourceFiles.tableMask(image, model-1-includePaper);
+    end
+    if any(cellfun(@(prior) isequal(prior, mask), masks(1:model-1)))
+        continue
+    end
+    masks{model} = mask;
+    reportProgress = @(fraction) advance((model-1+fraction)/modelCount);
+    candidate = jigsaw_auto.assembly.largeSheet(path, progress, reportProgress, ...
+        live, [], [], 'auto', false, struct('mask', mask));
+    if isempty(candidate)
+        continue
+    end
+    if ~isfield(candidate, 'residual')
+        if model == 1
+            result = candidate;
+            return
+        end
+        continue
+    end
+    counts(model) = size(candidate.centers, 1);
+    solutions{model} = candidate;
+    scores(model) = candidate.residual;
 end
-if ~any(counts),return,end
-scores=scores+2*(1-counts/max(counts));
-[~,k]=min(scores);
-% Nonfinite residuals denote incomplete boards. Retain the most evidence.
-if ~isfinite(scores(k)),[~,k]=max(counts);end
-R=alts{k};R.hypothesis=k;R.candidateScores=scores;R.candidateCounts=counts;
+if ~any(counts)
+    return
+end
+% Allow tabs and sockets to occupy a quarter of a nominal tile. Both
+% excess clipping and lost detections cost two residual units per full
+% fraction. These are ranking heuristics, not probabilities of correctness.
+areaAllowance = .25;
+lossWeight = 2;
+for model = find(counts > 0)
+    clipped = max(0, solutions{model}.missingArea - areaAllowance);
+    lost = 1 - counts(model)/max(counts);
+    scores(model) = scores(model) + lossWeight*clipped + lossWeight*lost;
+end
+[~, best] = min(scores);
+if ~isfinite(scores(best))
+    % Incomplete grids have no comparable residual. Keep the most evidence.
+    [~, best] = max(counts);
+end
+result = solutions{best};
+result.hypothesis = best;
+result.candidateScores = scores;
+result.candidateCounts = counts;
 end

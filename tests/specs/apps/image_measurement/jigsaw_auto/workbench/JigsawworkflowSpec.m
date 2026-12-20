@@ -47,6 +47,16 @@ classdef JigsawworkflowSpec < matlab.unittest.TestCase
             testCase.verifyTrue(contains(runtime.State.session.note,"Excluded"));
             runtime.invokeAction("undo");
             testCase.verifyEqual(runtime.State.session.result.pairs(2,:),old);
+            runtime.invokeAction("numbers");
+            testCase.verifyEqual(runtime.State.session.mode,"Numbers");
+            runtime.invokeAction("require");
+            result=runtime.State.session.result;
+            testCase.verifyEqual(result.required,[1 2]);
+            runtime.invokeAction("rotate");
+            testCase.verifyEqual(runtime.State.session.result.image,rot90(result.image));
+            testCase.verifyEqual(runtime.State.session.result.labels,rot90(result.labels));
+            runtime.invokeAction("undo");
+            testCase.verifyEqual(runtime.State.session.result.board,result.board);
         end
     end
 end

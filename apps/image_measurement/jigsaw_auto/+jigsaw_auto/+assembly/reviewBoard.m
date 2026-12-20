@@ -4,6 +4,7 @@ result.board=R.layout;
 result.image=R.image;
 result.labels=R.labels;
 result.blocked=zeros(0,2);
+result.required=zeros(0,2);
 result.matrix=[];
 result.foreground=[];
 if isfield(R,'preview')

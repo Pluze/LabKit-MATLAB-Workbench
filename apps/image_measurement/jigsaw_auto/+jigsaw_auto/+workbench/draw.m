@@ -29,11 +29,30 @@ function draw(axesById,s)
     end
     pixels=r.image;
     if s.smooth,pixels=s.clean;end
+    if s.mode=="Numbers"
+        image(ax,pixels);
+        axis(ax,'image','off');
+        [row,col,id]=find(ceil(r.board/4));
+        pitch=size(pixels,1)/size(r.board,1);
+        text(ax,(col-.5)*pitch,(row-.5)*pitch,string(id),BackgroundColor="white", ...
+            Color="black",HorizontalAlignment="center");
+        title(ax,"Enter two piece numbers in Repair");
+        title(detail,"Neighbors can meet along any edge");
+        return
+    end
     if s.mode=="Board"
         image(ax,pixels);
         axis(ax,'image','off');
     end
-    if isempty(r.joins),return,end
+    if isempty(r.joins)
+        title(ax,s.note);
+        if isfield(r,'groups')
+            title(detail,compose("Accepted joins %d · Groups %d",size(r.connections,1),numel(unique(r.groups))));
+        else
+            title(detail,"No adjacent pieces to inspect");
+        end
+        return
+    end
     side=size(pixels,1)/size(r.board,1);
     [y,x]=ind2sub(size(r.board),r.joins(s.seam,:));
     center = ([mean(x) mean(y)]-0.5)*side+0.5;

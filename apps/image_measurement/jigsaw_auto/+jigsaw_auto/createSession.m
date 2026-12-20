@@ -8,4 +8,9 @@ s.note="Solve a puzzle to inspect its joins.";
 s.smooth=false;
 s.clean=[];
 s.revision=0;
+s.rows=2;
+s.columns=3;
+s.seed=17;
+s.first=1;
+s.second=2;
 end
