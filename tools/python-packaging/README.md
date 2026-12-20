@@ -793,6 +793,7 @@ Run `PYTHONPATH=. uv run --locked python coverage/verify_matrix_pages.py` for th
 | Operation | Verified boundary | Comparison |
 | --- | --- | --- |
 | `rot90`, `permute`, `circshift`, `mat2cell`, `sub2ind`, `ind2sub` | Integer quarter turns in dimensions 1 and 2, unsplit image pages, one-based column-major subscripts including large two- and three-dimensional index conversions | Exact shape, class and pixel order. Invalid subscripts must fail. |
+| Horizontal concatenation | Nonempty real and complex double matrices of equal height | Preserves imaginary coordinates. Mixed precision with complex columns is rejected. |
 | Matrix right division | Two real single matrices with matching column counts and a nonsingular square divisor | Exact class and binary fractions. Singular divisors and pages are rejected. |
 | `pagemtimes`, `pageinv`, `chol`, `eig` | Conformable pages, nonsingular inverses, positive definite Cholesky and Hermitian eigensystems | Check reconstruction and eigenvalues. Eigenvector signs can vary. |
 | `contourc`, `imread` | Binary planes at level 0.5 and 8-bit RGBA PNG | Exact contour coordinates and separate alpha for three outputs. One output includes compositing. |

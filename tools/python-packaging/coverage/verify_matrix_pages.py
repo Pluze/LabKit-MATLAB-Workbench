@@ -10,7 +10,20 @@ from graph_runtime import graph, connected_components
 from matlab_numeric import binary_contours, eigenpairs, linear_subscripts, page_inverse, page_product, quarter_turns
 from sparse_runtime import dmperm
 from matlab_values import NumericalError, Unsupported
-from matlab_subset import index, right_divide
+from matlab_subset import index, right_divide, row
+
+# MATLAB [z ones(2,1)] retains both imaginary components.
+z = np.array([[1 + 2j], [3 - 4j]])
+joined = row([z, np.ones((2, 1))])
+assert joined.dtype == np.complex128
+np.testing.assert_array_equal(joined, [[1 + 2j, 1], [3 - 4j, 1]])
+try:
+    row([z, np.ones((2, 1), dtype=np.float32)])
+except Unsupported:
+    pass
+else:
+    raise AssertionError("mixed-precision complex columns must stay unsupported")
+
 
 # MATLAB single([5 6; 7 8; -1 2]) / single([2 1; 0 4])
 pixels = np.array([[5, 6], [7, 8], [-1, 2]], dtype=np.float32)
