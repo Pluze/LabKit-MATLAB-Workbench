@@ -1131,6 +1131,46 @@ classdef AppSdkSpec < matlab.unittest.TestCase
             clear cleanup
         end
 
+        function previewPreservesExtensionlessSelection(testCase)
+            layout = labkit.app.layout.workbench({ ...
+                labkit.app.layout.fileList("files", Bind="project.inputs.sources")});
+            app = AppSdkSpec.definition(layout, "CreateState", @createSourceState);
+            root = testCase.applyFixture( ...
+                matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            journal = labkittest.temporarySessionJournal(app, root);
+            runtime = labkittest.createMatlabRuntime(app, [], struct(), journal);
+            cleanup = onCleanup(@() runtime.close());
+            figureValue = runtime.figureHandle();
+            paths = fullfile(root, ["image.png", "README"]);
+            imwrite(ones(8,8), paths(1));
+            writelines("sample",paths(2));
+            runtime.applyFileSelection("files", paths, 2);
+            list = oneTagged(figureValue, "files");
+            % The unbound panel takes its current selection from the list.
+            list.Value = list.Items(2);
+            selected = list.Value;
+            toggle = oneTagged(figureValue, "files.preview");
+            toggle.Value = true;
+            invokeNativeCallback(toggle.ValueChangedFcn, toggle, []);
+            preview = oneTagged(figureValue, "files.thumbnail");
+            testCase.verifyEqual(string(preview.Text), "README"+newline+"sample");
+            testCase.verifyTrue(startsWith(string(preview.Tooltip),paths(2)));
+            invokeNativeCallback(preview.ButtonPushedFcn, preview, []);
+            testCase.verifyEqual(list.Value, selected);
+            paths = fullfile(root, ["signal01.csv","signal02.csv"]);
+            writelines(["x, y"; "1, 2"; "2, 3"; "3, 2"; "4, 1"],paths(1));
+            runtime.applyFileSelection("files", paths, 1);
+            list.Value = list.Items(1);
+            toggle.Value = true;
+            invokeNativeCallback(toggle.ValueChangedFcn,toggle,[]);
+            testCase.verifySize(preview.Icon,[42 80 3]);
+            testCase.verifyTrue(contains(string(preview.Text),"Column 2 · 4 rows"));
+            testCase.verifyTrue(contains(string(preview.Text),"Similar names · 2"));
+            invokeNativeCallback(preview.ButtonPushedFcn,preview,[]);
+            testCase.verifyEqual(string(list.Visible), "on");
+            clear cleanup
+        end
+
         function compactFilePanelShowsFilenameAndRetainsFullPath(testCase)
             layout = labkit.app.layout.workbench({ ...
                 labkit.app.layout.fileList("files", ...
@@ -1162,6 +1202,17 @@ classdef AppSdkSpec < matlab.unittest.TestCase
             testCase.verifyEqual(choose.Layout.Row, 2);
             testCase.verifyEqual(status.Layout.Row, 3);
             testCase.verifyEqual(status.Parent, choose.Parent);
+            imagePath = fullfile(root,"tile.png");
+            imwrite(ones(9,12),imagePath);
+            runtime.applyFileSelection("files",imagePath,1);
+            toggle = oneTagged(figureValue,"files.preview");
+            toggle.Value = true;
+            invokeNativeCallback(toggle.ValueChangedFcn,toggle,[]);
+            preview = oneTagged(figureValue,"files.thumbnail");
+            testCase.verifySize(preview.Icon,[9 12 3]);
+            testCase.verifyEqual(string(status.Visible),"off");
+            invokeNativeCallback(preview.ButtonPushedFcn,preview,[]);
+            testCase.verifyEqual(string(status.Visible),"on");
             clear cleanup
         end
 

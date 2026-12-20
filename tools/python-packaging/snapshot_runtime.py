@@ -43,7 +43,7 @@ def _set_file_status(field, value, compact):
 def _resize_file_collection(wrapper, target, policy):
     listing = wrapper.findChild(W.QListWidget)
     status = wrapper.findChild(ReadonlyField, target + "_status")
-    base = policy.get("EmptyFileListHeight", 194) if listing.isHidden() else policy.get("FileListNoStatusHeight", 310)
+    base = policy.get("EmptyFileListHeight", 194) if not listing.count() else policy.get("FileListNoStatusHeight", 310)
     set_height = wrapper.setMinimumHeight if wrapper.property("fillsTab") else wrapper.setFixedHeight
     set_height(base + (0 if status.isHidden() else 64))
 
@@ -234,13 +234,14 @@ def prepare_snapshot(workbench, operations, renderers):
                     label = wrapper.findChild(ReadonlyField, target + "_status")
                     _set_file_status(label, paths[0] if paths else configuration["EmptyText"], compact=True)
                 else:
-                    listing.setVisible(bool(paths))
                     wrapper.findChild(W.QLabel, target + "_empty").setVisible(not paths)
                     wrapper.findChild(W.QWidget, target + "_selectionActions").setVisible(bool(paths))
                     count = wrapper.findChild(W.QLabel, target + "_count")
                     if count is not None:
                         count.setText("1 file" if len(paths) == 1 else f"{len(paths)} files")
                     _resize_file_collection(wrapper, target, workbench.layout_policy)
+
+                listing.refresh_preview()
 
             planned.append((0, listing, update_files))
         elif kind == "listSelection" and wrapper is not None:
@@ -258,6 +259,8 @@ def prepare_snapshot(workbench, operations, renderers):
             def select(listing=listing, indices=frozenset(indices)):
                 for row in range(listing.count()):
                     listing.item(row).setSelected(row + 1 in indices)
+                if hasattr(listing, "refresh_preview"):
+                    listing.refresh_preview()
 
             planned.append((1, listing, select))
         elif kind == "tableData" and isinstance(widget, W.QTableWidget):

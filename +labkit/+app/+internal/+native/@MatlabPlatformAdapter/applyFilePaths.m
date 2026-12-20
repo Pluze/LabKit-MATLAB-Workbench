@@ -15,6 +15,7 @@ function applyFilePaths(obj, component, paths)
         end
         data.Status.Value = char(labkit.app.internal.native.NativeAdapterValues.compactFileLabel(text));
         data.Status.Tooltip = char(text);
+        labkit.app.internal.native.filePreview(component);
         return
     end
     hasFiles = ~isempty(paths);
@@ -33,6 +34,7 @@ function applyFilePaths(obj, component, paths)
         height = height + 64;
     end
     obj.updateContentHeight(data.Target, height);
+    labkit.app.internal.native.filePreview(component);
     if isempty(data.CountLabel)
         return
     end
