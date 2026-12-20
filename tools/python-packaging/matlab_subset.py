@@ -4990,7 +4990,12 @@ def right_divide(left, right):
     divisor = np.asarray(right)
     if divisor.size == 1:
         return np.divide(left, divisor.item())
-    left, divisor = real_double_matrix(left), real_double_matrix(divisor)
+    if divisor.dtype == np.float32 and np.asarray(left).dtype == np.float32:
+        left, divisor = np.atleast_2d(left, divisor)
+        if left.ndim != 2 or divisor.ndim != 2:
+            raise Unsupported("Matrix right division requires two matrices")
+    else:
+        left, divisor = real_double_matrix(left), real_double_matrix(divisor)
     if divisor.shape[0] != divisor.shape[1] or left.shape[1] != divisor.shape[1]:
         raise Unsupported("Matrix right division requires a square divisor with matching columns")
     try:
@@ -5142,9 +5147,12 @@ def row(values):
             raise Unsupported("Horizontal concatenation currently links matrices")
         populated = [item for item in arrays if item.size]
         typed = populated or [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
-        if not all(item.dtype.kind == "U" for item in typed) and any(
+        if any(item.dtype.kind == "c" for item in typed):
+            if not all(item.dtype in (np.dtype("float64"), np.dtype("complex128")) for item in typed):
+                raise Unsupported("Complex matrix concatenation requires double operands")
+        elif not all(item.dtype.kind == "U" for item in typed) and any(
                 item.dtype.kind not in "biuf" for item in typed):
-            raise Unsupported("Matrix concatenation requires homogeneous text or real numeric arrays")
+            raise Unsupported("Matrix concatenation requires homogeneous text or numeric arrays")
         if not populated:
             shaped = [item.shape for item in arrays if item.shape != (0, 0)]
             if all(height == 0 for height, _ in shaped):

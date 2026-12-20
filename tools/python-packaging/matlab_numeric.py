@@ -688,8 +688,14 @@ def linear_subscripts(shape, indices, *, outputs):
     if (indices.dtype.kind not in "iuf" or not np.isfinite(indices).all() or (indices < 1).any()
             or (indices > prod(sizes)).any() or (indices != np.floor(indices)).any()):
         raise NumericalError("ind2sub indices must be integers within the specified dimensions")
-    coordinates = np.unravel_index(indices.astype(np.intp) - 1, sizes, order="F")
-    return tuple(coordinate + 1 for coordinate in coordinates)
+    # Peel off MATLAB's fastest dimension first. NumPy 2.4.4 can repeat
+    # coordinates after the first iterator block in Fortran-order unravel.
+    remaining = indices.astype(np.intp) - 1
+    coordinates = []
+    for size in sizes:
+        remaining, offset = np.divmod(remaining, size)
+        coordinates.append(offset + 1)
+    return tuple(coordinates)
 
 
 def convolve_same(value, kernel, shape, separable_shape=None):

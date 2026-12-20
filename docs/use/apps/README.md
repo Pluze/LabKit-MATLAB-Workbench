@@ -32,6 +32,7 @@ Choose an App by its input and result, or [browse by family](#browse-by-family).
 | Fuse focal planes | [Focus Stack](image-measurement/focus-stack/README.md) | Aligned image stack | Fused image and focus map | MATLAB · Python (separate package, near-tie results may differ) |
 | Apply a repeatable enhancement pipeline | [Image Enhance](image-measurement/image-enhance/README.md) | Image files | Enhanced images and manifest | MATLAB · Python |
 | Match appearance to a reference image | [Image Match](image-measurement/image-match/README.md) | Source and reference images | Matched images and manifest | MATLAB · Python |
+| Assemble puzzle pieces and inspect disputed joins | [Jigsaw Auto](image-measurement/jigsaw-auto/README.md) | Photos, cutouts or a complete image | Assembled PNG and join evidence | MATLAB · Python (separate package) |
 | Annotate ordered landmarks across video | [Video Marker](image-measurement/video-marker/README.md) | Video | Project MAT and coordinate CSV | MATLAB · Python |
 | Restyle figures and export visible plot data | [Figure Studio](labkit-core/figure-studio/README.md) | FIG or popout axes | Styled figure and plot data | MATLAB · Python |
 | Inspect RHS recordings and define channels | [RHS Preview](neurophysiology/rhs-preview/README.md) | RHS file or folder | Preview, protocol JSON, filter record | MATLAB · Python |

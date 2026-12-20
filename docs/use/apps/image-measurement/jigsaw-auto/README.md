@@ -1,0 +1,92 @@
+# Jigsaw Auto
+
+```labkit-page
+id: app-jigsaw-auto
+type: landing
+audience: app-user
+summary: Assemble photographed puzzle pieces, inspect neighboring cuts and reject a wrong pair.
+```
+
+Open **Jigsaw Auto** in Image Measurement, or call `labkit_JigsawAuto_app` with the App and SDK on the MATLAB path. Use Base MATLAB with LabKit App SDK 3.11 or later in the 3.x series and LabKit Image 2.x.
+
+![Jigsaw Auto showing a selected seam between two synthetic tiles and the corresponding color strips](../../../../../tools/docs/assets/jigsaw-auto-workbench.webp)
+
+## Try a first board
+
+Choose **Try six tiles**, then **Check joins**. Follow the yellow seam between two numbered tiles. The detail below the board shows the original pixels across that seam. Check that colors continue smoothly. Choose **Pieces** to see the two rotated cutouts, then return to **Board**. Choose a seam on the board or use **Previous** and **Next**.
+
+## Assemble photographs
+
+1. Use **Add photos** to load photographs or scans of one puzzle. Start with one overhead RGB photo. Spread the pieces apart, keep the whole outline of each piece visible and use a contrasting table. JPEG, BMP, TIFF and PNG are listed in the chooser.
+2. Optionally use **Choose artwork** to add a tightly cropped image of the completed puzzle. Reference guidance needs enough consistent matches. Check the evidence message to see if the reference was accepted.
+3. Choose **Solve puzzle**. The solver estimates the grid and orientation. In **Check joins**, choose **Mask** to inspect the first photograph’s detected foreground and **Pieces** to compare two aligned cuts. Return to **Board** to choose a different seam. If pieces have merged, remove glare, increase spacing and photograph them again.
+4. Open **Repair**. On a complete photo board without reference artwork, the App may turn a broad blue sky above darker green or warm ground. Check the reported turn. Water and artwork can mislead this cue. Choose **Rotate left 90°** until the image is upright. Inspect any discontinuity before choosing **Blend seams**. Blending changes display and export pixels only. **Restore cuts** reveals the original assembly. **Save PNG** exports the current image without selection markers.
+
+Before solving, compare pieces near the camera with pieces on the far side of the table. If they look noticeably different in size, center the camera over the puzzle and keep it parallel to the table. Use diffuse light and a plain, matte background. A steep angle can hide edges and distort the grid even when every piece is inside the frame. If the mask misses pieces, retake the photo before rejecting individual joins.
+
+To supply local paths programmatically, pass `jigsaw_auto.initialData(files)` or `jigsaw_auto.initialData(files,reference)` as the entry point's `InitialInput`. Use only images you can process and export locally. Corrections remain in memory.
+
+## Read the evidence
+
+The solver detects foreground, rectifies cuts and compares opposing contours and color samples. It assembles groups, tests competing layouts and checks neighboring contacts. When tabletop detection misses pieces or suggests an unusually long rectangle, the solver can compare foreground masks, including a shaded-paper model for light backgrounds. With up to 256 detections, weak contact evidence or distorted outlines can trigger another check using fine texture and background color. An elongated board can still win. Check **Mask** first if the piece count looks wrong.
+
+For a complete tabletop grid of 81 to 256 pieces, the solver can compare layouts grown from corners with layouts built row by row. For complete tabletop grids of up to 256 pieces, the solver also tests whether three other contacts around a square support a proposed join. It checks the proposed layout against the original costs and requires at least two new mutual matches for each one it breaks. It aligns color strips along each cut and checks rotations and exchanges before choosing a layout. When a proposed change swaps just two adjacent pieces, the solver checks how many mutual first choices it would preserve. On a tie it requires improvement under the original edge model. This check allows pieces to turn in place. Similar textures can still favor a wrong swap even when the total seam score improves. Other inputs can use multi-view association, partial layouts or reference alignment. Only photographed pieces supply the reconstruction pixels.
+
+A lower contact cost indicates closer agreement within a scoring model. **Mutual first choice** means each edge uniquely ranked the other first. The two ranks below the board count how many alternatives cost less on each side, plus one. Two ranks of one can include ties. Repeated patterns, poor segmentation and distorted edges can still produce convincing wrong matches. A score is not an accuracy probability.
+
+### How to diagnose a wrong board
+
+| What you see | What the solver checks | What to do |
+| --- | --- | --- |
+| Missing pieces or a fused outline | Distinct masks compete on seam residual, missing detections and clipped area. The area penalty starts above a quarter of a nominal tile to allow for tabs and sockets. | Check the outlines before changing joins. Separate touching pieces and retake the photo. |
+| Correct piece count but a distorted grid | The camera model estimates how projected tile area changes across the photo. A clipped tile or a mixture of scales can bias that estimate. | Compare opposite sides of the table and use a more overhead view. |
+| A plausible seam breaks the pattern elsewhere | A repeated local match can survive a mutual first-choice check. The solver also counts closed four-piece loops and compares connected regions. | Inspect the surrounding joins and require a known neighbor or exclude the suspect pair. |
+| All seams look right but the picture is sideways | A whole-board rotation preserves the same contacts. A generated puzzle has an answer key for scoring after the search. | Rotate the photograph result before export. |
+
+Search limits affect which layouts are considered. On rectified grids, dense exchanges run through 640 pieces. Larger boards use a shorter list of candidate joins for repair. At 2,048 pieces the directed edge matrix would contain over 67 million entries. The large-sheet path changes the sampled edge profiles and search strategy. These size limits control computation and have no statistical meaning. An early choice can still discard a correct layout.
+
+## Correct a join
+
+Select **Exclude pair and solve** only if the two pieces should never touch. The search excludes the pair in every orientation. Review the new board and the before-and-after cost at the selected position. The explanation refers to the excluded pair and counts replaced neighbor pairs across the board. The ranks under the board describe the current join. If the outline looks distorted, check **Mask** for merged pieces or missing corners. The explanation describes the measured rankings and cannot establish a unique cause. **Repair → Undo last change** restores one prior board. Solving again resets corrections.
+
+To preserve a known contact, open **Repair → Pick two pieces on board**. Click each piece in turn or enter both IDs before clicking. Check the yellow numbers and choose **Lock pair and solve**. The pieces must share an edge. Their relative direction and rotation remain free. Repeat to add contacts. Check **Locked pairs** after each search. If contacts conflict, undo the last change or solve again.
+
+Grid correction requires a complete board with comparable contact and rim scores. A partial board or a route without those measurements can still be inspected and exported. If the constrained search fails, the previous board remains available. Large puzzles, low contrast, similar artwork and textured backgrounds can defeat the search. Check the result independently.
+
+## Make a puzzle from one image
+
+Load one complete picture in **Assemble**. If you choose artwork it takes precedence over the photo list. Open **Create**, choose **Squares**, **Tabs** or **Torn** under **Cut style**, set the row and column counts from 2 to 8, enter an integer shuffle seed and choose **Shuffle, solve and grade**. The App resizes the whole image to the chosen proportions, which can change its aspect ratio. It shuffles and turns the tiles and compares colors at the cuts. A uniform or repetitive picture may have several equally plausible solutions.
+
+For an automated run with the App on the MATLAB path, use the same operation.
+
+```matlab
+result = jigsaw_auto.assembly.challenge("picture.png",[3 4],17);
+disp(result.score.summary)
+imwrite(result.image,"reconstructed.png")
+```
+
+Pass an RGB or grayscale matrix in place of the filename. For squares, the solver receives the shuffled pieces and grid dimensions. The evaluator uses the original order after solving to choose a global orientation and count correct positions and poses. A pose needs both the correct piece and its rotation. `result.score.exact` requires every pose to be correct. This exercise does not test photo segmentation.
+
+For interlocking pieces or unequal torn regions, supply a fourth argument.
+
+```matlab
+result = jigsaw_auto.assembly.challenge("picture.png",[2 3],17,"Torn");
+disp(result.score.summary)
+```
+
+**Tabs** creates interlocking edges. **Torn** creates an irregular partition with junctions. Rows and columns set the number of pieces and picture proportions. The fragment solver sees only images and masks. Grading allows one common translation, rotation and scale. Centers must agree within 4.4 pixels at the generated pitch of 88 pixels. The complex rotation and scale factors must differ by at most 0.09, about five degrees at unit scale. Pieces in separate groups cannot all pass. A passing pose may still have a visible gap at the cut.
+
+## Join irregular fragments
+
+In **Assemble**, add transparent PNG cutouts or a photo with separated fragments on a contrasting background. Keep the camera distance similar across shots. Choose **Join irregular fragments**. The App compares reversed outline sections and nearby colors, then estimates continuous rotations, translations and relative scales. It rejects substantial overlaps and places unconnected groups side by side. Inspect the group count before using **Repair → Rotate left 90°** or **Save PNG**.
+
+For existing cutouts, pass parallel cell arrays of images and logical masks to `jigsaw_auto.assembly.fragments(images,masks)`. Each mask must describe one connected piece with at least 64 pixels. Piece sizes and outlines may differ. The method assumes planar pieces. It tests fifteen relative scales between about 0.71 and 1.40 and limits the largest scale in a group to 1.5 times the smallest. Inspect the returned `scale` values before relying on a join. Straight cuts, repeated contours, missing material, extreme perspective and glare can lead to unresolved or false joins. Seam blending applies only to rectangular boards.
+
+
+### Review and repair a fragment layout
+
+Use **Check joins → Board** to follow the highlighted cut. Choose **Previous** or **Next** to inspect another pair. Three close-ups show different parts of the cut. Choose **Pieces** to hide surrounding fragments. Compare color transitions and look for gaps.
+
+The search compares alternative groups and adjusts placements using contacts around loops. When another path connects the same pieces, check whether its placement agrees. If no other path links them, that cut alone holds the groups together. Repeated outlines can still produce a convincing wrong match.
+
+Choose **Exclude pair and solve** to remove a false contact. **Evidence** describes the earlier fit and how many contacts disappeared. The selected join now describes the revised board. To keep a known pair together, use **Repair → Pick two pieces on board** and **Lock pair and solve**. Only measured contacts are available. If a cut was missed, check the original outlines and try transparent PNGs. **Undo last change** restores the previous result.
