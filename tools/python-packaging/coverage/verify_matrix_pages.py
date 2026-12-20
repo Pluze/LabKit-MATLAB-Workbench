@@ -7,10 +7,24 @@ from PySide6.QtGui import QImage
 
 from link_matlab import link
 from graph_runtime import graph, connected_components
-from matlab_numeric import binary_contours, eigenpairs, page_inverse, page_product, quarter_turns
+from matlab_numeric import binary_contours, eigenpairs, linear_subscripts, page_inverse, page_product, quarter_turns
 from sparse_runtime import dmperm
 from matlab_values import NumericalError, Unsupported
-from matlab_subset import index
+from matlab_subset import index, right_divide
+
+# MATLAB single([5 6; 7 8; -1 2]) / single([2 1; 0 4])
+pixels = np.array([[5, 6], [7, 8], [-1, 2]], dtype=np.float32)
+factor = np.array([[2, 1], [0, 4]], dtype=np.float32)
+scaled = right_divide(pixels, factor)
+assert scaled.dtype == np.float32
+np.testing.assert_array_equal(scaled, [[2.5, .875], [3.5, 1.125], [-.5, .625]])
+
+# Cover more than one iterator block and retain the indices' shape.
+for shape in [(135, 122), (15, 9, 122)]:
+    indices = np.arange(1, np.prod(shape) + 1).reshape(-1, 1)
+    actual = linear_subscripts(shape, indices, outputs=len(shape))
+    for coordinate, expected in zip(actual, np.indices(shape)):
+        np.testing.assert_array_equal(coordinate, expected.reshape(-1, 1, order="F") + 1)
 
 compact = np.array([5., 7., 9.])
 np.testing.assert_array_equal(index(compact, np.array([[3.], [1.]])), [9., 5.])
@@ -30,7 +44,9 @@ np.testing.assert_array_equal(r, c)
 np.testing.assert_array_equal(r, [[1, 3, 4, 5]])
 np.testing.assert_array_equal(p, [[1, 3, 2, 4]])
 pattern[0, 2] = 0
-for invalid in (lambda: dmperm(pattern, outputs=4), lambda: eigenpairs(pattern, outputs=1),
+for invalid in (lambda: right_divide(pixels[:, :, None], factor),
+                lambda: right_divide(pixels, np.zeros_like(factor)),
+                lambda: dmperm(pattern, outputs=4), lambda: eigenpairs(pattern, outputs=1),
                 lambda: binary_contours(pattern, [.2, .2])):
     try:
         invalid()

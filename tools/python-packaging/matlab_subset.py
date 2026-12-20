@@ -4990,7 +4990,12 @@ def right_divide(left, right):
     divisor = np.asarray(right)
     if divisor.size == 1:
         return np.divide(left, divisor.item())
-    left, divisor = real_double_matrix(left), real_double_matrix(divisor)
+    if divisor.dtype == np.float32 and np.asarray(left).dtype == np.float32:
+        left, divisor = np.atleast_2d(left, divisor)
+        if left.ndim != 2 or divisor.ndim != 2:
+            raise Unsupported("Matrix right division requires two matrices")
+    else:
+        left, divisor = real_double_matrix(left), real_double_matrix(divisor)
     if divisor.shape[0] != divisor.shape[1] or left.shape[1] != divisor.shape[1]:
         raise Unsupported("Matrix right division requires a square divisor with matching columns")
     try:
