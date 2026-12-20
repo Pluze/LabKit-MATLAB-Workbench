@@ -1,0 +1,83 @@
+function draw(axesById,s)
+    ax = axesById.canvas;
+    labkit.app.plot.clearAxes(ax);
+    axis(ax,'off');
+    detail=axesById.detail;
+    labkit.app.plot.clearAxes(detail);
+    axis(detail,'off');
+    r = s.result;
+    if isempty(r)
+        title(ax,"Assemble photographed pieces");
+        prompt="Add photos of one puzzle or try six tiles";
+        if s.photoCount>0
+            prompt="Photos loaded · "+s.photoCount+"   →   Choose Solve puzzle";
+        end
+        text(ax,0.5,0.55,prompt,Units="normalized",HorizontalAlignment="center",FontSize=16);
+        text(ax,0.5,0.45,"Separate the pieces and keep all four corners in view.",Units="normalized",HorizontalAlignment="center");
+        title(detail,"Detect pieces  →  Align cuts  →  Match neighbors  →  Check joins");
+        return
+    end
+    if s.mode=="Mask"
+        image(ax,repmat(double(r.foreground),1,1,3));
+        axis(ax,'image','off');
+        title(ax,"Detected foreground · first photograph");
+        title(detail,"");
+        axis(detail,"normal");
+        text(detail,.5,.5,"Look for missing pieces and outlines that touch.", ...
+            Units="normalized",HorizontalAlignment="center",FontSize=13);
+        return
+    end
+    pixels=r.image;
+    if s.smooth,pixels=s.clean;end
+    if s.mode=="Board"
+        image(ax,pixels);
+        axis(ax,'image','off');
+    end
+    if isempty(r.joins),return,end
+    side=size(pixels,1)/size(r.board,1);
+    [y,x]=ind2sub(size(r.board),r.joins(s.seam,:));
+    center = ([mean(x) mean(y)]-0.5)*side+0.5;
+    delta = [diff(y) diff(x)]*side/2;
+    if s.mode=="Pieces"
+        aligned=cell(1,2);
+        for k=1:2
+            id=r.pairs(s.seam,k);
+            turn=mod(r.board(r.joins(s.seam,k))-1,4);
+            piece=labkit.image.im2double(r.tiles{id});
+            piece(repmat(~r.masks{id},1,1,3))=.93;
+            aligned{k}=rot90(piece,turn);
+        end
+        if diff(y)==1
+            aligned=cellfun(@(tile)rot90(tile),aligned,UniformOutput=false);
+        end
+        image(ax,cat(2,aligned{:}));
+        axis(ax,'image','off');
+        title(ax,compose("Pieces %d and %d · compare the facing cuts",r.pairs(s.seam,1),r.pairs(s.seam,2)));
+    else
+        hold(ax,'on');
+        line(ax,center(1)+[-1 1]*delta(1),center(2)+[-1 1]*delta(2),Color="k",LineWidth=5);
+        line(ax,center(1)+[-1 1]*delta(1),center(2)+[-1 1]*delta(2),Color=[1 .85 .1],LineWidth=3);
+        for k = 1:2
+            text(ax,(x(k)-0.5)*side,(y(k)-0.5)*side,string(r.pairs(s.seam,k)), ...
+                BackgroundColor="white",Color="black",HorizontalAlignment="center");
+        end
+        title(ax,"Click a seam to inspect it");
+        hold(ax,'off');
+    end
+    % Sample observed pixels along the edge, away from the overlay.
+    source=r.image;
+    caption="Left / right";
+    if diff(y)==1
+        source=permute(source,[2 1 3]);
+        center=fliplr(center);
+        caption="Top / bottom";
+    end
+    edge=floor(center(1));
+    band=max(1,round(side/8));
+    along=round(center(2)-side/2):round(center(2)+side/2)-1;
+    strips=permute(source(along,edge-band+1:edge+band,:),[2 1 3]);
+    image(detail,strips);
+    axis(detail,'image','off');
+    title(detail,caption+" · seam detail");
+
+end

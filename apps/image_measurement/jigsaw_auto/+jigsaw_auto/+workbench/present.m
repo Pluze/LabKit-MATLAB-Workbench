@@ -1,0 +1,31 @@
+function view=present(state)
+s=state.session;
+r=s.result;
+ready=~isempty(r);
+hasJoin=ready && ~isempty(r.cost);
+canCorrect=hasJoin && ~isempty(r.matrix) && all(r.board(:)>0);
+score="Solve first to inspect a seam.";
+if hasJoin
+    score=compose("Join %d of %d",s.seam,numel(r.cost));
+    if isfinite(r.cost(s.seam))
+        score=score+compose(" · cost %.2f",r.cost(s.seam));
+        if r.reciprocal(s.seam),score=score+" · mutual first choice";end
+    end
+end
+view=labkit.app.view.Snapshot();
+view=view.value("score",score).value("note",s.note);
+view=view.enabled("detect",ready && ~isempty(r.foreground)).enabled("align",hasJoin);
+view=view.enabled("assembly",ready);
+view=view.enabled("solve",~isempty(state.project.sources)).enabled("reject",canCorrect && s.mode~="Mask");
+view=view.enabled("previous",s.mode~="Mask" && s.seam>1).enabled("next",s.mode~="Mask" && hasJoin && s.seam<numel(r.cost));
+view=view.enabled("clearArt",~isempty(state.project.reference)).enabled("undo",~isempty(s.previous));
+view=view.enabled("smooth",ready).enabled("exportImage",ready);
+if s.smooth,view=view.text("smooth","Restore cuts");else,view=view.text("smooth","Blend seams");end
+dims=[];
+interactive=hasJoin && s.mode=="Board";
+if interactive,dims=size(r.labels);end
+view=view.regionSelection("pick",ImageSize=dims,Enabled=interactive);
+s.previous=[];
+s.photoCount=numel(state.project.sources);
+view=view.renderPlot("board",s,ViewRevision=s.mode+"-"+s.revision+"-"+s.seam+"-"+s.smooth+"-"+s.photoCount);
+end
