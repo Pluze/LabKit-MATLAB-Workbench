@@ -139,3 +139,16 @@ def spfun(function, matrix):
     result.data = np.ravel(invoke_handle(function, 1, result.data[:, None]))
     result.eliminate_zeros()
     return result
+
+
+def dmperm(matrix, *, outputs):
+    # A structurally symmetric matrix with nonzero diagonal admits the
+    # identity matching. Irreducible diagonal blocks are graph components.
+    pattern = sp.csr_matrix(matrix, dtype=bool)
+    if (pattern.shape[0] != pattern.shape[1] or not pattern.diagonal().all()
+            or (pattern != pattern.T).nnz):
+        raise Unsupported("dmperm requires a symmetric pattern and full diagonal")
+    count, labels = sp.csgraph.connected_components(pattern, directed=False)
+    order = (np.argsort(labels, kind="stable") + 1).astype(float)[None, :]
+    boundaries = np.cumsum(np.r_[1, np.bincount(labels, minlength=count)])[None, :].astype(float)
+    return (order, order.copy(), boundaries, boundaries.copy())[:outputs]

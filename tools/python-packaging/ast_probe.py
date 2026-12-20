@@ -55,7 +55,25 @@ def parse(path, source=None):
 
 
 def parse_functions(path, source=None):
-    return {str(node.n_sig.n_name): node for node in getattr(parse(path, source), "l_functions", ())}
+    tree = parse(path, source)
+    functions = {str(node.n_sig.n_name): node for node in getattr(tree, "l_functions", ())}
+    cls = getattr(tree, "n_classdef", None)
+    if (cls is not None and str(cls.n_name) == path.stem and not cls.l_super and not cls.l_attr
+            and not cls.l_properties and not cls.l_events and not cls.l_enumerations):
+        for block in cls.l_methods:
+            if [(str(attr.n_name), attr.n_value) for attr in block.l_attr] != [("Static", None)]:
+                continue
+            for node in block.l_items:
+                if isinstance(node, m_ast.Function_Definition):
+                    name = str(node.n_sig.n_name)
+                    if name in functions:
+                        fail(node, "link", f"Ambiguous method or file-local function {name}")
+                    functions[name] = node
+    return functions
+
+
+def static_method(node):
+    return isinstance(getattr(node, "n_parent", None), m_ast.Special_Block)
 
 
 class ParsedSources:

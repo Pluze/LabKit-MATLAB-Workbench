@@ -8,6 +8,8 @@ from matlab_values import Unsupported, vector
 
 
 def median(value, dimension=None, mode=None):
+    if dimension is None and np.ndim(value) >= 2 and 1 not in np.shape(value):
+        dimension = first_nonsingleton_axis(np.shape(value)) + 1
     if isinstance(dimension, Real):
         if mode not in (None, "omitnan", "includenan"):
             raise Unsupported(f"Unsupported median mode: {mode}")
@@ -26,17 +28,24 @@ def median(value, dimension=None, mode=None):
     return np.median(values) if values.size else np.nan
 
 
-def sample_variance(value, normalization=0):
-    values = vector(value)
+def sample_variance(value, normalization=0, dimension=None):
+    data = np.asarray(value)
     if normalization not in (0, 1):
-        raise Unsupported("Vector variance supports normalization 0 or 1")
+        raise Unsupported("Expected normalization 0 or 1")
+    if dimension is not None or data.ndim > 1 and 1 not in data.shape:
+        data = np.atleast_2d(data)
+        axis = (first_nonsingleton_axis(data.shape) if dimension is None else
+                None if dimension == "all" else reduction_axis(data, dimension))
+        count = data.size if axis is None else data.shape[axis]
+        return np.var(data, axis=axis, ddof=int(normalization == 0 and count > 1), keepdims=axis is not None)
+    values = vector(value)
     if not len(values) or not np.all(np.isfinite(values)):
         return np.nan
     return np.var(values, ddof=int(normalization == 0 and len(values) > 1))
 
 
-def sample_std(value, normalization=0):
-    return np.sqrt(sample_variance(value, normalization))
+def sample_std(value, normalization=0, dimension=None):
+    return np.sqrt(sample_variance(value, normalization, dimension))
 
 
 def trapz(x, y):
@@ -187,6 +196,8 @@ def mean(value, dim=None, mode=None):
 
 def product(value):
     data = np.asarray(value)
+    if data.ndim == 2 and 1 in data.shape:
+        return np.prod(data)
     return np.prod(data, axis=first_nonsingleton_axis(data.shape), keepdims=data.ndim > 1 and 1 not in data.shape)
 
 

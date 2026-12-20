@@ -1,5 +1,6 @@
 """Numerical algorithms linked by translated MATLAB calls."""
-from math import isfinite, prod
+from itertools import combinations as choose
+from math import comb, isfinite, prod
 from numbers import Real
 
 import numpy as np
@@ -7,11 +8,11 @@ import numpy as np
 from matlab_dimensions import first_nonsingleton_axis, matlab_shape
 from matlab_numeric_values import floating_spacing, real_double_matrix
 from matlab_subset import named_arguments
-from matlab_values import AnonymousFunction, MISSING, NumericalError, Unsupported, invoke_anonymous, vector
+from matlab_values import AnonymousFunction, cell_literal_rows, MISSING, NumericalError, Unsupported, invoke_anonymous, vector
 
 
 def gradient(value, *, outputs):
-    data = np.asarray(value)
+    data = numeric_pages(value)
     if data.ndim > 2 or data.dtype.kind not in "fc":
         raise Unsupported("gradient requires a floating-point vector or two-dimensional matrix")
     if not data.size:
@@ -61,7 +62,9 @@ def hsv_to_rgb(image):
     return (value[..., None] * (1 - saturation[..., None] * chroma)).astype(data.dtype)
 
 
-def mesh_grid(x, y):
+def mesh_grid(x, y=None):
+    if y is None:
+        y = x
     axes = [np.asarray(axis).ravel(order="F") for axis in (x, y)]
     if any(axis.dtype.kind not in "iuf" for axis in axes):
         raise Unsupported("meshgrid currently links two real coordinate vectors")
@@ -127,7 +130,7 @@ def interpolate_grid(*args):
         x, y, values, x_query, y_query, method, outside = args
     else:
         raise Unsupported("interp2 requires linear interpolation on an explicit or unit grid")
-    if method != "linear" or not isinstance(outside, Real):
+    if method not in ("linear", "nearest") or not isinstance(outside, Real):
         raise Unsupported("interp2 currently links bilinear coordinates with scalar extrapolation")
     x, y = (np.asarray(axis, dtype=float).ravel(order="F") for axis in (x, y))
     grid = np.asarray(values)
@@ -152,13 +155,23 @@ def interpolate_grid(*args):
 
     cols, wx, valid_x = intervals(x, qx)
     rows, wy, valid_y = intervals(y, qy)
+    if method == "nearest":
+        sampled = grid[rows + (wy >= .5), cols + (wx >= .5)]
+        result = np.where(valid_x & valid_y, sampled, outside)
+        if grid.dtype.kind == "f":
+            result = result.astype(grid.dtype)
+        return result.item() if not result.ndim else result
     above = blend(grid[rows, cols], grid[rows, cols + 1], wx)
     below = blend(grid[rows + 1, cols], grid[rows + 1, cols + 1], wx)
     result = np.where(valid_x & valid_y, blend(above, below, wy), outside)
     return result.item() if not result.ndim else result
 
 
-def cumulative_max(value, dimension=None, missing=None):
+def cumulative_min(value, dimension=None, missing=None):
+    return cumulative_max(value, dimension, missing, minimum=True)
+
+
+def cumulative_max(value, dimension=None, missing=None, *, minimum=False):
     data = np.asarray(value)
     if data.dtype.kind not in "biuf":
         raise Unsupported("cummax requires real numeric or logical input")
@@ -174,7 +187,10 @@ def cumulative_max(value, dimension=None, missing=None):
     if missing not in (None, "omitnan", "includenan"):
         raise Unsupported("cummax requires omitnan or includenan")
     if axis < len(shape):
-        operation = np.maximum if missing == "includenan" else np.fmax
+        if minimum:
+            operation = np.minimum if missing == "includenan" else np.fmin
+        else:
+            operation = np.maximum if missing == "includenan" else np.fmax
         data = operation.accumulate(data.reshape(shape), axis=axis)
     return data.reshape(np.shape(value))[()]
 
@@ -290,6 +306,377 @@ def fft_matrix(value, *dimensions, inverse=False):
     return transform(data, s=shape, axes=(0, 1))
 
 
+def complex_values(real, imaginary=None):
+    a = np.asarray(real)
+    b = np.asarray(0.0 if imaginary is None else imaginary)
+    if a.dtype.kind not in "iuf" or b.dtype.kind not in "iuf":
+        raise Unsupported("complex requires real numeric components")
+    if a.size != 1 and b.size != 1 and matlab_shape(a) != matlab_shape(b):
+        raise NumericalError("Components must have equal dimensions or be scalar")
+    dtype = np.complex64 if np.float32 in (a.dtype, b.dtype) else np.complex128
+    result = np.empty((b if a.size == 1 and b.size != 1 else a).shape, dtype=dtype)
+    result.real = a.item() if a.size == 1 else a.reshape(result.shape)
+    result.imag = b.item() if b.size == 1 else b.reshape(result.shape)
+    return result
+
+
+def integer_vector(value):
+    data = np.asarray(value)
+    if (not data.size or data.dtype.kind not in "iuf" or data.ndim > 2
+            or (data.ndim == 2 and min(data.shape) > 1)
+            or not np.isfinite(data).all() or (data != np.floor(data)).any()):
+        raise NumericalError("Expected a nonempty integer vector")
+    return tuple(map(int, data.flat))
+
+
+def numeric_pages(value):
+    data = np.asarray(value)
+    if data.dtype.kind not in "biufc":
+        raise Unsupported("Expected numeric or logical data")
+    return data.reshape(matlab_shape(value))
+
+
+def dimension_grid(*values, outputs):
+    vectors = [numeric_pages(v).ravel(order="F") for v in values]
+    if len(vectors) == 1:
+        vectors *= max(2, outputs)
+    grids = np.meshgrid(*vectors, indexing="ij")
+    return grids[0] if outputs == 1 else tuple(grids)
+
+
+def deal_values(*values, outputs):
+    if len(values) == 1:
+        values *= outputs
+    return values[0] if outputs == 1 else values
+
+
+def combinations(value, count):
+    k, = integer_vector(count)
+    data = numeric_pages(value)
+    if k < 0 or data.ndim != 2 or min(data.shape) > 1:
+        raise NumericalError("Expected a vector and nonnegative integer count")
+    if data.size == 1:
+        n, = integer_vector(value)
+        return float(comb(n, k))
+    return np.array(list(choose(data.flat, k)), dtype=data.dtype).reshape(comb(data.size, k), k)
+
+
+def upper_triangle(value, offset=0):
+    data = numeric_pages(value)
+    diagonal, = integer_vector(offset)
+    if data.ndim != 2:
+        raise Unsupported("triu requires a matrix")
+    return np.triu(data, diagonal)
+
+
+def page_product(left, *rest):
+    if len(rest) == 1:
+        rest = ("none", rest[0], "none")
+    left_mode, right, right_mode = rest
+    def operand(value, mode):
+        data = np.moveaxis(numeric_pages(value), (0, 1), (-2, -1))
+        if mode == "none":
+            return data
+        if mode not in ("transpose", "ctranspose"):
+            raise Unsupported("Unsupported page transpose mode")
+        result = data.swapaxes(-1, -2)
+        return result.conj() if mode == "ctranspose" else result
+    a, b = operand(left, left_mode), operand(right, right_mode)
+    # MATLAB aligns higher page dimensions from the third axis outwards.
+    rank = max(a.ndim, b.ndim)
+    def expand(data):
+        return data.reshape(data.shape[:-2] + (1,) * (rank - data.ndim) + data.shape[-2:])
+    return np.moveaxis(expand(a) @ expand(b), (-2, -1), (0, 1))
+
+
+def page_inverse(value):
+    data = np.moveaxis(numeric_pages(value), (0, 1), (-2, -1))
+    return np.moveaxis(np.linalg.inv(data), (-2, -1), (0, 1))
+
+
+def moving_window(operation, value, width, dimension=None):
+    data = numeric_pages(value)
+    axis = first_nonsingleton_axis(data.shape) if dimension is None else integer_vector(dimension)[0] - 1
+    extent = integer_vector(width)
+    if len(extent) == 1:
+        extent = (extent[0] // 2, (extent[0] - 1) // 2)
+    if len(extent) != 2 or min(extent) < 0 or axis < 0:
+        raise NumericalError("Invalid moving window or dimension")
+    if operation in ("movsum", "movmean") and data.dtype.kind in "ibu":
+        data = data.astype(float)
+    if axis >= data.ndim or not data.size:
+        return data.copy()
+    if data.dtype.kind == "c" and operation in ("movmin", "movmax"):
+        raise Unsupported("Complex window extrema are not linked")
+    reduction = {"movmean": np.mean, "movsum": np.sum, "movmax": np.nanmax, "movmin": np.nanmin}[operation]
+    rows = np.moveaxis(data, axis, 0)
+    result = np.empty_like(rows)
+    before, after = extent
+    for i in range(len(rows)):
+        result[i] = reduction(rows[max(0, i - before):i + after + 1], axis=0)
+    return np.moveaxis(result, 0, axis)
+
+
+def binary_contours(value, levels):
+    """Trace half-pixel isolines of a binary plane in MATLAB contour matrix format."""
+    data = numeric_pages(value)
+    if (data.ndim != 2 or min(data.shape) < 2 or not np.all((data == 0) | (data == 1))
+            or not np.array_equal(np.asarray(levels).ravel(), [.5, .5])):
+        raise Unsupported("contourc links binary planes at the half-intensity level")
+    # Doubled coordinates give exact edge keys. At a diagonal saddle,
+    # keep the two high-valued corners in separate components.
+    bits = data.astype(np.uint8)
+    cases = bits[:-1, :-1] + 2 * bits[:-1, 1:] + 4 * bits[1:, 1:] + 8 * bits[1:, :-1]
+    graph = {}
+    for y, x in zip(*np.nonzero((cases != 0) & (cases != 15))):
+        code = cases[y, x]
+        u, v = 2 * int(x) + 2, 2 * int(y) + 2
+        edges = ((u + 1, v), (u + 2, v + 1), (u + 1, v + 2), (u, v + 1))
+        if code in (5, 10):
+            pairs = ((0, 3), (1, 2)) if code == 5 else ((0, 1), (2, 3))
+        else:
+            pairs = [tuple(i for i in range(4) if ((code >> i) ^ (code >> ((i + 1) % 4))) & 1)]
+        for i, j in pairs:
+            a, b = edges[i], edges[j]
+            graph.setdefault(a, []).append(b)
+            graph.setdefault(b, []).append(a)
+    result = []
+    # Start open paths at boundary endpoints, closed paths at the lower
+    # crossing of the leftmost foreground column.
+    for start in sorted(graph, key=lambda p: (len(graph[p]), p[0] % 2, p[0], -p[1])):
+        if start not in graph:
+            continue
+        path = [start]
+        last = None
+        point = start
+        while point in graph:
+            neighbors = graph.pop(point)
+            forward = [q for q in neighbors if q != last]
+            if not forward:
+                break
+            last, point = point, max(forward)
+            path.append(point)
+        result.append((.5, len(path)))
+        result.extend((x / 2, y / 2) for x, y in path)
+    return np.array(result, dtype=float).reshape(-1, 2).T
+
+
+def matrix_exponential(value):
+    from scipy.linalg import expm
+    return expm(numeric_pages(value))
+
+
+def reciprocal_condition(value):
+    from scipy.linalg import lapack
+    data = numeric_pages(value)
+    factor, estimate = lapack.get_lapack_funcs(("getrf", "gecon"), (data,))
+    lu, _, info = factor(data)
+    if info > 0:
+        return 0.0
+    result, info = estimate(lu, np.linalg.norm(data, 1))
+    if info:
+        raise NumericalError("Unable to estimate reciprocal condition")
+    return result
+
+
+def cholesky_upper(value):
+    matrix = numeric_pages(value)
+    if matrix.ndim != 2 or matrix.dtype.kind not in "fc" or matrix.shape[0] != matrix.shape[1]:
+        raise Unsupported("chol requires a floating-point square matrix")
+    try:
+        return np.linalg.cholesky(matrix.conj().T).conj().T
+    except np.linalg.LinAlgError as error:
+        raise NumericalError("Matrix must be positive definite") from error
+
+
+def eigenpairs(value, *, outputs):
+    matrix = numeric_pages(value)
+    if (matrix.ndim != 2 or matrix.dtype.kind not in "fc" or matrix.shape[0] != matrix.shape[1]
+            or not np.array_equal(matrix, matrix.conj().T)):
+        raise Unsupported("eig currently links Hermitian matrices")
+    values, vectors = np.linalg.eigh(matrix)
+    return (vectors, np.diag(values)) if outputs == 2 else values[:, None]
+
+
+def smallest(value, count, dimension=None, *, outputs):
+    return ranked_values(value, count, dimension, outputs, descending=False)
+
+
+def largest(value, count, dimension=None, *, outputs):
+    return ranked_values(value, count, dimension, outputs, descending=True)
+
+
+def ranked_values(value, count, dimension, outputs, *, descending):
+    data = numeric_pages(value)
+    k, = integer_vector(count)
+    if dimension is None:
+        axis = first_nonsingleton_axis(data.shape)
+    else:
+        dim, = integer_vector(dimension)
+        axis = dim - 1
+    if k < 0 or axis < 0:
+        raise NumericalError("Expected a nonnegative count and a positive dimension")
+    if data.dtype.kind not in "iuf":
+        raise Unsupported("Expected real numeric values")
+    if axis >= data.ndim:
+        data = data.reshape(data.shape + (1,) * (axis + 1 - data.ndim))
+    keys = data
+    if descending:
+        keys = -data if data.dtype.kind == "f" else ~data
+    order = np.argsort(keys, axis=axis, kind="stable")
+    take = order[(slice(None),) * axis + (slice(k),)]
+    values = np.take_along_axis(data, take, axis=axis)
+    return (values, take.astype(float) + 1) if outputs == 2 else values
+
+
+def random_stream(algorithm, option, seed):
+    seeds = integer_vector(seed)
+    if algorithm != "mt19937ar" or option != "Seed" or len(seeds) != 1 or not 0 <= seeds[0] < 2**32:
+        raise Unsupported("RandStream links mt19937ar with a scalar uint32-range Seed")
+    # Seed zero selects the MT19937 reference initialization in MATLAB.
+    return np.random.RandomState(seeds[0] or 5489)
+
+
+def uniform_samples(stream, *dimensions):
+    if not isinstance(stream, np.random.RandomState):
+        raise Unsupported("Expected an explicit mt19937ar stream")
+    if not dimensions:
+        return stream.random_sample()
+    sizes = integer_vector(dimensions[0]) if len(dimensions) == 1 else tuple(
+        integer_vector(d)[0] for d in dimensions)
+    if len(sizes) == 1:
+        sizes *= 2
+    if min(sizes) < 0:
+        raise NumericalError("Expected nonnegative dimensions")
+    return stream.random_sample(prod(sizes)).reshape(sizes, order="F")
+
+
+def integer_samples(stream, bounds, *dimensions):
+    limits = integer_vector(bounds)
+    if len(limits) == 1:
+        limits = (1, limits[0])
+    if len(limits) != 2 or limits[1] < limits[0]:
+        raise NumericalError("Expected inclusive integer bounds")
+    return limits[0] + np.floor(uniform_samples(stream, *dimensions) * (limits[1] - limits[0] + 1))
+
+
+def random_permutation(stream, count, sample=None):
+    n, = integer_vector(count)
+    if sample is None:
+        values = uniform_samples(stream, 1, n)
+        return np.argsort(values, axis=1, kind="stable").astype(float) + 1
+    k, = integer_vector(sample)
+    if k < 0 or k > n:
+        raise NumericalError("Sample size must be between zero and the population")
+    # MATLAB uses different sampling paths for full, dense and sparse
+    # requests. The number of draws matters to subsequent stream users.
+    result = np.zeros(k, dtype=float)
+    if k == n and n:
+        result[0] = 1
+        for i in range(1, k):
+            j = int(uniform_samples(stream) * (i + 1))
+            result[i], result[j] = result[j], i + 1
+    elif 4 * k >= n:
+        cursor = 0
+        for i in range(k):
+            u = uniform_samples(stream)
+            while u > (k - i) / (n - cursor):
+                probability = (k - i) / (n - cursor)
+                u = (u - probability) / (1 - probability)
+                cursor += 1
+            cursor += 1
+            j = int(uniform_samples(stream) * (i + 1))
+            result[i], result[j] = result[j], cursor
+    else:
+        remaining = {}
+        for i in range(k):
+            j = int(uniform_samples(stream) * (n - i))
+            result[i] = remaining.get(j, j) + 1
+            remaining[j] = remaining.get(n - i - 1, n - i - 1)
+    return result[None, :]
+
+
+def partition_matrix(value, rows, columns=None, pages=None):
+    data = numeric_pages(value)
+    if data.ndim > 3 or (data.ndim > 2 and pages is None and columns is not None):
+        raise Unsupported("mat2cell requires explicit page dimensions")
+    if pages is not None and integer_vector(pages) != (data.shape[2] if data.ndim == 3 else 1,):
+        raise Unsupported("mat2cell supports unsplit trailing pages")
+    heights = integer_vector(rows)
+    widths = (data.shape[1],) if columns is None else integer_vector(columns)
+    if min(heights + widths) < 0 or (sum(heights), sum(widths)) != data.shape[:2]:
+        raise NumericalError("Partition sizes must be nonnegative and cover each dimension")
+    y = np.cumsum((0,) + heights)
+    x = np.cumsum((0,) + widths)
+    return cell_literal_rows([[data[top:bottom, left:right].copy() for left, right in zip(x, x[1:])]
+                              for top, bottom in zip(y, y[1:])])
+
+
+def permute_dimensions(value, order):
+    data = numeric_pages(value)
+    axes = integer_vector(order)
+    if len(axes) < data.ndim or sorted(axes) != list(range(1, len(axes) + 1)):
+        raise NumericalError("Invalid permutation of dimensions")
+    padded = data.reshape(data.shape + (1,) * (len(axes) - data.ndim))
+    shifted = padded.transpose(tuple(i - 1 for i in axes))
+    return shifted.reshape(matlab_shape(shifted)).copy()
+
+
+def circular_shift(value, shift, dimension=None):
+    data = numeric_pages(value)
+    shifts = integer_vector(shift)
+    if dimension is not None:
+        dims = integer_vector(dimension)
+        if len(dims) != 1 or dims[0] < 1 or len(shifts) != 1:
+            raise NumericalError("Expected a scalar shift and a positive scalar dimension")
+        axis = dims[0] - 1
+        return data.copy() if axis >= data.ndim else np.roll(data, shifts[0], axis=axis)
+    if len(shifts) == 1:
+        return np.roll(data, shifts[0], axis=first_nonsingleton_axis(data.shape))
+    return np.roll(data, shifts[:data.ndim], axis=tuple(range(min(len(shifts), data.ndim))))
+
+
+def quarter_turns(value, turns=1):
+    data = numeric_pages(value)
+    count = np.asarray(turns)
+    if (count.size != 1 or count.dtype.kind not in "iuf" or not np.isfinite(count.item())
+            or count.item() != int(count.item())):
+        raise NumericalError("rot90 requires a finite integer turn count")
+    # A one-dimensional runtime value represents a MATLAB row. Rotate each
+    # page independently and never return a writable view into the input.
+    return np.rot90(data, int(count.item()) % 4, axes=(0, 1)).copy()
+
+
+def linear_indices(shape, *subscripts):
+    dimensions = np.asarray(shape)
+    if (dimensions.dtype.kind not in "iuf" or dimensions.size < 2
+            or dimensions.ndim > 2 or (dimensions.ndim == 2 and min(dimensions.shape) != 1)
+            or not np.isfinite(dimensions).all() or (dimensions < 0).any()
+            or (dimensions != np.floor(dimensions)).any()):
+        raise NumericalError("sub2ind requires a vector of nonnegative integer sizes")
+    sizes = list(map(int, dimensions.flat))
+    sizes.extend([1] * (len(subscripts) - len(sizes)))
+    sizes[len(subscripts) - 1:] = [prod(sizes[len(subscripts) - 1:])]
+    result = 1.0
+    stride = 1
+    extent = None
+    for subscript, size in zip(subscripts, sizes):
+        index = np.asarray(subscript)
+        if (index.dtype.kind not in "iuf" or not np.isfinite(index).all()
+                or (index < 1).any() or (index > size).any() or (index != np.floor(index)).any()):
+            raise NumericalError("Subscript out of range")
+        if index.size == 1:
+            index = index.item()
+        else:
+            if extent is not None and extent != index.shape:
+                raise NumericalError("Subscripts must be scalars or have equal shapes")
+            extent = index.shape
+            index = index.astype(float)
+        result = result + (index - 1) * stride
+        stride *= size
+    return result
+
+
 def linear_subscripts(shape, indices, *, outputs):
     dimensions = np.asarray(shape)
     indices = np.asarray(indices)
@@ -305,15 +692,24 @@ def linear_subscripts(shape, indices, *, outputs):
     return tuple(coordinate + 1 for coordinate in coordinates)
 
 
-def convolve_same(value, kernel, shape):
-    data = np.asarray(value)
-    weights = np.atleast_2d(kernel)
+def convolve_same(value, kernel, shape, separable_shape=None):
+    if separable_shape is not None:
+        vertical = np.asarray(value).reshape(-1, 1)
+        horizontal = np.asarray(kernel).reshape(1, -1)
+        return convolve_same(convolve_same(shape, vertical, separable_shape), horizontal, separable_shape)
+    data = numeric_pages(value)
+    weights = numeric_pages(kernel)
+    if shape == "valid" and data.ndim == weights.ndim == 2:
+        if any(d < w for d, w in zip(data.shape, weights.shape)):
+            return np.empty(tuple(max(0, d - w + 1) for d, w in zip(data.shape, weights.shape)))
+        windows = np.lib.stride_tricks.sliding_window_view(data, weights.shape)
+        return np.einsum("ijmn,mn->ij", windows, weights[::-1, ::-1])
     if shape == "full" and data.ndim == weights.ndim == 2:
         padded = np.pad(data, [(n - 1, n - 1) for n in weights.shape])
         windows = np.lib.stride_tricks.sliding_window_view(padded, weights.shape)
         return np.einsum("ijmn,mn->ij", windows, weights[::-1, ::-1])
     if (shape != "same" or data.ndim != 2 or weights.ndim != 2
-            or not weights.size or data.dtype.kind not in "iuf" or weights.dtype.kind not in "iuf"):
+            or not weights.size or data.dtype.kind not in "biuf" or weights.dtype.kind not in "biuf"):
         raise Unsupported("conv2 currently links same-size convolution of real matrices")
     dtype = np.float32 if np.dtype("float32") in (data.dtype, weights.dtype) else float
     if not data.size:
@@ -434,7 +830,7 @@ def minimize_simplex(objective, start, options=None):
 
 
 
-def minimize_bounded(objective, lower, upper, options=None):
+def minimize_bounded(objective, lower, upper, options=None, *, outputs=1):
     from scipy.optimize import minimize_scalar
 
     if not isinstance(objective, AnonymousFunction) or objective.arity != 1:
@@ -455,8 +851,8 @@ def minimize_bounded(objective, lower, upper, options=None):
         return value.item()
 
     if lower == upper:
-        evaluate(lower)
-        return lower
+        score = evaluate(lower)
+        return lower if outputs == 1 else (lower, score)
     # +Inf can reject a model candidate. Brent's interpolation can temporarily
     # subtract two such scores while recovering with a golden-section step.
     with np.errstate(invalid="ignore"):
@@ -464,7 +860,7 @@ def minimize_bounded(objective, lower, upper, options=None):
                                  options={"xatol": tolerance, "maxiter": 500})
     if not result.success or not np.isfinite(result.fun):
         raise NumericalError("fminbnd did not resolve a finite minimum")
-    return result.x
+    return result.x if outputs == 1 else (result.x, result.fun)
 
 
 
@@ -569,3 +965,11 @@ def unique_tolerance(value, tolerance, *, ByRows=False, DataScale=None):
             selected.append(i)
             inverse[i] = len(selected)
     return data[selected], np.asarray(selected, dtype=int)[:, None] + 1, inverse
+
+
+def vector_mode(value):
+    data = numeric_pages(value)
+    if data.ndim > 2 or min(data.shape) > 1 or data.dtype.kind not in "biuf":
+        raise Unsupported("mode requires a real numeric vector")
+    values, counts = np.unique(data[~np.isnan(data)], return_counts=True)
+    return values[np.argmax(counts)] if values.size else np.nan

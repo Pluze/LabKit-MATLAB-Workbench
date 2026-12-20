@@ -1,0 +1,152 @@
+"""Exercise translated MATLAB page, subscript and alpha-channel semantics."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from PySide6.QtGui import QImage
+
+from link_matlab import link
+from graph_runtime import graph, connected_components
+from matlab_numeric import binary_contours, eigenpairs, page_inverse, page_product, quarter_turns
+from sparse_runtime import dmperm
+from matlab_values import NumericalError, Unsupported
+from matlab_subset import index
+
+compact = np.array([5., 7., 9.])
+np.testing.assert_array_equal(index(compact, np.array([[3.], [1.]])), [9., 5.])
+np.testing.assert_array_equal(index(compact[:, None], np.array([[3., 1.]])), [[9.], [5.]])
+
+matrices = np.stack((np.diag([2., 3.]), np.array([[4., 2.], [2., 4.]])), axis=2)
+identity = np.repeat(np.eye(2)[:, :, None], 2, axis=2)
+np.testing.assert_allclose(page_product(matrices, page_inverse(matrices)), identity, atol=1e-14)
+vectors, diagonal = eigenpairs(matrices[:, :, 1], outputs=2)
+np.testing.assert_allclose(matrices[:, :, 1] @ vectors, vectors @ diagonal, atol=1e-14)
+np.testing.assert_array_equal(connected_components(graph([1], [3], [], 4)), [[1, 2, 1, 3]])
+pattern = np.eye(4)
+pattern[0, 2] = pattern[2, 0] = 1
+p, q, r, c = dmperm(pattern, outputs=4)
+np.testing.assert_array_equal(p, q)
+np.testing.assert_array_equal(r, c)
+np.testing.assert_array_equal(r, [[1, 3, 4, 5]])
+np.testing.assert_array_equal(p, [[1, 3, 2, 4]])
+pattern[0, 2] = 0
+for invalid in (lambda: dmperm(pattern, outputs=4), lambda: eigenpairs(pattern, outputs=1),
+                lambda: binary_contours(pattern, [.2, .2])):
+    try:
+        invalid()
+    except Unsupported:
+        continue
+    raise AssertionError("input outside the linked domain was accepted")
+try:
+    quarter_turns(matrices, .5)
+except NumericalError:
+    pass
+else:
+    raise AssertionError("fractional turn accepted")
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    (root / "Plane.m").write_text(
+        """classdef Plane
+methods (Static)
+function moved = slide(a)
+moved = circshift(a, [1 -1 0]);
+end
+end
+end
+""", encoding="utf-8")
+    (root / "pageProbe.m").write_text(
+        """function [left, right, swapped, moved, indices, part, cells] = pageProbe(a, rows, cols)
+left = rot90(a);
+right = rot90(a, -1);
+swapped = permute(flip(flip(a, 2), 2), [2 1 3]);
+moved = Plane.slide(a);
+indices = sub2ind([2 3], rows, cols);
+part = imag(complex(rows, cols));
+cells = mat2cell(a, [1 1], [2 1], 3);
+end
+""", encoding="utf-8")
+    (root / "readProbe.m").write_text(
+        """function [pixels, palette, alpha, single] = readProbe(path)
+[pixels, palette, alpha] = imread(path);
+single = imread(path);
+end
+""", encoding="utf-8")
+    (root / "shuffleProbe.m").write_text(
+        """function [order, draws] = shuffleProbe(seed)
+s = RandStream('mt19937ar','Seed',seed);
+order = randperm(s,6);
+draws = randi(s,4,1,5);
+end
+""", encoding="utf-8")
+    (root / "rankProbe.m").write_text(
+        """function [small, big, order, groups, upper, d, contour, means, totals] = rankProbe(values, mat)
+small = mink(values, 2, 2);
+[big, order] = maxk(values, 2, 2);
+[~, ~, groups] = unique(values, 'rows', 'stable');
+upper = chol(mat);
+d = eig(mat);
+means = movmean(values, 2, 2);
+totals = movsum(values, [0 1], 1);
+contour = contourc([0 0 0 0;0 1 1 0;0 1 1 0;0 0 0 0], [.5 .5]);
+end
+""", encoding="utf-8")
+    (root / "sampleProbe.m").write_text(
+        """function order = sampleProbe(n, k)
+s = RandStream('mt19937ar','Seed',0);
+order = randperm(s,n,k);
+end
+""", encoding="utf-8")
+    code, _ = link(["sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
+    scope = {}
+    exec(code, scope)
+    pages = scope["ENTRIES"]["pageProbe"]
+    # Independent MATLAB outputs include the stream position after shuffling.
+    shuffle = scope["ENTRIES"]["shuffleProbe"]
+    for seed, order, draws in ((0, [6, 3, 5, 1, 2, 4], [2, 3, 4, 4, 1]),
+                               (17, [4, 3, 1, 2, 6, 5], [3, 3, 1, 2, 4])):
+        actual, following = shuffle(seed)
+        np.testing.assert_array_equal(actual, [order])
+        np.testing.assert_array_equal(following, [draws])
+    sample = scope["ENTRIES"]["sampleProbe"]
+    for n, k, expected in ((4, 4, [4, 2, 3, 1]), (6, 3, [6, 4, 3]), (48, 3, [40, 43, 6])):
+        np.testing.assert_array_equal(sample(n, k), [expected])
+    values = np.array([[3., 3., 2.], [0., 4., 1.], [3., 3., 2.]])
+    result = scope["ENTRIES"]["rankProbe"](values, np.array([[4., 2.], [2., 4.]]))
+    for got, expected in zip(result, ([[2, 3], [0, 1], [2, 3]], [[3, 3], [4, 1], [3, 3]],
+                                      [[1, 2], [2, 3], [1, 2]], [[1], [2], [1]],
+                                      [[2, 1], [0, np.sqrt(3)]], [[2], [6]],
+                                      [[.5, 2, 3, 3.5, 3.5, 3, 2, 1.5, 1.5, 2],
+                                       [9, 3.5, 3.5, 3, 2, 1.5, 1.5, 2, 3, 3.5]],
+                                      [[3, 3, 2.5], [0, 2, 2.5], [3, 3, 2.5]],
+                                      [[3, 7, 3], [3, 7, 3], [3, 3, 2]]), strict=True):
+        np.testing.assert_allclose(got, expected)
+    row = np.array([[2., 1.]])
+    col = np.array([[1., 3.]])
+    for dtype in (np.bool_, np.uint8, np.uint16, np.float32, np.float64):
+        a = np.arange(1, 19).reshape(2, 3, 3).astype(dtype)
+        left, right, swapped, moved, indices, part, cells = pages(a, row, col)
+        for result in (left, right, swapped, moved):
+            assert result.dtype == dtype and not np.shares_memory(result, a)
+        np.testing.assert_array_equal(left, a[:, ::-1, :].transpose(1, 0, 2))
+        np.testing.assert_array_equal(right, a[::-1, :, :].transpose(1, 0, 2))
+        np.testing.assert_array_equal(swapped, a.transpose(1, 0, 2))
+        np.testing.assert_array_equal(moved, a[::-1, [1, 2, 0], :])
+        np.testing.assert_array_equal(indices, [[2., 5.]])
+        np.testing.assert_array_equal(part, col)
+        np.testing.assert_array_equal(cells[1][0], a[1:, :2])
+    try:
+        pages(a, row, col + 1)
+    except NumericalError:
+        pass
+    else:
+        raise AssertionError("out-of-bounds subscript accepted")
+    rgba = np.array([[[255, 0, 0, 0], [0, 255, 0, 128], [0, 0, 255, 255]]], dtype=np.uint8)
+    path = str(root / "alpha.png")
+    assert QImage(rgba.data, 3, 1, 12, QImage.Format.Format_RGBA8888).save(path)
+    pixels, palette, alpha, single = scope["ENTRIES"]["readProbe"](path)
+    assert pixels.dtype == alpha.dtype == np.uint8 and palette.shape == (0, 0)
+    np.testing.assert_array_equal(pixels, rgba[:, :, :3])
+    np.testing.assert_array_equal(alpha, rgba[:, :, 3])
+    np.testing.assert_array_equal(single, [[[0, 0, 0], [0, 128, 0], [0, 0, 255]]])
+print("PASS linked matrix pages, column-major indices and PNG transparency")

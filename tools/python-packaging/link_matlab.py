@@ -9,7 +9,7 @@ from ntpath import isreserved
 from pathlib import Path
 import re
 
-from ast_probe import ParsedSources, TranslationError, fail
+from ast_probe import ParsedSources, TranslationError, fail, static_method
 from facade_requirements import SDK_ROOT, require_facade
 from matlab_source import SourceResolutionError, qualified_parts, resolve_private_source, resolve_source, source_owner
 from translate_ast import BASE_IMPORTS, BUILTINS, LINKED_IMPORTS, OPTIONAL_BUILTINS, Emitter, named_constraints
@@ -230,7 +230,7 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
         def resolve(name, slot, location=None):
             nonlocal needs_metadata
             try:
-                if name in functions:
+                if name in functions and not static_method(functions[name]):
                     return schedule(owner, source, name, slot)
                 if required_facades is not None and not source.is_relative_to(SDK_ROOT / "+labkit"):
                     require_facade(node, name, required_facades, "link")
@@ -251,7 +251,11 @@ def link(entries, roots, facade_links=None, *, declared_sources=None, context_ro
                     return schedule(source_owner(dependency, (*roots, SDK_ROOT)), dependency, name, slot)
                 dependency = find_source(name, roots)
                 if dependency is None:
-                    return None
+                    class_name, _, method = name.rpartition(".")
+                    class_file = find_source(class_name, roots)
+                    if class_file is None or not static_method(parsed_sources.functions(class_file).get(method)):
+                        return None
+                    return schedule(class_name, class_file, method, slot)
                 if dependency == definition_source:
                     needs_metadata = True
                     return "_linked_app_definition_metadata", 1

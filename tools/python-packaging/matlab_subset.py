@@ -3230,11 +3230,17 @@ def graphics_fit_axes(axis, *args):
     return {"x": np.array(x if x is not None else []), "y": np.array(y if y is not None else [])}
 
 
-def graphics_axis_mode(axis, mode):
+def graphics_axis_mode(axis, mode, *modes):
+    if modes:
+        for setting in (mode, *modes):
+            graphics_axis_mode(axis, setting)
+        return
     axes = graphics_axis(axis)
     has_raster = axes.raster is not None or axes.indexed_raster is not None
     if mode in ("off", "on"):
         axes.axes_visible = mode == "on"
+    elif mode == "normal":
+        axes.equal_data_units = False
     elif mode == "equal":
         axes.equal_data_units = True
     elif mode == "auto":
@@ -3339,6 +3345,8 @@ def graphics_show_message(axis, message, *pairs):
 
 
 def argument(value):
+    if isinstance(value, (RegularInterpolant, NearestScattered, np.random.RandomState)):
+        return value
     if hasattr(value, "tocsc") or isinstance(value, dict) and hasattr(value, "geometry"):
         return clone(value)
     if isinstance(value, (CallbackContext, NumericalError, Snapshot, GraphicsHandle, GraphicsHandles,
@@ -3502,6 +3510,8 @@ def validate_attributes(value, classes, attributes, function="", argument=""):
         raise NumericalError(f"{label} does not match the requested classes.", identifier=prefix + "invalidType")
 
     checks = {
+        "integer": (lambda: np.isfinite(values).all() and (values == np.trunc(values)).all(), "expectedInteger", "integer-valued"),
+        "nonempty": (lambda: values.size > 0, "expectedNonempty", "nonempty"),
         "scalar": (lambda: values.size == 1, "expectedScalar", "a scalar"),
         "finite": (lambda: np.isfinite(values).all(), "expectedFinite", "finite"),
         "nonnegative": (lambda: (values >= 0).all(), "expectedNonnegative", "nonnegative"),
@@ -3511,6 +3521,12 @@ def validate_attributes(value, classes, attributes, function="", argument=""):
     }
     attributes = iter(cell_spread(attributes))
     for name in attributes:
+        if name == "size":
+            sizes = np.asarray(next(attributes, None)).ravel()
+            shape = matlab_shape(value)
+            if len(sizes) != len(shape) or not np.all((sizes == shape) | np.isnan(sizes)):
+                raise NumericalError("Unexpected array size", identifier=prefix + "incorrectSize")
+            continue
         if name in (">=", "<="):
             bound = next(attributes, None)
             if not isinstance(bound, Real) or not isfinite(bound):
@@ -4283,6 +4299,10 @@ def index(value, key):
         value = np.asarray([value])
     if isinstance(value, np.ndarray) and value.ndim == 0:
         value = value.reshape(1)
+    # A compact row indexed by a column vector keeps the source orientation.
+    if (isinstance(value, np.ndarray) and value.ndim == 1
+            and isinstance(key, np.ndarray) and key.ndim == 2 and 1 in key.shape):
+        key = flatten(key)
     selected = value[subscript(value, key)]
     return Text(selected) if isinstance(selected, np.str_) else selected
 
@@ -4573,6 +4593,7 @@ def zeros(*arguments):
 
 
 def array_dimensions(dimensions):
+    dimensions = tuple(n.item() if isinstance(n, np.ndarray) and n.size == 1 else n for n in dimensions)
     if len(dimensions) == 1:
         shape = dimensions[0]
         dimensions = tuple(shape.flat) if isinstance(shape, np.ndarray) else (shape, shape)
@@ -4585,6 +4606,8 @@ def array_dimensions(dimensions):
 
 
 def ones(*dimensions):
+    if dimensions and isinstance(dimensions[-1], str):
+        return np.ones_like(zeros(*dimensions))
     return np.ones(array_dimensions(dimensions))
 
 
@@ -4688,6 +4711,9 @@ def accumulate_values(indices, values, shape=None, function=None):
             groups[int(idx)-1].append(value)
         result = [invoke_anonymous(function, np.asarray(group)[:, None]) if group else Cell([np.empty((0, 0))])
                   for group in groups]
+        if all(not group or (not isinstance(v, Cell) and np.size(v) == 1 and np.asarray(v).dtype.kind in "iufb")
+               for group, v in zip(groups, result)) and any(groups):
+            return np.asarray([np.asarray(v).item() if group else 0 for group, v in zip(groups, result)])[:, None]
         if not all(isinstance(v, Cell) and len(v) == 1 for v in result):
             raise Unsupported("Expected one cell per group")
         return Cell([v[0] for v in result], shape=(rows, 1))
@@ -4764,11 +4790,26 @@ def sort_rows(value, columns=None, *, outputs=1):
     return (result, (order + 1)[:, None]) if outputs == 2 else result
 
 
+def validate_choice(value, options):
+    if not isinstance(value, str) or not all(isinstance(option, str) for option in options):
+        raise Unsupported("validatestring requires text and a list of text options")
+    matches = [option for option in options if option.casefold().startswith(value.casefold())]
+    if matches:
+        shortest = min(matches, key=len)
+        if all(item.casefold().startswith(shortest.casefold()) for item in matches):
+            return shortest
+    raise NumericalError("Invalid or ambiguous option")
+
+
 def unique_values(value, order="sorted", *options):
     return unique_with_indices(value, order, *options)[0]
 
 
 def unique_with_indices(value, order="sorted", *options):
+    return unique_groups(value, order, *options)[:2]
+
+
+def unique_groups(value, order="sorted", *options):
     if order == "rows" or options == ("rows",):
         policy = (options or ("sorted",))[0] if order == "rows" else order
         data = np.asarray(value)
@@ -4776,10 +4817,12 @@ def unique_with_indices(value, order="sorted", *options):
                 or data.ndim > 2 or data.dtype.kind not in "bifu" or np.isnan(data).any()):
             raise Unsupported("unique rows links real numeric or logical matrices without NaN")
         matrix = np.atleast_2d(data)
-        _, first = np.unique(matrix, axis=0, return_index=True)
+        _, first, groups = np.unique(matrix, axis=0, return_index=True, return_inverse=True)
         if policy == "stable":
-            first.sort()
-        return matrix[first], (first + 1)[:, None]
+            permutation = np.argsort(first)
+            groups = np.argsort(permutation)[groups]
+            first = first[permutation]
+        return matrix[first], (first + 1)[:, None], (groups.reshape(-1, 1) + 1).astype(float)
     if options:
         raise Unsupported("Unlinked unique options")
     if not isinstance(order, str) or order not in ("sorted", "stable"):
@@ -4790,13 +4833,15 @@ def unique_with_indices(value, order="sorted", *options):
         raise Unsupported("unique requires a numeric, logical, or string vector")
     flat = data.ravel(order="F")
     # MATLAB treats separate NaN entries as distinct missing values.
-    values, first = np.unique(flat, return_index=True, equal_nan=False)
+    values, first, groups = np.unique(flat, return_index=True, return_inverse=True, equal_nan=False)
     if order == "stable":
-        first = np.sort(first)
+        permutation = np.argsort(first)
+        groups = np.argsort(permutation)[groups]
+        first = first[permutation]
         values = flat[first]
     if data.ndim == 2:
         values = values.reshape(-1, 1) if data.shape[1] == 1 else values.reshape(1, -1)
-    return values, (first + 1)[:, None]
+    return values, (first + 1)[:, None], (groups.reshape(-1, 1) + 1).astype(float)
 
 
 def sort_vector(x, dimension_or_direction="ascend", direction=None):
@@ -4817,8 +4862,8 @@ def diff_values(value, count=1, dimension=None):
     if hasattr(value, "tocsc") and count == 1 and dimension in (None, 1):
         return value[1:, :] - value[:-1, :]
     data = np.asarray(value)
-    if data.dtype.kind not in "bifu" or not isinstance(count, Real) or count < 0 or int(count) != count:
-        raise Unsupported("diff requires real input and a nonnegative integer count")
+    if data.dtype.kind not in "bifuc" or not isinstance(count, Real) or count < 0 or int(count) != count:
+        raise Unsupported("diff requires numeric or logical input and a nonnegative integer count")
     if not data.ndim:
         data = np.atleast_1d(data)
     if dimension is None:
@@ -4833,6 +4878,8 @@ def diff_values(value, count=1, dimension=None):
 
 
 def interp1(x, y, query, mode="linear", outside=None):
+    if np.iscomplexobj(y):
+        return interp1(x, np.real(y), query, mode, outside) + 1j * interp1(x, np.imag(y), query, mode, outside)
     if np.ndim(y) == 2 and np.shape(y)[1] > 1 and np.shape(y)[0] == np.size(x):
         return np.column_stack([interp1(x, v, query, mode, outside) for v in np.asarray(y).T])
     x, y = vector(x), vector(y)
@@ -4881,17 +4928,20 @@ def determinant(value):
     return float(np.linalg.det(matrix))
 
 
-def singular_values(value, *, outputs=1):
+def singular_values(value, mode=None, *, outputs=1):
     matrix = real_double_matrix(value)
+    if mode not in (None, "econ", 0):
+        raise Unsupported("svd requires the default, econ or zero mode")
+    reduced = mode == "econ" or (mode == 0 and matrix.shape[0] > matrix.shape[1])
     if not np.isfinite(matrix).all():
         raise NumericalError("SVD requires finite inputs")
     try:
         if outputs <= 1:
             return np.linalg.svd(matrix, compute_uv=False).reshape(-1, 1)
-        left, values, right_transposed = np.linalg.svd(matrix)
+        left, values, right_transposed = np.linalg.svd(matrix, full_matrices=not reduced)
     except np.linalg.LinAlgError as error:
         raise NumericalError("SVD failed to converge") from error
-    diagonal = np.zeros(matrix.shape)
+    diagonal = np.zeros((left.shape[1], right_transposed.shape[0]))
     indices = np.arange(len(values))
     diagonal[indices, indices] = values
     return (left, diagonal, right_transposed.T)[:outputs]
@@ -4925,7 +4975,12 @@ def times(left, right):
         return left @ right
     if np.size(left) == 1 or np.size(right) == 1:
         return left * right
-    left, right = real_double_matrix(left), real_double_matrix(right)
+    if np.iscomplexobj(left) or np.iscomplexobj(right):
+        left, right = np.atleast_2d(left), np.atleast_2d(right)
+        if left.ndim != 2 or right.ndim != 2:
+            raise Unsupported("Matrix multiplication requires two matrices")
+    else:
+        left, right = real_double_matrix(left), real_double_matrix(right)
     if left.shape[1] != right.shape[0]:
         raise NumericalError("Inner matrix dimensions must agree")
     return left @ right
@@ -5077,6 +5132,9 @@ def row(values):
                     for item in values)):
         return "".join(item if type(item) is str else chr(int(item)) for item in values)
     if all(np.ndim(value) == 0 for value in values):
+        # MATLAB integer literals are doubles. Preserve explicitly cast classes.
+        if all(type(value) in (int, float) for value in values):
+            return np.array(values, dtype=float)
         return np.array(values)
     if any(np.ndim(value) > 1 for value in values):
         arrays = [np.atleast_2d(value) for value in values]
@@ -5420,7 +5478,7 @@ def index2(value, row, column):
         return result
     if isinstance(value, NestedFunction):
         return invoke_nested(value, 1, row, column)
-    if isinstance(value, NearestScattered):
+    if isinstance(value, (NearestScattered, RegularInterpolant)):
         return value.evaluate(row, column)
     if isinstance(value, np.ndarray) and value.ndim > 2:
         result = index_tensor(value, row, column)
@@ -5469,6 +5527,14 @@ def index_tensor(value, *indices):
 
 def assign_tensor(value, replacement, *indices):
     tensor = tensor_view(value, len(indices))
+    if (len(indices) == 3 and all(isinstance(key, slice) and key == slice(None) for key in indices[:2])
+            and isinstance(indices[2], Real) and 0 < indices[2] == int(indices[2])
+            and (tensor.size == 0 or indices[2] > tensor.shape[2])):
+        rows, columns = tensor.shape[:2] if tensor.size else matlab_shape(replacement)[:2]
+        grown = np.zeros((rows, columns, int(indices[2])), dtype=tensor.dtype)
+        if tensor.size:
+            grown[:, :, :tensor.shape[2]] = tensor
+        value = tensor = grown
     keys = tensor_indices(tensor.shape, *indices)
     shape = tuple(key.size for key in keys)
     data = np.asarray(replacement)
@@ -5573,7 +5639,18 @@ def assign_index2(value, row, column, replacement):
     return result
 
 
-def member_locations(query, reference):
+def member_locations(query, reference, option=None):
+    if option is not None:
+        a, b = np.atleast_2d(query), np.atleast_2d(reference)
+        if option != "rows" or any(v.ndim != 2 or v.dtype.kind not in "biuf" for v in (a, b)):
+            raise Unsupported("Row membership requires two real numeric matrices")
+        if a.shape[1] != b.shape[1]:
+            raise NumericalError("Matrices must have equal column counts")
+        lookup = {}
+        for i, row in enumerate(b, 1):
+            lookup.setdefault(tuple(row), i)
+        locations = np.asarray([lookup.get(tuple(row), 0) for row in a], dtype=float)[:, None]
+        return locations > 0, locations
     if isinstance(query, (GraphicsHandle, GraphicsHandles, GraphicsChildren)) or isinstance(
             reference, (GraphicsHandle, GraphicsHandles, GraphicsChildren)):
         def handles(value):
@@ -5608,8 +5685,8 @@ def member_locations(query, reference):
     return indices != 0, indices
 
 
-def is_member(query, reference):
-    return member_locations(query, reference)[0]
+def is_member(query, reference, option=None):
+    return member_locations(query, reference, option)[0]
 
 
 def set_difference(first, second, order="sorted"):
@@ -6090,6 +6167,9 @@ def compose(template, *values):
         raise Unsupported("compose currently requires a scalar format")
     token = re.compile(r"%%|%[-+0 #]*[0-9]*(?:[.][0-9]+)?[difeEgGs]")
     conversions = [match.group()[-1] for match in token.finditer(template) if match.group() != "%%"]
+    if (len(values) == 1 and len(conversions) > 1 and isinstance(values[0], np.ndarray)
+            and values[0].ndim == 2 and values[0].shape[1] == len(conversions)):
+        values = tuple(values[0][:, k:k + 1] for k in range(len(conversions)))
     if "%" in token.sub("", template) or len(conversions) != len(values):
         raise Unsupported("compose requires one supported format conversion per argument")
     escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
@@ -6369,6 +6449,8 @@ def inf_array(*dimensions):
 
 
 def filled_numeric_array(value, *dimensions):
+    if dimensions and isinstance(dimensions[-1], str) and dimensions[-1] in ("single", "double"):
+        return np.full(array_dimensions(dimensions[:-1]), value, dtype=NUMERIC_DTYPES[dimensions[-1]])
     if not dimensions:
         return value
     if len(dimensions) == 1:
@@ -6796,7 +6878,7 @@ def concatenate_rows(values):
     arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
     if not arrays:
         return np.empty((0, 0))
-    if any(item.ndim != 2 or item.shape[1] != arrays[0].shape[1] for item in arrays):
+    if any(item.shape[1:] != arrays[0].shape[1:] for item in arrays):
         raise NumericalError("Matrices must have the same column count for vertical concatenation.",
                              identifier="MATLAB:catenate:dimensionMismatch")
     return np.concatenate(arrays, axis=0)
@@ -6906,6 +6988,8 @@ def switch_matches(value, case):
 
 def find(values, count=None, direction="first", *, outputs=1):
     data = np.asarray(values)
+    if data.ndim > 2:
+        data = data.reshape(matlab_shape(values))
     if isinstance(values, TableColumn) and data.ndim == 1:
         data = data.reshape(-1, 1)
     if data.dtype.kind not in "bifu" or data.ndim > 2:
@@ -7063,12 +7147,35 @@ def flip_columns(value):
     return np.flip(data, axis=min(1, data.ndim - 1)).copy() if data.ndim else clone(value)
 
 
-def flip_values(value):
+def flip_values(value, dimension=None):
     data = np.asarray(value)
+    if dimension is not None:
+        dim = np.asarray(dimension)
+        if (dim.size != 1 or dim.dtype.kind not in "iuf" or not np.isfinite(dim.item())
+                or dim.item() < 1 or dim.item() != int(dim.item())):
+            raise NumericalError("flip requires a positive integer dimension")
+        data = data.reshape(matlab_shape(value))
+        axis = int(dim.item()) - 1
+        return data.copy() if axis >= data.ndim else np.flip(data, axis=axis).copy()
     if not data.ndim:
         return value
     axis = next((i for i, extent in enumerate(data.shape) if extent != 1), 0)
     return np.flip(data, axis=axis).copy()
+
+
+@dataclass
+class RegularInterpolant:
+    grid: np.ndarray
+
+    def evaluate(self, row, column):
+        from matlab_numeric import interpolate_grid
+        return interpolate_grid(self.grid, column, row, "linear", np.nan)
+
+
+def regular_interpolant(grid, method, extrapolation):
+    if method != "linear" or extrapolation != "none" or np.ndim(grid) != 2:
+        raise Unsupported("griddedInterpolant links linear unit grids without extrapolation")
+    return RegularInterpolant(np.array(grid, copy=True))
 
 
 @dataclass
