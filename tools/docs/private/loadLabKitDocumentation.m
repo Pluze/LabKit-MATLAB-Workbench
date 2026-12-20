@@ -1,14 +1,14 @@
 function model = loadLabKitDocumentation(repoRoot, sourceRoot)
 %LOADLABKITDOCUMENTATION Discover and validate documentation source contracts.
 
-    apps = discoverPublicApps(repoRoot, sourceRoot);
+    [apps, versions] = discoverPublicApps(repoRoot, sourceRoot);
     pages = discoverNarrativePages(sourceRoot, apps);
     assertUnique(string({pages.id}), "page id");
     assertUnique(string({pages.source}), "page source");
     assertUnique(string({pages.output}), "page output");
     [~, order] = sortrows([[pages.order].', string({pages.title}).']);
     pages = pages(order);
-    changes = discoverLabKitChanges(pages);
+    changes = discoverLabKitChanges(pages, versions);
     pages = applyChangePageContracts(pages, changes);
     assertUnique(string({pages.id}), "page id");
 
@@ -418,20 +418,21 @@ function page = emptyPage()
         "audience", "", "authority", "", "summary", "");
 end
 
-function apps = discoverPublicApps(repoRoot, sourceRoot)
+function [apps, versions] = discoverPublicApps(repoRoot, sourceRoot)
     oldPath = path;
     cleanup = onCleanup(@() path(oldPath));
     addpath(repoRoot, "-begin");
     catalog = labkit.app.internal.launcher.appCatalog(repoRoot);
-    clear cleanup
     required = ["Command", "DisplayName", "Family", "Visibility", "Folder", ...
-        "Description"];
+        "Description", "Version"];
     if ~istable(catalog) || ~all(ismember(required, ...
             string(catalog.Properties.VariableNames)))
         error("LabKit:Docs:InvalidAppDiscovery", ...
             "Launcher App discovery did not return the required metadata.");
     end
     catalog = catalog(string(catalog.Visibility) == "public", :);
+    versions = currentVersions(repoRoot, catalog);
+    clear cleanup
     template = struct("id", "", "command", "", "family", "", ...
         "familyTitle", "", "folder", "", "source", "", "output", "", ...
         "familySource", "", "description", "");
@@ -701,4 +702,22 @@ function assertUnique(values, label)
         error("LabKit:Docs:DuplicateValue", ...
             "Documentation contains a duplicate %s.", label);
     end
+end
+
+function versions = currentVersions(repoRoot, catalog)
+    launcher = labkit.app.internal.launcher.launcherVersion();
+    facades = [labkit.app.version(), labkit.biosignal.version(), ...
+        labkit.dta.version(), labkit.image.version(), labkit.mark10.version(), ...
+        labkit.nidmm.version(), labkit.rhs.version(), labkit.thermal.version()];
+    % Keep calls statically visible and detect a newly introduced facade.
+    files = dir(fullfile(repoRoot, "+labkit", "+*", "version.m"));
+    folders = extractAfter(string({files.folder}), ...
+        string(fullfile(repoRoot, "+labkit")) + filesep + "+");
+    if ~isequal(sort(folders), sort([facades.facade]))
+        error("LabKit:Docs:FacadeInventory", ...
+            "Check facade version providers against +labkit package folders.");
+    end
+    versions = [string(catalog.Command), string(catalog.Version); ...
+        launcher.name, launcher.version; ...
+        [facades.name].', [facades.current].'];
 end

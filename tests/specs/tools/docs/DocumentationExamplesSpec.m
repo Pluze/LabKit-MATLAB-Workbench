@@ -35,6 +35,44 @@ classdef DocumentationExamplesSpec < matlab.unittest.TestCase
                 "LabKit:Docs:InvalidVersionHistory");
         end
 
+        function rejectsMissingHistory(testCase)
+            source = testCase.documentationCopy();
+            movefile(fullfile(source, "changes"), fullfile(fileparts(source), "removed"));
+            testCase.verifyError(@() checkLabKitDocs(source), ...
+                "LabKit:Docs:MissingVersionHistory");
+        end
+
+        function rejectsOutdatedLauncherHistory(testCase)
+            source = testCase.documentationCopy();
+            launcher = labkit.app.internal.launcher.launcherVersion();
+            files = dir(fullfile(source, "changes", "**", "CHG-*.md"));
+            for file = files.'
+                record = fullfile(file.folder, file.name);
+                lines = readlines(record);
+                target = startsWith(lines, "component: labkit_launcher | ") & ...
+                    endsWith(lines, " -> " + launcher.version);
+                if any(target)
+                    lines(target) = "component: labkit_launcher";
+                    writelines(lines, record);
+                    break;
+                end
+            end
+            testCase.verifyError(@() checkLabKitDocs(source), ...
+                "LabKit:Docs:StaleVersionHistory");
+        end
+
+        function rejectsUnknownComponent(testCase)
+            source = testCase.documentationCopy();
+            files = dir(fullfile(source, "changes", "**", "CHG-*.md"));
+            record = fullfile(files(1).folder, files(1).name);
+            lines = readlines(record);
+            index = find(startsWith(lines, "component: "), 1);
+            writelines([lines(1:index); "component: repositroy"; ...
+                lines(index+1:end)], record);
+            testCase.verifyError(@() checkLabKitDocs(source), ...
+                "LabKit:Docs:UnknownChangeComponent");
+        end
+
         function markerWithoutMatlabFenceIsRejected(testCase)
             source = testCase.documentationCopy();
             testCase.appendExample(source, [ ...
