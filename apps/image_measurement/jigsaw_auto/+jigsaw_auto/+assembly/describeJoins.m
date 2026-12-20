@@ -19,6 +19,17 @@ result.cost=nan(size(joins,1),1);
 result.reciprocal=false(size(result.cost));
 if isempty(D),return,end
 result.cost=D(sub2ind(size(D),edges(:,1),edges(:,2)));
-[~,best]=min(D,[],2);
-result.reciprocal=best(edges(:,1))==edges(:,2)&best(edges(:,2))==edges(:,1);
+% Count strictly cheaper alternatives in each direction. A tied first
+% choice is ambiguous, even if the minimum happens to use this partner.
+result.ranks=zeros(size(edges));
+uniqueBest=true(size(result.cost));
+for side=1:2
+    for k=1:size(edges,1)
+        costs=D(edges(k,side),:);
+        chosen=costs(edges(k,3-side));
+        result.ranks(k,side)=1+nnz(costs<chosen);
+        uniqueBest(k)=uniqueBest(k) && nnz(costs<=chosen)==1;
+    end
+end
+result.reciprocal=uniqueBest;
 end

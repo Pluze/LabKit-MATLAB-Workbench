@@ -67,7 +67,18 @@ s=jigsaw_auto.createSession(state.project);
 s.result=jigsaw_auto.assembly.reviewBoard(R);
 s.revision=state.session.revision+1;
 s.note=compose("%d pieces · %.1f s. Inspect the cuts and artwork.",nnz(R.layout),R.elapsed);
-if ~isempty(art),s.note=s.note+" "+string(R.referenceInfo.message);end
+if ~isempty(art)
+    s.note=s.note+" "+string(R.referenceInfo.message);
+elseif all(R.layout(:)>0)
+    turns=jigsaw_auto.assembly.sceneTurn(R.image);
+    if turns>0
+        s.result.board=jigsaw_auto.assembly.turnBoard(R.layout,turns);
+        s.result.image=rot90(R.image,turns);
+        s.result.labels=rot90(R.labels,turns);
+        s.result=jigsaw_auto.assembly.describeJoins(s.result);
+        s.note="Sky cue: rotated "+string(90*turns)+"° left. Check before export.";
+    end
+end
 if isempty(s.result.matrix) || any(R.layout(:)==0)
     s.note=s.note+" No complete contact matrix for correction.";
 end
@@ -102,7 +113,8 @@ function state=freeform(state,~)
 r=jigsaw_auto.assembly.fragments(images,masks);
 s=jigsaw_auto.createSession(state.project);
 s.result=r;
-s.note=compose("%d fragments · %d separate groups",numel(images),numel(unique(r.groups)));
+s.note=compose("Fragments %d · Groups %d · Scale %.2f–%.2f", ...
+    numel(images),numel(unique(r.groups)),min(r.scale),max(r.scale));
 s.revision=state.session.revision+1;
 state.session=s;
 end

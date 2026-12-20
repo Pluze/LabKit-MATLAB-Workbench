@@ -1,6 +1,9 @@
-function [photo,labels,poses]=tabletopPhoto(art,grid,seed,tilt,falloff,gloss,spacing)
+function [photo,labels,poses]=tabletopPhoto(art,grid,seed,tilt,falloff,gloss,spacing,surface)
 % Back-project a pinhole camera onto one plane. Source coordinates use
 % column-major tile IDs. Keep masks and centers out of the solver input.
+if nargin<8
+    surface="paper";
+end
 stream=RandStream('mt19937ar','Seed',seed);
 n=prod(grid);
 h=1200;w=1600;focal=1540;
@@ -57,15 +60,35 @@ for k=1:n
     end
     assert(poses(k,1)==k,'Packing failed. Increase spacing or change seed.');
 end
-light=1-falloff*(.6*(x/w+.5)+.4*(y/h+.5)).^2;
-paper=.95-.04*(Y+.18*X>1)-.08*exp(-((Y+.18*X-1)/.016).^2);
+% Vary illumination independently of the board and camera axes.
+azimuth=2*pi*rand(stream);
+u=x*cos(azimuth)+y*sin(azimuth);
+v=y*cos(azimuth)-x*sin(azimuth);
+light=1-falloff*(.5+u/hypot(w,h)).^2;
+switch surface
+    case "paper"
+        texture=.95-.04*(Y+.18*X>1)-.08*exp(-((Y+.18*X-1)/.016).^2);
+        tint=[1 .98 .94];
+    case "wood"
+        grain=Y+.06*sin(2*X)+.02*sin(5*X+Y);
+        texture=.62+.028*sin(42*grain)+.04*sin(12*grain+sin(X));
+        tint=[1 .73 .51];
+    case "mat"
+        texture=.31+.012*randn(stream,h,w);
+        tint=[.78 .91 1];
+    otherwise
+        error("jigsaw_auto:Surface","Choose paper, wood or mat.");
+end
 mask=labels>0;
-shadow=jigsaw_auto.pixels.gaussian(circshift(double(mask),[5 3]),5);
-side=circshift(mask,[3 1]);
-paper(side)=.28;
-shine=gloss*exp(-((x+.22*w+.3*y)/(.14*w)).^2-((y-.19*h)/(.23*h)).^2);
-photo=paper.*(1-.32*shadow).*reshape([1 .98 .94],1,1,3).*(~mask)+ink.*(1-shine)+shine.*mask;
-photo=photo.*light;
+% Cast the shadow away from the light. A narrower dark sidewall stays
+% visible at oblique camera angles even under diffuse illumination.
+offset=round(8*[sin(azimuth) cos(azimuth)]);
+shadow=jigsaw_auto.pixels.gaussian(circshift(double(mask),offset),5);
+side=circshift(mask,[max(1,round(6*sind(tilt))) 0]);
+texture(side)=.28;
+shine=gloss*exp(-((u+.16*w)/(.14*w)).^2-((v-.12*h)/(.23*h)).^2);
+table=texture.*(1-.32*shadow).*reshape(tint,1,1,3);
+photo=(table.*(~mask)+ink.*(1-shine)+shine.*mask).*light;
 for k=1:3
     photo(:,:,k)=jigsaw_auto.pixels.gaussian(photo(:,:,k),1.05);
 end

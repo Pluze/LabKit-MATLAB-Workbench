@@ -1,6 +1,6 @@
 function result=fragments(images,masks)
 % Register unequal, irregular pieces in continuous image coordinates.
-% A complex unit rotation and a translation map each source into the mosaic.
+% A complex similarity and a translation map each source into the mosaic.
 n=numel(images);
 if n<2 || numel(masks)~=n,error("jigsaw_auto:Fragments","Supply at least two masked pieces.");end
 contours=cell(n,1);colors=contours;inside=contours;
@@ -20,7 +20,7 @@ end
 links=zeros(6*n*(n-1),7);count=0;
 for i=1:n
     for j=i+1:n
-        match=contacts(contours{i},contours{j},colors{i},colors{j});
+        match=scaledContacts(contours{i},contours{j},colors{i},colors{j});
         links(count+(1:size(match,1)),:)=[repmat([i j],size(match,1),1) match];
         count=count+size(match,1);
     end
@@ -35,6 +35,12 @@ for k=1:size(links,1)
     spin=rotation(i)*complex(links(k,4),links(k,5))/rotation(j);
     offset=shift(i)+rotation(i)*complex(links(k,6),links(k,7))-spin*shift(j);
     trial=rotation;trial(right)=spin*rotation(right);
+    % Bound the scale span of the whole group, preventing drift through
+    % chains of weak pairwise registrations.
+    scales=abs(trial([left right]));
+    if max(scales)>1.5*min(scales)
+        continue
+    end
     move=shift;move(right)=spin*shift(right)+offset;
     if collision(left,right,trial,move,inside,masks),continue,end
     rotation=trial;shift=move;group(right)=group(i);
@@ -65,7 +71,7 @@ for k=1:n
 end
 result=struct('image',pixels,'labels',labels,'board',[],'foreground',[], ...
     'cost',[],'matrix',[],'joins',[],'groups',group,'connections',joins(1:joined,:), ...
-    'rotation',rotation,'shift',shift);
+    'rotation',rotation./abs(rotation),'scale',abs(rotation),'shift',shift);
 end
 
 function [z,color]=outline(mask,image)
@@ -82,6 +88,33 @@ x=max(1,min(size(mask,2),round(real(sample))));
 y=max(1,min(size(mask,1),round(imag(sample))));
 rgb=reshape(image,[],3);
 color=rgb(y+(x-1)*size(mask,1),:);
+end
+
+function matches=scaledContacts(a,b,ca,cb)
+% A photo may sample a cut more densely than its neighbor. Search reciprocal
+% scale steps in arc length, retaining the same number of proposals per pair.
+scales=1.12.^(-3:3);
+pool=cell(numel(scales),1);
+for index=1:numel(scales)
+    scale=scales(index);
+    sites=1:1/scale:numel(b);
+    sampled=interp1(1:numel(b),b,sites);
+    candidate=contacts(a,scale*sampled,ca,cb(round(sites),:));
+    if isempty(candidate)
+        continue
+    end
+    % Favor native resolution within the contour quantization error.
+    candidate(:,1)=candidate(:,1)+abs(log(scale));
+    candidate(:,2:3)=scale*candidate(:,2:3);
+    pool{index}=candidate;
+end
+matches=vertcat(pool{:});
+if isempty(matches)
+    matches=zeros(0,5);
+    return
+end
+matches=sortrows(matches,1);
+matches=matches(1:min(12,end),:);
 end
 
 function matches=contacts(a,b,ca,cb)

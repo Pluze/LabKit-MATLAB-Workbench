@@ -15,6 +15,9 @@ end
 result.rim=[];
 result.sheet=isfield(R,'inspection');
 if result.sheet
+    if isfield(R.inspection,'soft')
+        result.shoulders=jigsaw_auto.assembly.shoulderLoss(R.inspection.soft);
+    end
     result.tiles=R.inspection.tiles;
     result.masks=R.inspection.masks;
     if isfield(R,'contactCost')

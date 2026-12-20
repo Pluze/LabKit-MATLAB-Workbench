@@ -11,8 +11,17 @@ if ischar(paths)||isstring(paths),paths=cellstr(paths);end
 assert(~isempty(paths),'At least one image is required.');
 timer=tic;ds=struct([]);
 if isscalar(paths)
- advance(0);R=jigsaw_auto.assembly.largeSheet(paths{1},progress,advance,live,reference,[],policy);
- if ~isempty(R),R.elapsed=toc(timer);advance(1);return,end
+ advance(0);
+ R=jigsaw_auto.assembly.largeSheet(paths{1},progress,advance,live,reference,[],policy);
+ if isempty(reference) && strcmpi(policy,'auto') && isfield(R,'inspection') && ...
+         R.inspection.table && size(R.centers,1)<=256
+     R=jigsaw_auto.assembly.reviewSheet(R,paths{1},progress,live);
+ end
+ if ~isempty(R)
+     R.elapsed=toc(timer);
+     advance(1);
+     return
+ end
 end
 for i=1:numel(paths)
  advance(.15*(i-1)/numel(paths));progress(['Segmenting ' char(paths{i})]);d=jigsaw_auto.sourceFiles.observe(paths{i});if ~isempty(live),live('Detected foreground',d.sourceMask);end;if isempty(ds),ds=d;else,ds(i)=d;end

@@ -14,12 +14,12 @@ A plausible local match can put the wrong pieces together. Users need a way to q
 
 ## What changed
 
-Jigsaw Auto compares tabletop foreground masks, searches rectangular layouts and checks isolated neighbor swaps against reciprocal edge matches. Users can require or exclude neighboring pairs on complete boards with contact measurements. A projected area model accounts for tilt. A separate contour search places irregular cutouts without a grid.
+Jigsaw Auto compares tabletop foreground masks, searches rectangular layouts and checks neighbor swaps and four-piece loops against reciprocal edge matches. Fine texture helps distinguish low-contrast outlines. Users can require or exclude neighboring pairs on complete boards with contact measurements. A projected area model accounts for tilt. A separate contour search places irregular cutouts without a grid and compensates for modest scale differences.
 
 ## Impact
 
-Users can generate a scored puzzle from an image, inspect seams, rerun the search with corrections and rotate the exported image.
+Users can generate a scored puzzle from an image, inspect edge ranks and disputed outlines, rerun the search with corrections and rotate the exported image.
 
 ## Compatibility and limits
 
-The correction search needs a complete rectangle and retains a limited set of partial boards. A low score cannot certify a solution.
+The correction search needs a complete rectangle and retains a limited set of partial boards. The automatic orientation cue needs a distinct sky and ground. A low score cannot certify a solution.

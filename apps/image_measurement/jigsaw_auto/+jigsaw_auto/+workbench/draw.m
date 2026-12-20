@@ -97,6 +97,10 @@ function draw(axesById,s)
     strips=permute(source(along,edge-band+1:edge+band,:),[2 1 3]);
     image(detail,strips);
     axis(detail,'image','off');
-    title(detail,caption+" · seam detail");
+    if ~isempty(r.matrix)
+        ranks=r.ranks(s.seam,:);
+        caption=caption+compose(" · edge ranks %d and %d",ranks(1),ranks(2));
+    end
+    title(detail,caption);
 
 end

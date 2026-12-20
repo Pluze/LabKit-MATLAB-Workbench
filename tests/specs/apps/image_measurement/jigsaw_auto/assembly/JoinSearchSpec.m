@@ -10,6 +10,63 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyGreaterThan(overlap,.80);
         end
 
+        function separatesPrintedPiecesFromGrain(testCase)
+            art=repmat(reshape([.12 .26 .58],1,1,3),128,128);
+            [photo,labels,poses]=tabletopTrial(art,25);
+            mask=jigsaw_auto.sourceFiles.detailMask(photo);
+            % Require the centers as well as coverage so a flooded table
+            % cannot pass simply by enclosing every ground-truth point.
+            centers=sub2ind(size(mask),round(poses(:,3)),round(poses(:,2)));
+            testCase.verifyTrue(all(mask(centers)));
+            overlap=nnz(mask & labels>0)/nnz(mask | labels>0);
+            testCase.verifyGreaterThan(overlap,.80);
+        end
+
+        function separatesCoresAcrossAShadow(testCase)
+            photo=repmat(uint8(210),260,420,3);
+            for row=[41 151]
+                for column=[41 151 261]
+                    photo(row:row+63,column:column+63,:)=repmat( ...
+                        reshape(uint8([40 98 185]),1,1,3),64,64);
+                end
+            end
+            photo(69:76,105:150,:)=128;
+            mask=jigsaw_auto.sourceFiles.detailMask(photo);
+            pieces=jigsaw_auto.pixels.components(mask);
+            testCase.verifyEqual(pieces.NumObjects,6);
+            testCase.verifyTrue(all(mask([72 182],[72 182 292]),'all'));
+        end
+
+        function usesOnlyAnUnambiguousLandscapeCue(testCase)
+            sky=repmat(reshape([.4 .7 1],1,1,3),32,64);
+            land=repmat(reshape([.4 .6 .2],1,1,3),32,64);
+            for turn=0:3
+                result=jigsaw_auto.assembly.sceneTurn(rot90([sky;land],turn));
+                testCase.verifyEqual(result,mod(-turn,4));
+            end
+            testCase.verifyEqual(jigsaw_auto.assembly.sceneTurn([sky;sky]),0);
+        end
+
+        function restoresConsistentNeighborhoods(testCase)
+            board=reshape(1:4:36,3,3);
+            distances=8*ones(36);
+            piece=ceil((1:36)'/4);
+            distances(piece==piece')=inf;
+            contacts=jigsaw_auto.assembly.describeJoins(struct('board',board,'matrix',[]));
+            pairs=contacts.edges;
+            distances(sub2ind([36 36],pairs(:,1),pairs(:,2)))=0;
+            distances=min(distances,distances');
+            rim=zeros(36,1);
+            rim(pairs(:))=8;
+            damaged=board;
+            damaged([1 5])=damaged([5 1]);
+            [candidate,gain,links]=jigsaw_auto.assembly.loopProposal(damaged,distances,rim);
+            grade=jigsaw_auto.assembly.grade(candidate,board);
+            testCase.verifyTrue(grade.exact);
+            testCase.verifyGreaterThan(gain,0);
+            testCase.verifyGreaterThan(links,0);
+        end
+
         function gradesAndConstrainsShuffledArtwork(testCase)
             [x,y]=meshgrid(linspace(0,1,192),linspace(0,1,128));
             art=cat(3,x,y,x.*y);
@@ -71,6 +128,23 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(unique(r.labels(r.labels>0)),uint32([1;2]));
         end
 
+        function registersDifferentSamplingDensities(testCase)
+            [x,y]=meshgrid(1:184,1:122);
+            left=x<=78+round(12*sin(y/10)+5*cos(y/4)+3*sin(y/2));
+            art=cat(3,x/184,y/122,.3+sin(x/20).*cos(y/10)/5);
+            other=rot90(art(:,50:end,:));
+            mask=rot90(~left(:,50:end));
+            dims=round(size(mask)*1.25);
+            pieces={art(:,1:105,:),jigsaw_auto.pixels.resize(other,dims,'bilinear')};
+            masks={left(:,1:105),jigsaw_auto.pixels.resize(mask,dims,'nearest')};
+            result=jigsaw_auto.assembly.fragments(pieces,masks);
+            testCase.verifyEqual(result.connections,[1 2]);
+            % The arc-length grid approximates scale. Allow three pixels
+            % of accumulated drift over the full resampled contact.
+            testCase.verifyLessThan(abs(1.25*result.scale(2)-1)*122,3);
+            testCase.verifyLessThan(abs(result.rotation(2)-1i)*122,3);
+        end
+
         function checksOnlyAnIsolatedNeighborExchange(testCase)
             board=reshape(1:4:24,2,3);
             swapped=board;
@@ -110,7 +184,8 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             r=jigsaw_auto.assembly.exampleBoard();
             repeat=jigsaw_auto.assembly.exampleBoard();
             testCase.verifyEqual(repeat.board,r.board);
-            revised=jigsaw_auto.assembly.reconsider(r,1);
+            [revised,message]=jigsaw_auto.assembly.reconsider(r,1);
+            testCase.verifyTrue(contains(message,"joins replaced"));
             testCase.verifyEqual(sort(ceil(revised.board(:)/4)),(1:6)');
             testCase.verifyFalse(ismember(sort(r.pairs(1,:)),sort(revised.pairs,2),'rows'));
             testCase.verifyEqual(revised.matrix,r.matrix);

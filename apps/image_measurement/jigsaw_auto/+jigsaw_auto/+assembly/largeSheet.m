@@ -339,7 +339,8 @@ for pass=1:numel(pitches)
    progress('Rechecking disputed seams at higher resolution');
   end
  end
- if ~isempty(live),measured=zeros(2,2,n);end
+ retain = ~isempty(live) || (table && n<=256 && isempty(reference));
+ if retain,measured=zeros(2,2,n);end
  images=cell(n,1);masks=images;
  [X,Y]=meshgrid(((1:2*p)-p-.5)*pitch/p);
  soft=zeros(4*n,p);
@@ -402,7 +403,7 @@ for pass=1:numel(pitches)
    T=T+weight*(field(:,:,j)-T);
    centers(j,3)=atan2(T(2,1),T(1,1));
   end
-  if ~isempty(live),measured(:,:,j)=T*(scale(j)*pitch/p);end
+  if retain,measured(:,:,j)=T*(scale(j)*pitch/p);end
   xx=cx+scale(j)*(X*T(1,1)+Y*T(1,2));yy=cy+scale(j)*(X*T(2,1)+Y*T(2,2));
   if isempty(reference) && (a~=0 || varying)
    if pass>1
@@ -467,7 +468,7 @@ for pass=1:numel(pitches)
     if n>80
      R.contactCost=frameCost;R.rimCost=rimCost;frameCost=[];
     end
-    if ~isempty(frameCost) && ~isempty(live)
+    if ~isempty(frameCost)
      R.contactCost=frameCost;R.rimCost=rimCost;
      [R.localCosts,R.localEdges]=mink(frameCost,8,2);
      R.evidence.partner=R.localEdges(:,1);
@@ -527,7 +528,7 @@ for pass=1:numel(pitches)
   R.missingArea=max(0,1-min(coverage)/median(coverage));
  end
  R.centers=centers;R.nativePitch=pitch;R.workingPitch=p;
- if ~isempty(live)
+ if retain
   % Keep the accepted rectification for interactive inspection without resampling.
   R.inspection=struct('tiles',{images},'masks',{masks},'transform',measured, ...
    'initialAreas',initialAreas,'keptAreas',areas(keep),'table',table,'noise',noise, ...
@@ -617,12 +618,9 @@ for j=find(areas>1.70*area & areas<32*area)
  crop(sub2ind(size(crop),y-min(y)+2,x-min(x)+2))=true;
  % A narrow bridge between otherwise separate pieces is not a rigid island.
  eroded=jigsaw_auto.pixels.shrink(crop,jigsaw_auto.pixels.footprint('disk',max(2,round(.09*sqrt(area))),0));
- parts=jigsaw_auto.pixels.components(eroded);
- strong=find(cellfun(@numel,parts.PixelIdxList)>.34*area);
- if numel(strong)>1
-  seed=zeros(size(crop));
-  for k=1:numel(strong),seed(parts.PixelIdxList{strong(k)})=k;end
-  [~,near]=jigsaw_auto.pixels.distance(seed>0);labels=seed(near(crop));
+ owners=jigsaw_auto.pixels.coreLabels(eroded,.34*area);
+ if ~isempty(owners)
+  labels=owners(crop);
   bins=accumarray(labels,1);
   if all(bins>.55*area & bins<1.55*area)
    pixels=find(crop);[cy,cx]=ind2sub(size(crop),pixels);

@@ -56,13 +56,22 @@ end
 if nargin==3
     message=compose("Required %d + %d · %d joins locked",pair(1),pair(2),size(required,1));
 else
-    if old.reciprocal(seam)
-        reason="Both cuts ranked each other first. Local agreement can be misleading.";
+    % Compare the same two board cells, even if both occupants changed.
+    % Ranks count strictly cheaper opponents so ties remain explicit.
+    cost=old.cost(seam);
+    ranks=old.ranks(seam,:);
+    if isfield(old,'shoulders') && any(old.shoulders(pair)>.10)
+        reason="Distorted outline. Check Mask";
+    elseif old.reciprocal(seam)
+        reason="Both edges preferred this pair";
+    elseif all(ranks==1)
+        reason="Tied best fits";
     else
-        reason="At least one cut had a closer match. The board used a weaker local fit.";
+        reason=compose("Better fits exist (ranks %d, %d)",ranks(1),ranks(2));
     end
-    message=compose("Excluded %d + %d. %s Seam cost %.2f → %.2f at this position. Check the new board.", ...
-        pair(1),pair(2),reason,old.cost(seam),result.cost(seam));
+    changed=nnz(~ismember(sort(old.pairs,2),sort(result.pairs,2),'rows'));
+    message=compose("Excluded %d + %d. %s. Cost %.2f → %.2f here. %d joins replaced.", ...
+        pair(1),pair(2),reason,cost,result.cost(seam),changed);
 end
 if isfield(old,'truth')
     result.score=jigsaw_auto.assembly.grade(candidate,old.truth);
