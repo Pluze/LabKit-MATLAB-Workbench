@@ -26,6 +26,10 @@ def action_steps(job, action):
 
 
 class WorkflowContracts(unittest.TestCase):
+    def test_pr_description_corrections_trigger_policy_again(self):
+        triggers = workflow("ci")[True]["pull_request"]["types"]
+        self.assertTrue({"opened", "synchronize", "reopened", "edited"} <= set(triggers))
+
     def test_standalone_python_launcher_archive_preserves_tagged_entry_points(self):
         prefix = "LabKit Python Launcher/"
         entries = ("launcher.py", "launch.command", "launch.sh", "launch.cmd", "launch.ps1")

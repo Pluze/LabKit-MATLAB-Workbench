@@ -172,6 +172,27 @@ supersedes: CHG-YYYYMMDD-lowercase-slug
 
 Use `component: repository` without a version arrow for a repository-wide decision such as a new build capability, a change in validation evidence or a release procedure. An App and its shared runtime can belong to one decision. In that case explain both effects together and include the actual component transitions. Independent changes keep separate records even when delivered together. A correction to an existing description retains its Change ID. Routine edits that leave behavior, compatibility and the supported procedure intact need no new history entry.
 
+### Declare coverage in a pull request
+
+Under `## Change coverage`, add one bullet per affected area and independent decision. Use the exact ID of a Change added or edited in this PR. Repeat the ID when one decision spans several areas. If no new record is warranted, use `no-chg - ` followed by a specific reason with at least eight letters or digits. For an unchanged historical record, explain its continued applicability in that reason.
+
+```text
+- tools: CHG-20261220-change-declarations
+- ci: CHG-20261220-change-declarations
+- governance: CHG-20261220-change-declarations
+- tools: no-chg - Corrected spelling in an unrelated tool help example.
+```
+
+| Area | Paths that require a declaration |
+| --- | --- |
+| `tools` | Tools and their specifications, shared test harness and fixtures, buildfile, contract package and Python launcher scripts |
+| `ci` | GitHub workflows, actions, scripts and other `.github` files outside the governance group |
+| `governance` | Agent instructions at every depth, `.agents`, issue and PR templates, release notes template, support policy and the documentation, testing and release manuals |
+
+The repository policy checks declarations on PR creation, pushes, reopening and edits. Missing areas, unknown or unchanged IDs and empty explanations block integration. An App version transition still needs its own evidence. Reviewers check that each linked decision explains the actual change and that each exclusion is justified.
+
+### Write the record
+
 `component` and `supersedes` may repeat when the relationship is real. File existence means the change is accepted; there is no separate status lifecycle. A change body uses this exact order:
 
 1. Why

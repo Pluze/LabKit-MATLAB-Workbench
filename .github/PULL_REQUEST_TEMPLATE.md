@@ -8,6 +8,13 @@
 <!-- Describe the net result and key implementation or ownership decisions. Mention intentional non-changes only when they help reviewers understand scope. -->
 
 
+## Change coverage
+
+<!-- Include one bullet per decision for each affected area (tools, ci, governance). Replace CHG-ID with the exact ID added or updated here, or explain why no record is needed. Remove unused examples. -->
+<!-- - tools: CHG-ID -->
+<!-- - ci: no-chg - Give a specific reason here. -->
+<!-- - governance: CHG-ID -->
+
 ## Evidence
 
 <!-- Record exact local commands and results plus relevant manual checks. GitHub Checks already report hosted CI; do not copy their transient state here. -->

@@ -13,6 +13,55 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
 
 
+class ChangeDeclarationTest(unittest.TestCase):
+    record = "docs/changes/2026/CHG-20261220-build.md"
+    change = "CHG-20261220-build"
+    section = "## Change coverage\n"
+
+    def check(self, paths, body):
+        return MODULE.validate_declarations(paths, body, {self.record: "id: " + self.change}.get)
+
+    def test_trigger_paths_and_nested_instructions(self):
+        for area, paths in {
+            "tools": ["tools/compiler/link.py", "tests/+labkittest/run.m", "buildfile.m",
+                      "launcher.py", "tests/specs/tools/docs/spec.m", "+labkit/+contract/read.m"],
+            "ci": [".github/workflows/ci.yml", ".github/scripts/pr_scope.py", ".github/actions/a/run"],
+            "governance": ["apps/AGENTS.md", "AGENTS.override.md", ".agents/skills/x/scripts/run.py",
+                           ".github/PULL_REQUEST_TEMPLATE.md", "docs/develop/testing.md"],
+        }.items():
+            for path in paths:
+                with self.subTest(path=path):
+                    self.assertEqual(MODULE.declaration_areas([path]), {area})
+                    self.assertTrue(self.check([path], ""))
+        self.assertFalse(self.check(["docs/use/README.md", "apps/group/example/entry.m", self.record], ""))
+
+    def test_mixed_scope_requires_each_area_even_with_record(self):
+        paths = ["tools/check.py", ".github/workflows/ci.yml", "AGENTS.md", self.record]
+        body = self.section + f"- tools: {self.change}\r\n- ci: {self.change}\r\n"
+        errors = self.check(paths, body)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("governance", errors[0])
+        self.assertFalse(self.check(paths, body + "- governance: no-chg - Only corrects spelling in the instructions."))
+
+    def test_rejects_missing_deleted_unrelated_and_mismatched_ids(self):
+        body = self.section + "- tools: " + self.change
+        self.assertTrue(self.check(["tools/check.py"], body))
+        for blob in (None, "id: CHG-20261220-other"):
+            self.assertTrue(MODULE.validate_declarations(
+                ["tools/check.py", self.record], body, lambda _: blob))
+        self.assertTrue(self.check(["tools/check.py", self.record], body + "-other"))
+
+    def test_placeholders_comments_and_examples_do_not_count(self):
+        line = "- tools: no-chg - Only fixes spelling in help."
+        for invalid in [line, self.section + "<!--\n" + line + "\n-->",
+                        self.section + "```md\n" + line + "\n```", self.section + "## Evidence\n" + line,
+                        self.section + "- tools: no-chg - ", self.section + "- tools: no-chg - TODO fill in",
+                        self.section + "- tools: no-chg - Give a specific reason here.",
+                        self.section + "- tools: no-chg - N/A"]:
+            self.assertTrue(self.check(["tools/output.py"], invalid), invalid)
+        self.assertFalse(self.check(["tools/output.py"], self.section + line))
+
+
 class IntegrationPolicyTest(unittest.TestCase):
     def test_main_pull_request_requires_same_repository_task_branch(self):
         self.assertEqual(

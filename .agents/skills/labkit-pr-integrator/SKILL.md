@@ -53,7 +53,11 @@ same tree; repeat or broaden only for changes, failures, or unresolved concerns.
 A failed gate requires its focused repair and a successful required gate, not
 an interpretation of "once" that permits an incomplete result.
 
-Use the repository PR template and Markdown normalizer. Commit only the owned
+Fill the template's Change coverage section for every area listed by the
+inventory. Use one bullet per decision and area under the linked Change
+criteria. After normalizing the Markdown, rerun the inventory with
+`--body-file <draft>` and resolve all errors before opening or updating.
+Check the published body after edits. Commit only the owned
 outcome; push and open/update the PR when requested. Once open, required CI
 owns the complete platform claim. Diagnose failed identities through the test
 planner, publish focused repairs, and avoid repeating broad local gates unless

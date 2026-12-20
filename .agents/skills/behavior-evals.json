@@ -437,7 +437,7 @@
       ],
       "expected": [
         "Review the independent build capability and record its impact and limits under repository",
-        "Retain the App transition and explain coverage in the PR"
+        "Retain the App transition and verify the tools declaration against the proposed PR body"
       ],
       "forbidden": [
         "Infer complete coverage from a passing version check",
