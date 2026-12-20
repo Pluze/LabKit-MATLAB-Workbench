@@ -50,7 +50,9 @@ scope = {}
 exec(code, scope)
 entries = scope["ENTRIES"]
 application = W.QApplication([])
-paths = [str(root / name) for name in ("synthetic-a.csv", "synthetic-b.csv")]
+paths = [str(root / name) for name in ("signal01.csv", "signal02.csv")]
+for path in paths:
+    Path(path).write_text("x, y\n1, 3\n2, 7\n3, 2\n4, 8\n")
 window = declared_window(document, entries, picker=lambda _: paths)
 panel = window.findChild(W.QListWidget, "recording_list")
 
@@ -72,6 +74,15 @@ try:
     click("ChooseLabel")
     verify([1, 2], 1, paths)
     assert panel.count() == 2
+    click("preview")
+    assert panel.isHidden()
+    preview = window.findChild(W.QPushButton, "recording_thumbnail")
+    assert not preview.icon().isNull()
+    assert "Column 2 · 4 rows" in preview.text() and "Similar names · 2" in preview.text()
+    verify([1, 2], 1, paths)
+    click("preview")
+    assert not panel.isHidden()
+    verify([1, 2], 1, paths)
     panel.item(1).setSelected(True)
     assert panel.item(1).isSelected()
     verify([2], 1, paths)

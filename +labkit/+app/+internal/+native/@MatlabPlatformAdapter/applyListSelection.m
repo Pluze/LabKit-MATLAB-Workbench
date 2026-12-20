@@ -7,4 +7,5 @@ function applyListSelection(~, component, selection)
     indices = selection.Indices;
     indices = indices(indices >= 1 & indices <= numel(items));
     component.Value = items(indices);
+    labkit.app.internal.native.filePreview(component);
 end

@@ -10,7 +10,7 @@ function list = createFilePanel(~, node, parent)
         grid = uigridlayout(panel, [3 1], Padding=[0 2 0 2], ...
             RowHeight={22, policy.ButtonHeight, '1x'}, RowSpacing=4);
         grid.Tag = char(node.Id + ".layout");
-        uilabel(grid, Text=config.Label, FontSize=14, FontWeight="bold");
+        toggle = previewHeader(grid,node,14);
         choose = uibutton(grid, Text=config.ChooseLabel, ...
             Tag=char(node.Id + ".choose"), Tooltip=char(config.ChooseTooltip));
         status = uitextarea(grid, Editable="off", ...
@@ -18,7 +18,8 @@ function list = createFilePanel(~, node, parent)
             Tag=char(node.Id + ".status"));
         list = uilistbox(panel, Items=strings(1, 0), ...
             Visible="off", Position=[0 0 1 1]);
-        list.UserData = struct("Panel", panel, ...
+        preview = previewButton(grid,node,toggle,list);
+        list.UserData = struct("Panel", panel, "Toggle",toggle,"Preview",preview, ...
             "Choose", choose, "Folder", [], ...
             "RecursiveFolder", [], "Remove", [], "Clear", [], ...
             "Status", status, "EmptyText", config.EmptyText, ...
@@ -34,7 +35,7 @@ function list = createFilePanel(~, node, parent)
     grid = uigridlayout(panel, [5 1], Padding=[0 4 0 4], ...
         RowHeight={24, 2 * policy.ButtonHeight + policy.ButtonGap, '1x', 0, 0}, RowSpacing=policy.ButtonGap);
     grid.Tag = char(node.Id + ".layout");
-    uilabel(grid, Text=config.Label, FontSize=16, FontWeight="bold");
+    toggle = previewHeader(grid,node,16);
     addButtons = uigridlayout(grid, [2 2], Padding=[0 0 0 0], ...
         RowSpacing=policy.ButtonGap, ColumnSpacing=policy.ButtonGap);
     addButtons.Layout.Row = 2;
@@ -51,6 +52,7 @@ function list = createFilePanel(~, node, parent)
     list = uilistbox(grid, Items=strings(1, 0), Visible="off", ...
         Multiselect=config.SelectionMode == "multiple");
     list.Layout.Row = 3;
+    preview = previewButton(grid,node,toggle,list);
     empty = uilabel(grid, Text=config.EmptyText, HorizontalAlignment="center", ...
         WordWrap="on", Tag=node.Id + ".empty");
     empty.Layout.Row = 3;
@@ -88,7 +90,26 @@ function list = createFilePanel(~, node, parent)
         "Folder", folder, "RecursiveFolder", recursive, ...
         "Remove", remove, "Clear", clear, "Status", status, ...
         "EmptyText", config.EmptyText, "Target", node.Id, ...
-        "Compact", false, "EmptyLabel", empty, "CountLabel", count, "SelectAll", selectAll, ...
+        "Preview",preview,"Toggle",toggle,"Compact", false, "EmptyLabel", empty, "CountLabel", count, "SelectAll", selectAll, ...
         "Paths", strings(1, 0), ...
         "ItemStatuses", strings(1, 0));
+end
+
+function returnToList(toggle,list)
+    toggle.Value = false;
+    labkit.app.internal.native.filePreview(list);
+end
+
+function toggle = previewHeader(grid,node,fontSize)
+    header = uigridlayout(grid,[1 2],Padding=[0 0 0 0],ColumnWidth={'1x',82});
+    uilabel(header,Text=node.Configuration.Label,FontSize=fontSize,FontWeight="bold",Tooltip=node.Configuration.Label);
+    toggle = uibutton(header,'state',Text="Preview",Visible="off",Tag=node.Id+".preview");
+end
+
+function preview = previewButton(grid,node,toggle,list)
+    preview = uibutton(grid,Text="",Visible="off",IconAlignment="left",WordWrap="on",FontSize=12,Tag=node.Id+".thumbnail");
+    preview.Layout.Row = 3;
+    preview.Layout.Column = 1;
+    toggle.ValueChangedFcn = @(~,~)labkit.app.internal.native.filePreview(list);
+    preview.ButtonPushedFcn = @(~,~)returnToList(toggle,list);
 end

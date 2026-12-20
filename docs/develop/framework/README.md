@@ -111,6 +111,15 @@ Use a text status panel for selectable instructions and operation feedback. The 
 
 Normal App launches show the completed native window. Official GUI validation uses the same launch path with a framework-owned visibility policy: `hidden` keeps the final window off screen and `minimized` minimizes it after startup. Tests therefore exercise real controls without individual Apps or test methods having to hide the window after launch.
 
+## File previews
+
+After adding files, choose **Preview** in the file panel header. A collection shows the first selected row, or the first row if none is selected. Choose **List** to select another row. A single-file input offers **Name** to restore the selectable filename. Clicking the preview also returns to the previous view. These actions preserve the source records and selection. The panel reads the source on demand and keeps preview data out of App state.
+
+- Single-frame PNG, JPEG, GIF, BMP and TIFF images up to 16 megapixels can show a thumbnail when supported by the runtime decoder. Larger and multi-frame images show dimensions and frame count when available.
+- The panel samples an 8 KiB prefix for other formats. For simple numeric rows it plots up to 80 consecutive values from column two, or column one for a single series. The small trace uses row order and its own vertical scale. It requires at least four samples and can skip one heading. Use the App for calibrated plots and analysis.
+- Text can show the first nonempty line. Recognized MAT, HDF5, PDF, RIFF, ZIP and gzip signatures identify the container. Other binary files show their name and byte count. Missing or unreadable sources remain selectable.
+- **Similar names** counts entries with the same extension and stem after removing trailing digits. This estimate never merges files or changes grouping in the App.
+
 ## Built-in App Tools
 
 The axes toolbar's **Restore View** fits the current plotted data by returning X and every Y axis to automatic limits, including both rulers of a dual-Y plot. This works after custom wheel zoom in App plots, auxiliary plot windows, and editable plot popouts. It fits current data rather than restoring an earlier App-specified range; other plots keep their viewports.

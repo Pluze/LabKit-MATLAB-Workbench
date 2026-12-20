@@ -4,6 +4,7 @@ from copy import deepcopy
 from decimal import Decimal
 from functools import partial
 import logging
+import re
 import os
 from math import ceil, isfinite
 from pathlib import Path
@@ -18,6 +19,70 @@ from matlab_values import Cell, CellRows, Unsupported as MatlabUnsupported
 from sdk_links import list_selection, table_cell_selection
 from session_log import SessionLog, SessionLogViewer
 from interaction_runtime import AnchorPath, Interval, PairedAnchors, PointSlots, Rectangle, RegionSelection, ScaleReference
+
+def _file_preview(path):
+    """Read a bounded prefix on demand without invoking an App importer."""
+    if not path.is_file():
+        return "Unavailable", None
+    try:
+        identity = f"{path.stat().st_size} B"
+        if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".tif", ".tiff", ".bmp"}:
+            reader = G.QImageReader(str(path))
+            size = reader.size()
+            if not size.isValid():
+                return "Unreadable · " + identity, None
+            detail = f"{size.width()} × {size.height()}"
+            count = reader.imageCount()
+            if count != 1 or size.width()*size.height() > 16_000_000:
+                return f"{detail} · {count} frames", None
+            if size.width() > 84 or size.height() > 42:
+                size.scale(84, 42, C.Qt.AspectRatioMode.KeepAspectRatio)
+                reader.setScaledSize(size)
+            image = reader.read()
+            return ("Unreadable · " + identity, None) if image.isNull() else (detail, image)
+        with path.open("rb") as stream:
+            data = stream.read(8193)
+    except OSError:
+        return "Unreadable", None
+    for prefix, kind in ((b"MATLAB ", "MAT"), (b"%PDF-", "PDF"), (b"\x89HDF\r\n\x1a\n", "HDF5"),
+                         (b"RIFF", "RIFF"), (b"PK\x03\x04", "ZIP"), (b"\x1f\x8b", "GZIP")):
+        if data.startswith(prefix):
+            return f"{kind} · {identity}", None
+    if any(b < 32 and b not in (9, 10, 13) for b in data):
+        return identity, None
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if len(data) > 8192:
+        lines = lines[:-1]
+    lines = [line.strip() for line in lines if line.strip()]
+    values = []
+    for index, line in enumerate(lines[:81]):
+        line = re.sub(r" *([,;\t]) *", r"\1", line)
+        parts = re.split(r"[,;\t]| +", line)
+        if not values:
+            column = min(2, len(parts))
+        try:
+            row = [float(x) for x in (parts if index == 0 else parts[:column])]
+            if len(row) < column or not all(map(isfinite, row)):
+                raise ValueError
+        except ValueError:
+            if index == 0:
+                continue
+            break
+        values.append(row[column-1])
+        if len(values) == 80:
+            break
+    if len(values) < 4 or not isfinite(max(values)-min(values)):
+        return lines[0][:24] if lines else identity, None
+    low, high = min(values), max(values)
+    heights = [21 if high == low else 40-round(37*((v-low)/(high-low))) for v in values]
+    image = G.QImage(80, 42, G.QImage.Format.Format_RGB32)
+    image.fill(G.QColor(237, 246, 252))
+    painter = G.QPainter(image)
+    painter.setPen(G.QPen(G.QColor(13, 95, 155), 2))
+    painter.drawPolyline(G.QPolygon([C.QPoint(round(i*79/(len(values)-1)), y) for i, y in enumerate(heights)]))
+    painter.end()
+    return f"Column {column} · {len(values)} rows", image
+
 
 class Unsupported(ValueError):
     pass
@@ -2189,7 +2254,9 @@ class Workbench(W.QWidget):
         font.setBold(True)
         font.setPixelSize(14 if compact else 16)
         label.setFont(font)
-        layout.addWidget(label)
+        header = W.QHBoxLayout()
+        header.addWidget(label, 1)
+        layout.addLayout(header)
         button_height = self.layout_policy.get("ButtonHeight", 48)
 
         def action(key):
@@ -2280,6 +2347,49 @@ class Workbench(W.QWidget):
             selection.hide()
             status.hide()
         layout.addWidget(status, int(compact))
+        toggle = W.QPushButton("Preview")
+        toggle.setObjectName(node_id + "_preview")
+        toggle.setCheckable(True)
+        toggle.hide()
+        header.addWidget(toggle)
+        preview = W.QPushButton()
+        preview.setObjectName(node_id + "_thumbnail")
+        preview.setSizePolicy(W.QSizePolicy.Policy.Ignored, W.QSizePolicy.Policy.Ignored)
+        layout.insertWidget(layout.indexOf(status) if compact else layout.indexOf(listing), preview, 1)
+        preview.hide()
+
+        def refresh_preview():
+            loaded = listing.count() > 0
+            toggle.setVisible(loaded)
+            active = loaded and toggle.isChecked()
+            toggle.setText(("Name" if compact else "List") if active else "Preview")
+            listing.setVisible(loaded and not active and not compact)
+            if compact:
+                status.setVisible(not active)
+            preview.setVisible(active)
+            preview.setIcon(G.QIcon())
+            if not active:
+                return
+            row = min((index.row() for index in listing.selectedIndexes()), default=0)
+            role = C.Qt.ItemDataRole.UserRole
+            path = Path(listing.item(row).data(role))
+            detail, image = _file_preview(path)
+            lines = [path.name if len(path.name) <= 25 else path.name[:13]+"…"+path.name[-10:], detail]
+            prefix = path.stem.rstrip("0123456789")
+            if prefix != path.stem:
+                paths = (Path(listing.item(i).data(role)) for i in range(listing.count()))
+                count = sum(p.suffix.lower() == path.suffix.lower() and p.stem.rstrip("0123456789") == prefix for p in paths)
+                if count > 1:
+                    lines.append(f"Similar names · {count}")
+            preview.setToolTip(str(path) + "\n" + detail)
+            preview.setText("\n".join(lines).replace("&", "&&"))
+            if image is not None:
+                preview.setIconSize(image.size())
+                preview.setIcon(G.QIcon(G.QPixmap.fromImage(image)))
+
+        listing.refresh_preview = refresh_preview
+        toggle.toggled.connect(refresh_preview)
+        preview.clicked.connect(toggle.click)
         return panel
 
     def change_sources(self, node_id, action):
