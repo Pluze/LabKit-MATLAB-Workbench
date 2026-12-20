@@ -79,6 +79,7 @@ def main() -> int:
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--previous-head", help="Prior PR head for a replay comparison")
+    parser.add_argument("--body-file", type=pathlib.Path, help="Validate the proposed PR Markdown")
     args = parser.parse_args()
 
     root = pathlib.Path(command("git", "rev-parse", "--show-toplevel"))
@@ -205,6 +206,16 @@ def main() -> int:
         lambda path: git_text(head_sha, path),
         files,
     )
+    areas = policy.declaration_areas(paths)
+    if areas:
+        print("\n# Required PR declarations: " + ", ".join(sorted(areas)))
+        if args.body_file:
+            errors.extend(policy.validate_declarations(
+                paths, args.body_file.read_text(encoding="utf-8"),
+                lambda path: git_text(head_sha, path),
+            ))
+        else:
+            print("- Body unchecked. Run again with --body-file before submission.")
     print("\n# Integration policy")
     if errors:
         for error in errors:

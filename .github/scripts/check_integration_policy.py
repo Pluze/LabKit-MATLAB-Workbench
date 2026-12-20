@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Callable
 
 
@@ -291,6 +292,77 @@ def validate_versions(
     return errors
 
 
+def declaration_areas(paths: list[str]) -> set[str]:
+    """Classify both sides of moves, independently of component bumps."""
+    areas = set()
+    for path in paths:
+        if (PurePosixPath(path).name in {"AGENTS.md", "AGENTS.override.md"}
+                or path.startswith((".agents/", ".github/ISSUE_TEMPLATE/"))
+                or path in {".github/PULL_REQUEST_TEMPLATE.md", ".github/RELEASE_NOTES_TEMPLATE.md",
+                            ".github/SUPPORT.md", "docs/develop/release.md",
+                            "docs/develop/testing.md", "docs/develop/documentation.md"}):
+            areas.add("governance")
+        elif path.startswith(".github/"):
+            areas.add("ci")
+        elif (path.startswith(("tools/", "tests/+labkittest/", "tests/+testfixtures/",
+                              "tests/specs/tools/", "+labkit/+contract/"))
+              or path in {"buildfile.m", "launcher.py", "launch.sh", "launch.command",
+                          "launch.cmd", "launch.ps1"}):
+            areas.add("tools")
+    return areas
+
+
+def validate_declarations(paths: list[str], body: str,
+                          read_head: Callable[[str], str | None]) -> list[str]:
+    required = declaration_areas(paths)
+    if not required:
+        return []
+    # Only changed, surviving records can justify new behavior. Verify the ID
+    # against the head blob instead of trusting filenames or the checkout.
+    records = set()
+    for path in paths:
+        if is_change_record_path(path):
+            name = PurePosixPath(path).stem
+            if (re.fullmatch(r"CHG-[0-9]{8}-[a-z0-9]+(?:-[a-z0-9]+)*", name)
+                    and f"id: {name}" in (read_head(path) or "").splitlines()):
+                records.add(name)
+
+    errors = []
+    covered = set()
+    in_section = False
+    fence = ""
+    visible = re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.DOTALL)
+    for line in visible.splitlines():
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*\s*", line):
+                fence = ""
+            continue
+        marker = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if marker:
+            fence = marker[1]
+        elif line.startswith("## "):
+            in_section = line.strip() == "## Change coverage"
+        elif in_section and line.startswith("- "):
+            area, _, value = line[2:].partition(":")
+            if area not in {"ci", "tools", "governance"}:
+                errors.append("Use a tools, ci or governance bullet under ## Change coverage.")
+                continue
+            value = value.strip()
+            if value.startswith("no-chg - "):
+                reason = value.removeprefix("no-chg - ").strip()
+                if len(re.findall(r"[^\W_]", reason)) < 8 or reason.lower().startswith(
+                        ("todo", "tbd", "placeholder", "explain here", "give a specific reason")):
+                    errors.append(f"{area}: explain why no Change is needed (at least 8 letters or digits).")
+            elif value not in records:
+                errors.append(f"{area}: cite one CHG ID added or updated in this PR, "
+                              "or use no-chg - followed by a specific explanation.")
+            covered.add(area)
+    for area in sorted(required - covered):
+        errors.append(f"Missing ## Change coverage bullet for {area}. "
+                      f"Use '- {area}: CHG-ID' or '- {area}: no-chg - reason'.")
+    return errors
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--event-name", required=True)
@@ -321,6 +393,12 @@ def main() -> int:
             tree_paths(args.head_sha),
         )
     )
+    if args.event_name == "pull_request":
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        errors.extend(validate_declarations(
+            paths, event["pull_request"].get("body") or "",
+            lambda path: git_text(args.head_sha, path),
+        ))
     if errors:
         for error in errors:
             print(f"::error::{error}")

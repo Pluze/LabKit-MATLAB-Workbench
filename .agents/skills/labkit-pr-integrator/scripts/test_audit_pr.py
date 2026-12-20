@@ -56,7 +56,13 @@ class AuditPrTest(unittest.TestCase):
         self.assertIn("`tools/compiler`", result.stdout)
         self.assertIn("# Changed Change records\n- None", result.stdout)
 
-    def run_replay(self, overlap=False, drop_file=False, stale=False, tool=False,
+    def test_body_check_uses_the_proposed_text(self):
+        self.assertNotEqual(self.run_replay(tool=True, body="## Why").returncode, 0)
+        valid = self.run_replay(tool=True, body=(
+            "## Change coverage\n- tools: no-chg - Only corrected spelling in the usage example."))
+        self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+
+    def run_replay(self, overlap=False, drop_file=False, stale=False, tool=False, body=None,
                    expand=False, absorbed=False):
         # Independent branches define the intended changes. A replay that
         # loses a task file or ignores an accepted overlapping edit must be
@@ -108,9 +114,12 @@ class AuditPrTest(unittest.TestCase):
             git("commit", "-m", "docs: integrated task")
             if absorbed:
                 self.assertEqual(git("show", "HEAD:guide.md"), "Task guide")
+            if body is not None:
+                write("pr.md", body)
             return subprocess.run(
                 [sys.executable, str(SCRIPT.resolve()), "--base", accepted,
-                 "--head", previous if stale else "HEAD", "--previous-head", previous],
+                 "--head", previous if stale else "HEAD", "--previous-head", previous,
+                 *(["--body-file", "pr.md"] if body is not None else [])],
                 cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
 
