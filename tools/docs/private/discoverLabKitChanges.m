@@ -21,6 +21,36 @@ function changes = discoverLabKitChanges(pages)
     end
     changes = records;
     validateReferences(changes);
+    validateVersionChains(changes);
+end
+
+function validateVersionChains(changes)
+    % Several decisions may share a date. Follow version edges, never
+    % filenames or dates. Historical records can span multiple releases.
+    entries = vertcat(changes.components);
+    entries = entries(contains(entries, " | "));
+    component = labKitChangeComponentId(entries);
+    transitions = extractAfter(entries, " | ");
+    for name = unique(component).'
+        steps = transitions(component == name);
+        before = extractBefore(steps, " -> ");
+        after = extractAfter(steps, " -> ");
+        current = "new";
+        for index = 1:numel(steps)
+            next = find(before == current);
+            if ~isscalar(next)
+                error("LabKit:Docs:InvalidVersionHistory", ...
+                    "Expected one transition from %s for %s. Check %s.", ...
+                    current, name, strjoin(steps, ", "));
+            end
+            before(next) = "";
+            current = after(next);
+        end
+        if numel(unique(after)) ~= numel(after)
+            error("LabKit:Docs:InvalidVersionHistory", ...
+                "A version of %s is introduced more than once.", name);
+        end
+    end
 end
 
 function validateReferences(changes)

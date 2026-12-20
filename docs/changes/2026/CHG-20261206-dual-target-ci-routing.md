@@ -6,6 +6,7 @@ date: 2026-12-06
 type: perf
 compatibility: compatible
 component: repository
+supersedes: CHG-20261125-affected-app-validation
 ```
 
 ## Why

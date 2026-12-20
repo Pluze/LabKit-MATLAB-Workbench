@@ -118,19 +118,22 @@ def main() -> int:
             continue
         base_source = git_text(base_sha, path)
         source = git_text(head_sha, path)
-        if (
-            base_source is not None
-            and source is not None
-            and policy.parse_change_components(base_source)
-            == policy.parse_change_components(source)
-        ):
-            continue
+        entries = policy.parse_change_components(source or base_source)
+        if source is None:
+            status = "deleted"
+        elif base_source is None:
+            status = "new"
+        elif entries != policy.parse_change_components(base_source):
+            status = "components changed"
+        else:
+            status = "updated"
         changes.append(
             (
-                metadata(source, "date"),
-                metadata(source, "id"),
+                metadata(source or base_source, "date"),
+                metadata(source or base_source, "id"),
                 path,
-                policy.parse_change_components(source),
+                entries,
+                status,
             )
         )
     changes.sort(key=lambda item: (item[0], item[1], item[2]))
@@ -150,7 +153,8 @@ def main() -> int:
     for component, owner, before, after in transitions:
         records = sorted(
             path
-            for _, _, path, entries in changes
+            for _, _, path, entries, status in changes
+            if status in {"new", "components changed"}
             if any(
                 entry == (component, before, after)
                 for entry in entries
@@ -167,10 +171,24 @@ def main() -> int:
             f"Change: {record}; manual: {manual_status}"
         )
 
+    # Inventory paths independently of the version check. A single record
+    # can cover multiple owners and a path alone cannot establish impact.
+    outside = sorted({
+        str(pathlib.PurePosixPath(path).parent) if "/" in path else path
+        for path in paths
+        if policy.metadata_path_for_source(path) is None
+        and not policy.is_change_record_path(path)
+    })
+    if outside:
+        print("\n# Change coverage outside version checks")
+        print("- Review " + ", ".join(f"`{path}`" for path in outside))
+        print("- Map each independent reader-facing decision to a Change "
+              "or explain why no new record is needed in the PR.")
+
     print("\n# Changed Change records")
     if not changes:
         print("- None")
-    for date, change_id, path, entries in changes:
+    for date, change_id, path, entries, status in changes:
         components = ", ".join(
             f"{component} ({before} -> {after})"
             if before else component
@@ -178,7 +196,7 @@ def main() -> int:
         ) or "no components"
         print(
             f"- {date or '?'} `{change_id or '?'}`: `{path}`; "
-            f"{components}"
+            f"{components} [{status}]"
         )
 
     errors = policy.validate_versions(

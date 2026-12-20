@@ -6,6 +6,7 @@ date: 2026-06-23
 type: fix
 compatibility: compatible
 component: repository
+component: labkit.ui | new -> 2.0.0
 ```
 
 ## Why
