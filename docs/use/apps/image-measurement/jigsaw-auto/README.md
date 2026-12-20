@@ -9,6 +9,8 @@ summary: Assemble photographed puzzle pieces, inspect neighboring cuts and rejec
 
 Open **Jigsaw Auto** in Image Measurement, or call `labkit_JigsawAuto_app` with the App and SDK on the MATLAB path. Use Base MATLAB with LabKit App SDK 3.11 or later in the 3.x series and LabKit Image 2.x.
 
+![Jigsaw Auto showing a selected seam between two synthetic tiles and the corresponding color strips](../../../../../tools/docs/assets/jigsaw-auto-workbench.webp)
+
 ## Try a first board
 
 Choose **Try six tiles**, then **Check joins**. Follow the yellow seam between two numbered tiles. The detail below the board shows the original pixels across that seam. Check that colors continue smoothly. Choose **Pieces** to see the two rotated cutouts, then return to **Board**. Choose a seam on the board or use **Previous** and **Next**.

@@ -118,16 +118,19 @@ if trial && paper
  area=median(areas(keep));
 end
 if trial
- coords=fliplr(componentCenters(cc,keep,size(bw)))-size(bw,[2 1])/2;
- [local,plane]=jigsaw_auto.geometry.areaPlane(coords/max(size(bw)),areas(keep));
+ [local,plane] = projectedAreas(cc,keep,areas,size(bw));
 end
-if ~isempty(plane) && any(areas(keep)>1.68*local')
- plane=[];
-end
-if provided || ~isempty(plane)
+% An oversized region may contain an assembled group. Split it before
+% estimating the camera plane from individual tile areas.
+if provided || (~isempty(plane) && all(areas(keep)<=1.68*local'))
  island=zeros(size(areas));
 elseif table
+ plane=[];
  [cc,areas,island]=splitGroups(cc,areas,area,size(bw));
+ if trial && any(island)
+  keep=find(areas>=256);
+  [local,plane]=projectedAreas(cc,keep,areas,size(bw));
+ end
 end
 if isempty(plane)
  keep=find(areas>.54*area & areas<(1.48+.2*table)*area);
@@ -580,6 +583,11 @@ for k=1:3
  b=(D'*(w.*D)+diag([1 2 p]))\(D'*(w.*r));
 end
 if abs(b(3))>.12,b(:)=0;end
+end
+
+function [local,plane] = projectedAreas(cc,keep,areas,dims)
+coords = fliplr(componentCenters(cc,keep,dims)) - dims([2 1])/2;
+[local,plane] = jigsaw_auto.geometry.areaPlane(coords/max(dims),areas(keep));
 end
 
 function centers=componentCenters(cc,ids,dims)

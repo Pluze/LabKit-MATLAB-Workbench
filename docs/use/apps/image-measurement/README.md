@@ -20,6 +20,7 @@ The Image Measurement family turns image and video data into ROI intensity stati
 | Fuse multiple focal planes | [Focus Stack](focus-stack/README.md) | all-in-focus image and depth index map |
 | Apply an ordered enhancement pipeline | [Image Enhance](image-enhance/README.md) | enhanced images and processing history |
 | Transfer appearance from a reference image | [Image Match](image-match/README.md) | matched images and match history |
+| Assemble a puzzle and inspect disputed joins | [Jigsaw Auto](jigsaw-auto/README.md) | assembled PNG and join evidence |
 | Mark ordered landmarks across video | [Video Marker](video-marker/README.md) | recoverable project and coordinate tables |
 
 ## Shared Interaction Conventions
