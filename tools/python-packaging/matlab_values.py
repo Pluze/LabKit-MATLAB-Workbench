@@ -37,6 +37,7 @@ class Unsupported(TypeError):
 class AnonymousFunction:
     function: object
     arity: int
+    discard: object = None
 
     def __deepcopy__(self, memo):
         return self
@@ -78,6 +79,11 @@ def invoke_handle(handle, outputs, *args):
     if isinstance(handle, AnonymousFunction):
         if outputs > 1:
             raise NumericalError("Too many output arguments.", identifier="MATLAB:maxlhs")
+        if outputs == 0 and handle.discard is not None:
+            if len(args) != handle.arity:
+                raise NumericalError("Anonymous function received an incorrect number of inputs")
+            handle.discard(*args)
+            return None
         return invoke_anonymous(handle, *args)
     return invoke_nested(handle, outputs, *args)
 

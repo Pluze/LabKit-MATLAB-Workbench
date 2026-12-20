@@ -18,3 +18,8 @@ Copy the full test ID from the CI failure summary into `labkittest.run(Id=IDENTI
 including its parameter suffix. Repair the cause, rerun that identity,
 and let CI rerun the scope selected for the complete PR diff. Do not repeat broad local gates for each
 repair or invent a third CI scope.
+
+For Python packaging failures, follow the [source check diagnosis](../../../../docs/develop/app-authoring/python-deployment.md#diagnose-a-failed-source-check)
+with the failing profile. Recheck the original selection without changing its
+acceptance criteria. Report the first remaining blocker and which delivery
+stages were actually verified.

@@ -58,6 +58,12 @@ For an independent checkout, replace `--app labkit_CIC_app` with `--app-root /pa
 
 The independent check prints one JSON result per App. Inspect `diagnostic` for a failed result and use `phase`, `location`, `code`, and `symbol` when provided. Resolve parse and declaration failures at the reported source. Fix invalid or incompatible facade requirements at the requirements declaration. An unlinked call requires a supported expression or a shared target implementation with tests. Regenerate the package from MATLAB sources after correcting the issue.
 
+### Diagnose a failed source check
+
+Reproduce the first diagnostic with the same package profile. Identify the distinct operation, argument forms, output counts and data classes required by reachable callers. A large number of calls can share one missing implementation. A single call can also require several contracts. For example, reading an image into three outputs needs separate pixel, palette and transparency values. Comparing the displayed picture alone misses lost transparency.
+
+For a shared implementation, link a small MATLAB probe and compare its outputs and error cases against native results. Run the original App check again to locate the next unsupported operation. Keep source linkage, archive construction and workflow equivalence separate in the evidence. If a complete translation is impractical, document the remaining semantic gaps, attempted implementations, verification cost and evidence needed for reconsideration. Distribution eligibility does not change the result of a failed source check.
+
 For an interactive check, use **Package Checked** with a Python target in the MATLAB Launcher. The session log shows each source check before packaging starts. The final archive is produced through the same compiler and packaging path as the CLI.
 
 ## Verify behavior in the delivery environment

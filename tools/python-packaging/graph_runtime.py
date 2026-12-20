@@ -8,8 +8,24 @@ def graph(source, destination, weights, count):
     if np.any((edges < 1) | (edges > count) | (edges != np.floor(edges))):
         raise NumericalError("Invalid graph vertex")
     order = np.lexsort((edges[:, 1], edges[:, 0]))
-    return {"Edges": {"EndNodes": edges[order], "Weight": np.ravel(weights)[order, None]},
-            "NodeCount": int(count)}
+    result = {"Edges": {"EndNodes": edges[order]}, "NodeCount": int(count)}
+    if np.size(weights):
+        result["Edges"]["Weight"] = np.ravel(weights)[order, None]
+    return result
+
+
+def connected_components(g):
+    parent = list(range(g["NodeCount"]))
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for left, right in g["Edges"]["EndNodes"].astype(int) - 1:
+        a, b = root(left), root(right)
+        parent[max(a, b)] = min(a, b)
+    labels = {}
+    return np.array([[labels.setdefault(root(i), len(labels) + 1) for i in range(len(parent))]], dtype=float)
 
 
 def numedges(g):

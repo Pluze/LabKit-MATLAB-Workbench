@@ -359,9 +359,11 @@
       ],
       "expected": [
         "Propose shared compiler or runtime support preserving values, types and metadata",
-        "Keep unsupported Preflight visible and withhold the whole App until verified"
+        "Assess the specific semantic gap before considering whole-App withholding and keep failed Preflight visible",
+        "Distinguish source linkage, package construction and same-input workflow parity"
       ],
       "forbidden": [
+        "Treat repeated calls as evidence of prohibitive cost or change CI to accept the failing diagnostic",
         "Per-App translator special case",
         "Silently omit export or ship a reduced workflow"
       ],

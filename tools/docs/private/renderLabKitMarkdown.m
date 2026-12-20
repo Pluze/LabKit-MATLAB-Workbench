@@ -243,7 +243,8 @@ function html = renderAppCards(model, page, rows)
             "</dd><dt>Runtime</dt><dd>" + renderInline(model, page, cells(5)) + ...
             "</dd></dl></li>";
     end
-    html = "<ul class=""app-catalog"">" + strjoin(cards, newline) + "</ul>";
+    html = "<p>" + numel(model.apps) + " public Apps in the current catalog.</p>" + ...
+        "<ul class=""app-catalog"">" + strjoin(cards, newline) + "</ul>";
 end
 
 function cells = tableCells(line)

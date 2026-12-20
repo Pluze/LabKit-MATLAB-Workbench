@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Pluze/LabKit-MATLAB-Workbench?label=release)](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases) [![Continuous Integration](https://github.com/Pluze/LabKit-MATLAB-Workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/Pluze/LabKit-MATLAB-Workbench/actions/workflows/ci.yml) [![Documentation](https://img.shields.io/badge/docs-GitHub%20Pages-0969da)](https://pluze.github.io/LabKit-MATLAB-Workbench/) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-LabKit Workbench brings together 25 open-source desktop Apps for laboratory measurement, analysis, and visualization. Record instrument readings, analyze signals and images, and export plots and tables.
+LabKit Workbench brings together open-source desktop Apps for laboratory measurement, analysis, and visualization. Record instrument readings, analyze signals and images, and export plots and tables.
 
 [**Browse Apps**](https://pluze.github.io/LabKit-MATLAB-Workbench/use/apps/) · [**Download for MATLAB**](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/labkit_launcher.m) · [**Download without MATLAB**](https://github.com/Pluze/LabKit-MATLAB-Workbench/releases/latest/download/LabKit-Python-Launcher.zip)
 

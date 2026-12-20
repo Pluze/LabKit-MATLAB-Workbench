@@ -27,7 +27,15 @@ def image_dimensions(filename):
     return StructVector([{"Width": dimensions.width(), "Height": dimensions.height()}])
 
 
-def read_image(filename):
+def read_image(filename, *, outputs=1):
+    data, alpha = decoded_pixels(filename, separate_alpha=outputs == 3)
+    if outputs == 1:
+        return data
+    palette = np.empty((0, 0))
+    return (data, palette) if outputs == 2 else (data, palette, alpha)
+
+
+def decoded_pixels(filename, *, separate_alpha):
     from PySide6.QtGui import QImage, QImageReader
 
     if not isinstance(filename, str):
@@ -57,7 +65,7 @@ def read_image(filename):
         packed = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(rows, image.bytesPerLine())
         bits = np.unpackbits(packed, axis=1, count=columns,
                              bitorder="big" if fmt == formats.Format_Mono else "little")
-        return bits == palette.index(0xFFFFFFFF)
+        return bits == palette.index(0xFFFFFFFF), np.empty((0, 0))
     if fmt == formats.Format_Grayscale8:
         dtype, channels = np.uint8, 1
     elif fmt == formats.Format_Grayscale16:
@@ -66,16 +74,16 @@ def read_image(filename):
         image = image.convertToFormat(formats.Format_RGB888)
         dtype, channels = np.uint8, 3
     elif kind == b"png" and fmt in (formats.Format_ARGB32, formats.Format_RGBA8888):
-        return png_composited_pixels(filename, image)
+        return png_pixels(filename, image, separate_alpha=separate_alpha)
     else:
         raise Unsupported("Indexed and other image encodings are not linked")
     row_stride = image.bytesPerLine() // np.dtype(dtype).itemsize
     data = np.frombuffer(image.constBits(), dtype=dtype).reshape(rows, row_stride)
     shape = (rows, columns) if channels == 1 else (rows, columns, channels)
-    return data[:, :columns * channels].reshape(shape).copy()
+    return data[:, :columns * channels].reshape(shape).copy(), np.empty((0, 0))
 
 
-def png_composited_pixels(filename, image):
+def png_pixels(filename, image, *, separate_alpha):
     from PySide6.QtGui import QImage
 
     try:
@@ -106,8 +114,11 @@ def png_composited_pixels(filename, image):
     raw = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(rows, image.bytesPerLine())
     pixels = raw[:, :columns * 4].reshape(rows, columns, 4).astype(np.uint16)
     alpha = pixels[:, :, 3:]
+    if separate_alpha:
+        raw_data = pixels[:, :, 0] if channels == 1 else pixels[:, :, :channels]
+        return raw_data.astype(np.uint8), alpha[:, :, 0].astype(np.uint8)
     data = ((pixels[:, :, :channels] * alpha + background * (255 - alpha) + 127) // 255).astype(np.uint8)
-    return data[:, :, 0].copy() if channels == 1 else data
+    return (data[:, :, 0].copy() if channels == 1 else data), np.empty((0, 0))
 
 
 IMAGE_OUTPUT_FORMATS = {".png": "PNG", ".tif": "TIFF", ".tiff": "TIFF", ".jpg": "JPEG", ".jpeg": "JPEG"}
