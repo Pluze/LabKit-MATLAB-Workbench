@@ -97,9 +97,23 @@ s = RandStream('mt19937ar','Seed',0);
 order = randperm(s,n,k);
 end
 """, encoding="utf-8")
-    code, _ = link(["sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
+    (root / "forwardProbe.m").write_text(
+        """function total = forwardProbe()
+total = 0;
+relay(@record);
+    function record(value)
+        total = value;
+    end
+end
+function relay(target)
+forward = @(x) target(x+1);
+forward(6);
+end
+""", encoding="utf-8")
+    code, _ = link(["forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
     scope = {}
     exec(code, scope)
+    assert scope["ENTRIES"]["forwardProbe"]() == 7
     pages = scope["ENTRIES"]["pageProbe"]
     # Independent MATLAB outputs include the stream position after shuffling.
     shuffle = scope["ENTRIES"]["shuffleProbe"]

@@ -710,11 +710,25 @@ class Emitter:
                     body = self.call(node.n_body, outputs=lambda_outputs)
                 else:
                     body = self.expression(node.n_body)
+                # A stored callback can be invoked as a statement or as an
+                # expression. Preserve the caller's output request when an
+                # anonymous function forwards to a captured handle.
+                discard = None
+                if (lambda_outputs == 1 and isinstance(node.n_body, a.Reference)
+                        and isinstance(node.n_body.n_ident, a.Identifier)
+                        and ident(node.n_body.n_ident) in self.locals
+                        and len(node.n_body.l_args) == 1
+                        and not isinstance(node.n_body.l_args[0], (a.Reshape, a.Range_Expression))):
+                    target = self.expression(node.n_body.n_ident)
+                    discard = (f"_m_runtime.index({target}, "
+                               f"{self.subscripts(target, node.n_body.l_args)}, outputs=0)")
                 captures = sorted(self.lambda_captures - set(parameters))
             finally:
                 self.locals, self.lambda_captures = enclosing, None
             bindings = [*parameters, *(f"{name}=_m_runtime.clone({name})" for name in captures)]
-            return f"_m_runtime.AnonymousFunction(lambda {', '.join(bindings)}: {body}, {len(parameters)})"
+            signature = ", ".join(bindings)
+            action = f", discard=lambda {signature}: {discard}" if discard else ""
+            return f"_m_runtime.AnonymousFunction(lambda {signature}: {body}, {len(parameters)}{action})"
         if isinstance(node, a.Selection):
             return self.qualified_value(node) or f"{self.expression(node.n_prefix)}[{str(node.n_field)!r}]"
         if isinstance(node, a.Dynamic_Selection):

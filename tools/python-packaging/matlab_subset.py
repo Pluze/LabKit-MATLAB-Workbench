@@ -4248,18 +4248,18 @@ def map_has_key(mapping, keys):
     return mapping.has_key(keys)
 
 
-def index(value, key):
+def index(value, key, *, outputs=1):
     if isinstance(value, DateTimeColumn):
         indices = np.arange(len(value.values))
         return value[indices[subscript(indices, key)]]
     if isinstance(value, MatlabMap):
         return value.lookup(key)
     if isinstance(value, AnonymousFunction):
-        return invoke_anonymous(value, key)
+        return invoke_handle(value, outputs, key)
     if isinstance(value, GraphicsChildren):
         value = value.handles()
     if isinstance(value, NestedFunction):
-        return invoke_nested(value, 1, key)
+        return invoke_nested(value, outputs, key)
     if isinstance(value, dict):
         value = StructVector([value])
     if type(value) is str:
