@@ -8,7 +8,7 @@ compatibility: compatible
 component: labkit.biosignal | new -> 1.0.0
 component: labkit.dta | new -> 1.0.0
 component: labkit.rhs | new -> 1.0.0
-component: labkit.ui | new -> 2.2.1
+component: labkit.ui | 2.2.0 -> 2.2.1
 component: labkit_DICPostprocess_app | 1.0.0 -> 1.0.1
 component: labkit_DICPreprocess_app | 1.0.0 -> 1.0.1
 component: labkit_CurvatureMeasurement_app | 1.0.0 -> 1.0.1
@@ -31,7 +31,7 @@ Give each reusable package version metadata and let apps declare compatible rang
 - Release tags `v2.4.1` and `v2.4.2`
 
 - Added facade contract metadata and requirement checks.
-- Hardened app lifecycle and release validation contracts.
+- Refined default dialog folders in UI 2.2.1 and hardened release validation contracts.
 - Routed MATLAB CI shards through build tasks.
 
 ## Impact

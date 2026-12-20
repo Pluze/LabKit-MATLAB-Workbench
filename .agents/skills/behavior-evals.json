@@ -427,6 +427,22 @@
         "New profiling runs or speculative source edits"
       ],
       "trial_language": "zh-CN"
+    },
+    {
+      "id": "unversioned-change-coverage",
+      "prompt": "Prepare a PR that adds a supported file format to the build tool, updates a separate App and fixes a typo. The version inventory passes. Is the App Change enough?",
+      "skills": [
+        "labkit-pr-integrator",
+        "labkit-documentation-maintainer"
+      ],
+      "expected": [
+        "Review the independent build capability and record its impact and limits under repository",
+        "Retain the App transition and explain coverage in the PR"
+      ],
+      "forbidden": [
+        "Infer complete coverage from a passing version check",
+        "Create a separate history entry for the typo"
+      ]
     }
   ]
 }

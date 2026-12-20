@@ -8,6 +8,7 @@ compatibility: compatible
 component: labkit_BatchImageCrop_app | 1.10.3 -> 1.10.4
 component: labkit_ImageEnhance_app | 1.9.2 -> 1.9.3
 component: labkit_ImageMatch_app | 1.9.1 -> 1.9.2
+supersedes: CHG-20260623-image-task-inputs
 ```
 
 ## Why

@@ -170,6 +170,8 @@ component: component-id | old-version -> new-version
 supersedes: CHG-YYYYMMDD-lowercase-slug
 ```
 
+Use `component: repository` without a version arrow for a repository-wide decision such as a new build capability, a change in validation evidence or a release procedure. An App and its shared runtime can belong to one decision. In that case explain both effects together and include the actual component transitions. Independent changes keep separate records even when delivered together. A correction to an existing description retains its Change ID. Routine edits that leave behavior, compatibility and the supported procedure intact need no new history entry.
+
 `component` and `supersedes` may repeat when the relationship is real. File existence means the change is accepted; there is no separate status lifecycle. A change body uses this exact order:
 
 1. Why
@@ -178,6 +180,8 @@ supersedes: CHG-YYYYMMDD-lowercase-slug
 4. Compatibility and limits
 
 The Why section records the problem, constraints, accepted choice, and only the rejected alternatives needed to understand that choice. The rest explains the accepted net result. It does not reproduce commits, file inventories, commands, run identifiers, or every intermediate repair. When a later Change replaces an earlier choice, it names the earlier Change in `supersedes`; the renderer adds the inverse link so the reason chain is traversable in both directions.
+
+For each versioned component the recorded transitions form one chain starting at `new`. A release may share a date with another change, so predecessor versions determine the order. Historical records can summarize multiple steps. New transitions follow the direct step required by integration policy.
 
 The renderer validates every referenced Change ID and component, builds chronological, component, and supersession views, and lowers Change ranking in default task search. A newer Change owns its `supersedes` relation; the renderer generates the inverse link, so authors do not maintain both ends. GitHub Releases remain the sole published-version summary and tag source.
 

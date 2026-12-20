@@ -49,7 +49,14 @@ class AuditPrTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--head must descend from --base", result.stderr)
 
-    def run_replay(self, overlap=False, drop_file=False, stale=False,
+    def test_unversioned_tool_appears_even_when_policy_passes(self):
+        result = self.run_replay(tool=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("# Change coverage outside version checks", result.stdout)
+        self.assertIn("`tools/compiler`", result.stdout)
+        self.assertIn("# Changed Change records\n- None", result.stdout)
+
+    def run_replay(self, overlap=False, drop_file=False, stale=False, tool=False,
                    expand=False, absorbed=False):
         # Independent branches define the intended changes. A replay that
         # loses a task file or ignores an accepted overlapping edit must be
@@ -92,6 +99,9 @@ class AuditPrTest(unittest.TestCase):
             write("README.md", "Accepted and task\n" if overlap else "Task\n")
             if not drop_file:
                 write("guide.md", "Task guide\n")
+            if tool:
+                (root / "tools/compiler").mkdir(parents=True)
+                write("tools/compiler/link.py", "pass\n")
             if expand:
                 write("accepted.md", "Accepted and added task change\n")
             git("add", ".")
@@ -115,7 +125,12 @@ class AuditPrTest(unittest.TestCase):
         self.assertIn("`labkit.sample`: `1.0.0 -> 1.0.1`", report)
         self.assertIn("# Integration policy\n- Passed", report)
 
-    def run_boundary(self, before):
+    def test_existing_repository_record_edit_is_visible(self):
+        report = self.run_boundary("1.0.0", edit_record=True)
+        self.assertIn("repository [updated]", report)
+        self.assertIn("labkit.sample (1.0.0 -> 1.0.1) [new]", report)
+
+    def run_boundary(self, before, edit_record=False):
         # Real Git refs and the production policy supply the independent input;
         # omitting a new component must fail the report's review contract.
         with tempfile.TemporaryDirectory() as raw:
@@ -139,12 +154,18 @@ class AuditPrTest(unittest.TestCase):
             git("config", "user.name", "Fixture")
             git("config", "user.email", "fixture@example.invalid")
             git("config", "commit.gpgsign", "false")
+            record = "docs/changes/2026/CHG-20260904-service.md"
+            header = "id: CHG-20260904-service\ndate: 2026-09-04\ncomponent: repository\n"
+            if edit_record:
+                write(record, header + "Original description.\n")
             version_path = "+labkit/+sample/version.m"
             if before:
                 write(version_path, f'labkit.contract.versionInfo("sample", "{before}", ">=1 <2")')
             git("add", ".")
             git("commit", "-m", "chore: fixture baseline")
             base = git("rev-parse", "HEAD")
+            if edit_record:
+                write(record, header + "Corrected description.\n")
             after = "1.0.1" if before else "1.0.0"
             write(version_path, f'labkit.contract.versionInfo("sample", "{after}", ">=1 <2")')
             write("docs/develop/libraries/sample/README.md", "# Sample\n")

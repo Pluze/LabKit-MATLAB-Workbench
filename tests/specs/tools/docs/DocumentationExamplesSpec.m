@@ -1,5 +1,5 @@
 classdef DocumentationExamplesSpec < matlab.unittest.TestCase
-    % Regression: rendered pages cannot hide broken executable examples.
+    % Documentation validation covers examples and accepted Change history.
 
     methods (Test, TestTags = {'Contract:system', 'Env:headless'})
         function markedRuntimeFailureRejectsDocumentation(testCase)
@@ -18,6 +18,21 @@ classdef DocumentationExamplesSpec < matlab.unittest.TestCase
                 testCase.assertNumElements(exception.cause, 1);
                 testCase.verifyEqual(string(exception.cause{1}.identifier), "example:ExpectedFailure");
             end
+        end
+
+        function rejectsDisconnectedChangeHistory(testCase)
+            source = testCase.documentationCopy();
+            record = fullfile(source,"changes","2026","CHG-20260101-disconnected.md");
+            lines = ["# Missing predecessor"; ""; "```labkit-change"; ...
+                "id: CHG-20260101-disconnected"; "date: 2026-01-01"; ...
+                "type: fix"; "compatibility: compatible"; ...
+                "component: labkit.sample | 1.0.0 -> 1.0.1"; "```"; ""; ...
+                "## Why"; ""; "Missing input."; ""; "## What changed"; ""; ...
+                "Check the input."; ""; "## Impact"; ""; "Earlier feedback."; ...
+                ""; "## Compatibility and limits"; ""; "No migration."];
+            writelines(lines, record);
+            testCase.verifyError(@() checkLabKitDocs(source), ...
+                "LabKit:Docs:InvalidVersionHistory");
         end
 
         function markerWithoutMatlabFenceIsRejected(testCase)
