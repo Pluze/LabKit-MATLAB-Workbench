@@ -1,4 +1,4 @@
-function changes = discoverLabKitChanges(pages)
+function changes = discoverLabKitChanges(pages, versions)
 %DISCOVERLABKITCHANGES Load accepted Change records and their reason graph.
 
     kinds = string({pages.kind});
@@ -10,10 +10,6 @@ function changes = discoverLabKitChanges(pages)
         records(k) = parseLabKitChangeRecord( ...
             fileread(page.sourcePath), page.source);
     end
-    if isempty(records)
-        changes = records;
-        return;
-    end
     ids = string({records.id});
     if numel(unique(ids)) ~= numel(ids)
         error("LabKit:Docs:DuplicateChangeId", ...
@@ -21,16 +17,25 @@ function changes = discoverLabKitChanges(pages)
     end
     changes = records;
     validateReferences(changes);
-    validateVersionChains(changes);
+    validateVersionChains(changes, versions);
 end
 
-function validateVersionChains(changes)
+function validateVersionChains(changes, versions)
     % Several decisions may share a date. Follow version edges, never
     % filenames or dates. Historical records can span multiple releases.
-    entries = vertcat(changes.components);
+    entries = strings(0, 1);
+    if ~isempty(changes)
+        entries = vertcat(changes.components);
+    end
     entries = entries(contains(entries, " | "));
     component = labKitChangeComponentId(entries);
     transitions = extractAfter(entries, " | ");
+    live = versions(:, 1);
+    missing = setdiff(live, component);
+    if ~isempty(missing)
+        error("LabKit:Docs:MissingVersionHistory", ...
+            "No version history for %s.", strjoin(missing, ", "));
+    end
     for name = unique(component).'
         steps = transitions(component == name);
         before = extractBefore(steps, " -> ");
@@ -50,6 +55,18 @@ function validateVersionChains(changes)
             error("LabKit:Docs:InvalidVersionHistory", ...
                 "A version of %s is introduced more than once.", name);
         end
+        expected = versions(live == name, 2);
+        if ~isempty(expected) && current ~= expected
+            error("LabKit:Docs:StaleVersionHistory", ...
+                "%s history ends at %s but source declares %s.", ...
+                name, current, expected);
+        end
+    end
+    known = [live; "labkit.ui"; "labkit-project"; "documentation"; "repository"];
+    unknown = setdiff(labKitChangeComponentId(vertcat(changes.components)), known);
+    if ~isempty(unknown)
+        error("LabKit:Docs:UnknownChangeComponent", ...
+            "Unknown Change component %s.", strjoin(unknown, ", "));
     end
 end
 

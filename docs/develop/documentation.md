@@ -183,6 +183,8 @@ The Why section records the problem, constraints, accepted choice, and only the 
 
 For each versioned component the recorded transitions form one chain starting at `new`. A release may share a date with another change, so predecessor versions determine the order. Historical records can summarize multiple steps. New transitions follow the direct step required by integration policy.
 
+The documentation check compares every public Launcher Catalog entry, facade version and Launcher version against the end of its recorded chain, even when a PR leaves that component untouched. A missing chain, a stale endpoint or an unknown component fails the build. Register new facade version providers in the documentation inventory. When retiring a component, preserve its identifier for historical records and remove it from the live inventory. Repository, documentation and project decisions have no independent version. Review their coverage against the PR diff because a valid history cannot prove that every decision was recorded.
+
 The renderer validates every referenced Change ID and component, builds chronological, component, and supersession views, and lowers Change ranking in default task search. A newer Change owns its `supersedes` relation; the renderer generates the inverse link, so authors do not maintain both ends. GitHub Releases remain the sole published-version summary and tag source.
 
 ## Link Responsibilities
