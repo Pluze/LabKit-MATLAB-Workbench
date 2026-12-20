@@ -36,7 +36,7 @@ with TemporaryDirectory() as folder:
     np.testing.assert_allclose(original["image"], art / 255, atol=1e-6)
     revised = click("require")
     np.testing.assert_array_equal(revised["required"], [[1, 2]])
-    rotated = click("rotate")
+    rotated = click("rotateBoard")
     np.testing.assert_array_equal(rotated["image"], np.rot90(revised["image"]))
     np.testing.assert_array_equal(rotated["labels"], np.rot90(revised["labels"]))
     np.testing.assert_array_equal(click("undo")["board"], revised["board"])

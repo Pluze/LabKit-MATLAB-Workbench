@@ -27,7 +27,7 @@ if canCorrect && ~isempty(r.required)
 end
 view=view.value("grade",grade).value("locks",locks);
 view=view.enabled("generate",~isempty(state.project.reference) || isscalar(state.project.sources));
-view=view.enabled("freeform",~isempty(state.project.sources)).enabled("rotate",ready);
+view=view.enabled("freeform",~isempty(state.project.sources)).enabled("rotateBoard",ready);
 view=view.enabled("require",canCorrect).enabled("numbers",hasJoin);
 view=view.enabled("smooth",hasJoin).enabled("exportImage",ready);
 if s.smooth,view=view.text("smooth","Restore cuts");else,view=view.text("smooth","Blend seams");end

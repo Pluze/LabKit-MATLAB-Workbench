@@ -52,7 +52,7 @@ classdef JigsawworkflowSpec < matlab.unittest.TestCase
             runtime.invokeAction("require");
             result=runtime.State.session.result;
             testCase.verifyEqual(result.required,[1 2]);
-            runtime.invokeAction("rotate");
+            runtime.invokeAction("rotateBoard");
             testCase.verifyEqual(runtime.State.session.result.image,rot90(result.image));
             testCase.verifyEqual(runtime.State.session.result.labels,rot90(result.labels));
             runtime.invokeAction("undo");
