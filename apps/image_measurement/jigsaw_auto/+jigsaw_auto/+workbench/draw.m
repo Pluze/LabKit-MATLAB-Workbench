@@ -7,14 +7,14 @@ function draw(axesById,s)
     axis(detail,'off');
     r = s.result;
     if isempty(r)
-        title(ax,"Assemble photographed pieces");
-        prompt="Add photos of one puzzle or try six tiles";
+        title(ax,"Start with a photo or try the example");
+        prompt="Try six tiles to explore the controls";
         if s.photoCount>0
-            prompt="Photos loaded · "+s.photoCount+"   →   Choose Solve puzzle";
+            prompt="Grid puzzle → Solve puzzle    ·    Irregular → Join irregular fragments";
         end
-        text(ax,0.5,0.55,prompt,Units="normalized",HorizontalAlignment="center",FontSize=16);
-        text(ax,0.5,0.45,"Separate the pieces and keep all four corners in view.",Units="normalized",HorizontalAlignment="center");
-        title(detail,"Detect pieces  →  Align cuts  →  Match neighbors  →  Check joins");
+        text(ax,0.5,0.55,prompt,Units="normalized",HorizontalAlignment="center",FontSize=13);
+        text(ax,0.5,0.45,"For a complete image, open Create and choose a cut style.",Units="normalized",HorizontalAlignment="center");
+        title(detail,"Assemble   →   Check joins   →   Repair and save");
         return
     end
     if s.mode=="Mask"
@@ -32,25 +32,52 @@ function draw(axesById,s)
     if s.mode=="Numbers"
         image(ax,pixels);
         axis(ax,'image','off');
-        [row,col,id]=find(ceil(r.board/4));
-        pitch=size(pixels,1)/size(r.board,1);
-        text(ax,(col-.5)*pitch,(row-.5)*pitch,string(id),BackgroundColor="white", ...
-            Color="black",HorizontalAlignment="center");
-        title(ax,"Enter two piece numbers in Repair");
-        title(detail,"Neighbors can meet along any edge");
+        if isfield(r,'groups')
+            id=1:numel(r.groups);
+            positions=r.centers;
+        else
+            [row,col,id]=find(ceil(r.board/4));
+            pitch=size(pixels,1)/size(r.board,1);
+            positions=complex(col-.5,row-.5)*pitch;
+        end
+        for k=1:numel(id)
+            color=[1 1 1];
+            if id(k)==s.first || (~s.picking && id(k)==s.second)
+                color=[1 .85 .1];
+            end
+            text(ax,real(positions(k)),imag(positions(k)),string(id(k)), ...
+                BackgroundColor=color,Color="black",HorizontalAlignment="center");
+        end
+        if s.picking
+            title(ax,"Pick the second piece");
+        else
+            title(ax,"Pick a pair or enter its IDs");
+        end
+        axis(detail,"normal");
+        title(detail,"");
+        if s.picking
+            prompt=compose("Piece %d selected · click its neighbor",s.first);
+        else
+            prompt=compose("Pieces %d + %d · choose Lock pair and solve",s.first,s.second);
+        end
+        text(detail,.5,.5,prompt,Units="normalized",HorizontalAlignment="center");
         return
     end
     if s.mode=="Board"
         image(ax,pixels);
         axis(ax,'image','off');
     end
-    if isempty(r.joins)
+    if isempty(r.cost)
         title(ax,s.note);
         if isfield(r,'groups')
-            title(detail,compose("Accepted joins %d · Groups %d",size(r.connections,1),numel(unique(r.groups))));
+            title(detail,compose("Accepted joins %d · Groups %d",size(r.pairs,1),numel(unique(r.groups))));
         else
             title(detail,"No adjacent pieces to inspect");
         end
+        return
+    end
+    if isfield(r,'groups')
+        jigsaw_auto.workbench.drawFragments(ax,detail,s);
         return
     end
     side=size(pixels,1)/size(r.board,1);

@@ -1,8 +1,11 @@
-function [photo,labels,poses]=tabletopPhoto(art,grid,seed,tilt,falloff,gloss,spacing,surface)
+function [photo,labels,poses]=tabletopPhoto(art,grid,seed,tilt,falloff,gloss,spacing,surface,style)
 % Back-project a pinhole camera onto one plane. Source coordinates use
 % column-major tile IDs. Keep masks and centers out of the solver input.
 if nargin<8
     surface="paper";
+end
+if nargin<9
+    style="Grid";
 end
 stream=RandStream('mt19937ar','Seed',seed);
 n=prod(grid);
@@ -16,10 +19,15 @@ Y=y*depth./den;
 pitch=180;
 [rows,cols]=ndgrid(((1:grid(1)*pitch)-.5)/pitch,((1:grid(2)*pitch)-.5)/pitch);
 owner=floor(rows)+1+grid(1)*floor(cols);
-for k=1:n
-    [i,j]=ind2sub(grid,k);
-    if i<grid(1),cut(rows-i,cols-j+.5,k,k+1);end
-    if j<grid(2),cut(cols-j,rows-i+.5,k,k+grid(1));end
+if style=="Grid"
+    for k=1:n
+        [i,j]=ind2sub(grid,k);
+        if i<grid(1),cut(rows-i,cols-j+.5,k,k+1);end
+        if j<grid(2),cut(cols-j,rows-i+.5,k,k+grid(1));end
+    end
+else
+    [~,~,~,owner]=jigsaw_auto.assembly.cutArtwork(art,grid,seed+401,style);
+    pitch=size(owner,1)/grid(1);
 end
 art=jigsaw_auto.pixels.resize(labkit.image.im2double(art),size(owner),'bilinear');
 labels=zeros(h,w);
@@ -27,6 +35,7 @@ poses=zeros(n,4);
 ink=zeros(h,w,3);
 % Random sequential packing, rejecting cropped or contacting contours.
 centers=zeros(n,2);
+reserved=false(h,w);
 for k=1:n
     for attempt=1:1500
         u=(rand(stream)-.5)*grid(2)*spacing;
@@ -35,7 +44,7 @@ for k=1:n
         a=2*pi*rand(stream);
         scale=focal/(depth-v*sind(tilt));
         cx=(w+1)/2+scale*u;cy=(h+1)/2+scale*v*cosd(tilt);
-        radius=ceil(1.2*scale);
+        radius=ceil(1.65*scale);
         rr=max(1,floor(cy)-radius):min(h,ceil(cy)+radius);
         cc=max(1,floor(cx)-radius):min(w,ceil(cx)+radius);
         dx=X(rr,cc)-u;dy=Y(rr,cc)-v;
@@ -50,9 +59,14 @@ for k=1:n
         if isempty(ir)||min(ir)==1||max(ir)==numel(rr)||min(ic)==1||max(ic)==numel(cc),continue,end
         dst=rr(ir)+(cc(ic)-1)*h;
         if any(labels(dst)),continue,end
+        if style~="Grid" && any(reserved(dst)),continue,end
         centers(k,:)=[u v];
         poses(k,:)=[k cx cy -a];
         labels(dst)=k;
+        if style~="Grid"
+            % Allow shadow contact but leave room for the actual paper.
+            reserved(rr,cc)=jigsaw_auto.pixels.expand(labels(rr,cc)>0,ones(19));
+        end
         for channel=0:2
             ink(dst+channel*w*h)=art(src(take)+channel*numel(owner));
         end
@@ -87,6 +101,12 @@ shadow=jigsaw_auto.pixels.gaussian(circshift(double(mask),offset),5);
 side=circshift(mask,[max(1,round(6*sind(tilt))) 0]);
 texture(side)=.28;
 shine=gloss*exp(-((u+.16*w)/(.14*w)).^2-((v-.12*h)/(.23*h)).^2);
+if style~="Grid"
+    % A second, narrow reflection follows the light rather than the print.
+    shine=min(.95,shine+.42*gloss*exp(-((v+.16*h)/(.032*h)).^2-(u/(.3*w)).^2));
+    light=light.*(1-.11*(x.^2+y.^2)/hypot(w/2,h/2)^2);
+    texture=texture+.012*jigsaw_auto.pixels.gaussian(randn(stream,h,w),1);
+end
 table=texture.*(1-.32*shadow).*reshape(tint,1,1,3);
 photo=(table.*(~mask)+ink.*(1-shine)+shine.*mask).*light;
 for k=1:3

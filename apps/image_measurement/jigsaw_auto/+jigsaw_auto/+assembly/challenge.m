@@ -1,11 +1,19 @@
-function result=challenge(art,grid,seed)
-% Solve shuffled square crops without access to their source order.
+function result=challenge(art,grid,seed,style)
+% Solve shuffled pieces without access to their source order.
 if ischar(art)||isstring(art),art=imread(art);end
 validateattributes(grid,{'double'},{'size',[1 2],'integer','>=',2,'<=',8});
 validateattributes(seed,{'double'},{'scalar','integer','nonnegative','<=',2^32-1});
 if ismatrix(art),art=repmat(art,1,1,3);end
 validateattributes(art,{'double','single','uint8','uint16'},{'nonempty','finite'});
 if size(art,3)~=3,error("jigsaw_auto:Artwork","Choose a grayscale or RGB image.");end
+if nargin==4 && style~="Squares"
+    [images,masks,key,~]=jigsaw_auto.assembly.cutArtwork(art,grid,seed,style);
+    result=jigsaw_auto.assembly.fragments(images,masks);
+    result.key=key;
+    result.score=jigsaw_auto.assembly.gradeFragments(result,key);
+    result=jigsaw_auto.assembly.turnFragments(result,result.score.turns);
+    return
+end
 stream=RandStream('mt19937ar','Seed',seed);
 n=prod(grid);
 order=randperm(stream,n);

@@ -47,15 +47,15 @@ Search limits affect which layouts are considered. On rectified grids, dense exc
 
 ## Correct a join
 
-Select **Wrong join · Reassemble** only if the two pieces should never touch. The search excludes the pair in every orientation. Review the new board and the before-and-after cost at the selected position. The explanation refers to the excluded pair and counts replaced neighbor pairs across the board. The ranks under the board describe the current join. If the outline looks distorted, check **Mask** for merged pieces or missing corners. The explanation describes the measured rankings and cannot establish a unique cause. **Repair → Undo last change** restores one prior board. Solving again resets corrections.
+Select **Exclude pair and solve** only if the two pieces should never touch. The search excludes the pair in every orientation. Review the new board and the before-and-after cost at the selected position. The explanation refers to the excluded pair and counts replaced neighbor pairs across the board. The ranks under the board describe the current join. If the outline looks distorted, check **Mask** for merged pieces or missing corners. The explanation describes the measured rankings and cannot establish a unique cause. **Repair → Undo last change** restores one prior board. Solving again resets corrections.
 
-To preserve a known contact, open **Repair → Show piece numbers**, enter the two IDs and choose **Keep together and solve**. The pieces must share an edge. Their relative direction and rotation remain free. Repeat to add contacts. Check **Required pairs** after each search. If contacts conflict, undo the last change or solve again.
+To preserve a known contact, open **Repair → Pick two pieces on board**. Click each piece in turn or enter both IDs before clicking. Check the yellow numbers and choose **Lock pair and solve**. The pieces must share an edge. Their relative direction and rotation remain free. Repeat to add contacts. Check **Locked pairs** after each search. If contacts conflict, undo the last change or solve again.
 
-Correction requires a complete board with comparable contact and rim scores. A partial board or a route without those measurements can still be inspected and exported. If the constrained search fails, the previous board remains available. Large puzzles, low contrast, similar artwork and textured backgrounds can defeat the search. Check the result independently.
+Grid correction requires a complete board with comparable contact and rim scores. A partial board or a route without those measurements can still be inspected and exported. If the constrained search fails, the previous board remains available. Large puzzles, low contrast, similar artwork and textured backgrounds can defeat the search. Check the result independently.
 
 ## Make a puzzle from one image
 
-Load one complete picture in **Assemble**. If you choose artwork it takes precedence over the photo list. Open **Create**, set the row and column counts from 2 to 8, enter an integer shuffle seed and choose **Shuffle, solve and grade**. The App resizes the whole image to square tiles, which can change its aspect ratio. It shuffles and turns the tiles and compares colors at the cuts. A uniform or repetitive picture may have several equally plausible solutions.
+Load one complete picture in **Assemble**. If you choose artwork it takes precedence over the photo list. Open **Create**, choose **Squares**, **Tabs** or **Torn** under **Cut style**, set the row and column counts from 2 to 8, enter an integer shuffle seed and choose **Shuffle, solve and grade**. The App resizes the whole image to the chosen proportions, which can change its aspect ratio. It shuffles and turns the tiles and compares colors at the cuts. A uniform or repetitive picture may have several equally plausible solutions.
 
 For an automated run with the App on the MATLAB path, use the same operation.
 
@@ -65,10 +65,28 @@ disp(result.score.summary)
 imwrite(result.image,"reconstructed.png")
 ```
 
-Pass an RGB or grayscale matrix in place of the filename. The solver receives the shuffled pieces and grid dimensions. The evaluator uses the original order after solving to choose a global orientation and count correct positions and poses. A pose needs both the correct piece and its rotation. `result.score.exact` requires every pose to be correct. This exercise does not test photo segmentation.
+Pass an RGB or grayscale matrix in place of the filename. For squares, the solver receives the shuffled pieces and grid dimensions. The evaluator uses the original order after solving to choose a global orientation and count correct positions and poses. A pose needs both the correct piece and its rotation. `result.score.exact` requires every pose to be correct. This exercise does not test photo segmentation.
+
+For interlocking pieces or unequal torn regions, supply a fourth argument.
+
+```matlab
+result = jigsaw_auto.assembly.challenge("picture.png",[2 3],17,"Torn");
+disp(result.score.summary)
+```
+
+**Tabs** creates interlocking edges. **Torn** creates an irregular partition with junctions. Rows and columns set the number of pieces and picture proportions. The fragment solver sees only images and masks. Grading allows one common translation, rotation and scale. Centers must agree within 4.4 pixels at the generated pitch of 88 pixels. The complex rotation and scale factors must differ by at most 0.09, about five degrees at unit scale. Pieces in separate groups cannot all pass. A passing pose may still have a visible gap at the cut.
 
 ## Join irregular fragments
 
 In **Assemble**, add transparent PNG cutouts or a photo with separated fragments on a contrasting background. Keep the camera distance similar across shots. Choose **Join irregular fragments**. The App compares reversed outline sections and nearby colors, then estimates continuous rotations, translations and relative scales. It rejects substantial overlaps and places unconnected groups side by side. Inspect the group count before using **Repair → Rotate left 90°** or **Save PNG**.
 
-For existing cutouts, pass parallel cell arrays of images and logical masks to `jigsaw_auto.assembly.fragments(images,masks)`. Each mask must describe one connected piece with at least 64 pixels. Piece sizes and outlines may differ. The method assumes planar pieces. It tests seven relative scales between about 0.71 and 1.40 and limits the largest scale in a group to 1.5 times the smallest. Inspect the returned `scale` values before relying on a join. Straight cuts, repeated contours, missing material, extreme perspective and glare can lead to unresolved or false joins. Grid corrections and seam blending apply only to rectangular boards.
+For existing cutouts, pass parallel cell arrays of images and logical masks to `jigsaw_auto.assembly.fragments(images,masks)`. Each mask must describe one connected piece with at least 64 pixels. Piece sizes and outlines may differ. The method assumes planar pieces. It tests fifteen relative scales between about 0.71 and 1.40 and limits the largest scale in a group to 1.5 times the smallest. Inspect the returned `scale` values before relying on a join. Straight cuts, repeated contours, missing material, extreme perspective and glare can lead to unresolved or false joins. Seam blending applies only to rectangular boards.
+
+
+### Review and repair a fragment layout
+
+Use **Check joins → Board** to follow the highlighted cut. Choose **Previous** or **Next** to inspect another pair. Three close-ups show different parts of the cut. Choose **Pieces** to hide surrounding fragments. Compare color transitions and look for gaps.
+
+The search compares alternative groups and adjusts placements using contacts around loops. When another path connects the same pieces, check whether its placement agrees. If no other path links them, that cut alone holds the groups together. Repeated outlines can still produce a convincing wrong match.
+
+Choose **Exclude pair and solve** to remove a false contact. **Evidence** describes the earlier fit and how many contacts disappeared. The selected join now describes the revised board. To keep a known pair together, use **Repair → Pick two pieces on board** and **Lock pair and solve**. Only measured contacts are available. If a cut was missed, check the original outlines and try transparent PNGs. **Undo last change** restores the previous result.

@@ -1,9 +1,14 @@
 function [result,message]=reconsider(old,seam,pair)
 % Apply required and excluded joins without modifying measured costs.
+free=isfield(old,'groups');
+count=numel(old.board);
+if free
+    count=numel(old.groups);
+end
 required=old.required;
 blocked=old.blocked;
 if nargin==3
-    validateattributes(pair,{'double'},{'size',[1 2],'integer','positive','<=',numel(old.board)});
+    validateattributes(pair,{'double'},{'size',[1 2],'integer','positive','<=',count});
     if pair(1)==pair(2) || ismember(sort(pair),blocked,'rows')
         error("jigsaw_auto:Conflict","Choose two different pieces that are not excluded.");
     end
@@ -14,6 +19,22 @@ else
         error("jigsaw_auto:Conflict","Undo the required join before excluding it.");
     end
     blocked=[blocked;sort(pair)];
+end
+if free
+    result=jigsaw_auto.assembly.fragmentLayout(old.tiles,old.masks,old.candidates,required,blocked);
+    result=jigsaw_auto.assembly.turnFragments(result,old.turns);
+    if isfield(old,'key')
+        result.key=old.key;
+        result.score=jigsaw_auto.assembly.gradeFragments(result,old.key);
+    end
+    removed=nnz(~ismember(old.pairs,result.pairs,'rows'));
+    if nargin==3
+        message=compose("Locked %d + %d.",pair(1),pair(2));
+    else
+        message=compose("Excluded %d + %d. Prior fit · ",pair(1),pair(2))+jigsaw_auto.assembly.fragmentReason(old,seam);
+    end
+    message=message+compose(" Joins removed %d · Groups %d",removed,numel(unique(result.groups)));
+    return
 end
 D=old.matrix;
 for k=1:size(blocked,1)
@@ -70,7 +91,7 @@ else
         reason=compose("Better fits exist (ranks %d, %d)",ranks(1),ranks(2));
     end
     changed=nnz(~ismember(sort(old.pairs,2),sort(result.pairs,2),'rows'));
-    message=compose("Excluded %d + %d. %s. Cost %.2f → %.2f here. %d joins replaced.", ...
+    message=compose("Excluded %d + %d. Prior fit · %s. Cost %.2f → %.2f here. %d joins replaced.", ...
         pair(1),pair(2),reason,cost,result.cost(seam),changed);
 end
 if isfield(old,'truth')

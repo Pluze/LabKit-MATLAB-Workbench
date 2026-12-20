@@ -114,6 +114,87 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(secondValue,value);
         end
 
+        function gradesNonGridPicturesWithoutSupplyingTheAnswer(testCase)
+            [x,y]=meshgrid(linspace(0,1,192),linspace(0,1,128));
+            art=cat(3,x,y,x.*y);
+            for style=["Tabs","Torn"]
+                result=jigsaw_auto.assembly.challenge(art,[2 3],17,style);
+                testCase.verifyTrue(result.score.exact);
+                testCase.verifyEqual(result.score.correct,6);
+                testCase.verifyEqual(sum(cellfun(@nnz,result.masks)),6*result.key.pitch^2);
+                testCase.verifyGreaterThan(size(result.pairs,1),5);
+                rotated=jigsaw_auto.assembly.turnFragments(result,1);
+                score=jigsaw_auto.assembly.gradeFragments(rotated,result.key);
+                testCase.verifyTrue(score.exact);
+                rotated.groups(2)=max(rotated.groups)+1;
+                score=jigsaw_auto.assembly.gradeFragments(rotated,result.key);
+                testCase.verifyFalse(score.exact);
+            end
+        end
+
+        function keepsAndExcludesIndependentTornCuts(testCase)
+            [x,y]=meshgrid(linspace(0,1,192),linspace(0,1,128));
+            result=jigsaw_auto.assembly.challenge(cat(3,x,y,x.*y),[2 3],17,"Torn");
+            pair=result.pairs(1,:);
+            [locked,~]=jigsaw_auto.assembly.reconsider(result,1,pair);
+            seam=find(ismember(locked.pairs,pair,'rows'),1);
+            testCase.verifyError(@()jigsaw_auto.assembly.reconsider(locked,seam), ...
+                "jigsaw_auto:Conflict");
+            other=find(~ismember(locked.pairs,pair,'rows'),1);
+            [edited,note]=jigsaw_auto.assembly.reconsider(locked,other);
+            testCase.verifyTrue(ismember(pair,edited.pairs,'rows'));
+            testCase.verifyFalse(ismember(locked.pairs(other,:),edited.pairs,'rows'));
+            testCase.verifyTrue(contains(note,"Excluded"));
+            testCase.verifyEqual(edited.candidates,result.candidates);
+        end
+
+        function handlesScaleAndGlareOnTornArtwork(testCase)
+            [x,y]=meshgrid(linspace(0,1,240),linspace(0,1,180));
+            [images,masks,key]=jigsaw_auto.assembly.cutArtwork(cat(3,x,y,x.*y),[2 3],17,"Torn");
+            [images,masks,key]=fragmentCapture(images,masks,key,117);
+            result=jigsaw_auto.assembly.fragments(images,masks);
+            score=jigsaw_auto.assembly.gradeFragments(result,key);
+            testCase.verifyGreaterThanOrEqual(score.correct,4);
+            testCase.verifyEqual(unique(result.labels(result.labels>0)),uint32((1:6)'));
+        end
+
+        function keepsUnmatchedPiecesSeparate(testCase)
+            result=jigsaw_auto.assembly.fragments({zeros(12),ones(12)},{true(12),true(12)});
+            testCase.verifyEmpty(result.pairs);
+            testCase.verifyEqual(numel(unique(result.groups)),2);
+            testCase.verifyError(@()jigsaw_auto.assembly.reconsider(result,1,[1 2]), ...
+                "jigsaw_auto:NoFit");
+        end
+
+        function extractsSeparatedCutsFromCameraFrame(testCase)
+            art=repmat(reshape([.8 .46 .1],1,1,3),128,128);
+            [photo,labels]=captureTrial(art,73);
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            path=string(fullfile(folder.Folder,"frame.jpg"));
+            imwrite(photo,path,Quality=91);
+            [~,masks,origins]=jigsaw_auto.sourceFiles.fragments(path);
+            testCase.assertNumElements(masks,6);
+            ids=zeros(1,6);
+            for k=1:6
+                [y,x]=find(masks{k});
+                pixels=labels(sub2ind(size(labels),y+origins(k,3)-1,x+origins(k,2)-1));
+                ids(k)=mode(pixels);
+                coverage=nnz(pixels==ids(k))/max(numel(pixels),nnz(labels==ids(k)));
+                testCase.verifyGreaterThan(coverage,.8);
+            end
+            testCase.verifyEqual(sort(ids),1:6);
+        end
+
+        function detectsIndependentPhotoSubjects(testCase)
+            art=repmat(reshape([.8 .46 .1],1,1,3),128,128);
+            for index=[1 37 73]
+                [photo,labels]=captureTrial(art,index);
+                mask=jigsaw_auto.sourceFiles.tableMask(photo);
+                overlap=nnz(mask & labels>0)/nnz(mask | labels>0);
+                testCase.verifyGreaterThan(overlap,.80);
+            end
+        end
+
         function registersUnequalTornEdges(testCase)
             [x,y]=meshgrid(1:184,1:122);
             left=x<=78+round(12*sin(y/10)+5*cos(y/4)+3*sin(y/2));
@@ -121,7 +202,7 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             pieces={art(:,1:105,:),rot90(art(:,50:end,:))};
             masks={left(:,1:105),rot90(~left(:,50:end))};
             r=jigsaw_auto.assembly.fragments(pieces,masks);
-            testCase.verifyEqual(r.connections,[1 2]);
+            testCase.verifyEqual(r.pairs,[1 2]);
             % A one-pixel alignment tolerance over the 122-pixel cut.
             testCase.verifyLessThan(abs(r.rotation(2)-1i)*122,1);
             testCase.verifyLessThan(abs(r.shift(2)-r.shift(1)-185),1);
@@ -138,7 +219,7 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             pieces={art(:,1:105,:),jigsaw_auto.pixels.resize(other,dims,'bilinear')};
             masks={left(:,1:105),jigsaw_auto.pixels.resize(mask,dims,'nearest')};
             result=jigsaw_auto.assembly.fragments(pieces,masks);
-            testCase.verifyEqual(result.connections,[1 2]);
+            testCase.verifyEqual(result.pairs,[1 2]);
             % The arc-length grid approximates scale. Allow three pixels
             % of accumulated drift over the full resampled contact.
             testCase.verifyLessThan(abs(1.25*result.scale(2)-1)*122,3);

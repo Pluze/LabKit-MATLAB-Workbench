@@ -5,7 +5,6 @@ brightPaperLevel = 190; % Empirical 8-bit cue, only adds a candidate.
 border = single(image([1:3 end-2:end], :, 2));
 includePaper = median(border(:)) >= brightPaperLevel;
 modelCount = 4 + includePaper;
-result = [];
 scores = inf(1, modelCount);
 counts = zeros(1, modelCount);
 solutions = cell(1, modelCount);
@@ -46,6 +45,11 @@ for model = 1:modelCount
     scores(model) = candidate.residual;
 end
 if ~any(counts)
+    % Even a failed foreground search can have recoverable shadow bridges.
+    result = jigsaw_auto.assembly.detailSheet(path,image,progress,live);
+    if ~isempty(result)
+        result.inspection.fine = true;
+    end
     return
 end
 % Allow tabs and sockets to occupy a quarter of a nominal tile. Both

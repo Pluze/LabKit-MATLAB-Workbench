@@ -7,15 +7,12 @@ compact = jigsaw_auto.assembly.compactGrid(count);
 clipped = max(jigsaw_auto.assembly.shoulderLoss(result.inspection.soft));
 % When fewer than one join in four is reciprocal, a plausible piece
 % count alone is weak evidence for accepting the first mask.
-if ~compact || clipped>.10 || support(result)<.25
-    progress('Checking fine detail around disputed outlines');
-    mask = jigsaw_auto.sourceFiles.detailMask(jigsaw_auto.pixels.bytes(imread(path)));
-    other = jigsaw_auto.assembly.largeSheet(path,progress,@(~)[],live,[],[], ...
-        'auto',false,struct('mask',mask));
+if ~isfield(result.inspection,'fine') && (~compact || clipped>.10 || support(result)<.25)
+    image = jigsaw_auto.pixels.bytes(imread(path));
+    other = jigsaw_auto.assembly.detailSheet(path,image,progress,live);
     % A local repair should leave at least five sixths of the count
     % intact. Larger jumps can turn background texture into a new grid.
-    if isfield(other,'frameSupport') && abs(size(other.centers,1)-count)<=count/6 && ...
-            jigsaw_auto.assembly.compactGrid(size(other.centers,1))
+    if ~isempty(other) && abs(size(other.centers,1)-count)<=count/6
         % Equal or lower counts need stronger shape and contact evidence.
         % More pieces must improve both when the first grid is plausible.
         added = size(other.centers,1)>count;

@@ -1,5 +1,32 @@
 classdef JigsawworkflowSpec < matlab.unittest.TestCase
     methods (Test, TestTags = {'Contract:workflow','Env:hidden-gui'})
+        function createsAndRepairsTornPuzzle(testCase)
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            definition=jigsaw_auto.definition();
+            journal=labkittest.temporarySessionJournal(definition,folder);
+            runtime=labkittest.createMatlabRuntime(definition,[],struct(),journal);
+            cleanup=onCleanup(@()runtime.close());
+            [x,y]=meshgrid(linspace(0,1,192),linspace(0,1,128));
+            file=fullfile(folder,"art.png");
+            imwrite(cat(3,x,y,x.*y),file);
+            runtime.applyFileSelection("photos",file,1);
+            runtime.applyControlValue("style","Torn");
+            runtime.invokeAction("generate");
+            r=runtime.State.session.result;
+            testCase.verifyTrue(r.score.exact);
+            runtime.invokeAction("next");
+            runtime.invokeAction("align");
+            runtime.invokeAction("numbers");
+            runtime.invokeAction("require");
+            testCase.verifyEqual(runtime.State.session.result.required,r.pairs(2,:));
+            runtime.invokeAction("undo");
+            runtime.invokeAction("reject");
+            testCase.verifyFalse(ismember(r.pairs(1,:),runtime.State.session.result.pairs,'rows'));
+            runtime.invokeAction("undo");
+            runtime.invokeAction("rotateBoard");
+            testCase.verifyEqual(runtime.State.session.result.labels,rot90(r.labels));
+        end
+
         function reviewsAndRejectsOneJoin(testCase)
             folder = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
             definition = jigsaw_auto.definition();

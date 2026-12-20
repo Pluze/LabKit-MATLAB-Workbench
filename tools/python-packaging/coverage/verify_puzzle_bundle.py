@@ -40,5 +40,15 @@ with TemporaryDirectory() as folder:
     np.testing.assert_array_equal(rotated["image"], np.rot90(revised["image"]))
     np.testing.assert_array_equal(rotated["labels"], np.rot90(revised["labels"]))
     np.testing.assert_array_equal(click("undo")["board"], revised["board"])
+    style = window.findChild(W.QWidget, "style").findChild(W.QComboBox)
+    style.setCurrentText("Torn")
+    style.textActivated.emit(style.currentText())
+    assert window.state["session"]["style"] == "Torn"
+    torn = click("generate")
+    assert torn["score"]["exact"]
+    click("numbers")
+    locked = click("require")
+    np.testing.assert_array_equal(locked["required"], torn["pairs"][:1])
+    np.testing.assert_array_equal(click("undo")["labels"], torn["labels"])
     assert window.close()
-print("PASS puzzle generation, native board, required neighbors, rotation and undo")
+print("PASS square and torn puzzle generation, native board, required neighbors, rotation and undo")
