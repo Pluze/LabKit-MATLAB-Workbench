@@ -2,6 +2,7 @@ function [cuts,rim] = fragments(paths)
 % Transparent cutouts own their outline. Only a single opaque photo has
 % shared camera geometry and comparable whole-scene boundary estimates.
 cuts.frame = [];
+cuts.shoulders = [];
 cuts.images = {};
 cuts.masks = {};
 cuts.origins = zeros(0,3);
@@ -37,9 +38,10 @@ for k=1:numel(paths)
                     face = jigsaw_auto.sourceFiles.faceEdges(rgb,mask);
                     candidate = extract(rgb,face,k,false);
                     if numel(candidate.masks)==numel(areas)-nnz(areas<.05*typical)
-                        rim = candidate;
-                        rim.frame = cuts.frame;
-                        return
+                        % Shoulder measurements are valid only with an
+                        % independently verified board, never as a general rim.
+                        candidate.frame = cuts.frame;
+                        cuts.shoulders = candidate;
                     end
                 end
             end

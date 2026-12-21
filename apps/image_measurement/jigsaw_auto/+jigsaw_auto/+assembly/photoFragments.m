@@ -11,11 +11,11 @@ if ~isempty(strips)
     result = strips;
     return
 end
-if ~isempty(rim)
-    tabs = jigsaw_auto.assembly.tabPlane(cuts,rim);
+if ~isempty(cuts.shoulders)
+    tabs = jigsaw_auto.assembly.tabPlane(cuts,cuts.shoulders);
     if ~isempty(tabs)
-        selected = rim;
-        tabs.foreground = cameraMask(rim);
+        selected = cuts.shoulders;
+        tabs.foreground = cameraMask(selected);
         result = jigsaw_auto.assembly.levelPhoto(tabs);
         return
     end
