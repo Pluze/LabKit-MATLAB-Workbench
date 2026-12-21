@@ -24,11 +24,13 @@ images = cuts.images;
 masks = cuts.masks;
 origins = cuts.origins;
 frame = cuts.frame;
-result = jigsaw_auto.assembly.fragments(images,masks);
-result.tilt = [0 0];
 if isempty(frame)
+    result = jigsaw_auto.assembly.fragments(images,masks);
+    result.tilt = [0 0];
     return
 end
+result = jigsaw_auto.assembly.fragments(images,masks,false);
+result.tilt = [0 0];
 % Keep the observed mask in camera coordinates, even after an edit or turn.
 foreground = false(frame);
 for k=1:numel(masks)
@@ -47,11 +49,14 @@ directions = [0 1;0 -1;1 0;-1 0];
 % magnify pixel uncertainty near the far edge of the photograph.
 maxTilt = 35;
 trials = [0 0;round(maxTilt/2)*directions;maxTilt*directions];
-estimate = jigsaw_auto.assembly.estimateTilt(masks,origins,frame);
+[estimate,oblique] = jigsaw_auto.assembly.estimateTilt(masks,origins,frame);
 if any(estimate)
     % Bracket corner localization error by two degrees on either side.
     around = estimate+[-2;0;2]*sign(estimate);
     trials = unique([trials;around(max(abs(around),[],2)<=40,:)],'rows','stable');
+end
+if any(oblique)
+    trials = [trials;oblique];
 end
 for k=1:size(trials,1)
     advance(k/(size(trials,1)+1));

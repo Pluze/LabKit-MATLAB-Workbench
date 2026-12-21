@@ -7,7 +7,6 @@ if nargin==3 && sharedPlane
 end
 n=numel(images);
 if n<2 || numel(masks)~=n,error("jigsaw_auto:Fragments","Supply at least two masked pieces.");end
-contours=cell(n,1);colors=contours;
 for k=1:n
     mask=logical(masks{k});
     if ~isequal(size(mask),size(images{k},[1 2])) || nnz(mask)<64
@@ -20,7 +19,18 @@ for k=1:n
         error("jigsaw_auto:Mask","Use one connected outline per piece.");
     end
     masks{k}=mask;
-    [contours{k},colors{k}]=outline(mask,images{k});
+end
+if nargin<3 && n>=3
+    [pixelLinks,complete] = jigsaw_auto.assembly.rasterContacts(images,masks);
+    if complete
+        links = sortrows(pixelLinks,3);
+        result = jigsaw_auto.assembly.fragmentLayout(images,masks,links,zeros(0,2),zeros(0,2));
+        return
+    end
+end
+contours=cell(n,1);colors=contours;
+for k=1:n
+    [contours{k},colors{k}]=outline(masks{k},images{k});
 end
 % Evaluate opposed contour windows, with longer and more distinctive cuts
 % favored over coincidental short straight contacts.

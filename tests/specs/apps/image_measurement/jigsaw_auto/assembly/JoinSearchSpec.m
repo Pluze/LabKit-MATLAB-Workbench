@@ -114,6 +114,61 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(secondValue,value);
         end
 
+        function placesUnequalShredsWithoutRowOrColumnHints(testCase)
+            widths=8+mod(1:24,11);
+            ends=cumsum(widths);
+            [x,y]=meshgrid(linspace(0,1,sum(widths)),linspace(0,1,96));
+            art=cat(3,x,y,x.*y);
+            order=1+mod((0:23)*5,24);
+            turns=mod(1:24,4);
+            images=cell(1,24);
+            masks=images;
+            for i=1:24
+                k=order(i);
+                columns=ends(k)-widths(k)+1:ends(k);
+                images{i}=rot90(art(:,columns,:),turns(i));
+                masks{i}=true(size(images{i},[1 2]));
+            end
+            result=jigsaw_auto.assembly.fragments(images,masks);
+            key.centers=ends(order)-(widths(order)-1)/2+48.5i;
+            key.rotation=exp(1i*turns*pi/2);
+            key.pitch=88;
+            score=jigsaw_auto.assembly.gradeFragments(result,key);
+            testCase.verifyEqual(score.correct,24);
+            testCase.verifyLessThan(score.pixelRMSE,1e-8);
+            testCase.verifyEqual(size(result.pairs,1),23);
+        end
+
+        function recoversManyIrregularCutsWithoutGridHints(testCase)
+            [x,y]=meshgrid(linspace(0,1,384),linspace(0,1,256));
+            result=jigsaw_auto.assembly.challenge(cat(3,x,y,x.*y),[4 6],87,"Torn");
+            testCase.verifyEqual(result.score.correct,24);
+            testCase.verifyLessThan(result.score.pixelRMSE,1e-8);
+        end
+
+        function separatesPrintedFacesJoinedByNeutralShade(testCase)
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            path=fullfile(folder.Folder,'joined.png');
+            photo=repmat(uint8(248),320,480,3);
+            for row=[49 185]
+                for column=[51 181 311]
+                    photo(row:row+77,column:column+77,:)=repmat( ...
+                        reshape(uint8([40 98 185]),1,1,3),78,78);
+                end
+            end
+            photo(78:92,129:180,:)=192;
+            % A pale stripe through one foreshortened face leaves two
+            % unequal printed patches. It must not create another piece.
+            photo(185:262,311:436,:)=repmat( ...
+                reshape(uint8([40 98 185]),1,1,3),78,126);
+            photo(185:262,345:351,:)=192;
+            imwrite(photo,path);
+            detected=jigsaw_auto.sourceFiles.observe(path);
+            testCase.verifyEqual(numel(detected.im),6);
+            testCase.verifyFalse(detected.sourceMask(85,154));
+            testCase.verifyTrue(detected.sourceMask(220,348));
+        end
+
         function gradesNonGridPicturesWithoutSupplyingTheAnswer(testCase)
             [x,y]=meshgrid(linspace(0,1,192),linspace(0,1,128));
             art=cat(3,x,y,x.*y);
@@ -263,6 +318,13 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(parts{1},rotated{1}');
             testCase.verifyLessThan(nnz(parts{1}),nnz(mask));
             testCase.verifyEqual(tiles{1},permute(other{1},[2 1 3]));
+            [diagonal,part]=jigsaw_auto.assembly.rectifyCuts({art},{mask}, ...
+                [1 151 57],[128 224],[16 -23]);
+            [other,rotated]=jigsaw_auto.assembly.rectifyCuts({permute(art,[2 1 3])}, ...
+                {mask'},[1 57 151],[224 128],[-23 16]);
+            testCase.verifyNotEqual(part{1},parts{1});
+            testCase.verifyEqual(part{1},rotated{1}');
+            testCase.verifyEqual(diagonal{1},permute(other{1},[2 1 3]));
             mask(:,20:24)=false;
             [~,broken]=jigsaw_auto.assembly.rectifyCuts({art},{mask},[1 151 57],[128 224],[35 0]);
             testCase.verifyEmpty(broken);

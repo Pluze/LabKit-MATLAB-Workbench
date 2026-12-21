@@ -3,6 +3,10 @@ function [spin,shift,groups,edges,residual] = fitFragments(links,required,blocke
 % Fit a forest, then allow extra contacts only when their poses close a loop.
 n = numel(inside);
 radius = sqrt(cellfun(@numel,inside))/2;
+% Exact quarter-turn matches on a shared pixel lattice have no sampling
+% drift. Do not average neighboring translations into a fractional pose.
+lattice = ~isempty(links) && all(all(links(:,4:7)==round(links(:,4:7)))) && ...
+    all(sum(links(:,4:5).^2,2)==1);
 forced = ismember(links(:,1:2),required,'rows');
 allowed = ~ismember(links(:,1:2),blocked,'rows');
 order = [find(forced);find(allowed & ~forced)];
@@ -26,17 +30,25 @@ for attempt=1:min(n,8)
     end
     [a,t,g,tree] = grow(links,proposal,omit(attempt),inside,masks,blocked);
     if attempt==1
+        if lattice
+            % Reconsider the least reliable cuts first. The sorted input
+            % visits the most reliable edges first when growing the tree.
+            tree = flipud(tree);
+        end
         omit = [0;tree];
     end
     % Do not discard an entire loop because one locally attractive fit
     % accumulated drift. Recheck all contacts after the joint adjustment.
-    [ids,errors] = consistent(links,a,t,g,centers,radius,allowed,1);
+    [ids,errors] = consistent(links,a,t,g,centers,radius,allowed,double(~lattice));
     if ~all(ismember(required,links(ids,1:2),'rows'))
         continue
     end
     % Two paths can each drift by one tolerance. Use these near closures
     % only to propose a joint fit. Every accepted edge must still pass.
-    nearby = consistent(links,a,t,g,centers,radius,allowed,2);
+    nearby = [];
+    if ~lattice
+        nearby = consistent(links,a,t,g,centers,radius,allowed,2);
+    end
     if numel(nearby)>n-numel(unique(g))
         [trial,move] = refine(links(nearby,:),a,t,g,centers,radius);
         [more,drift] = consistent(links,trial,move,g,centers,radius,allowed,1);

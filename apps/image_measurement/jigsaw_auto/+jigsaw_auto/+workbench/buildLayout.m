@@ -124,7 +124,7 @@ s.note=compose("Fragments %d · Groups %d · Scale %.2f–%.2f", ...
     numel(r.groups),numel(unique(r.groups)),min(r.scale),max(r.scale));
 if ~isempty(cuts.frame)
     s.note=compose("%d pieces · Groups %d · Correction %.1f°. Check Mask.", ...
-        numel(r.groups),numel(unique(r.groups)),max(abs(r.tilt)));
+        numel(r.groups),numel(unique(r.groups)),hypot(r.tilt(1),r.tilt(2)));
 end
 s.revision=state.session.revision+1;
 state.session=s;

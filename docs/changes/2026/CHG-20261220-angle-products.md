@@ -1,4 +1,4 @@
-# Link radian tangents and single-precision matrix products
+# Link camera and rotation arithmetic
 
 ```labkit-change
 id: CHG-20261220-angle-products
@@ -10,11 +10,11 @@ component: repository
 
 ## Why
 
-Plane correction needs the tangent of a camera angle. Image segmentation multiplies color samples by a single-precision matrix. The compiler lacked the first operation and the linked runtime rejected the second.
+Plane correction needs the tangent of a camera angle. Image segmentation multiplies color samples by a single-precision matrix. Exact rotations also use powers of a complex scalar. Each operation needs shared runtime support.
 
 ## What changed
 
-The common Python translator and runtime support elementwise radian tangents of single and double values, including complex angles, and products of two compatible real single matrices.
+The common Python translator and runtime support elementwise radian tangents of single and double values, including complex angles, products of two compatible real single matrices and nonnegative integer powers of complex scalars.
 
 ## Impact
 
@@ -22,4 +22,4 @@ Rebuilt Python packages can apply the same camera projection and color normaliza
 
 ## Compatibility and limits
 
-The new matrix case requires two dimensions and matching inner sizes. The tangent operation does not support integer arrays. Rebuild existing archives to use these operations.
+Complex scalar powers exclude negative and fractional exponents. The new matrix case requires two dimensions and matching inner sizes. The tangent operation does not support integer arrays. Rebuild existing archives to use these operations.

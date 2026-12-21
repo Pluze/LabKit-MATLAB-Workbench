@@ -14,7 +14,7 @@ One slanted photograph can give matching cuts different shapes. A locally attrac
 
 ## What changed
 
-Jigsaw Auto compares a common tabletop projection with independent scale estimates. It checks the whole set of contacts after adjusting each competing layout, anchors contour sampling to a consistent crossing and can level a nearly rectangular assembly. Layouts from local color transitions compete with layouts from trimmed regions when both identify the same number of pieces. The original detection mask stays available during repairs.
+Jigsaw Auto compares a common tabletop projection with independent scale estimates. It checks the whole set of contacts after adjusting each competing layout, anchors contour sampling to a consistent crossing and can level a nearly rectangular assembly. Layouts from local color transitions compete with layouts from trimmed regions when both identify the same number of pieces. The original detection mask stays available during repairs. On light tabletops the detector checks for separate printed faces inside a shadow bridge. Digital strips use facing edge profiles. Irregular cutouts can vote for exact quarter turns and whole-pixel offsets without a rectangular target.
 
 ## Impact
 
@@ -22,4 +22,4 @@ Use **Check joins** to separate missing outlines from ambiguous turns and poorly
 
 ## Compatibility and limits
 
-Existing square puzzles and photo imports keep their controls. The search takes longer. A continuous corner fit supplements the fixed one-axis tilt trials. Focal length remains approximate. Interpolated pixels are estimates. Strong lens distortion, curled paper and overlapping fragments remain unsupported. Leveling does not establish the subject’s upright orientation.
+Existing square puzzles and photo imports keep their controls. The search takes longer. The continuous corner fit can propose an oblique camera direction. The digital method depends on preserved sampling. Blank strips and repeated print remain ambiguous. Focal length remains approximate. Interpolated pixels are estimates. Strong lens distortion, curled paper and overlapping fragments remain unsupported. Leveling does not establish the subject’s upright orientation.

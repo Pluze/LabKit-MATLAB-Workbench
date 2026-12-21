@@ -149,9 +149,21 @@ forward(6);
 end
 """, encoding="utf-8")
     (root / "angleProbe.m").write_text("function y=angleProbe(x)\ny=tan(x);\nend\n", encoding="utf-8")
-    code, _ = link(["angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
+    (root / "powerProbe.m").write_text("function y=powerProbe(z,n)\ny=z^n;\nend\n", encoding="utf-8")
+    code, _ = link(["powerProbe", "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
     scope = {}
     exec(code, scope)
+    power = scope["ENTRIES"]["powerProbe"]
+    for dtype in (np.complex64, np.complex128):
+        assert [power(dtype(1j), k) for k in range(5)] == [1, 1j, -1, -1j, 1]
+        assert isinstance(power(dtype(2+3j), 2), dtype)
+        assert power(dtype(2+3j), 2) == -5+12j
+    for z, n in ((1j, .5), (1j, -1), (1j, 1j), (np.eye(2), 2)):
+        try:
+            power(z, n)
+        except Unsupported:
+            continue
+        raise AssertionError("out-of-domain matrix power accepted")
     tangent = scope["ENTRIES"]["angleProbe"]
     for dtype in (np.float32, np.float64, np.complex64, np.complex128):
         angles = np.array([[-np.pi / 4, 0], [np.pi / 6, np.pi / 4]], dtype=dtype)

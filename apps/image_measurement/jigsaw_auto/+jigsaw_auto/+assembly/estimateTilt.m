@@ -1,4 +1,4 @@
-function tilt = estimateTilt(masks,origins,frame)
+function [tilt,oblique] = estimateTilt(masks,origins,frame)
 % Estimate the signed camera slope from independent near-right-angle
 % corners. No rectangular layout or piece dimensions are supplied.
 n = numel(masks);
@@ -28,34 +28,56 @@ for k=1:n
 end
 observations = observations(observations(:,2)~=0,:);
 tilt = [0 0];
+oblique = [0 0];
 if size(observations,1)<3
     return
 end
-% Bounded minimization on the two camera axes. Trim the largest error
-% when at least three other independent pieces still support the fit.
-best = inf;
-for axisIndex=1:2
-    data = observations;
-    if axisIndex==1
-        data = 1i*data;
+% Fit the two sensor axes first. With at least four votes also estimate
+% the direction in the sensor plane. Trim at most one defective corner.
+retained = max(3,size(observations,1)-1);
+[vertical,lossY] = slope(observations,retained);
+[horizontal,lossX] = slope(1i*observations,retained);
+if lossX<lossY
+    tilt = [horizontal 0];
+else
+    tilt = [0 vertical];
+end
+if size(observations,1)<4
+    return
+end
+best = min(lossX,lossY);
+azimuth = 0;
+% A signed inclination covers the other half turn. Refine the azimuth
+% near the best sector without adding every sector to the layout search.
+for step=[15 3 .6]
+    for direction=azimuth+(-6:6)*step
+        unit = exp(1i*direction*pi/180);
+        [degrees,loss] = slope(unit*observations,retained);
+        if loss<best
+            best = loss;
+            azimuth = direction;
+            oblique = degrees*[imag(unit) real(unit)];
+        end
     end
-    degrees = 0;
-    for step=[10 2 .4 .08]
-        trials = degrees+(-4:4)*step;
-        trials = trials(abs(trials)<=40);
-        angles = trials*pi/180;
-        a = project(data(:,1),data(:,2),angles);
-        b = project(data(:,1),data(:,3),angles);
-        losses = sort(abs(real(a.*conj(b))),1);
-        retained = max(3,size(data,1)-1);
-        [loss,id] = min(mean(losses(1:retained,:).^2,1));
-        degrees = trials(id);
-    end
-    if loss<best
-        best = loss;
-        tilt = [0 0];
-        tilt(axisIndex) = degrees;
-    end
+end
+% Require a substantial residual reduction and a cross-axis component
+% larger than the existing two-degree localization bracket.
+if best>.75*min(lossX,lossY) || min(abs(oblique))<2
+    oblique = [0 0];
+end
+end
+
+function [degrees,loss] = slope(data,retained)
+degrees = 0;
+for step=[10 2 .4 .08]
+    trials = degrees+(-4:4)*step;
+    trials = trials(abs(trials)<=40);
+    angles = trials*pi/180;
+    a = project(data(:,1),data(:,2),angles);
+    b = project(data(:,1),data(:,3),angles);
+    losses = sort(abs(real(a.*conj(b))),1);
+    [loss,id] = min(mean(losses(1:retained,:).^2,1));
+    degrees = trials(id);
 end
 end
 

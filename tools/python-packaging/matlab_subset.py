@@ -6323,6 +6323,11 @@ def is_cell(value):
 
 
 def power(base, exponent):
+    if isinstance(base, (complex, np.complexfloating)) and isinstance(exponent, Real):
+        if not float(exponent).is_integer() or exponent < 0:
+            raise Unsupported("Complex matrix power requires a nonnegative integer exponent")
+        dtype = np.complex64 if isinstance(base, np.complex64) or isinstance(exponent, np.float32) else np.complex128
+        return dtype(complex(base) ** int(exponent))
     if not isinstance(base, Real) or not isinstance(exponent, Real):
         raise Unsupported("Only scalar matrix power is linked")
     if base < 0 and not float(exponent).is_integer():
