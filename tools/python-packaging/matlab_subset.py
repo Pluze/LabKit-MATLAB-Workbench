@@ -4975,7 +4975,8 @@ def times(left, right):
         return left @ right
     if np.size(left) == 1 or np.size(right) == 1:
         return left * right
-    if np.iscomplexobj(left) or np.iscomplexobj(right):
+    single = np.asarray(left).dtype == np.float32 and np.asarray(right).dtype == np.float32
+    if single or np.iscomplexobj(left) or np.iscomplexobj(right):
         left, right = np.atleast_2d(left), np.atleast_2d(right)
         if left.ndim != 2 or right.ndim != 2:
             raise Unsupported("Matrix multiplication requires two matrices")

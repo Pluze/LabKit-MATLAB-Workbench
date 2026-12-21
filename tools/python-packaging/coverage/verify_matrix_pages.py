@@ -10,7 +10,7 @@ from graph_runtime import graph, connected_components
 from matlab_numeric import binary_contours, eigenpairs, linear_subscripts, page_inverse, page_product, quarter_turns
 from sparse_runtime import dmperm
 from matlab_values import NumericalError, Unsupported
-from matlab_subset import index, right_divide, row
+from matlab_subset import index, right_divide, row, times
 
 # MATLAB [z ones(2,1)] retains both imaginary components.
 z = np.array([[1 + 2j], [3 - 4j]])
@@ -28,6 +28,15 @@ else:
 # MATLAB single([5 6; 7 8; -1 2]) / single([2 1; 0 4])
 pixels = np.array([[5, 6], [7, 8], [-1, 2]], dtype=np.float32)
 factor = np.array([[2, 1], [0, 4]], dtype=np.float32)
+product = times(pixels, factor)
+assert product.dtype == np.float32
+np.testing.assert_array_equal(product, [[10, 29], [14, 39], [-2, 7]])
+try:
+    times(pixels, pixels)
+except NumericalError:
+    pass
+else:
+    raise AssertionError("incompatible inner dimensions accepted")
 scaled = right_divide(pixels, factor)
 assert scaled.dtype == np.float32
 np.testing.assert_array_equal(scaled, [[2.5, .875], [3.5, 1.125], [-.5, .625]])
@@ -139,9 +148,25 @@ forward = @(x) target(x+1);
 forward(6);
 end
 """, encoding="utf-8")
-    code, _ = link(["forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
+    (root / "angleProbe.m").write_text("function y=angleProbe(x)\ny=tan(x);\nend\n", encoding="utf-8")
+    code, _ = link(["angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
     scope = {}
     exec(code, scope)
+    tangent = scope["ENTRIES"]["angleProbe"]
+    for dtype in (np.float32, np.float64, np.complex64, np.complex128):
+        angles = np.array([[-np.pi / 4, 0], [np.pi / 6, np.pi / 4]], dtype=dtype)
+        actual = tangent(angles)
+        assert actual.dtype == angles.dtype
+        np.testing.assert_allclose(actual, [[-1, 0], [1 / np.sqrt(3), 1]], rtol=4 * np.finfo(dtype).eps)
+        assert tangent(angles[:, :0]).shape == (2, 0)
+    assert tangent(0) == 0.0
+    np.testing.assert_allclose(tangent(1j), 0.7615941559557649j, rtol=1e-14)
+    try:
+        tangent(np.array([1], dtype=np.int32))
+    except Unsupported:
+        pass
+    else:
+        raise AssertionError("integer tangent input accepted")
     assert scope["ENTRIES"]["forwardProbe"]() == 7
     pages = scope["ENTRIES"]["pageProbe"]
     # Independent MATLAB outputs include the stream position after shuffling.

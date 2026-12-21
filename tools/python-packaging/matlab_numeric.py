@@ -11,6 +11,15 @@ from matlab_subset import named_arguments
 from matlab_values import AnonymousFunction, cell_literal_rows, MISSING, NumericalError, Unsupported, invoke_anonymous, vector
 
 
+def tangent(value):
+    """Elementwise tangent in radians, preserving MATLAB floating-point class."""
+    # Plain integer literals have MATLAB class double. Typed integers do not.
+    data = np.asarray(float(value) if type(value) is int else value)
+    if data.dtype not in (np.float32, np.float64, np.complex64, np.complex128):
+        raise Unsupported("tan requires single or double angles in radians")
+    return np.tan(data)
+
+
 def gradient(value, *, outputs):
     data = numeric_pages(value)
     if data.ndim > 2 or data.dtype.kind not in "fc":
