@@ -14,19 +14,32 @@ for attempt=1:min(n,8)
     if attempt>numel(omit)
         break
     end
-    [a,t,g,tree] = grow(links,order,omit(attempt),inside,masks,blocked);
+    proposal = order;
+    if attempt>1
+        % Nearby windows can encode the very same pose. Withhold the
+        % whole contact unless the user explicitly locked this pair.
+        edge = omit(attempt);
+        if ~forced(edge)
+            samePair = all(links(order,1:2)==links(edge,1:2),2);
+            proposal = order(~samePair);
+        end
+    end
+    [a,t,g,tree] = grow(links,proposal,omit(attempt),inside,masks,blocked);
     if attempt==1
         omit = [0;tree];
     end
     % Do not discard an entire loop because one locally attractive fit
     % accumulated drift. Recheck all contacts after the joint adjustment.
-    [ids,errors] = consistent(links,a,t,g,centers,radius,allowed);
+    [ids,errors] = consistent(links,a,t,g,centers,radius,allowed,1);
     if ~all(ismember(required,links(ids,1:2),'rows'))
         continue
     end
-    if numel(ids)>n-numel(unique(g))
-        [trial,move] = refine(links(ids,:),a,t,g,centers,radius);
-        [more,drift] = consistent(links,trial,move,g,centers,radius,allowed);
+    % Two paths can each drift by one tolerance. Use these near closures
+    % only to propose a joint fit. Every accepted edge must still pass.
+    nearby = consistent(links,a,t,g,centers,radius,allowed,2);
+    if numel(nearby)>n-numel(unique(g))
+        [trial,move] = refine(links(nearby,:),a,t,g,centers,radius);
+        [more,drift] = consistent(links,trial,move,g,centers,radius,allowed,1);
         if all(ismember(ids,more)) && (numel(more)>numel(ids) || sum(drift.^2)<sum(errors.^2)) && ...
                 validGroups(trial,move,g,inside,masks,blocked)
             a = trial;
@@ -38,6 +51,18 @@ for attempt=1:min(n,8)
     % Distinct, inexpensive closures corroborate a placement. Duplicate
     % windows along one cut get only one vote.
     quality = sum(1./(1+links(ids,3)+errors));
+    if numel(ids)>=n && all(g==g(1))
+        % A nearly full common frame corroborates at most one additional
+        % contact. Open and nonrectangular outlines receive no penalty.
+        rim = cell(1,n);
+        for k=1:n
+            points = inside{k};
+            border = jigsaw_auto.pixels.perimeter(masks{k});
+            rim{k} = a(k)*points(border(masks{k}))+t(k);
+        end
+        area = sum(4*radius(:).^2.*abs(a(:)).^2);
+        quality = quality+jigsaw_auto.assembly.frameSupport(vertcat(rim{:}),area);
+    end
     if quality>best
         best = quality;
         spin = a;
@@ -129,10 +154,10 @@ end
 bad = false;
 end
 
-function [ids,errors] = consistent(links,a,t,g,centers,radius,allowed)
+function [ids,errors] = consistent(links,a,t,g,centers,radius,allowed,limit)
 ids = find(allowed & reshape(g(links(:,1))==g(links(:,2)),[],1));
 errors = discrepancy(links(ids,:),a,t,centers,radius);
-keep = find(errors<=1);
+keep = find(errors<=limit);
 [~,rank] = sort(links(ids(keep),3)+errors(keep));
 keep = keep(rank);
 [~,first] = unique(links(ids(keep),1:2),'rows','stable');

@@ -1,4 +1,4 @@
-function [photo,labels,poses]=tabletopPhoto(art,grid,seed,tilt,falloff,gloss,spacing,surface,style)
+function [photo,labels,poses]=tabletopPhoto(art,grid,seed,tilt,falloff,gloss,spacing,surface,style,focal)
 % Back-project a pinhole camera onto one plane. Source coordinates use
 % column-major tile IDs. Keep masks and centers out of the solver input.
 if nargin<8
@@ -9,7 +9,10 @@ if nargin<9
 end
 stream=RandStream('mt19937ar','Seed',seed);
 n=prod(grid);
-h=1200;w=1600;focal=1540;
+h=1200;w=1600;
+if nargin<10
+    focal=1540;
+end
 [x,y]=meshgrid((1:w)-(w+1)/2,(1:h)-(h+1)/2);
 depth=max(grid)*spacing*1.59;
 den=focal*cosd(tilt)+y*sind(tilt);

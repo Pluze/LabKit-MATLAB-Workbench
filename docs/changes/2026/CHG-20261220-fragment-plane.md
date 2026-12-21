@@ -14,12 +14,12 @@ One slanted photograph can give matching cuts different shapes. A locally attrac
 
 ## What changed
 
-Jigsaw Auto compares a common tabletop projection with independent scale estimates. It checks the whole set of contacts after adjusting each competing layout, anchors contour sampling to a consistent crossing and can level a nearly rectangular assembly. The original detection mask stays available during repairs.
+Jigsaw Auto compares a common tabletop projection with independent scale estimates. It checks the whole set of contacts after adjusting each competing layout, anchors contour sampling to a consistent crossing and can level a nearly rectangular assembly. Layouts from local color transitions compete with layouts from trimmed regions when both identify the same number of pieces. The original detection mask stays available during repairs.
 
 ## Impact
 
-Use **Check joins** to separate missing outlines from ambiguous turns and poorly aligned loops. Users can check the applied correction, inspect evidence for the previous join after exclusion and keep editing without repeating the camera search.
+Use **Check joins** to separate missing outlines from ambiguous turns and poorly aligned loops. Users can check the applied correction, inspect evidence for the previous join after exclusion and keep editing without repeating the camera search. Generated irregular puzzles report pixel displacement alongside pose counts. Users can fill short gaps between accepted neighbors in the preview and saved image without altering the evidence.
 
 ## Compatibility and limits
 
-Existing square puzzles and photo imports keep their controls. The search takes longer. Tilt is a discrete hypothesis with approximate focal length. Strong lens distortion, curled paper and overlapping fragments remain unsupported. Leveling does not establish the subject’s upright orientation.
+Existing square puzzles and photo imports keep their controls. The search takes longer. A continuous corner fit supplements the fixed one-axis tilt trials. Focal length remains approximate. Interpolated pixels are estimates. Strong lens distortion, curled paper and overlapping fragments remain unsupported. Leveling does not establish the subject’s upright orientation.

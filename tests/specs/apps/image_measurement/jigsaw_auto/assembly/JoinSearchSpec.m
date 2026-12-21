@@ -126,6 +126,7 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 rotated=jigsaw_auto.assembly.turnFragments(result,1);
                 score=jigsaw_auto.assembly.gradeFragments(rotated,result.key);
                 testCase.verifyTrue(score.exact);
+                testCase.verifyEqual(score.pixelRMSE,result.score.pixelRMSE,AbsTol=1e-9);
                 rotated.groups(2)=max(rotated.groups)+1;
                 score=jigsaw_auto.assembly.gradeFragments(rotated,result.key);
                 testCase.verifyFalse(score.exact);
@@ -166,6 +167,55 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 "jigsaw_auto:NoFit");
         end
 
+        function measuresPixelDisplacementEvenWhenCentersPass(testCase)
+            result.masks={true(5),true(5),true(5)};
+            result.groups=[1 1 1];
+            result.scale=[1 1 1];
+            result.rotation=[1 1 1];
+            result.shift=[0 5 10];
+            key.pitch=88;
+            key.rotation=result.rotation;
+            key.centers=result.shift+3+3i;
+            result.shift(3)=13;
+            score=jigsaw_auto.assembly.gradeFragments(result,key);
+            testCase.verifyTrue(score.exact);
+            testCase.verifyEqual(score.pixelRMSE,sqrt(3),AbsTol=1e-10);
+        end
+
+        function fillsOnlyShortAcceptedContacts(testCase)
+            r.labels=[1 0 2 0 3;1 0 2 0 3;1 0 0 0 2];
+            r.groups=[1 1 3];
+            r.pairs=[1 2];
+            r.masks={true(20),true(20),true(20)};
+            r.image=repmat(double(r.labels~=1),1,1,3);
+            [pixels,filled]=jigsaw_auto.reconstruction.bridgeGaps(r);
+            testCase.verifyEqual(find(filled),[4;5]);
+            testCase.verifyEqual(pixels(1,2,:),.5*ones(1,1,3));
+            unchanged=repmat(~filled,1,1,3);
+            testCase.verifyEqual(pixels(unchanged),r.image(unchanged));
+        end
+
+        function keepsCameraTruthSeparateAcrossOrientations(testCase)
+            art=repmat(reshape([.12 .26 .58],1,1,3),128,128);
+            for index=[1 8]
+                [photo,truth]=obliqueTrial(art,index);
+                testCase.verifySize(photo,[size(truth.labels) 3]);
+                testCase.verifyEqual(unique(truth.labels),(0:6)');
+                testCase.verifyEqual(unique(truth.owner), (1:6)');
+                testCase.verifyEqual(truth.turn,double(index==8));
+                centers=round(truth.poses(:,2:3));
+                at=sub2ind(size(truth.labels),centers(:,2),centers(:,1));
+                testCase.verifyEqual(truth.labels(at),(1:6)');
+                if truth.turn
+                    % A rightward camera vector points up after rot90.
+                    [~,~,raw]=tabletopPhoto(art,[2 3],truth.seed,truth.angle, ...
+                         truth.falloff,truth.gloss,2.04,truth.surface,truth.style,truth.focal);
+                    restored=-1i*exp(1i*truth.poses(:,4));
+                    testCase.verifyEqual(restored,exp(1i*raw(:,4)),AbsTol=1e-12);
+                end
+            end
+        end
+
         function restoresTiltedPhotoAndPreservesItsEvidence(testCase)
             [x,y]=meshgrid(linspace(0,1,264),linspace(0,1,176));
             art=cat(3,.4+.55*x,.5+.5*y,.12+.18*x.*y);
@@ -173,12 +223,16 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
             path=string(fullfile(folder.Folder,"cuts.png"));
             imwrite(photo,path);
-            [images,masks,origins,frame]=jigsaw_auto.sourceFiles.fragments(path);
+            [cuts,rim]=jigsaw_auto.sourceFiles.fragments(path);
+            [result,selected]=jigsaw_auto.assembly.photoFragments(cuts,rim);
+            masks=selected.masks;
+            origins=selected.origins;
+            frame=selected.frame;
             testCase.assertNumElements(masks,6);
-            result=jigsaw_auto.assembly.photoFragments(images,masks,origins,frame);
-            % The independently projected 34 degree shot lies nearest the
-            % steep vertical hypothesis. Compare physical IDs, not costs.
-            testCase.verifyEqual(result.tilt,[0 35]);
+            % Require the vertical axis and less than one degree of
+            % error against the rendered angle, including focal approximation.
+            testCase.verifyEqual(result.tilt(1),0);
+            testCase.verifyLessThan(abs(result.tilt(2)-34),1);
             ids=zeros(1,6);
             for k=1:6
                 [y,x]=find(masks{k});
@@ -234,7 +288,9 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
             path=string(fullfile(folder.Folder,"frame.jpg"));
             imwrite(photo,path,Quality=91);
-            [~,masks,origins]=jigsaw_auto.sourceFiles.fragments(path);
+            cuts=jigsaw_auto.sourceFiles.fragments(path);
+            masks=cuts.masks;
+            origins=cuts.origins;
             testCase.assertNumElements(masks,6);
             ids=zeros(1,6);
             for k=1:6

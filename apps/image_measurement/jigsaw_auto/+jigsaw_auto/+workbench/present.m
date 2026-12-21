@@ -36,13 +36,19 @@ view=view.value("grade",grade).value("locks",locks);
 view=view.enabled("generate",~isempty(state.project.reference) || isscalar(state.project.sources));
 view=view.enabled("freeform",~isempty(state.project.sources)).enabled("rotateBoard",ready);
 view=view.enabled("require",canCorrect && ~(s.mode=="Numbers" && s.picking)).enabled("numbers",canCorrect);
-view=view.enabled("smooth",hasJoin && ~free).enabled("exportImage",ready);
+view=view.enabled("smooth",hasJoin).enabled("exportImage",ready);
 if s.mode=="Numbers" && s.picking
     view=view.text("numbers","Choose another first piece");
 else
     view=view.text("numbers","Pick two pieces on board");
 end
-if s.smooth,view=view.text("smooth","Restore cuts");else,view=view.text("smooth","Blend seams");end
+if s.smooth
+    view=view.text("smooth","Restore cuts");
+elseif free
+    view=view.text("smooth","Fill narrow gaps");
+else
+    view=view.text("smooth","Blend seams");
+end
 dims=[];
 interactive=(hasJoin && s.mode=="Board") || s.mode=="Numbers";
 if interactive,dims=size(r.labels);end

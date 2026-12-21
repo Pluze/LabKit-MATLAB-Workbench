@@ -8,21 +8,9 @@ end
 mask = result.labels>0;
 [y,x] = find(jigsaw_auto.pixels.perimeter(mask));
 boundary = complex(x,y);
-best = inf;
-% A rectangle repeats every quarter turn. One-degree samples bound
-% quantization to half a degree without choosing a subject orientation.
-for degrees=-45:44
-    unit = exp(1i*degrees*pi/180);
-    z = boundary*unit;
-    area = (max(real(z))-min(real(z))+1)*(max(imag(z))-min(imag(z))+1);
-    if area<best
-        best = area;
-        spin = unit;
-    end
-end
-% Allow ten percent for ragged borders and small gaps between cuts.
-minimumCoverage = .90;
-if nnz(mask)<minimumCoverage*best || spin==1
+[support,spin] = jigsaw_auto.assembly.frameSupport(boundary,nnz(mask));
+% Half a vote corresponds to ninety percent frame coverage.
+if support<.5 || spin==1
     return
 end
 inside = cell(1,n);
