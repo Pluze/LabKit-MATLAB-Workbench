@@ -7,6 +7,16 @@ radius = sqrt(cellfun(@numel,inside))/2;
 % drift. Do not average neighboring translations into a fractional pose.
 lattice = ~isempty(links) && all(all(links(:,4:7)==round(links(:,4:7)))) && ...
     all(sum(links(:,4:5).^2,2)==1);
+% A filled rectangle on the lattice stays axis aligned. Its intersection
+% area counts exactly the same pixels as a mask lookup. Edited exclusions
+% still require the expanded forbidden footprint.
+extent = [];
+if lattice && isempty(blocked) && all(cellfun(@numel,inside)==reshape(cellfun(@numel,masks),1,[]))
+    extent = zeros(1,n);
+    for k=1:n
+        extent(k) = complex(size(masks{k},2),size(masks{k},1));
+    end
+end
 forced = ismember(links(:,1:2),required,'rows');
 allowed = ~ismember(links(:,1:2),blocked,'rows');
 order = [find(forced);find(allowed & ~forced)];
@@ -28,7 +38,7 @@ for attempt=1:min(n,8)
             proposal = order(~samePair);
         end
     end
-    [a,t,g,tree] = grow(links,proposal,omit(attempt),inside,masks,blocked);
+    [a,t,g,tree] = grow(links,proposal,omit(attempt),inside,masks,blocked,extent);
     if attempt==1
         if lattice
             % Reconsider the least reliable cuts first. The sorted input
@@ -89,7 +99,7 @@ if ~isfinite(best)
 end
 end
 
-function [a,t,g,tree] = grow(links,order,omit,inside,masks,blocked)
+function [a,t,g,tree] = grow(links,order,omit,inside,masks,blocked,extent)
 n = numel(inside);
 g = 1:n;
 a = ones(1,n);
@@ -111,7 +121,12 @@ for index=1:numel(order)
     trial(right) = spin*a(right);
     move = t;
     move(right) = spin*t(right)+offset;
-    if conflict(left,right,trial,move,inside,masks,blocked)
+    if isempty(extent)
+        overlaps = conflict(left,right,trial,move,inside,masks,blocked);
+    else
+        overlaps = rectangleConflict(left,right,trial,move,extent);
+    end
+    if overlaps
         continue
     end
     a = trial;
@@ -124,6 +139,27 @@ for index=1:numel(order)
     end
 end
 tree = tree(1:count);
+end
+
+function bad = rectangleConflict(left,right,a,t,extent)
+% Transform opposite pixel centers and count the inclusive intersection.
+first = (1+1i)*a+t;
+last = extent.*a+t;
+width = sharedPixels(real(first),real(last),left,right);
+height = sharedPixels(imag(first),imag(last),left,right);
+area = real(extent).*imag(extent);
+bad = any(any(interiorOverlap(width.*height,min(area(left).',area(right)))));
+end
+
+function bad = interiorOverlap(hits,smallerArea)
+% Permit a thin raster rim, up to 2.5 percent of the smaller face.
+bad = hits>.025*smallerArea;
+end
+
+function count = sharedPixels(first,last,left,right)
+lo = min(first,last);
+hi = max(first,last);
+count = max(0,1+min(hi(left).',hi(right))-max(lo(left).',lo(right)));
 end
 
 function valid = validGroups(a,t,g,inside,masks,blocked)
@@ -157,8 +193,7 @@ for i=left
         y = round(imag(z));
         take = x>=1 & x<=size(mask,2) & y>=1 & y<=size(mask,1);
         hits = nnz(mask(y(take)+(x(take)-1)*size(mask,1)));
-        % Permit thin shared raster rims, not overlapping interiors.
-        if hits>.025*min(numel(inside{i}),numel(inside{j}))
+        if interiorOverlap(hits,min(numel(inside{i}),numel(inside{j})))
             return
         end
     end
