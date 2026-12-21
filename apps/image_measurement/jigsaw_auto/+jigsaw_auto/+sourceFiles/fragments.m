@@ -1,6 +1,7 @@
-function [images,masks,origins]=fragments(paths)
+function [images,masks,origins,frame]=fragments(paths)
 % Accept alpha cutouts or separated pieces on a contrasting substrate.
 images=cell(1,numel(paths));masks=images;
+frame=[];
 origins=cell(numel(paths),1);
 for k=1:numel(paths)
     file=paths(k);
@@ -8,6 +9,9 @@ for k=1:numel(paths)
     if ~isempty(map),rgb=ind2rgb(rgb,map);end
     if ismatrix(rgb),rgb=repmat(rgb,1,1,3);end
     if isempty(alpha)
+        if isscalar(paths)
+            frame=double(size(rgb,[1 2]));
+        end
         mask=jigsaw_auto.sourceFiles.tableMask(jigsaw_auto.pixels.bytes(rgb));
     else
         mask=alpha>0;

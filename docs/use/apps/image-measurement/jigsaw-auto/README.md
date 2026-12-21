@@ -80,13 +80,27 @@ disp(result.score.summary)
 
 In **Assemble**, add transparent PNG cutouts or a photo with separated fragments on a contrasting background. Keep the camera distance similar across shots. Choose **Join irregular fragments**. The App compares reversed outline sections and nearby colors, then estimates continuous rotations, translations and relative scales. It rejects substantial overlaps and places unconnected groups side by side. Inspect the group count before using **Repair → Rotate left 90°** or **Save PNG**.
 
-For existing cutouts, pass parallel cell arrays of images and logical masks to `jigsaw_auto.assembly.fragments(images,masks)`. Each mask must describe one connected piece with at least 64 pixels. Piece sizes and outlines may differ. The method assumes planar pieces. It tests fifteen relative scales between about 0.71 and 1.40 and limits the largest scale in a group to 1.5 times the smallest. Inspect the returned `scale` values before relying on a join. Straight cuts, repeated contours, missing material, extreme perspective and glare can lead to unresolved or false joins. Seam blending applies only to rectangular boards.
+For one photo without transparency, first open **Check joins → Mask**. Compare the white areas with the actual fragments. A missing corner or two pieces touching in the mask calls for another photo with more separation and diffuse light. The mask shows the detected shapes in the original photo, even after rotation and repair.
 
+With at least three pieces in that photo, the App tries a shared tabletop plane and compares it with separately scaled matches. It tests a front view and slopes of 18° and 35° toward each side of the frame. The longer frame dimension approximates the focal length in pixels. **Correction** reports the selected angle magnitude. Zero means no tilt was applied. This is a search setting, not a measurement of the camera angle. Multiple files and transparent cutouts use independent scales.
+
+After each trial layout, the App checks whether adjusting a loop keeps every accepted contact. A camera correction must improve the combined fit without increasing the group count. For a single group supported by a loop, the App can straighten a rectangular border if the fragments fill at least 90% of the enclosing rectangle. Check the subject and use **Rotate left 90°** as needed.
+
+For existing cutouts, pass parallel cell arrays of images and logical masks to `jigsaw_auto.assembly.fragments(images,masks)`. Each mask must describe one connected piece with at least 64 pixels. Piece sizes and outlines may differ. The method assumes planar pieces. It tests fifteen relative scales between about 0.71 and 1.40 and limits the largest scale in a group to 1.5 times the smallest. Inspect the returned `scale` values before relying on a join. Straight cuts, repeated contours, missing material, extreme perspective and glare can lead to unresolved or false joins. Seam blending applies only to rectangular boards.
 
 ### Review and repair a fragment layout
 
 Use **Check joins → Board** to follow the highlighted cut. Choose **Previous** or **Next** to inspect another pair. Three close-ups show different parts of the cut. Choose **Pieces** to hide surrounding fragments. Compare color transitions and look for gaps.
 
 The search compares alternative groups and adjusts placements using contacts around loops. When another path connects the same pieces, check whether its placement agrees. If no other path links them, that cut alone holds the groups together. Repeated outlines can still produce a convincing wrong match.
+
+| Message | What to check |
+| --- | --- |
+| Another turn fits as well | The same pair has a local fit at least a quarter turn away with equal or lower cost. Check lettering or image edges. |
+| Single link | Removing this join separates the pieces. Check continuity across all three close-ups. |
+| Loop mismatch | The contact uses more than half the geometric tolerance. Inspect the other joins around it before excluding a pair. |
+| Other cuts also align | Another path supports the placement. Check the artwork for repeated patterns. |
+
+If a lock has no measured match, check the mask or try separate cutouts. If measured cuts conflict, undo a previous lock. A correction reuses the selected camera model and cannot repair a missing outline.
 
 Choose **Exclude pair and solve** to remove a false contact. **Evidence** describes the earlier fit and how many contacts disappeared. The selected join now describes the revised board. To keep a known pair together, use **Repair → Pick two pieces on board** and **Lock pair and solve**. Only measured contacts are available. If a cut was missed, check the original outlines and try transparent PNGs. **Undo last change** restores the previous result.

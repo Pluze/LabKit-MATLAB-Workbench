@@ -18,9 +18,22 @@ for attempt=1:min(n,8)
     if attempt==1
         omit = [0;tree];
     end
+    % Do not discard an entire loop because one locally attractive fit
+    % accumulated drift. Recheck all contacts after the joint adjustment.
     [ids,errors] = consistent(links,a,t,g,centers,radius,allowed);
     if ~all(ismember(required,links(ids,1:2),'rows'))
         continue
+    end
+    if numel(ids)>n-numel(unique(g))
+        [trial,move] = refine(links(ids,:),a,t,g,centers,radius);
+        [more,drift] = consistent(links,trial,move,g,centers,radius,allowed);
+        if all(ismember(ids,more)) && (numel(more)>numel(ids) || sum(drift.^2)<sum(errors.^2)) && ...
+                validGroups(trial,move,g,inside,masks,blocked)
+            a = trial;
+            t = move;
+            ids = more;
+            errors = drift;
+        end
     end
     % Distinct, inexpensive closures corroborate a placement. Duplicate
     % windows along one cut get only one vote.
@@ -36,16 +49,6 @@ for attempt=1:min(n,8)
 end
 if ~isfinite(best)
     error("jigsaw_auto:NoFit","The requested cuts cannot meet without overlap. Undo a lock or select another pair.");
-end
-if size(edges,1)>n-numel(unique(groups))
-    [a,t] = refine(edges,spin,shift,groups,centers,radius);
-    errors = discrepancy(edges,a,t,centers,radius);
-    if sum(errors.^2)<sum(residual.^2) && all(errors<=1) && ...
-            validGroups(a,t,groups,inside,masks,blocked)
-        spin = a;
-        shift = t;
-        residual = errors;
-    end
 end
 end
 

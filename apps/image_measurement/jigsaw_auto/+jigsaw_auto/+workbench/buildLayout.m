@@ -112,15 +112,26 @@ s.revision=old.revision+1;
 state.session=s;
 end
 
-function state=freeform(state,~)
-[images,masks,~]=jigsaw_auto.sourceFiles.fragments(labkit.app.source.paths(state.project.sources));
-r=jigsaw_auto.assembly.fragments(images,masks);
+function state=freeform(state,context)
+[stage,advance]=jigsaw_auto.assembly.progress(@publish);
+stage("Finding foreground");
+[images,masks,origins,frame]=jigsaw_auto.sourceFiles.fragments(labkit.app.source.paths(state.project.sources));
+stage("Matching cuts");
+r=jigsaw_auto.assembly.photoFragments(images,masks,origins,frame,advance);
 s=jigsaw_auto.createSession(state.project);
 s.result=r;
 s.note=compose("Fragments %d · Groups %d · Scale %.2f–%.2f", ...
     numel(images),numel(unique(r.groups)),min(r.scale),max(r.scale));
+if ~isempty(frame)
+    s.note=compose("%d pieces · Groups %d · Correction %d°. Check Mask.", ...
+        numel(images),numel(unique(r.groups)),max(abs(r.tilt)));
+end
 s.revision=state.session.revision+1;
 state.session=s;
+advance(1);
+    function publish(message)
+        context.log("info","jigsaw.assembly.progress",message,Audience="user");
+    end
 end
 
 function state=numbers(state,~)

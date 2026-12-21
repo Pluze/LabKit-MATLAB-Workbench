@@ -1,0 +1,25 @@
+# Correct tilted photographs and inspect irregular puzzle layouts
+
+```labkit-change
+id: CHG-20261220-fragment-plane
+date: 2026-12-20
+type: feat
+compatibility: compatible
+component: labkit_JigsawAuto_app | 1.0.0 -> 1.1.0
+```
+
+## Why
+
+One slanted photograph can give matching cuts different shapes. A locally attractive alignment can also close a loop poorly and put the wrong pieces together.
+
+## What changed
+
+Jigsaw Auto compares a common tabletop projection with independent scale estimates. It checks the whole set of contacts after adjusting each competing layout, anchors contour sampling to a consistent crossing and can level a nearly rectangular assembly. The original detection mask stays available during repairs.
+
+## Impact
+
+Use **Check joins** to separate missing outlines from ambiguous turns and poorly aligned loops. Users can check the applied correction, inspect evidence for the previous join after exclusion and keep editing without repeating the camera search.
+
+## Compatibility and limits
+
+Existing square puzzles and photo imports keep their controls. The search takes longer. Tilt is a discrete hypothesis with approximate focal length. Strong lens distortion, curled paper and overlapping fragments remain unsupported. Leveling does not establish the subject’s upright orientation.

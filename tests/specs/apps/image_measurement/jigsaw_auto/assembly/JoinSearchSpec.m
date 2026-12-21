@@ -166,6 +166,68 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 "jigsaw_auto:NoFit");
         end
 
+        function restoresTiltedPhotoAndPreservesItsEvidence(testCase)
+            [x,y]=meshgrid(linspace(0,1,264),linspace(0,1,176));
+            art=cat(3,.4+.55*x,.5+.5*y,.12+.18*x.*y);
+            [photo,labels]=captureTrial(art,45);
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            path=string(fullfile(folder.Folder,"cuts.png"));
+            imwrite(photo,path);
+            [images,masks,origins,frame]=jigsaw_auto.sourceFiles.fragments(path);
+            testCase.assertNumElements(masks,6);
+            result=jigsaw_auto.assembly.photoFragments(images,masks,origins,frame);
+            % The independently projected 34 degree shot lies nearest the
+            % steep vertical hypothesis. Compare physical IDs, not costs.
+            testCase.verifyEqual(result.tilt,[0 35]);
+            ids=zeros(1,6);
+            for k=1:6
+                [y,x]=find(masks{k});
+                pixels=sub2ind(frame,y+origins(k,3)-1,x+origins(k,2)-1);
+                ids(k)=mode(labels(pixels));
+                testCase.verifyTrue(all(result.foreground(pixels)));
+            end
+            expected=[1 2;1 3;2 4;3 4;3 5;4 6;5 6];
+            testCase.verifyEqual(sortrows(sort(ids(result.pairs),2)),expected);
+            testCase.verifyGreaterThan(nnz(result.labels)/numel(result.labels),.9);
+            for k=1:6
+                center=result.centers(k);
+                testCase.verifyEqual(double(result.labels(round(imag(center)),round(real(center)))),k);
+            end
+            rotated=jigsaw_auto.assembly.turnFragments(result,1);
+            [locked,~]=jigsaw_auto.assembly.reconsider(rotated,1,result.pairs(1,:));
+            testCase.verifyEqual(locked.foreground,result.foreground);
+            testCase.verifyEqual(locked.tilt,result.tilt);
+            testCase.verifyEqual(locked.turns,1);
+        end
+
+        function projectsBothAxesAndRejectsBrokenOutlines(testCase)
+            mask=true(32,46);
+            art=reshape(1:32*46*3,32,46,3);
+            [tiles,parts]=jigsaw_auto.assembly.rectifyCuts({art},{mask},[1 151 57],[128 224],[35 0]);
+            [other,rotated]=jigsaw_auto.assembly.rectifyCuts({permute(art,[2 1 3])}, ...
+                {mask'},[1 57 151],[224 128],[0 35]);
+            testCase.verifyEqual(parts{1},rotated{1}');
+            testCase.verifyLessThan(nnz(parts{1}),nnz(mask));
+            testCase.verifyEqual(tiles{1},permute(other{1},[2 1 3]));
+            mask(:,20:24)=false;
+            [~,broken]=jigsaw_auto.assembly.rectifyCuts({art},{mask},[1 151 57],[128 224],[35 0]);
+            testCase.verifyEmpty(broken);
+        end
+
+        function distinguishesRivalTurnsFromWeakLoops(testCase)
+            r.pairs=[1 2;1 3;2 3];
+            r.groups=[1 1 1];
+            r.rotation=[1 1 1];
+            r.cost=[1;1;1];
+            r.residual=[.8;0;0];
+            r.candidates=[1 2 1 -1 0 0 0];
+            testCase.verifyEqual(jigsaw_auto.assembly.fragmentReason(r,1),"Another turn fits as well.");
+            r.candidates(1,3)=2;
+            testCase.verifyEqual(jigsaw_auto.assembly.fragmentReason(r,1),"Loop mismatch. Check cut.");
+            r.pairs=r.pairs(1:2,:);
+            testCase.verifyEqual(jigsaw_auto.assembly.fragmentReason(r,1),"Single link. Check cut.");
+        end
+
         function extractsSeparatedCutsFromCameraFrame(testCase)
             art=repmat(reshape([.8 .46 .1],1,1,3),128,128);
             [photo,labels]=captureTrial(art,73);

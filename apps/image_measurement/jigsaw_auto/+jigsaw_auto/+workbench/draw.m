@@ -23,7 +23,7 @@ function draw(axesById,s)
         title(ax,"Detected foreground · first photograph");
         title(detail,"");
         axis(detail,"normal");
-        text(detail,.5,.5,"Look for missing pieces and outlines that touch.", ...
+        text(detail,.5,.5,"Check for missing or touching pieces. If needed, retake with gaps.", ...
             Units="normalized",HorizontalAlignment="center",FontSize=13);
         return
     end

@@ -1,6 +1,10 @@
-function result=fragments(images,masks)
+function result=fragments(images,masks,sharedPlane)
 % Register unequal, irregular pieces in continuous image coordinates.
 % A complex similarity and a translation map each source into the mosaic.
+scales = 1.05.^(-7:7);
+if nargin==3 && sharedPlane
+    scales = 1;
+end
 n=numel(images);
 if n<2 || numel(masks)~=n,error("jigsaw_auto:Fragments","Supply at least two masked pieces.");end
 contours=cell(n,1);colors=contours;
@@ -11,16 +15,9 @@ for k=1:n
     end
     images{k}=labkit.image.im2double(images{k});
     if ismatrix(images{k}),images{k}=repmat(images{k},1,1,3);end
-    % Rotated alpha mattes can leave isolated samples at a diagonal tip.
-    % Reject a second substantial region instead of silently discarding it.
-    regions=jigsaw_auto.pixels.components(mask,4);
-    if regions.NumObjects>1
-        [area,largest]=max(cellfun(@numel,regions.PixelIdxList));
-        if area<64 || area<.99*nnz(mask)
-            error("jigsaw_auto:Mask","Use one connected outline per piece.");
-        end
-        mask(:)=false;
-        mask(regions.PixelIdxList{largest})=true;
+    mask = jigsaw_auto.assembly.connectedCut(mask);
+    if isempty(mask)
+        error("jigsaw_auto:Mask","Use one connected outline per piece.");
     end
     masks{k}=mask;
     [contours{k},colors{k}]=outline(mask,images{k});
@@ -30,7 +27,7 @@ end
 links=zeros(6*n*(n-1),7);count=0;
 for i=1:n
     for j=i+1:n
-        match=scaledContacts(contours{i},contours{j},colors{i},colors{j},n==2);
+        match=scaledContacts(contours{i},contours{j},colors{i},colors{j},n==2,scales);
         links(count+(1:size(match,1)),:)=[repmat([i j],size(match,1),1) match];
         count=count+size(match,1);
     end
@@ -48,6 +45,15 @@ if sum(imag(conj(z(1:end-1)).*z(2:end)))<0,z=fliplr(z);end
 % Smooth digitization steps on a circular contour before measuring arc.
 % Otherwise the diagonal pixel staircase changes a cut's apparent scale.
 z=z(1:end-1);
+% A closed isoline has no intrinsic start. Anchor the arc samples to the
+% bottom crossing nearest a vertical crop edge. Prefer left on a tie.
+column = ceil(min(real(z)));
+right = floor(max(real(z)));
+if size(mask,2)+1-right<column
+    column = right;
+end
+[~,start] = max(imag(z).*(real(z)==column));
+z = circshift(z,1-start);
 span=max(2,round(numel(z)/160));
 z=movmean([z(end-span+1:end) z z(1:span)],2*span+1);
 z=z(span+1:end-span);
@@ -62,7 +68,7 @@ rgb=reshape(image,[],3);
 color=rgb(y+(x-1)*size(mask,1),:);
 end
 
-function matches=scaledContacts(a,b,ca,cb,isolatedPair)
+function matches=scaledContacts(a,b,ca,cb,isolatedPair,scales)
 % A photo may sample a cut more densely than its neighbor. Search reciprocal
 % scale steps in arc length, retaining the same number of proposals per pair.
 % Normalize large scans to a similar sample density. Preserve the
@@ -72,7 +78,6 @@ a=a(1:stride:end)/stride;
 b=b(1:stride:end)/stride;
 ca=ca(1:stride:end,:);
 cb=cb(1:stride:end,:);
-scales=1.05.^(-7:7);
 pool=cell(numel(scales),1);
 for index=1:numel(scales)
     scale=scales(index);
