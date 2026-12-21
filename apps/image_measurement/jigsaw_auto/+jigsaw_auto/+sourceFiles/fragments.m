@@ -26,6 +26,23 @@ for k=1:numel(paths)
     if isempty(alpha) && isscalar(paths)
         cuts.frame = double(size(rgb,[1 2]));
         if numel(cuts.masks)>=3
+            % A tilted tab may lose a small tip against pale paper.
+            % Require a common scale for the substantial faces before
+            % considering a second edge measurement.
+            areas = cellfun(@nnz,cuts.masks);
+            typical = median(areas);
+            if nnz(areas<.05*typical)<=1 && all(areas<.05*typical | areas>.4*typical) && max(areas)<2*typical
+                [~,tilt] = jigsaw_auto.assembly.estimateTilt(cuts.masks,cuts.origins,cuts.frame);
+                if any(tilt)
+                    face = jigsaw_auto.sourceFiles.faceEdges(rgb,mask);
+                    candidate = extract(rgb,face,k,false);
+                    if numel(candidate.masks)==numel(areas)-nnz(areas<.05*typical)
+                        rim = candidate;
+                        rim.frame = cuts.frame;
+                        return
+                    end
+                end
+            end
             % A different count can reflect a shadow bridge. Compare only
             % segmentations describing the same number of physical bodies.
             candidate = extract(rgb,region,k,true);

@@ -114,6 +114,85 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(secondValue,value);
         end
 
+        function readsStrokeContinuityAcrossPrintedShreds(testCase)
+            % Printed digits use a common font, random values and
+            % variable spaces between groups. No glyph enters the solver.
+            stream=RandStream('mt19937ar','Seed',212);
+            font=["111101101101111","010110010010111","111001111100111", ...
+                "111001111001111","101101111001001","111100111001111", ...
+                "111100111101111","111001001001001","111101111101111","111101111001111"];
+            page=ones(180,144);
+            for row=6:10:166
+                col=4;
+                while col<=138
+                    glyph=reshape(char(font(randi(stream,10)))=='1',3,5)';
+                    page(row+(1:5),col+(1:3))=1-double(glyph);
+                    col=col+4+(rand(stream)<.25)*randi(stream,5);
+                end
+            end
+            page([4 43 122],4:140)=.25;
+            order=1+mod((0:11)*5,12);
+            images=cell(1,12);
+            masks=images;
+            for k=1:12
+                columns=12*(order(k)-1)+(1:12);
+                images{k}=rot90(page(:,columns),mod(k,4));
+                masks{k}=true(size(images{k}));
+            end
+            r=jigsaw_auto.assembly.fragments(images,masks);
+            key.centers=order*12-5.5+90.5i;
+            key.rotation=exp(1i*(1:12)*pi/2);
+            key.pitch=88;
+            score=jigsaw_auto.assembly.gradeFragments(r,key);
+            testCase.verifyTrue(score.exact);
+        end
+
+        function measuresSharedLengthOnDarkDesk(testCase)
+            photo=repmat(uint8(42),210,200,3);
+            for k=1:6
+                cols=28*k+(1:10+k);
+                photo(21:190,cols,:)=225;
+                photo(30:11:180,cols(3:end-2),:)=25;
+            end
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            path=string(fullfile(folder.Folder,"strips.png"));
+            imwrite(photo,path);
+            cuts=jigsaw_auto.sourceFiles.fragments(path);
+            testCase.assertNumElements(cuts.masks,6);
+            r=jigsaw_auto.assembly.stripPlane(cuts);
+            testCase.assertNotEmpty(r);
+            testCase.verifyEqual(r.tilt,[0 0],'AbsTol',.5);
+            testCase.verifyEqual(numel(unique(r.labels(r.labels>0))),6);
+            % A partial strip invalidates the shared page-height cue.
+            cuts.masks{1}(1:60,:)=false;
+            testCase.verifyEmpty(jigsaw_auto.assembly.stripPlane(cuts));
+        end
+
+        function measuresAnObliqueTabBoardFromPixels(testCase)
+            [x,y]=meshgrid(linspace(0,1,264),linspace(0,1,176));
+            art=cat(3,.4+.55*x,.5+.5*y,.12+.18*x.*y);
+            [photo,labels]=tabletopPhoto(art,[2 3],8745,25,.10,.12,2.04,"paper","Tabs",1540,32);
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            path=string(fullfile(folder.Folder,"desk.png"));
+            imwrite(photo,path);
+            [cuts,rim]=jigsaw_auto.sourceFiles.fragments(path);
+            [r,selected]=jigsaw_auto.assembly.photoFragments(cuts,rim);
+            testCase.assertNumElements(selected.masks,6);
+            ids=zeros(1,6);
+            for k=1:6
+                [row,col]=find(selected.masks{k});
+                pixels=sub2ind(size(labels),row+selected.origins(k,3)-1,col+selected.origins(k,2)-1);
+                ids(k)=mode(labels(pixels));
+            end
+            testCase.verifyEqual(sort(ids),1:6);
+            testCase.verifyGreaterThan(min(abs(r.tilt)),5);
+            expected=[1 2;1 3;2 4;3 4;3 5;4 6;5 6];
+            pairs=sort(ids(r.pairs),2);
+            testCase.verifyGreaterThanOrEqual(size(pairs,1),6);
+            testCase.verifyTrue(all(ismember(pairs,expected,'rows')));
+            testCase.verifyLessThanOrEqual(max(r.image(:)),single(1));
+        end
+
         function placesUnequalShredsWithoutRowOrColumnHints(testCase)
             widths=8+mod(1:24,11);
             ends=cumsum(widths);

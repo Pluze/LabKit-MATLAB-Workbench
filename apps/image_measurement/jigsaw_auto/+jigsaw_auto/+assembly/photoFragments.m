@@ -5,7 +5,22 @@ if nargin<3
     advance = @(~)[];
 end
 selected = cuts;
-if isempty(rim)
+strips = jigsaw_auto.assembly.stripPlane(cuts);
+if ~isempty(strips)
+    strips.foreground = cameraMask(cuts);
+    result = strips;
+    return
+end
+if ~isempty(rim)
+    tabs = jigsaw_auto.assembly.tabPlane(cuts,rim);
+    if ~isempty(tabs)
+        selected = rim;
+        tabs.foreground = cameraMask(rim);
+        result = jigsaw_auto.assembly.levelPhoto(tabs);
+        return
+    end
+end
+if isempty(rim) || numel(rim.masks)~=numel(cuts.masks)
     result = fitPlane(cuts,advance);
     return
 end
@@ -31,13 +46,7 @@ if isempty(frame)
 end
 result = jigsaw_auto.assembly.fragments(images,masks,false);
 result.tilt = [0 0];
-% Keep the observed mask in camera coordinates, even after an edit or turn.
-foreground = false(frame);
-for k=1:numel(masks)
-    [y,x] = find(masks{k});
-    ids = sub2ind(frame,y+origins(k,3)-1,x+origins(k,2)-1);
-    foreground(ids) = true;
-end
+foreground = cameraMask(cuts);
 if numel(images)<3
     result.foreground = foreground;
     return
@@ -57,6 +66,14 @@ if any(estimate)
 end
 if any(oblique)
     trials = [trials;oblique];
+    % Unequal cuts leave few usable corners. Check a local bracket
+    % twice as wide as the corner bracket for a twofold span in
+    % equivalent side lengths.
+    areas = cellfun(@nnz,masks);
+    if max(areas)>4*min(areas)
+        nearby = oblique+4*directions;
+        trials = [trials;nearby(sum(nearby.^2,2)<=40^2,:)];
+    end
 end
 for k=1:size(trials,1)
     advance(k/(size(trials,1)+1));
@@ -84,5 +101,18 @@ value = sum(1./(1+r.cost+r.residual));
 if all(r.groups==r.groups(1)) && (~requireLoop || size(r.pairs,1)>=numel(r.groups))
     [y,x] = find(jigsaw_auto.pixels.perimeter(r.labels>0));
     value = value+jigsaw_auto.assembly.frameSupport(complex(x,y),nnz(r.labels));
+end
+end
+
+function foreground = cameraMask(cuts)
+masks = cuts.masks;
+origins = cuts.origins;
+frame = cuts.frame;
+% Keep the observed mask in camera coordinates, even after an edit or turn.
+foreground = false(frame);
+for k=1:numel(masks)
+    [y,x] = find(masks{k});
+    ids = sub2ind(frame,y+origins(k,3)-1,x+origins(k,2)-1);
+    foreground(ids) = true;
 end
 end

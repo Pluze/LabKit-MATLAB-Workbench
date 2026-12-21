@@ -61,6 +61,14 @@ def extremum(value, other, option, mode, omit, include):
     if other is not None and np.size(other):
         if option is not None or mode is not None:
             raise Unsupported("Unsupported elementwise extrema options")
+        # A MATLAB numeric literal is a double scalar. Converting it to
+        # a NumPy array first must not promote the single array operand.
+        if (data.ndim == 0 and (type(value) in (int, float) or data.dtype == np.float64)
+                and np.asarray(other).dtype == np.float32):
+            data = data.astype(np.float32)
+        if (np.ndim(other) == 0 and (type(other) in (int, float) or np.asarray(other).dtype == np.float64)
+                and data.dtype == np.float32):
+            other = np.float32(other)
         return omit(data, other)
     if option == "all" and mode in (None, "omitnan", "omitmissing", "includenan", "includemissing"):
         reducer = include if mode in ("includenan", "includemissing") else omit

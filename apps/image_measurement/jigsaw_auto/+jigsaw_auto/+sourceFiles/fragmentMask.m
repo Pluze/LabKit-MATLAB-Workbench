@@ -1,6 +1,23 @@
 function [mask,region] = fragmentMask(rgb)
 % Recover shadow bridges only when a second segmentation independently
 % isolates substantial bodies inside the same foreground.
+% On a dark neutral desk, the light substrate of a printed page is
+% stronger evidence than individual glyphs or reflected light on grain.
+gray = mean(single(rgb),3);
+depth = min(8,size(gray,1));
+border = gray([1:depth end-depth+1:end],:);
+if median(border(:))<85 && nnz(gray>160)>.005*numel(gray)
+    bright = gray>105;
+    page = jigsaw_auto.pixels.fill(jigsaw_auto.pixels.closeMask(bright,ones(9)),'holes');
+    page = jigsaw_auto.pixels.retain(page,128);
+    bodies = jigsaw_auto.pixels.components(page);
+    if bodies.NumObjects>=4 && nnz(page)<.5*numel(page) && ...
+            nnz(max(rgb,[],3)-min(rgb,[],3)>24)<.01*nnz(page)
+        mask = page;
+        region = page;
+        return
+    end
+end
 mask = jigsaw_auto.sourceFiles.tableMask(rgb);
 region = mask;
 cc = jigsaw_auto.pixels.components(mask);

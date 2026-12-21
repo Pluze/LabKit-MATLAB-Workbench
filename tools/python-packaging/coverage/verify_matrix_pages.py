@@ -150,9 +150,25 @@ end
 """, encoding="utf-8")
     (root / "angleProbe.m").write_text("function y=angleProbe(x)\ny=tan(x);\nend\n", encoding="utf-8")
     (root / "powerProbe.m").write_text("function y=powerProbe(z,n)\ny=z^n;\nend\n", encoding="utf-8")
-    code, _ = link(["powerProbe", "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
+    (root / "clipProbe.m").write_text("function y=clipProbe(x)\ny=min(max(1,mean(x,2)),4);\nend\n", encoding="utf-8")
+    (root / "cellPage.m").write_text("""function [old,new]=cellPage(x)
+pages={x,x};
+pages{2}(:,2,:)=pages{2}(:,1,:);
+old=pages{1};
+new=pages{2};
+end
+""", encoding="utf-8")
+    code, _ = link(["cellPage", "clipProbe", "powerProbe", "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
     scope = {}
     exec(code, scope)
+    rgb = np.arange(18, dtype=np.float32).reshape(2, 3, 3)
+    old, new = scope["ENTRIES"]["cellPage"](rgb.copy())
+    np.testing.assert_array_equal(old, rgb)
+    np.testing.assert_array_equal(new, rgb[:, [0, 0, 2], :])
+    for dtype in (np.float32, np.float64):
+        clipped = scope["ENTRIES"]["clipProbe"](np.array([[0, 0], [2, 3], [4, 6]], dtype=dtype))
+        assert clipped.dtype == dtype
+        np.testing.assert_array_equal(clipped, [[1], [2.5], [4]])
     power = scope["ENTRIES"]["powerProbe"]
     for dtype in (np.complex64, np.complex128):
         assert [power(dtype(1j), k) for k in range(5)] == [1, 1j, -1, -1j, 1]

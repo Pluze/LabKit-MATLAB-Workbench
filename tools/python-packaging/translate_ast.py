@@ -561,14 +561,15 @@ class Emitter:
             keys = self.subscripts(left, target.l_args)
             count = len(target.l_args)
             if count >= 3:
-                return f"{left} = _m_runtime.assign_tensor({left}, {right}, {keys})"
-            operation = "assign_index" if count == 1 else "assign_index2"
-            value = (f"locals().get({left!r}, _m_runtime.MISSING)"
-                     if count == 1 and isinstance(target.n_ident, a.Identifier) else left)
-            if count == 1 and isinstance(target.n_ident, a.Selection):
-                parent = self.expression(target.n_ident.n_prefix)
-                value = f"_m_runtime.indexed_field({parent}, {str(target.n_ident.n_field)!r})"
-            updated = f"_m_runtime.{operation}({value}, {keys}, {right})"
+                updated = f"_m_runtime.assign_tensor({left}, {right}, {keys})"
+            else:
+                operation = "assign_index" if count == 1 else "assign_index2"
+                value = (f"locals().get({left!r}, _m_runtime.MISSING)"
+                         if count == 1 and isinstance(target.n_ident, a.Identifier) else left)
+                if count == 1 and isinstance(target.n_ident, a.Selection):
+                    parent = self.expression(target.n_ident.n_prefix)
+                    value = f"_m_runtime.indexed_field({parent}, {str(target.n_ident.n_field)!r})"
+                updated = f"_m_runtime.{operation}({value}, {keys}, {right})"
             if isinstance(target.n_ident, a.Cell_Reference):
                 return self.assignment(target.n_ident, updated)
             return f"{left} = {updated}"

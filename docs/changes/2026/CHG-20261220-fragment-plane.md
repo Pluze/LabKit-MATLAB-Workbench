@@ -14,7 +14,7 @@ One slanted photograph can give matching cuts different shapes. A locally attrac
 
 ## What changed
 
-Jigsaw Auto compares a common tabletop projection with independent scale estimates. It checks the whole set of contacts after adjusting each competing layout, anchors contour sampling to a consistent crossing and can level a nearly rectangular assembly. Layouts from local color transitions compete with layouts from trimmed regions when both identify the same number of pieces. The original detection mask stays available during repairs. On light tabletops the detector checks for separate printed faces inside a shadow bridge. Digital strips use facing edge profiles. Irregular cutouts can vote for exact quarter turns and whole-pixel offsets without a rectangular target.
+Jigsaw Auto compares a common tabletop projection with independent scale estimates. It checks the whole set of contacts after adjusting each competing layout, anchors contour sampling to a consistent crossing and can level a nearly rectangular assembly. Layouts from local color transitions compete with layouts from trimmed regions when both identify the same number of pieces. The original detection mask stays available during repairs. On light tabletops the detector checks for separate printed faces inside a shadow bridge. On oblique photos, complementary tabs can establish a common pitch when the resulting contacts close a loop and support a rectangular frame. Full-length strips can constrain the camera by their shared length. The detector isolates light paper on a dark neutral surface. Monochrome strips use stroke transitions measured within the same page. Irregular cutouts can vote for exact quarter turns and whole-pixel offsets without a rectangular target.
 
 ## Impact
 

@@ -14,7 +14,7 @@ Plane correction needs the tangent of a camera angle. Image segmentation multipl
 
 ## What changed
 
-The common Python translator and runtime support elementwise radian tangents of single and double values, including complex angles, products of two compatible real single matrices and nonnegative integer powers of complex scalars.
+The common Python translator and runtime support elementwise radian tangents of single and double values, including complex angles, products of two compatible real single matrices and nonnegative integer powers of complex scalars. Elementwise extrema with a double scalar preserve a real single array’s precision. Three-dimensional slice assignments inside a cell write the modified tensor back to that cell.
 
 ## Impact
 
