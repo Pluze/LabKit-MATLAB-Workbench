@@ -10,7 +10,7 @@ ends = zeros(n,2);
 for k=1:n
     [center,unit,height,width] = stripAxis(cuts.masks{k});
     % A long straight body must occupy most of its fitted rectangle.
-    if height<4*width || nnz(cuts.masks{k})<.70*width*height
+    if height<4*width || nnz(cuts.masks{k})<2*width*height/3
         return
     end
     offset = cuts.origins(k,2:3)-(fliplr(cuts.frame)+1)/2;
@@ -38,6 +38,7 @@ if max(abs(heights-height))>.08*height || min(widths)<4
 end
 samples = cell(1,n);
 faces = samples;
+neutral = true;
 for k=1:n
     % Compare on a common row grid, preserving individual widths.
     width = round(widths(k));
@@ -50,20 +51,38 @@ for k=1:n
     cols = max(1,min(w,round(real(z))));
     rgb = reshape(tiles{k},[],3);
     sample = reshape(rgb(rows(:)+h*(cols(:)-1),:),height,width,3);
-    % On neutral paper the background at a worn edge looks like ink.
-    % Sample one pixel inside each edge and separate print from paper.
     chroma = max(sample,[],3)-min(sample,[],3);
-    if mean(chroma(:))<.025
-        page = sample(:,2:end-1,:);
-        sample(:,2:end-1,:) = double(page>.52);
-        sample(:,1,:) = sample(:,2,:);
-        sample(:,end,:) = sample(:,end-1,:);
-    end
+    neutral = neutral && mean(chroma(:))<.025;
     samples{k} = sample;
     faces{k} = true(height,width);
 end
 % Lift the sampled edge matches back to the original rectified pixels.
-links = jigsaw_auto.assembly.rasterContacts(samples,faces);
+if neutral
+    % Bounding boxes include the outermost blurred pixel on either side.
+    % Integrate the face area instead, or the bias accumulates on every join.
+    spacing = zeros(1,n);
+    for k=1:n
+        face = masks{k};
+        width = nnz(face)/heights(k);
+        spacing(k) = width/abs(units(k));
+        % Keep the camera mask intact. In the rectified layout, discard
+        % partial edge pixels with less than about four-fifths coverage.
+        % The remaining face must still be one connected fragment.
+        ids = find(face);
+        [row,col] = ind2sub(size(face),ids);
+        lateral = real((complex(col,row)-centers(k))/units(k))-(round(widths(k))+1)/2;
+        rim = .3;
+        face(ids(abs(lateral)*abs(units(k))>width/2-rim)) = false;
+        face = jigsaw_auto.assembly.connectedCut(face);
+        if nnz(face)<64
+            return
+        end
+        masks{k} = face;
+    end
+    links = jigsaw_auto.assembly.stripOrder(samples,spacing);
+else
+    links = sortrows(jigsaw_auto.assembly.rasterContacts(samples,faces),3);
+end
 for k=1:size(links,1)
     i = links(k,1);
     j = links(k,2);
@@ -71,7 +90,7 @@ for k=1:size(links,1)
     shift = centers(i)+units(i)*complex(links(k,6),links(k,7))-spin*centers(j);
     links(k,4:7) = [real(spin) imag(spin) real(shift) imag(shift)];
 end
-result = jigsaw_auto.assembly.fragmentLayout(tiles,masks,sortrows(links,3),zeros(0,2),zeros(0,2));
+result = jigsaw_auto.assembly.fragmentLayout(tiles,masks,links,zeros(0,2),zeros(0,2));
 result.tilt = tilt;
 end
 

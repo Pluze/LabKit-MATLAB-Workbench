@@ -158,9 +158,19 @@ old=pages{1};
 new=pages{2};
 end
 """, encoding="utf-8")
-    code, _ = link(["cellPage", "clipProbe", "powerProbe", "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
+    (root / "scatterProbe.m").write_text("""function y=scatterProbe(x,ids,b)
+y=x;
+y(ids)=b;
+end
+""", encoding="utf-8")
+    code, _ = link(["scatterProbe", "cellPage", "clipProbe", "powerProbe", "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
     scope = {}
     exec(code, scope)
+    scatter = scope["ENTRIES"]["scatterProbe"]
+    for shape in [(4, 1), (2, 2)]:
+        ids = np.array([3., 2., 4., 1.]).reshape(shape, order="F")
+        values = np.array([[10., 30.], [20., 40.]])
+        np.testing.assert_array_equal(scatter(np.zeros(4), ids, values), [40., 20., 10., 30.])
     rgb = np.arange(18, dtype=np.float32).reshape(2, 3, 3)
     old, new = scope["ENTRIES"]["cellPage"](rgb.copy())
     np.testing.assert_array_equal(old, rgb)

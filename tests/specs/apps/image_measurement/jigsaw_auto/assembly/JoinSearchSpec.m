@@ -147,6 +147,63 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyTrue(score.exact);
         end
 
+        function checksTwoIndependentPathsInCropCoordinates(testCase)
+            centers=[20+30i 40+70i 60+20i];
+            % The first two links compose to a quarter turn and a
+            % translation of (20,10). A cheaper pose misses that closure.
+            links=[1 3 .1 1 0 20 10
+                   1 2 .2 0 1 20 0
+                   2 3 .2 1 0 10 0
+                   1 3 .3 0 1 20 10];
+            votes=jigsaw_auto.assembly.triangleSupport(links,centers,[12 12 12]);
+            testCase.verifyEqual(votes(1),0);
+            testCase.verifyGreaterThan(min(votes(2:4)),0);
+            repeated=jigsaw_auto.assembly.triangleSupport([links;links(2,:)],centers,[12 12 12]);
+            testCase.verifyEqual(repeated(1:4),votes);
+        end
+
+        function recoversAChainOfRotatedPrintedEdges(testCase)
+            stream=RandStream('mt19937ar','Seed',934);
+            marks=double(rand(stream,160,13)>.35);
+            marks(1:22,:)=1;
+            marks(25:30,:)=0;
+            order=[6 1 9 2 10 7 4 8 11 5 12 3];
+            samples=cell(1,numel(order));
+            for k=1:numel(order)
+                index=order(k);
+                page=[repmat(marks(:,index),1,5) repmat(marks(:,index+1),1,5)];
+                samples{k}=rot90(page,2*mod(k,2));
+            end
+            % The rectified foreground is a fraction of a pixel narrower
+            % than the sampling crop. Spacing must retain that fraction.
+            spacing=9+(1:12)/14;
+            links=jigsaw_auto.assembly.stripOrder(samples,spacing);
+            chosen=links(1:numel(order)-1,:);
+            ids=order(chosen(:,1:2));
+            testCase.verifyEqual(abs(diff(ids,1,2)),ones(numel(order)-1,1));
+            testCase.verifyEqual(chosen(:,4),(-1).^sum(chosen(:,1:2),2));
+            distance=abs(chosen(:,6)+5.5*(chosen(:,4)-1));
+            expected=mean(spacing(chosen(:,1:2)),2);
+            testCase.verifyEqual(distance,expected,'AbsTol',8*eps(10));
+        end
+
+        function refusesToOrderBlankPaper(testCase)
+            samples=repmat({ones(140,10)},1,10);
+            testCase.verifySize(jigsaw_auto.assembly.stripOrder(samples,10*ones(1,10)),[0 7]);
+        end
+
+        function separatesCloselySpacedFullLengthStrips(testCase)
+            photo=repmat(uint8(40),210,200,3);
+            starts=[15 34 80 119 155];
+            for col=starts
+                photo(25:180,col+(1:13),:)=218;
+            end
+            mask=jigsaw_auto.sourceFiles.fragmentMask(photo);
+            pieces=jigsaw_auto.pixels.components(mask);
+            testCase.verifyEqual(pieces.NumObjects,5);
+            testCase.verifyEqual(nnz(mask),5*13*156);
+        end
+
         function measuresSharedLengthOnDarkDesk(testCase)
             photo=repmat(uint8(42),210,200,3);
             for k=1:6

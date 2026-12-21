@@ -4474,7 +4474,9 @@ def assign_index(value, key, replacement):
         grown = np.zeros(int(numeric_key.max()), dtype=value.dtype)
         grown[:value.size] = value
         value = grown
-    indices = subscript(value, key)
+    # Linear assignment consumes the index and the values in the same
+    # column-major order, independently of the shape of the index array.
+    indices = subscript(value, flatten(key) if np.ndim(key) > 1 else key)
     if isinstance(replacement, np.ndarray) and replacement.ndim > 1:
         replacement = flatten(replacement)
     if np.size(replacement) not in (1, np.size(value[indices])):

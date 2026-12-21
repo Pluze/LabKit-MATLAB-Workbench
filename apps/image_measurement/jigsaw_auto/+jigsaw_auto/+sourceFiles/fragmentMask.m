@@ -13,6 +13,16 @@ if median(border(:))<85 && nnz(gray>160)>.005*numel(gray)
     bodies = jigsaw_auto.pixels.components(page);
     if bodies.NumObjects>=4 && nnz(page)<.5*numel(page) && ...
             nnz(max(rgb,[],3)-min(rgb,[],3)>24)<.01*nnz(page)
+        % A wide closing can bridge adjacent shreds. Prefer a narrower
+        % closing only when it separates substantial pieces rather than
+        % individual glyphs.
+        fine = jigsaw_auto.pixels.fill(jigsaw_auto.pixels.closeMask(bright,ones(5)),'holes');
+        fine = jigsaw_auto.pixels.retain(fine,128);
+        parts = jigsaw_auto.pixels.components(fine);
+        areas = cellfun(@numel,parts.PixelIdxList);
+        if parts.NumObjects>bodies.NumObjects && min(areas)>.4*median(areas)
+            page = fine;
+        end
         mask = page;
         region = page;
         return
@@ -66,4 +76,38 @@ for k=1:parts.NumObjects
         mask(ids) = false;
     end
 end
+% For a field of unequal cuts, guard against glare inside one small
+% piece. Do not let texture join previously separate silhouettes.
+if cc.NumObjects>8 && max(sizes)>1.3*median(sizes)
+    recovered = enclosedPrint(gray,mask,median(sizes));
+    if nnz(recovered)>nnz(mask)
+        check = jigsaw_auto.pixels.components(recovered,4);
+        if check.NumObjects==nnz(cellfun(@numel,parts.PixelIdxList)>=64)
+            region = region | (recovered & ~mask);
+            mask = recovered;
+        end
+    end
+end
+end
+
+function recovered = enclosedPrint(gray,mask,typicalArea)
+% Texture can remain visible where glare erased the color contrast.
+% Bridge breaks only across the blur band, then discard that entire
+% band before adding enclosed interiors back to their original pieces.
+[gx,gy] = gradient(gray);
+% Six levels in a byte image reject gradual illumination changes.
+edges = jigsaw_auto.pixels.box(hypot(gx,gy),3)>6;
+band = ones(7);
+filled = jigsaw_auto.pixels.fill(jigsaw_auto.pixels.closeMask(edges,band),'holes');
+cores = jigsaw_auto.pixels.components(jigsaw_auto.pixels.shrink(filled,band));
+recovered = mask;
+for k=1:cores.NumObjects
+    ids = cores.PixelIdxList{k};
+    % Require both an existing anchor and a substantial missing patch.
+    % Avoid extending every outline by isolated edge pixels.
+    if any(mask(ids)) && nnz(~mask(ids))>.05*typicalArea
+        recovered(ids) = true;
+    end
+end
+recovered = jigsaw_auto.pixels.fill(recovered,'holes');
 end

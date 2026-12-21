@@ -795,6 +795,7 @@ Run `PYTHONPATH=. uv run --locked python coverage/verify_matrix_pages.py` for th
 | `rot90`, `permute`, `circshift`, `mat2cell`, `sub2ind`, `ind2sub` | Integer quarter turns in dimensions 1 and 2, unsplit image pages, one-based column-major subscripts including large two- and three-dimensional index conversions | Exact shape, class and pixel order. Invalid subscripts must fail. |
 | Horizontal concatenation | Nonempty real and complex double matrices of equal height | Preserves imaginary coordinates. Mixed precision with complex columns is rejected. |
 | `^` | Complex single or double scalar base with a real nonnegative integer scalar exponent | Preserve single precision for single inputs. Check a complete quarter-turn cycle and a non-unit base. Reject matrix bases and fractional or negative complex-base powers. |
+| Linear indexed assignment | Numeric vector with matrix-shaped indices and replacement | Traverse both in column-major order and preserve the target vector orientation. |
 | Elementwise `min`, `max` | Real single array with a double scalar in either order | Keep the single array precision when clipping values. |
 | Indexed page assignment inside a cell | Existing numeric tensor in an indexed cell, three subscripts | Write the updated tensor back to the selected cell. Other cells keep their original values. |
 | `tan` | Single and double angles in radians, real or complex | Preserve shape and precision, including empty arrays. Check known angles within four machine epsilons and reject integer arrays. |

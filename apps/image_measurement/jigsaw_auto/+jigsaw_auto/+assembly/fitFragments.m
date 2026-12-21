@@ -20,25 +20,45 @@ end
 forced = ismember(links(:,1:2),required,'rows');
 allowed = ~ismember(links(:,1:2),blocked,'rows');
 order = [find(forced);find(allowed & ~forced)];
+% For dense continuous searches, seed growth with independently closed
+% triangles. Never alter the measured costs or vote through an excluded cut.
+% Four relative edge choices already describe every half-turn of two
+% strips. Only the denser sliding-window search has competing landmarks.
+% If every tree edge can already be withheld in turn, keep that search.
+treeBudget = 8;
+cycleOrder = [];
+if n>treeBudget && ~lattice && size(links,1)>2*n*(n-1)
+    free = find(allowed & ~forced);
+    support = jigsaw_auto.assembly.triangleSupport(links(free,:),centers,radius);
+    if any(support)
+        % A corroborating pair with two unit costs and half a tolerance
+        % of drift counts as one additional vote in the seed ranking.
+        [~,rank] = sort((1+links(free,3))./(1+4*support));
+        cycleOrder = [find(forced);free(rank)];
+    end
+end
 best = -inf;
 % Rebuild from alternate cuts by withholding one of the initial tree edges.
 % Limit the number of whole-board trials on large fragment collections.
 omit = 0;
-for attempt=1:min(n,8)
-    if attempt>numel(omit)
-        break
-    end
+for attempt=1:min(n,treeBudget)+double(~isempty(cycleOrder))
     proposal = order;
-    if attempt>1
+    skip = 0;
+    if attempt>treeBudget
+        proposal = cycleOrder;
+    elseif attempt>numel(omit)
+        continue
+    elseif attempt>1
         % Nearby windows can encode the very same pose. Withhold the
         % whole contact unless the user explicitly locked this pair.
         edge = omit(attempt);
+        skip = edge;
         if ~forced(edge)
             samePair = all(links(order,1:2)==links(edge,1:2),2);
             proposal = order(~samePair);
         end
     end
-    [a,t,g,tree] = grow(links,proposal,omit(attempt),inside,masks,blocked,extent);
+    [a,t,g,tree] = grow(links,proposal,skip,inside,masks,blocked,extent);
     if attempt==1
         if lattice
             % Reconsider the least reliable cuts first. The sorted input
@@ -84,6 +104,12 @@ for attempt=1:min(n,8)
         end
         area = sum(4*radius(:).^2.*abs(a(:)).^2);
         quality = quality+jigsaw_auto.assembly.frameSupport(vertcat(rim{:}),area);
+    end
+    % A triangle proposal must close at least one real loop and
+    % preserve connectivity after the usual overlap and drift checks.
+    if attempt>treeBudget && (numel(ids)<=numel(tree) || ...
+            (isfinite(best) && numel(unique(g))>numel(unique(groups))))
+        continue
     end
     if quality>best
         best = quality;
