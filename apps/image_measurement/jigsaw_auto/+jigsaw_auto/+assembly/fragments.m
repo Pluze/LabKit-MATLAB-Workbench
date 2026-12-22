@@ -1,4 +1,4 @@
-function result=fragments(images,masks,sharedPlane,matchable)
+function result=fragments(images,masks,sharedPlane,matchable,optimize)
 % Register unequal, irregular pieces in continuous image coordinates.
 % A complex similarity and a translation map each source into the mosaic.
 scales = 1.05.^(-7:7);
@@ -7,6 +7,7 @@ if nargin>=3 && sharedPlane
 end
 n=numel(images);
 if nargin<4,matchable=true(1,n);end
+if nargin<5,optimize=true;end
 if n<2 || numel(masks)~=n,error("jigsaw_auto:Fragments","Supply at least two masked pieces.");end
 for k=1:n
     mask=logical(masks{k});
@@ -27,7 +28,7 @@ if nargin<3 && n>=3
     [pixelLinks,complete] = jigsaw_auto.assembly.rasterContacts(images,masks);
     if complete
         links = sortrows(pixelLinks,3);
-        result = jigsaw_auto.assembly.fragmentLayout(images,masks,links,zeros(0,2),zeros(0,2));
+        result = jigsaw_auto.assembly.fragmentLayout(images,masks,links,zeros(0,2),zeros(0,2),optimize);
         return
     end
 end
@@ -50,7 +51,7 @@ for i=1:n
     end
 end
 links=sortrows(links(1:count,:),3);
-result = jigsaw_auto.assembly.fragmentLayout(images,masks,links,zeros(0,2),zeros(0,2));
+result = jigsaw_auto.assembly.fragmentLayout(images,masks,links,zeros(0,2),zeros(0,2),optimize);
 end
 
 function [z,color]=outline(mask,image)

@@ -1,4 +1,5 @@
-function result = fragmentLayout(images,masks,links,required,blocked)
+function result = fragmentLayout(images,masks,links,required,blocked,optimize)
+if nargin<6, optimize=true; end
 % Fit the same measured contacts under edited constraints without re-matching.
 n = numel(images);
 inside = cell(1,n);
@@ -9,7 +10,7 @@ for k=1:n
     centers(k) = mean(inside{k});
 end
 [rotation,shift,group,edges,residual] = jigsaw_auto.assembly.fitFragments( ...
-    links,required,blocked,inside,masks,centers);
+    links,required,blocked,inside,masks,centers,optimize);
 [pixels,labels,shift] = jigsaw_auto.assembly.paintFragments(images,masks,inside,rotation,shift,group);
 result=struct('image',pixels,'labels',labels,'board',[],'foreground',[], ...
     'cost',edges(:,3),'matrix',[],'groups',group,'pairs',edges(:,1:2), ...

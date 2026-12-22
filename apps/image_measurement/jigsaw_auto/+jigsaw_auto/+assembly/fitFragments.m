@@ -1,4 +1,5 @@
-function [spin,shift,groups,edges,residual] = fitFragments(links,required,blocked,inside,masks,centers)
+function [spin,shift,groups,edges,residual] = fitFragments(links,required,blocked,inside,masks,centers,optimize)
+if nargin<7, optimize=true; end
 % Each row maps the right fragment to the left with a complex similarity.
 % Fit a forest, then allow extra contacts only when their poses close a loop.
 n = numel(inside);
@@ -123,6 +124,367 @@ end
 if ~isfinite(best)
     error("jigsaw_auto:NoFit","The requested cuts cannot meet without overlap. Undo a lock or select another pair.");
 end
+% Try moving connected subassemblies across weak bridges. Preserve every
+% internal contact and every locked pair while comparing alternative joins.
+minimumGlobalPieces = 16;
+if optimize && n>=minimumGlobalPieces && ~lattice && nnz(allowed)>2*n*(n-1)
+    [spin,shift,~,~] = repairCuts(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
+    [spin,shift,ids,errors] = jointRepair(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
+    edges=links(ids,:);residual=errors;
+    quality=sum(1./(1+edges(:,3)+residual));
+    for factor=[1.25 1.5 1.75]
+        [trial,move,group]=syncPoses(links(allowed,:),centers,radius,factor);
+        if numel(unique(group))>numel(unique(groups)) || any(~isfinite(trial)) || ...
+                any(~isfinite(move)) || any(abs(trial)<eps)
+            continue
+        end
+        [trial,move,valid]=settleOverlaps(trial,move,group,inside,masks,centers,blocked);
+        if ~valid,continue,end
+        [trial,move,more,drift]=jointRepair(links,trial,move,group,inside,masks,centers,radius,allowed,required,blocked);
+        value=sum(1./(1+links(more,3)+drift));
+        if numel(more)<size(edges,1) || value<=quality || ~all(ismember(required,links(more,1:2),'rows')),continue,end
+        if ~sameComponents(links(more,1:2),group),continue,end
+        spin=trial;shift=move;groups=group;edges=links(more,:);quality=value;
+    end
+    [spin,shift,~,~] = relocate(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
+    [spin,shift,ids,errors] = jointRepair(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
+    edges=links(ids,:);residual=errors;
+end
+
+end
+
+function yes = sameComponents(pairs,groups)
+% Accepted contacts must still span every existing component.
+connected=1:numel(groups);
+for k=1:size(pairs,1)
+    i=pairs(k,1);j=pairs(k,2);
+    connected(connected==connected(j))=connected(i);
+end
+yes=numel(unique(connected))==numel(unique(groups));
+end
+
+function [a,t,valid] = settleOverlaps(a,t,g,inside,masks,centers,blocked)
+% A relaxed tree is only an intermediate hypothesis. Move nearby faces
+% apart by the smallest displacement and reapply the original overlap
+% and scale constraints before it can compete with the measured layout.
+n=numel(g);valid=false;
+for pass=1:12
+    changed=false;
+    for i=1:n
+        for j=find(g==g(i) & (1:n)>i)
+            overlap=pairOverlap(i,j,a,t,inside,masks);
+            if overlap<=.025,continue,end
+            if overlap>.12,return,end
+            scale=min(abs(a([i j])));
+            direction=a(j)*centers(j)+t(j)-a(i)*centers(i)-t(i);
+            direction=direction/max(eps,abs(direction));
+            best=inf;separation=0;
+            for step=.5:.5:6
+                for angle=[0 -30 30 -60 60 -90 90 -120 120 -150 150 180]
+                    offset=step*scale*direction*exp(1i*angle*pi/180);
+                    move=t;move(i)=move(i)-offset/2;move(j)=move(j)+offset/2;
+                    value=pairOverlap(i,j,a,move,inside,masks);
+                    if value<=.025 && abs(offset)<best
+                        best=abs(offset);separation=offset;
+                    end
+                end
+                if isfinite(best),break,end
+            end
+            if ~isfinite(best),return,end
+            t(i)=t(i)-separation/2;t(j)=t(j)+separation/2;changed=true;
+        end
+    end
+    if ~changed,break,end
+end
+valid=validGroups(a,t,g,inside,masks,blocked);
+end
+
+function value=pairOverlap(i,j,a,t,inside,masks)
+mask=masks{i};
+h=size(masks{j},1);w=size(masks{j},2);
+corners=(complex([1 w w 1],[1 1 h h])*a(j)+t(j)-t(i))/a(i);
+if max(real(corners))<0 || min(real(corners))>size(mask,2)+1 || ...
+        max(imag(corners))<0 || min(imag(corners))>size(mask,1)+1
+    value=0;return
+end
+z=(inside{j}*a(j)+t(j)-t(i))/a(i);
+x=round(real(z));y=round(imag(z));take=x>=1 & x<=size(mask,2) & y>=1 & y<=size(mask,1);
+value=nnz(mask(y(take)+(x(take)-1)*size(mask,1)))/min(numel(inside{i}),numel(inside{j}));
+end
+
+function [a,t,g]=syncPoses(links,centers,radius,factor)
+n=numel(centers);
+[~,ix]=sort(links(:,3));[~,first]=unique(links(ix,1:2),'rows','stable');
+pairs=ix(first);
+% Top distinct pair measurements plus the cheapest links needed to span.
+keep=false(size(pairs));keep(1:min(numel(pairs),ceil(factor*n)))=true;
+g=1:n;
+for k=1:numel(pairs)
+ i=links(pairs(k),1);j=links(pairs(k),2);
+ if g(i)~=g(j),keep(k)=true;g(g==g(j))=g(i);end
+end
+selected=pairs(keep);
+edges=links(selected,:);i=edges(:,1);j=edges(:,2);m=numel(i);
+u=complex(edges(:,4),edges(:,5));v=complex(edges(:,6),edges(:,7));centers=centers(:);
+z=u.*centers(j)+v-centers(i);
+D=zeros(m,n);
+R=zeros(m,n);
+for k=1:m
+ D(k,[i(k),j(k)])=[-1 1];
+ R(k,[i(k),j(k)])=[-u(k)/abs(u(k)) 1];
+end
+[~,anchors]=unique(g);
+free=true(1,n);free(anchors)=false;
+raw=1./(1+edges(:,3)).^2;
+weight=raw;
+for iteration=1:10
+ w=sqrt(weight);
+ rotationMatrix=R(:,free).*w;
+ rotationTarget=-sum(R(:,~free),2).*w;
+ % Solve the complex system in real coordinates on every runtime.
+ solution=[real(rotationMatrix) -imag(rotationMatrix); ...
+     imag(rotationMatrix) real(rotationMatrix)]\[real(rotationTarget);imag(rotationTarget)];
+ count=nnz(free);
+ angle=ones(n,1);
+ angle(free)=complex(solution(1:count),solution(count+1:end));
+ angle=angle./max(eps,abs(angle));
+ scale=zeros(n,1);
+ scale(free)=(D(:,free).*w)\(log(abs(u)).*w);
+ a=angle.*exp(scale);
+ p=zeros(n,1);
+ positionTarget=a(i).*z.*w;
+ position=(D(:,free).*w)\[real(positionTarget) imag(positionTarget)];
+ p(free)=complex(position(:,1),position(:,2));
+ t=p-a.*centers;
+ rotation=abs(a(i).*u-a(j));
+ error=(abs(a(i).*z-p(j)+p(i))+rotation.*radius(j).')./max(4,.125*radius(j).');
+ % Cauchy weighting retains plausible loops but downweights incompatible
+ % directions or translations relative to the observed piece size.
+ weight=raw./(1+(error/2).^2);
+end
+a=a.';t=t.';
+end
+
+function [a,t,ids,errors] = jointRepair(links,a,t,g,inside,masks,centers,radius,allowed,required,blocked)
+% Refit a whole component with nearby independent measurements. A candidate
+% may replace a weak tree edge, but must preserve connected components,
+% explicit locks, and nonoverlapping interiors.
+[ids,errors]=consistent(links,a,t,g,centers,radius,allowed,1);
+n=numel(g);
+best=sum(1./(1+links(ids,3)+errors));
+for pass=1:3
+    changed=false;
+    for limit=[1.5 2 3]
+        [near,drift]=consistent(links,a,t,g,centers,radius,allowed,limit);
+        if numel(near)<=n-numel(unique(g)) || ~sameComponents(links(near,1:2),g)
+            continue
+        end
+        measured=links(near,:);
+        % Robustly downweight contacts bordering the proposed neighborhood.
+        measured(:,3)=(1+measured(:,3)).*sqrt(1+(drift/1.5).^2)-1;
+        [trial,move]=refine(measured,a,t,g,centers,radius);
+        if any(~isfinite(trial)) || any(~isfinite(move)),continue,end
+        for step=[1 .75 .5 .25]
+            candidate=a+step*(trial-a);
+            shift=t+step*(move-t);
+            [more,err]=consistent(links,candidate,shift,g,centers,radius,allowed,1);
+            quality=sum(1./(1+links(more,3)+err));
+            if quality<=best+1e-6 || ~all(ismember(required,links(more,1:2),'rows'))
+                continue
+            end
+            % Keep connectivity inside each original component.
+            if ~sameComponents(links(more,1:2),g),continue,end
+            if ~validGroups(candidate,shift,g,inside,masks,blocked)
+                [candidate,shift,valid]=settleOverlaps(candidate,shift,g,inside,masks,centers,blocked);
+                if ~valid,continue,end
+                [more,err]=consistent(links,candidate,shift,g,centers,radius,allowed,1);
+                quality=sum(1./(1+links(more,3)+err));
+                if quality<=best+1e-6 || ~all(ismember(required,links(more,1:2),'rows')),continue,end
+                if ~sameComponents(links(more,1:2),g),continue,end
+            end
+            a=candidate;t=shift;ids=more;errors=err;best=quality;changed=true;
+            break
+        end
+    end
+    if ~changed,break,end
+end
+end
+
+function [a,t,ids,errors] = repairCuts(links,a,t,g,inside,masks,centers,radius,allowed,required,blocked)
+% Split the accepted graph at a small cut, and compare coherent relative
+% poses between the two internally unchanged components. Rank candidates
+% by both raw edge evidence and repeated transform bins.
+[ids,errors] = consistent(links,a,t,g,centers,radius,allowed,1);
+n=numel(g);
+for pass=1:2
+    best=0;bestA=a;bestT=t;
+    pairs=links(ids,1:2);
+    % A maximum-evidence spanning forest exposes small cuts through weak
+    % loops as well as bridges. Inspect a bounded number of disputed joins.
+    strength=1./(1+links(ids,3)+errors);
+    if numel(strength)<2,break,end
+    [~,rank]=sort(strength,'descend');
+    component=1:n;tree=zeros(size(pairs,1),1);used=0;
+    for k=reshape(rank,1,[])
+        i=pairs(k,1);j=pairs(k,2);
+        if component(i)~=component(j)
+            component(component==component(j))=component(i);
+            used=used+1;tree(used)=k;
+        end
+    end
+    tree=tree(1:used);
+    for edge=reshape(tree,1,[])
+        i=pairs(edge,1);j=pairs(edge,2);
+        group=find(g==g(i));
+        left=false(1,n);left(i)=true;
+        for step=1:numel(group)
+            connected=left;
+            for m=reshape(tree,1,[])
+                if m==edge,continue,end
+                p=pairs(m,1);q=pairs(m,2);
+                if left(p)||left(q),connected([p q])=true;end
+            end
+            if isequal(connected,left),break,end
+            left=connected;
+        end
+        if left(j),continue,end
+        right=(g==g(i)) & ~left;
+        if nnz(left)<nnz(right),tmp=left;left=right;right=tmp;end
+        crossing=allowed & (reshape(left(links(:,1)) & right(links(:,2)),[],1)| ...
+            reshape(right(links(:,1)) & left(links(:,2)),[],1));
+        candidates=find(crossing);
+        if numel(candidates)<2,continue,end
+        oldEdges=reshape(left(pairs(:,1)) & right(pairs(:,2)) | right(pairs(:,1)) & left(pairs(:,2)),[],1);
+        oldCount=nnz(oldEdges);
+        % A small cut is worth reconsidering, but a user's lock must not
+        % be broken when moving either side of it.
+        if oldCount>3 || any(ismember(pairs(oldEdges,:),required,'rows'))
+            continue
+        end
+        old=sum(strength(oldEdges));
+        [proposalSpin,proposalShift,order] = bridgeProposals(links(candidates,:),a,t,right,centers,radius);
+        for k=reshape(order,1,[])
+            trial=a;trial(right)=proposalSpin(k)*a(right);
+            move=t;move(right)=proposalSpin(k)*t(right)+proposalShift(k);
+            drift=discrepancy(links(candidates,:),trial,move,centers,radius);
+            keep=find(drift<=1);
+            if numel(keep)<2,continue,end
+            [~,rank]=sort(links(candidates(keep),3)+drift(keep));
+            keep=keep(rank);
+            [~,first]=unique(links(candidates(keep),1:2),'rows','stable');
+            keep=keep(first);
+            quality=sum(1./(1+links(candidates(keep),3)+drift(keep)));
+            % A single rival contact does not justify tearing a group apart.
+            if numel(keep)<max(2,oldCount) || quality-old<=best,continue,end
+            if conflict(find(left),find(right),trial,move,inside,masks,blocked),continue,end
+            best=quality-old;bestA=trial;bestT=move;
+        end
+    end
+    if best<=0,break,end
+    a=bestA;t=bestT;
+    [ids,errors]=consistent(links,a,t,g,centers,radius,allowed,1);
+end
+end
+
+function [spin,move,order] = bridgeProposals(edges,a,t,right,centers,radius)
+i=edges(:,1);j=edges(:,2);a=a(:);t=t(:);
+spin=a(i).*complex(edges(:,4),edges(:,5))./a(j);
+move=t(i)+a(i).*complex(edges(:,6),edges(:,7))-spin.*t(j);
+reverse=reshape(right(i),[],1);
+move(reverse)=-move(reverse)./spin(reverse);
+spin(reverse)=1./spin(reverse);
+z=a.*centers(:)+t;
+center=mean(z(right));
+point=spin*center+move;
+scale=median(abs(a(right)));
+width=max(4,median(radius(right))*.125)*scale;
+span=max(width,max(abs(z(right)-center)));
+angleWidth=min(.25,width/span);
+features=[real(point)/width imag(point)/width angle(spin)/angleWidth log(abs(spin))/angleWidth];
+order = rankProposals(features,edges);
+end
+
+function [a,t,ids,errors] = relocate(links,a,t,g,inside,masks,centers,radius,allowed,required,blocked)
+% Reconsider each piece against all other fixed neighbors. Require two
+% independently measured contacts and preserve the exact overlap contract.
+[ids,errors] = consistent(links,a,t,g,centers,radius,allowed,1);
+n=numel(g);
+for pass=1:3
+    changed=false;
+    for k=1:n
+        group=find(g==g(k));
+        other=group(group~=k);
+        if numel(other)<2,continue,end
+        crossing=allowed & ((links(:,1)==k & ismember(links(:,2),other)) | ...
+            (links(:,2)==k & ismember(links(:,1),other)));
+        candidates=find(crossing);
+        if numel(candidates)<2,continue,end
+        incident=links(ids,1)==k | links(ids,2)==k;
+        old=sum(1./(1+links(ids(incident),3)+errors(incident)));
+        oldCount=nnz(incident);
+        [spins,moves,order] = pieceProposals(links(candidates,:),a,t,k,centers,radius);
+        best=old;bestSpin=a(k);bestMove=t(k);
+        known=required(any(required==k,2),:);
+        for j=reshape(order,1,[])
+            trial=a;trial(k)=spins(j);
+            move=t;move(k)=moves(j);
+            drift=discrepancy(links(candidates,:),trial,move,centers,radius);
+            keep=find(drift<=1);
+            if numel(keep)<2,continue,end
+            [~,rank]=sort(links(candidates(keep),3)+drift(keep));
+            keep=keep(rank);
+            [~,first]=unique(links(candidates(keep),1:2),'rows','stable');
+            keep=keep(first);
+            quality=sum(1./(1+links(candidates(keep),3)+drift(keep)));
+            if numel(keep)<2 || numel(keep)<=oldCount || quality<best+.03 || ...
+                    ~all(ismember(known,links(candidates(keep),1:2),'rows'))
+                continue
+            end
+            if conflict(other,k,trial,move,inside,masks,blocked),continue,end
+            [allIds,~]=consistent(links,trial,move,g,centers,radius,allowed,1);
+            if ~sameComponents(links(allIds,1:2),g),continue,end
+            best=quality;bestSpin=trial(k);bestMove=move(k);
+        end
+        if best>old
+            a(k)=bestSpin;t(k)=bestMove;changed=true;
+            [ids,errors]=consistent(links,a,t,g,centers,radius,allowed,1);
+        end
+    end
+    if ~changed,break,end
+end
+end
+
+function [spin,move,order] = pieceProposals(edges,a,t,k,centers,radius)
+i=edges(:,1);j=edges(:,2);a=a(:);t=t(:);
+unit=complex(edges(:,4),edges(:,5));delta=complex(edges(:,6),edges(:,7));
+spin=a(i).*unit;move=t(i)+a(i).*delta;
+reverse=i==k;
+spin(reverse)=a(j(reverse))./unit(reverse);
+move(reverse)=t(j(reverse))-spin(reverse).*delta(reverse);
+center=spin*centers(k)+move;
+width=max(4,.125*radius(k))*median(abs(spin));
+angleWidth=min(.25,width/max(width,radius(k)*median(abs(spin))));
+features=[real(center)/width imag(center)/width angle(spin)/angleWidth log(abs(spin))/angleWidth];
+order = rankProposals(features,edges);
+end
+
+function order = rankProposals(features,edges)
+% Repeated relative-pose bins receive at most one vote from each pair.
+% Offset the bins once to avoid losing corroboration at a grid boundary.
+raw=1./(1+edges(:,3));
+priority=zeros(size(raw));
+for phase=[0 .5]
+    bins=floor(features+phase);
+    [~,~,bin]=unique(bins,'rows');
+    [~,~,pair]=unique([bin edges(:,1:2)],'rows');
+    best=accumarray(pair,raw,[max(pair) 1],@max);
+    [~,first]=unique(pair,'stable');
+    votes=accumarray(bin(first),best(pair(first)),[max(bin) 1]);
+    priority=max(priority,votes(bin));
+end
+[~,rank]=sort(priority,'descend');
+[~,cheap]=sort(edges(:,3));
+order=unique([rank(1:min(24,end));cheap(1:min(16,end))],'stable');
 end
 
 function [a,t,g,tree] = grow(links,order,omit,inside,masks,blocked,extent)

@@ -22,6 +22,9 @@ if ~isempty(cuts.shoulders)
 end
 if isempty(rim) || numel(rim.masks)~=numel(cuts.masks)
     result = fitPlane(cuts,advance);
+    if ~isempty(cuts.frame)
+        result = optimizePhoto(result,advance);
+    end
     return
 end
 [result,prior] = fitPlane(cuts,@(fraction) advance(fraction/2));
@@ -32,6 +35,32 @@ if numel(unique(candidate.groups))<=numel(unique(result.groups)) && ...
     result = candidate;
     selected = rim;
 end
+result = optimizePhoto(result,advance);
+end
+
+function result = optimizePhoto(result,advance)
+% Camera candidates use the bounded initial layout. Optimize the selected
+% observed reconstruction once, preserving its camera and foreground.
+n=numel(result.groups);
+if n<16 || size(result.candidates,1)<=2*n*(n-1)
+    return
+end
+advance(.98);
+candidate=jigsaw_auto.assembly.fragmentLayout(result.tiles,result.masks, ...
+    result.candidates,result.required,result.blocked);
+% Projected contours can corroborate a false seam by chance. Require at
+% least the evidence of one ideal independent contact before changing the
+% selected camera layout.
+minimumGain = 1;
+oldQuality = sum(1./(1+result.cost+result.residual));
+newQuality = sum(1./(1+candidate.cost+candidate.residual));
+if newQuality>=oldQuality+minimumGain && ...
+        numel(unique(candidate.groups))<=numel(unique(result.groups))
+    candidate.tilt=result.tilt;
+    candidate.foreground=result.foreground;
+    result=jigsaw_auto.assembly.levelPhoto(candidate);
+end
+advance(.99);
 end
 
 function [result,prior] = fitPlane(cuts,advance)
@@ -58,7 +87,7 @@ if preserveUnresolved
         error("jigsaw_auto:Mask","Fewer than two connected photographed outlines remain.");
     end
 end
-result = jigsaw_auto.assembly.fragments(images,masks,false,matchable);
+result = jigsaw_auto.assembly.fragments(images,masks,false,matchable,false);
 result.tilt = [0 0];
 foreground = cameraMask(cuts);
 if numel(images)<3
@@ -101,7 +130,7 @@ for k=1:size(trials,1)
     if isempty(parts)
         continue
     end
-    candidate = jigsaw_auto.assembly.fragments(tiles,parts,true,projected);
+    candidate = jigsaw_auto.assembly.fragments(tiles,parts,true,projected,false);
     value = evidence(candidate,true)+bonus(k);
     if value>best && numel(unique(candidate.groups))<=numel(unique(result.groups))
         result = candidate;

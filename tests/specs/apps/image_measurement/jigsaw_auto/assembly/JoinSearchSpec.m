@@ -380,6 +380,30 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(unique(result.labels(result.labels>0)),uint32((1:6)'));
         end
 
+        function restoresThirtyTwoResampledTornPieces(testCase)
+            % Independent smooth color fields, arbitrary rotations, scale and
+            % glare produce competing cuts without giving the solver a key.
+            stream=RandStream('mt19937ar','Seed',49808);
+            [x,y]=meshgrid(linspace(0,1,8*88),linspace(0,1,4*88));
+            art=zeros([size(x) 3]);
+            for channel=1:3
+                z=zeros(size(x));
+                for f=1:5
+                    z=z+(.7^f)*sin((3+5*f)*x+(.5+4*f)*y+rand(stream)*6.28);
+                    z=z+(.7^f)*cos((1+6*f)*y-(.5+3*f)*x+rand(stream)*6.28);
+                end
+                z=z-min(z(:));
+                art(:,:,channel)=z/max(z(:));
+            end
+            art=.5*art+.5*cat(3,x,y,x.*y);
+            [images,masks,key]=jigsaw_auto.assembly.cutArtwork(art,[4 8],5727,"Torn");
+            [images,masks,key]=fragmentCapture(images,masks,key,6187);
+            result=jigsaw_auto.assembly.fragments(images,masks);
+            score=jigsaw_auto.assembly.gradeFragments(result,key);
+            testCase.verifyTrue(score.exact);
+            testCase.verifyEqual(unique(result.labels(result.labels>0)),uint32((1:32)'));
+        end
+
         function keepsUnmatchedPiecesSeparate(testCase)
             result=jigsaw_auto.assembly.fragments({zeros(12),ones(12)},{true(12),true(12)});
             testCase.verifyEmpty(result.pairs);
