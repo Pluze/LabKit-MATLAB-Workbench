@@ -24,17 +24,18 @@ if isempty(rim) || numel(rim.masks)~=numel(cuts.masks)
     result = fitPlane(cuts,advance);
     return
 end
-result = fitPlane(cuts,@(fraction) advance(fraction/2));
+[result,prior] = fitPlane(cuts,@(fraction) advance(fraction/2));
 advance(.5);
-candidate = fitPlane(rim,@(fraction) advance(.5+fraction/2));
+[candidate,candidatePrior] = fitPlane(rim,@(fraction) advance(.5+fraction/2));
 if numel(unique(candidate.groups))<=numel(unique(result.groups)) && ...
-        evidence(candidate,false)>evidence(result,false)
+        evidence(candidate,false)+candidatePrior>evidence(result,false)+prior
     result = candidate;
     selected = rim;
 end
 end
 
-function result = fitPlane(cuts,advance)
+function [result,prior] = fitPlane(cuts,advance)
+prior = 0;
 images = cuts.images;
 masks = cuts.masks;
 origins = cuts.origins;
@@ -44,7 +45,20 @@ if isempty(frame)
     result.tilt = [0 0];
     return
 end
-result = jigsaw_auto.assembly.fragments(images,masks,false);
+% A large photographed collection can contain a few damaged detections.
+% They remain in the layout as isolated observed pieces, so one uncertain
+% outline cannot prevent matching the other fragments.
+preserveUnresolved = numel(masks)>=32;
+matchable = true(size(masks));
+if preserveUnresolved
+    for k=1:numel(masks)
+        matchable(k) = ~isempty(jigsaw_auto.assembly.connectedCut(masks{k}));
+    end
+    if nnz(matchable)<2
+        error("jigsaw_auto:Mask","Fewer than two connected photographed outlines remain.");
+    end
+end
+result = jigsaw_auto.assembly.fragments(images,masks,false,matchable);
 result.tilt = [0 0];
 foreground = cameraMask(cuts);
 if numel(images)<3
@@ -58,7 +72,7 @@ directions = [0 1;0 -1;1 0;-1 0];
 % magnify pixel uncertainty near the far edge of the photograph.
 maxTilt = 35;
 trials = [0 0;round(maxTilt/2)*directions;maxTilt*directions];
-[estimate,oblique] = jigsaw_auto.assembly.estimateTilt(masks,origins,frame);
+[estimate,oblique] = jigsaw_auto.assembly.estimateTilt(masks(matchable),origins(matchable,:),frame);
 if any(estimate)
     % Bracket corner localization error by two degrees on either side.
     around = estimate+[-2;0;2]*sign(estimate);
@@ -75,19 +89,25 @@ if any(oblique)
         trials = [trials;nearby(sum(nearby.^2,2)<=40^2,:)];
     end
 end
+[trials,bonus] = jigsaw_auto.assembly.crowdCamera(masks(matchable),origins(matchable,:),frame,trials);
 for k=1:size(trials,1)
     advance(k/(size(trials,1)+1));
     tilt = trials(k,:);
-    [tiles,parts] = jigsaw_auto.assembly.rectifyCuts(images,masks,origins,frame,tilt);
+    if preserveUnresolved
+        [tiles,parts,projected] = jigsaw_auto.assembly.rectifyCuts(images,masks,origins,frame,tilt,matchable);
+    else
+        [tiles,parts,projected] = jigsaw_auto.assembly.rectifyCuts(images,masks,origins,frame,tilt);
+    end
     if isempty(parts)
         continue
     end
-    candidate = jigsaw_auto.assembly.fragments(tiles,parts,true);
-    value = evidence(candidate,true);
+    candidate = jigsaw_auto.assembly.fragments(tiles,parts,true,projected);
+    value = evidence(candidate,true)+bonus(k);
     if value>best && numel(unique(candidate.groups))<=numel(unique(result.groups))
         result = candidate;
         result.tilt = tilt;
         best = value;
+        prior = bonus(k);
     end
 end
 result.foreground = foreground;

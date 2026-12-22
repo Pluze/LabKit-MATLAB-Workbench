@@ -242,8 +242,22 @@ end
 
 function [ids,errors] = consistent(links,a,t,g,centers,radius,allowed,limit)
 ids = find(allowed & reshape(g(links(:,1))==g(links(:,2)),[],1));
+if isempty(ids)
+    errors = zeros(0,1);
+    return
+end
 errors = discrepancy(links(ids,:),a,t,centers,radius);
 keep = find(errors<=limit);
+if isempty(keep)
+    ids = zeros(0,1);
+    errors = zeros(0,1);
+    return
+end
+if isscalar(keep)
+    ids = ids(keep);
+    errors = errors(keep);
+    return
+end
 [~,rank] = sort(links(ids(keep),3)+errors(keep));
 keep = keep(rank);
 [~,first] = unique(links(ids(keep),1:2),'rows','stable');

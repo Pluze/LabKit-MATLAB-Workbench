@@ -475,6 +475,44 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(locked.turns,1);
         end
 
+        function estimatesCrowdedIrregularCameraFromIndependentShapes(testCase)
+            % Randomly placed unequal polygons have no known matching cuts
+            % or right angles. A pinhole camera projects their independent
+            % sizes and orientations with a shared spatial distortion.
+            n=80;
+            frame=[900 1200];
+            focal=max(frame);
+            degrees=28;
+            azimuth=-22;
+            stream=RandStream('mt19937ar','Seed',42);
+            order=randperm(stream,n);
+            [column,row]=ind2sub([10 8],order);
+            centers=[(column'-5.5)*70 (row'-4.5)*70];
+            masks=cell(1,n);
+            origins=zeros(n,3);
+            rotation=[cosd(azimuth) sind(azimuth);-sind(azimuth) cosd(azimuth)];
+            for k=1:n
+                theta=(0:4)*2*pi/5+2*pi*rand(stream);
+                radius=12+14*rand(stream);
+                r=radius*(.7+.6*rand(stream,1,5));
+                p=centers(k,:)+[r.*cos(theta);r.*sin(theta)]';
+                q=[p(:,1) p(:,2)*cosd(degrees)]./(1-p(:,2)*sind(degrees)/focal);
+                q=q*rotation+(fliplr(frame)+1)/2;
+                lo=floor(min(q,[],1))-1;
+                hi=ceil(max(q,[],1))+1;
+                [x,y]=meshgrid(lo(1):hi(1),lo(2):hi(2));
+                masks{k}=inpolygon(x,y,q(:,1),q(:,2));
+                origins(k,:)=[1 lo];
+            end
+            existing=[0 0;0 18;0 35];
+            [trials,bonus]=jigsaw_auto.assembly.crowdCamera(masks,origins,frame,existing);
+            truth=degrees*[-sind(azimuth) cosd(azimuth)];
+            [value,index]=max(bonus);
+            testCase.verifyTrue(all(ismember(existing,trials,'rows')));
+            testCase.verifyGreaterThan(value,0);
+            testCase.verifyLessThan(norm(trials(index,:)-truth),5);
+        end
+
         function projectsBothAxesAndRejectsBrokenOutlines(testCase)
             mask=true(32,46);
             art=reshape(1:32*46*3,32,46,3);
@@ -494,6 +532,53 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             mask(:,20:24)=false;
             [~,broken]=jigsaw_auto.assembly.rectifyCuts({art},{mask},[1 151 57],[128 224],[35 0]);
             testCase.verifyEmpty(broken);
+        end
+
+        function preservesAConnectedThinNeckDuringProjection(testCase)
+            % Two broad lobes connected by a one-pixel sloped bridge
+            % represent one physical cut. The nearest raster can sever it.
+            mask=false(35,55);
+            mask(4:15,3:16)=true;
+            mask(20:32,39:52)=true;
+            for k=16:39
+                row=15+round((k-16)*5/23);
+                mask(row,k)=true;
+                if k>16
+                    previous=15+round((k-17)*5/23);
+                    mask(previous,k)=true;
+                end
+            end
+            art=repmat(uint8(mask)*180,1,1,3);
+            [tiles,parts]=jigsaw_auto.assembly.rectifyCuts({art},{mask},[1 71 77],[128 224],[35 0]);
+            testCase.assertNumElements(parts,1);
+            regions=jigsaw_auto.pixels.components(parts{1},4);
+            testCase.verifyEqual(regions.NumObjects,1);
+            testCase.verifyGreaterThan(nnz(parts{1}),nnz(mask));
+            testCase.verifyEqual(unique(tiles{1}(repmat(parts{1},1,1,3))),uint8(180));
+        end
+
+        function keepsUnresolvedPhotoOutlinesOutsideMeasuredContacts(testCase)
+            % A detected region may contain two separated lobes. Keep its
+            % observed pixels available for review while fitting the rest.
+            face=true(24,32);
+            broken=face;
+            broken(:,14:19)=false;
+            [x,y]=meshgrid(linspace(0,1,32),linspace(0,1,24));
+            image=cat(3,x,y,x.*y);
+            masks={face face broken};
+            images={image image image};
+            origins=[1 20 20;1 74 20;1 128 20];
+            testCase.verifyError(@()jigsaw_auto.assembly.fragments(images,masks), ...
+                "jigsaw_auto:Mask");
+            [tiles,parts,matchable]=jigsaw_auto.assembly.rectifyCuts(images,masks,origins, ...
+                [128 224],[18 -9],[true true false]);
+            testCase.verifyEqual(matchable,[true true false]);
+            testCase.verifyEqual(parts{3},broken);
+            result=jigsaw_auto.assembly.fragments(tiles,parts,true,matchable);
+            testCase.verifyFalse(any(result.candidates(:,1:2)==3,'all'));
+            testCase.verifyFalse(any(result.groups(1:2)==result.groups(3)));
+            testCase.verifyEqual(result.masks{3},broken);
+            testCase.verifyTrue(any(result.labels(:)==3));
         end
 
         function distinguishesRivalTurnsFromWeakLoops(testCase)

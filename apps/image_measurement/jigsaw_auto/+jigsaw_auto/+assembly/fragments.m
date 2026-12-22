@@ -1,11 +1,12 @@
-function result=fragments(images,masks,sharedPlane)
+function result=fragments(images,masks,sharedPlane,matchable)
 % Register unequal, irregular pieces in continuous image coordinates.
 % A complex similarity and a translation map each source into the mosaic.
 scales = 1.05.^(-7:7);
-if nargin==3 && sharedPlane
+if nargin>=3 && sharedPlane
     scales = 1;
 end
 n=numel(images);
+if nargin<4,matchable=true(1,n);end
 if n<2 || numel(masks)~=n,error("jigsaw_auto:Fragments","Supply at least two masked pieces.");end
 for k=1:n
     mask=logical(masks{k});
@@ -14,9 +15,11 @@ for k=1:n
     end
     images{k}=labkit.image.im2double(images{k});
     if ismatrix(images{k}),images{k}=repmat(images{k},1,1,3);end
-    mask = jigsaw_auto.assembly.connectedCut(mask);
-    if isempty(mask)
-        error("jigsaw_auto:Mask","Use one connected outline per piece.");
+    if matchable(k)
+        mask = jigsaw_auto.assembly.connectedCut(mask);
+        if isempty(mask)
+            error("jigsaw_auto:Mask","Use one connected outline per piece.");
+        end
     end
     masks{k}=mask;
 end
@@ -30,13 +33,17 @@ if nargin<3 && n>=3
 end
 contours=cell(n,1);colors=contours;
 for k=1:n
-    [contours{k},colors{k}]=outline(masks{k},images{k});
+    if matchable(k)
+        [contours{k},colors{k}]=outline(masks{k},images{k});
+    end
 end
 % Evaluate opposed contour windows, with longer and more distinctive cuts
 % favored over coincidental short straight contacts.
 links=zeros(6*n*(n-1),7);count=0;
 for i=1:n
+    if ~matchable(i),continue,end
     for j=i+1:n
+        if ~matchable(j),continue,end
         match=scaledContacts(contours{i},contours{j},colors{i},colors{j},n==2,scales);
         links(count+(1:size(match,1)),:)=[repmat([i j],size(match,1),1) match];
         count=count+size(match,1);
