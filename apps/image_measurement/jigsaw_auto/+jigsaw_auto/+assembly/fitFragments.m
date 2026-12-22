@@ -209,9 +209,22 @@ if max(scale)>1.5*min(scale)
 end
 for i=left
     for j=right
-        z = (inside{j}*a(j)+t(j)-t(i))/a(i);
         mask = masks{i};
-        if ~isempty(blocked) && ismember(sort([i j]),blocked,'rows')
+        forbidden = ~isempty(blocked) && ismember(sort([i j]),blocked,'rows');
+        % A transformed bounding rectangle encloses every source pixel.
+        % Reject disjoint rectangles before projecting an entire face.
+        % Keep a full pixel of slack for rounding and the forbidden rim.
+        h = size(masks{j},1);
+        w = size(masks{j},2);
+        corners = complex([1 w w 1],[1 1 h h]);
+        bounds = (corners*a(j)+t(j)-t(i))/a(i);
+        padding = 1+3*double(forbidden);
+        if max(real(bounds))<1-padding || min(real(bounds))>size(mask,2)+padding || ...
+                max(imag(bounds))<1-padding || min(imag(bounds))>size(mask,1)+padding
+            continue
+        end
+        z = (inside{j}*a(j)+t(j)-t(i))/a(i);
+        if forbidden
             mask = jigsaw_auto.pixels.expand(jigsaw_auto.pixels.surround(mask,[3 3]),ones(7));
             z = z+3+3i;
         end

@@ -7,6 +7,8 @@ height = size(samples{1},1);
 rows = zeros(height,n);
 strokes = zeros(height,n);
 sides = zeros(height,2*n);
+narrow = sides;
+average = sides;
 width = zeros(1,n);
 for k=1:n
     page = mean(samples{k},3);
@@ -23,6 +25,11 @@ for k=1:n
     depth = min(3,size(body,2));
     sides(:,k) = min(body(:,end-depth+1:end),[],2);
     sides(:,k+n) = flipud(min(body(:,1:depth),[],2));
+    short = min(2,depth);
+    narrow(:,k) = min(body(:,end-short+1:end),[],2);
+    narrow(:,k+n) = flipud(min(body(:,1:short),[],2));
+    average(:,k) = mean(body(:,end-depth+1:end),2);
+    average(:,k+n) = flipud(mean(body(:,1:depth),2));
 end
 % Infer a common reading direction up to a global half-turn from
 % the antisymmetric part of the row projection.
@@ -35,24 +42,20 @@ for k=1:5
 end
 flip = [n+1:2*n 1:n];
 
-% Subtract the repeated line pattern before comparing individual strokes.
-sides = movmean(sides,3,1);
+% Compare independently sampled edge profiles. A true continuation
+% should survive a small change in the sampling depth.
 state = (1:n)+n*reversed;
-% A blank outside margin belongs at an end. Measure its contrast
-% before subtracting line spacing, which would make two margins agree.
-contrast = sqrt(mean((sides-mean(sides,1)).^2,1));
-% A uniform sheet supplies no evidence for even a single join.
-if max(contrast)<eps
+[cost,margin] = edgeCost(sides,state,flip);
+if isempty(cost)
     links = zeros(0,7);
     return
 end
-margin = min(1,contrast/max(eps,median(contrast)));
-background = mean([sides(:,state) flipud(sides(:,flip(state)))],2);
-sides(:,state) = sides(:,state)-background;
-sides(:,flip(state)) = sides(:,flip(state))-flipud(background);
-sides = sides-mean(sides,1);
-sides = margin.*sides./max(eps,sqrt(sum(sides.^2,1)));
-cost = 1-sides'*flipud(sides(:,flip));
+[second,other] = edgeCost(narrow,state,flip);
+[third,last] = edgeCost(average,state,flip);
+if ~isempty(second) && ~isempty(third)
+    cost = (cost+second+third)/3;
+    margin = (margin+other+last)/3;
+end
 % A mismatch of line direction costs at most one full correlation
 % range. Blank strips carry no directional evidence.
 confidence = abs(profile'*delta)./max(eps,norm(profile)*sqrt(sum(delta.^2,1)));
@@ -60,6 +63,20 @@ penalty = 2*min(confidence.',confidence);
 cost(state,flip(state)) = cost(state,flip(state))+penalty;
 cost(flip(state),state) = cost(flip(state),state)+penalty;
 order = state(successors(cost(state,state),margin(state),margin(flip(state))));
+% The common line profile supplies a prior, but a strip with unclear
+% direction may be better explained by both of its neighbors.
+for attempt=1:3
+    [candidate,best] = orientPath(order,cost,margin,flip);
+    current = pathCost(order,cost,margin,flip);
+    if best>=current-1e-12
+        break
+    end
+    order = candidate;
+    reordered = order(successors(cost(order,order),margin(order),margin(flip(order))));
+    if pathCost(reordered,cost,margin,flip)<best
+        order = reordered;
+    end
+end
 % Retain every alternative for subsequent locked and excluded joins.
 links = zeros(2*n*(n-1),7);
 priority = false(size(links,1),1);
@@ -81,6 +98,51 @@ for i=1:n
     end
 end
 links = [sortrows(links(priority,:),3);sortrows(links(~priority,:),3)];
+end
+
+function [cost,margin] = edgeCost(sides,state,flip)
+% Subtract repeated line structure and normalize strength by the contrast
+% before subtraction, keeping blank page margins distinguishable.
+sides = movmean(sides,3,1);
+contrast = sqrt(mean((sides-mean(sides,1)).^2,1));
+cost = [];
+margin = [];
+if max(contrast)<eps
+    return
+end
+margin = min(1,contrast/max(eps,median(contrast)));
+background = mean([sides(:,state) flipud(sides(:,flip(state)))],2);
+sides(:,state) = sides(:,state)-background;
+sides(:,flip(state)) = sides(:,flip(state))-flipud(background);
+sides = sides-mean(sides,1);
+sides = margin.*sides./max(eps,sqrt(sum(sides.^2,1)));
+cost = 1-sides'*flipud(sides(:,flip));
+end
+
+function [order,value] = orientPath(order,cost,margin,flip)
+% Dynamic programming on the two possible orientations of each strip.
+states = [order;flip(order)];
+n = numel(order);
+value = reshape(margin(flip(states(:,1))),2,1);
+from = zeros(2,n);
+for k=2:n
+    [next,index] = min(value+cost(states(:,k-1),states(:,k)),[],1);
+    value = next.';
+    from(:,k) = index.';
+end
+[value,state] = min(value+reshape(margin(states(:,end)),2,1));
+for k=n:-1:1
+    order(k) = states(state,k);
+    if k>1
+        state = from(state,k);
+    end
+end
+end
+
+function value = pathCost(order,cost,margin,flip)
+n = size(cost,1);
+ids = order(1:end-1)+n*(order(2:end)-1);
+value = sum(cost(ids))+margin(flip(order(1)))+margin(order(end));
 end
 
 function delta = asymmetry(rows)

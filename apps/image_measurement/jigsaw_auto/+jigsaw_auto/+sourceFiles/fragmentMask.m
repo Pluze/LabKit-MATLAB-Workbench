@@ -29,6 +29,28 @@ if median(border(:))<85 && nnz(gray>160)>.005*numel(gray)
     end
 end
 mask = jigsaw_auto.sourceFiles.tableMask(rgb);
+initial = jigsaw_auto.pixels.components(mask);
+areas = cellfun(@numel,initial.PixelIdxList);
+% A sparse field of small fragments on a dark mat can expose illumination
+% bands that a broad tabletop median mistakes for additional pieces.
+minimumCrowd = 32;
+maximumFieldCoverage = .25;
+darkRimLevel = 100;
+rimLevel = median(border(:));
+if initial.NumObjects>=minimumCrowd && nnz(mask)<maximumFieldCoverage*numel(mask) && ...
+        rimLevel<darkRimLevel
+    typical = sqrt(median(areas));
+    candidate = localForeground(rgb,typical);
+    local = jigsaw_auto.pixels.components(candidate);
+    % Keep the alternate only when it independently identifies mainly
+    % dark material, and agrees with at least half of the smaller mask.
+    % Colorful fragments still use the original color model.
+    minimumAgreement = .5;
+    if local.NumObjects>=minimumCrowd && median(gray(candidate))<rimLevel && ...
+            nnz(candidate & mask)>=minimumAgreement*min(nnz(candidate),nnz(mask))
+        mask = candidate;
+    end
+end
 region = mask;
 cc = jigsaw_auto.pixels.components(mask);
 sizes = cellfun(@numel,cc.PixelIdxList);
@@ -110,4 +132,40 @@ for k=1:cores.NumObjects
     end
 end
 recovered = jigsaw_auto.pixels.fill(recovered,'holes');
+end
+
+function mask = localForeground(rgb,typical)
+% Estimate the substrate just beyond a small fragment, avoiding the broad
+% background estimate that misses lighting bands on a dark tabletop.
+dims = size(rgb,[1 2]);
+backgroundResolution = 384;
+reduction = min(1,backgroundResolution/max(dims));
+small = jigsaw_auto.pixels.resize(single(rgb),reduction,'bilinear');
+% The median window spans more than three typical fragment widths.
+span = max(7,2*ceil(1.8*typical*reduction)+1);
+background = zeros(size(small),'single');
+for c=1:3
+    background(:,:,c) = jigsaw_auto.pixels.middle(small(:,:,c),[span span],'symmetric');
+end
+background = jigsaw_auto.pixels.resize(background,dims,'bilinear');
+residual = single(rgb)-background;
+residual = sqrt(sum(residual.^2,3));
+% Require a visible color change and suppress isolated noise from grain.
+residual = jigsaw_auto.pixels.box(residual,3);
+rimContrast = 18;
+mask = residual>rimContrast;
+mask = jigsaw_auto.pixels.retain(jigsaw_auto.pixels.fill( ...
+    jigsaw_auto.pixels.closeMask(jigsaw_auto.pixels.openMask(mask,ones(3)),ones(3)),'holes'),64);
+% A weak isolated response to table grain is not sufficient evidence for
+% another paper fragment. Preserve its lower-contrast rim when a material
+% core independently supports the body.
+parts = jigsaw_auto.pixels.components(mask);
+coreContrast = 30;
+minimumCoreFraction = .12;
+for k=1:parts.NumObjects
+    ids = parts.PixelIdxList{k};
+    if nnz(residual(ids)>coreContrast)<max(6,minimumCoreFraction*numel(ids))
+        mask(ids) = false;
+    end
+end
 end

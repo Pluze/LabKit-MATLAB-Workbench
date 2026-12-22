@@ -11,6 +11,41 @@ classdef JigsawTableForegroundSpec < matlab.unittest.TestCase
             testCase.verifyEqual(jigsaw_auto.sourceFiles.tableMask(image,3),fine);
         end
 
+        function separatesDarkShardsFromIlluminationBands(testCase)
+            % Eighty independently drawn polygons supply the foreground
+            % oracle. Broad illumination bands should not become scraps.
+            [x,y]=meshgrid(1:960,1:640);
+            background=59+17*sin(y/19+1.7*sin(x/160))+11*cos(x/110)+.035*x-.022*y;
+            stream=RandStream('mt19937ar','Seed',528);
+            rgb=repmat(background,1,1,3)+2*randn(stream,640,960,3);
+            truth=false(640,960);
+            for k=1:80
+                [column,row]=ind2sub([10 8],k);
+                center=[55+93*(column-1) 38+80*(row-1)];
+                angle=(0:4)*2*pi/5+.14*k;
+                radius=12+4*sin(k+(1:5));
+                body=inpolygon(x,y,center(1)+radius.*cos(angle),center(2)+radius.*sin(angle));
+                truth=truth | body;
+                color=[6+mod(k,4)*5 8+mod(k,3)*5 11];
+                if mod(k,3)==0
+                    color=[152 23 26];
+                end
+                for c=1:3
+                    plane=rgb(:,:,c);
+                    plane(body)=color(c)+.12*(x(body)-center(1));
+                    rgb(:,:,c)=plane;
+                end
+            end
+            for c=1:3
+                rgb(:,:,c)=jigsaw_auto.pixels.gaussian(rgb(:,:,c),1.05);
+            end
+            mask=jigsaw_auto.sourceFiles.fragmentMask(uint8(rgb));
+            components=jigsaw_auto.pixels.components(mask);
+            testCase.verifyLessThanOrEqual(abs(components.NumObjects-80),6);
+            overlap=nnz(mask & truth)/nnz(mask | truth);
+            testCase.verifyGreaterThan(overlap,.65);
+        end
+
         function verifiesTableForeground(testCase)
             a=repmat(uint8(140),160,160,3);
             a(41:120,41:120,1)=240;

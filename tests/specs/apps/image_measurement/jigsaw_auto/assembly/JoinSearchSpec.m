@@ -187,6 +187,36 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(distance,expected,'AbsTol',8*eps(10));
         end
 
+        function recoversFortyPrintedStripsWithExposureVariation(testCase)
+            % The known page order defines every adjacent pair. A one-depth
+            % edge sample can confuse two similar wave transitions.
+            stream=RandStream('mt19937ar','Seed',81);
+            n=40;
+            widths=8+randi(stream,5,1,n);
+            ends=[0 cumsum(widths)];
+            [x,y]=meshgrid(1:ends(end),1:176);
+            page=.94*ones(size(x));
+            for j=1:9
+                wave=16*j+3+4*sin(x/(7+5*rand(stream))+rand(stream)*6)+3*cos(x/14+rand(stream)*4);
+                page(abs(y-wave)<1.35)=.05+.25*rand(stream);
+            end
+            page(5:7,8:95)=.16;
+            order=randperm(stream,n);
+            half=randi(stream,[0 1],1,n);
+            samples=cell(1,n);
+            for k=1:n
+                tile=page(:,ends(order(k))+1:ends(order(k)+1));
+                tile=rot90(tile,2*half(k));
+                tile=tile*(.85+.15*rand(stream))+.015*randn(stream,size(tile));
+                samples{k}=min(1,max(0,tile));
+            end
+            links=jigsaw_auto.assembly.stripOrder(samples,widths(order));
+            selected=links(1:n-1,:);
+            ids=order(selected(:,1:2));
+            testCase.verifyEqual(abs(diff(ids,1,2)),ones(n-1,1));
+            testCase.verifyEqual(selected(:,4),(-1).^sum(half(selected(:,1:2)),2));
+        end
+
         function refusesToOrderBlankPaper(testCase)
             samples=repmat({ones(140,10)},1,10);
             testCase.verifySize(jigsaw_auto.assembly.stripOrder(samples,10*ones(1,10)),[0 7]);
