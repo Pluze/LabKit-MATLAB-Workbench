@@ -7,6 +7,10 @@ height = size(samples{1},1);
 rows = zeros(height,n);
 strokes = zeros(height,n);
 sides = zeros(height,2*n);
+% In larger collections a single edge profile leaves more competing
+% neighbors. Compare sampling depths for dense page orders while retaining
+% the established narrow-edge score for smaller collections.
+dense = n>=32;
 narrow = sides;
 average = sides;
 width = zeros(1,n);
@@ -25,11 +29,13 @@ for k=1:n
     depth = min(3,size(body,2));
     sides(:,k) = min(body(:,end-depth+1:end),[],2);
     sides(:,k+n) = flipud(min(body(:,1:depth),[],2));
-    short = min(2,depth);
-    narrow(:,k) = min(body(:,end-short+1:end),[],2);
-    narrow(:,k+n) = flipud(min(body(:,1:short),[],2));
-    average(:,k) = mean(body(:,end-depth+1:end),2);
-    average(:,k+n) = flipud(mean(body(:,1:depth),2));
+    if dense
+        short = min(2,depth);
+        narrow(:,k) = min(body(:,end-short+1:end),[],2);
+        narrow(:,k+n) = flipud(min(body(:,1:short),[],2));
+        average(:,k) = mean(body(:,end-depth+1:end),2);
+        average(:,k+n) = flipud(mean(body(:,1:depth),2));
+    end
 end
 % Infer a common reading direction up to a global half-turn from
 % the antisymmetric part of the row projection.
@@ -50,11 +56,13 @@ if isempty(cost)
     links = zeros(0,7);
     return
 end
-[second,other] = edgeCost(narrow,state,flip);
-[third,last] = edgeCost(average,state,flip);
-if ~isempty(second) && ~isempty(third)
-    cost = (cost+second+third)/3;
-    margin = (margin+other+last)/3;
+if dense
+    [second,other] = edgeCost(narrow,state,flip);
+    [third,last] = edgeCost(average,state,flip);
+    if ~isempty(second) && ~isempty(third)
+        cost = (cost+second+third)/3;
+        margin = (margin+other+last)/3;
+    end
 end
 % A mismatch of line direction costs at most one full correlation
 % range. Blank strips carry no directional evidence.
