@@ -76,18 +76,23 @@ end
 if neutral
     % Bounding boxes include the outermost blurred pixel on either side.
     % Integrate the face area instead, or the bias accumulates on every join.
+    % Keep a subpixel clearance on each face. On long chains, placing
+    % the full area width between centers adds both trimmed rims at
+    % every join. Share one rim between neighbors to limit that drift.
+    rim = .15;
+    densePage = n>=32;
+    sharedRim = rim*double(densePage);
     spacing = zeros(1,n);
     for k=1:n
         face = masks{k};
         width = nnz(face)/heights(k);
-        spacing(k) = width/abs(units(k));
+        spacing(k) = (width-sharedRim)/abs(units(k));
         % Keep the camera mask intact. In the rectified layout, discard
-        % partial edge pixels with less than about four-fifths coverage.
+        % partial edge pixels near the estimated paper boundary.
         % The remaining face must still be one connected fragment.
         ids = find(face);
         [row,col] = ind2sub(size(face),ids);
         lateral = real((complex(col,row)-centers(k))/units(k))-(round(widths(k))+1)/2;
-        rim = .3;
         face(ids(abs(lateral)*abs(units(k))>width/2-rim)) = false;
         face = jigsaw_auto.assembly.connectedCut(face);
         if nnz(face)<64

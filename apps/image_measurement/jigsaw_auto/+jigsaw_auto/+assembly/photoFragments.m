@@ -50,15 +50,18 @@ links = result.candidates;
 % A selected oblique plane has already removed most scale variation.
 % Measure longer and shorter arcs at that plane only. The longer window
 % constrains angle while the shorter can retain a partially obscured seam.
-extended = any(result.tilt);
-if extended
-    matchable = false(1,n);
-    for k=1:n
-        matchable(k) = ~isempty(jigsaw_auto.assembly.connectedCut(result.masks{k}));
-    end
+matchable = false(1,n);
+for k=1:n
+    matchable(k) = ~isempty(jigsaw_auto.assembly.connectedCut(result.masks{k}));
+end
+if any(result.tilt)
     extra = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[3 8]);
     links = jigsaw_auto.assembly.mergeFragmentCandidates(links,extra,result.masks);
 end
+% A quarter perimeter covers a straight side on a roughly square cut.
+% Shorter arcs can stop before a junction on a torn or unequal neighbor.
+local = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[4 6 10],true);
+links = jigsaw_auto.assembly.mergeFragmentCandidates(links,local,result.masks);
 candidate=jigsaw_auto.assembly.fragmentLayout(result.tiles,result.masks, ...
     links,result.required,result.blocked);
 % Projected contours can corroborate a false seam by chance. Require at
@@ -70,8 +73,11 @@ newQuality = sum(1./(1+candidate.cost+candidate.residual));
 % Additional windows can supply plausible competing edges. Accept their
 % global placement only with evidence of an independent loop.
 loop = size(candidate.pairs,1)>n-numel(unique(candidate.groups));
-if newQuality>=oldQuality+minimumGain && ...
-        numel(unique(candidate.groups))<=numel(unique(result.groups)) && (~extended || loop)
+% More weak closures can inflate the sum while degrading the typical
+% contact. Require nondecreasing evidence per accepted join as well.
+preservesMean = newQuality*numel(result.cost)>=oldQuality*numel(candidate.cost);
+if preservesMean && newQuality>=oldQuality+minimumGain && ...
+        numel(unique(candidate.groups))<=numel(unique(result.groups)) && loop
     candidate.tilt=result.tilt;
     candidate.foreground=result.foreground;
     result=jigsaw_auto.assembly.levelPhoto(candidate);

@@ -1,7 +1,12 @@
-function links = fragmentCandidates(images,masks,scales,matchable,divisors)
+function links = fragmentCandidates(images,masks,scales,matchable,divisors,localOnly)
 % Measure contour-window similarities without selecting a global layout.
 % Divisors give window lengths as fractions of the shorter perimeter.
 % The default fifth-perimeter window balances local uniqueness and support.
+% Local fits keep the measured window intact. Their tangential offset
+% needs independent support before it can change a photographed layout.
+if nargin<6
+    localOnly = false;
+end
 n = numel(images);
 contours=cell(n,1);colors=contours;
 for k=1:n
@@ -16,7 +21,7 @@ for i=1:n
     if ~matchable(i),continue,end
     for j=i+1:n
         if ~matchable(j),continue,end
-        match=scaledContacts(contours{i},contours{j},colors{i},colors{j},n==2,scales,divisors);
+        match=scaledContacts(contours{i},contours{j},colors{i},colors{j},n==2,scales,divisors,localOnly);
         links(count+(1:size(match,1)),:)=[repmat([i j],size(match,1),1) match];
         count=count+size(match,1);
     end
@@ -56,7 +61,7 @@ rgb=reshape(image,[],3);
 color=rgb(y+(x-1)*size(mask,1),:);
 end
 
-function matches=scaledContacts(a,b,ca,cb,isolatedPair,scales,divisors)
+function matches=scaledContacts(a,b,ca,cb,isolatedPair,scales,divisors,localOnly)
 % A photo may sample a cut more densely than its neighbor. Search reciprocal
 % scale steps in arc length, retaining the same number of proposals per pair.
 % Normalize large scans to a similar sample density. Preserve the
@@ -73,7 +78,7 @@ for index=1:numel(scales)
     sampled=interp1(1:numel(b),b,sites);
     windows=cell(numel(divisors),1);
     for window=1:numel(divisors)
-        windows{window}=contacts(a,scale*sampled,ca,cb(round(sites),:),divisors(window));
+        windows{window}=contacts(a,scale*sampled,ca,cb(round(sites),:),divisors(window),localOnly);
     end
     candidate=vertcat(windows{:});
     if isempty(candidate)
@@ -93,16 +98,16 @@ matches=sortrows(matches,1);
 matches=matches(1:min(12*numel(divisors),end),:);
 % Two pieces have no other contact to constrain scale. For larger
 % assemblies preserve the measurements until the joint fit.
-if isolatedPair
+if isolatedPair && ~localOnly
     matches=refit(matches,a,b);
 end
 matches(:,4:5)=stride*matches(:,4:5);
 end
 
-function matches=contacts(a,b,ca,cb,divisor)
+function matches=contacts(a,b,ca,cb,divisor,localOnly)
 matches=zeros(0,5);
-% Sample overlapping windows in pixel arc length. Reject flat,
-% textureless edges that cannot determine a tangential displacement.
+% Sample overlapping windows in pixel arc length. Only the primary
+% measurements need curvature to constrain tangential displacement.
 width=min(200,floor(min(numel(a),numel(b))/divisor));
 if width<12,return,end
 stride=max(1,ceil(max(numel(a),numel(b))/450));
@@ -118,11 +123,20 @@ for c=1:3
     X=reshape(ca(ia(:),c),size(ia));Y=reshape(cb(ib(:),c),size(ib));
     color=color+(sum(Y.^2)'+sum(X.^2)-2*Y'*X)/(3*(width+1));
 end
-bendA=abs(A(round(end/2),:)-(A(1,:)+A(end,:))/2);
-bendB=abs(B(round(end/2),:)-(B(1,:)+B(end,:))/2);
-bend=min(bendA,bendB');
-score=sqrt(error2)+8*sqrt(max(0,color)) + 2./(1+bend);
-score(error2>4 | color>.045 | bend<max(1.5,width*.035))=inf;
+score = sqrt(error2)+8*sqrt(max(0,color));
+score(error2>4 | color>.045) = inf;
+straightPenalty = 2;
+if localOnly
+    % Charge the full straight-edge ambiguity penalty. Extending a short
+    % seam past a corner can pull the rotation toward an unrelated side.
+    score = score+straightPenalty;
+else
+    bendA = abs(A(round(end/2),:)-(A(1,:)+A(end,:))/2);
+    bendB = abs(B(round(end/2),:)-(B(1,:)+B(end,:))/2);
+    bend = min(bendA,bendB');
+    score = score+straightPenalty./(1+bend);
+    score(bend<max(1.5,width*.035)) = inf;
+end
 matches=zeros(12,5);count=0;
 for k=1:12
     [cost,index]=min(score(:));
@@ -130,17 +144,19 @@ for k=1:12
     [j,i]=ind2sub(size(score),index);
     angle=cross(index)/abs(cross(index));
     offset=ma(i)-angle*mb(j);
-    % Extend a promising fit in both directions while the boundaries agree.
-    run=-width:2*width;
-    u=a(mod(ia(1,i)-1+run,numel(a))+1);
-    v=b(mod(ib(1,j)-1-run,numel(b))+1);
-    support=abs(u-angle*v-offset)<2;
-    if nnz(support)>width
-        u=u(support);v=v(support);
-        corr=sum(conj(v-mean(v)).*(u-mean(u)));
-        angle=corr/abs(corr);
-        offset=mean(u)-angle*mean(v);
-        cost=cost*width/nnz(support);
+    if ~localOnly
+        % Extend a promising fit in both directions while the boundaries agree.
+        run=-width:2*width;
+        u=a(mod(ia(1,i)-1+run,numel(a))+1);
+        v=b(mod(ib(1,j)-1-run,numel(b))+1);
+        support=abs(u-angle*v-offset)<2;
+        if nnz(support)>width
+            u=u(support);v=v(support);
+            corr=sum(conj(v-mean(v)).*(u-mean(u)));
+            angle=corr/abs(corr);
+            offset=mean(u)-angle*mean(v);
+            cost=cost*width/nnz(support);
+        end
     end
     count=count+1;
     matches(count,:)=[cost real(angle) imag(angle) real(offset) imag(offset)];

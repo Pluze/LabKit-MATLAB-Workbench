@@ -162,6 +162,21 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(repeated(1:4),votes);
         end
 
+        function preservesStraightSeamWithoutTurningPastItsCorners(testCase)
+            % Two adjacent crops have a known 60-pixel translation.
+            % Extending the fit around the corners introduces a rotation.
+            [x,y]=meshgrid(1:120,1:60);
+            art=cat(3,x/120,mod(y,13)/13,mod(y,17)/17);
+            tiles={art(:,1:60,:),art(:,61:120,:)};
+            links=jigsaw_auto.assembly.fragmentCandidates( ...
+                tiles,{true(60),true(60)},1,[true true],[4 6 10],true);
+            spin=complex(links(:,4),links(:,5));
+            move=complex(links(:,6),links(:,7));
+            % Straight segments have parallel normals. Allow one pixel
+            % along the edge for the phase of the sampled contour.
+            testCase.verifyTrue(any(abs(spin-1)<1e-8 & abs(move-60)<=1));
+        end
+
         function preservesDistinctMeasuredPosesAcrossWindowLengths(testCase)
             masks={true(20,30),true(20,30),true(20,30)};
             original=[1 2 .3 1 0 30 0;1 3 .5 1 0 0 20];
