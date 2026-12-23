@@ -255,6 +255,31 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(selected(:,4),(-1).^sum(half(selected(:,1:2)),2));
         end
 
+        function joinsShadedStripsWithoutPrintedBaselines(testCase)
+            % Independent exposure changes and a dark crop rim leave only
+            % the smooth interior texture to identify each seam.
+            stream=RandStream('mt19937ar','Seed',115);
+            n=14;
+            [x,y]=meshgrid(1:12*n,1:144);
+            page=.5+.18*cos(x/6+y/11)+.1*sin(x/13-y/7)+.1*sin(hypot(x-41,y-38)/4);
+            order=randperm(stream,n);
+            half=randi(stream,[0 1],1,n);
+            samples=cell(1,n);
+            for k=1:n
+                tile=page(:,12*order(k)-11:12*order(k));
+                tile(:,[1 end])=0;
+                samples{k}=rot90(tile,2*half(k))*(.7+.3*rand(stream));
+            end
+            links=jigsaw_auto.assembly.stripOrder(samples,12*ones(1,n));
+            chosen=links(1:n-1,:);
+            pieces=chosen(:,1:2);
+            % A half-turn of the whole page preserves these signed offsets.
+            direction=(-1).^reshape(half(pieces(:,1)),[],1);
+            offset=chosen(:,6)+6.5*(chosen(:,4)-1);
+            testCase.verifyEqual(direction.*sign(offset),diff(order(pieces),1,2));
+            testCase.verifyEqual(chosen(:,4),(-1).^sum(half(pieces),2));
+        end
+
         function refusesToOrderBlankPaper(testCase)
             samples=repmat({ones(140,10)},1,10);
             testCase.verifySize(jigsaw_auto.assembly.stripOrder(samples,10*ones(1,10)),[0 7]);

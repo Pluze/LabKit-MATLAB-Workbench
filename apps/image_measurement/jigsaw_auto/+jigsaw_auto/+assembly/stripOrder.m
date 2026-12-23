@@ -15,6 +15,9 @@ nearest = sides;
 dense = n>=32;
 narrow = sides;
 average = sides;
+seam = sides;
+variation = 0;
+change = 0;
 width = zeros(1,n);
 for k=1:n
     page = mean(samples{k},3);
@@ -23,6 +26,13 @@ for k=1:n
     % camera background. Preserve partially covered strokes.
     ink = 1-page/max(eps,max(page(:)));
     body = ink(:,2:end-1);
+    % Compare vertical changes with the signal energy after removing
+    % each column's exposure offset. Ignore the uncertain outer rim.
+    variation = variation+sum((body-mean(body,1)).^2,"all");
+    change = change+sum(diff(body,1,1).^2,"all");
+    % Predict one pixel out from the interior on either side of a cut.
+    seam(:,k) = 2*body(:,end)-body(:,end-1);
+    seam(:,k+n) = flipud(2*body(:,1)-body(:,2));
     rows(:,k) = mean(body,2);
     inset = min(2,floor((size(page,2)-2)/2));
     strokes(:,k) = mean(abs(diff(ink(:,inset+1:end-inset),1,2)),2);
@@ -60,39 +70,31 @@ for k=1:5
 end
 flip = [n+1:2*n 1:n];
 
-% Compare independently sampled edge profiles. A true continuation
-% should survive a small change in the sampling depth.
 state = (1:n)+n*reversed;
-[cost,margin] = edgeCost(sides,state,flip);
-if isempty(cost)
-    links = zeros(0,7);
-    return
-end
-profileCount = 1;
-if dense
-    [second,other] = edgeCost(narrow,state,flip);
-    [third,last] = edgeCost(average,state,flip);
-    if ~isempty(second) && ~isempty(third)
-        cost = (cost+second+third)/3;
-        margin = (margin+other+last)/3;
-        profileCount = 3;
+% If a one-row step changes less than a third of the RMS contrast,
+% preserve smooth shading. Subtracting a common print template would
+% erase the low-frequency signal and invent a reading direction.
+smoothRatio = 1/3;
+if change<variation*smoothRatio^2
+    seam = movmean(seam,3,1);
+    seam = seam-mean(seam,1);
+    seam = seam./max(eps,sqrt(sum(seam.^2,1)));
+    cost = 1-seam'*flipud(seam(:,flip));
+    margin = ones(1,2*n);
+else
+    profiles = {sides};
+    if dense
+        profiles = {sides,narrow,average};
+    end
+    if hasNearest
+        profiles{end+1} = nearest;
+    end
+    [cost,margin] = printCost(profiles,state,flip,profile,delta);
+    if isempty(cost)
+        links = zeros(0,7);
+        return
     end
 end
-% Use the same page orientation for both forms of sampling. Each edge
-% profile contributes one vote, irrespective of the number of samples.
-if hasNearest
-    [nearCost,nearMargin] = edgeCost(nearest,state,flip);
-    if ~isempty(nearCost)
-        cost = (profileCount*cost+nearCost)/(profileCount+1);
-        margin = (profileCount*margin+nearMargin)/(profileCount+1);
-    end
-end
-% A mismatch of line direction costs at most one full correlation
-% range. Blank strips carry no directional evidence.
-confidence = abs(profile'*delta)./max(eps,norm(profile)*sqrt(sum(delta.^2,1)));
-penalty = 2*min(confidence.',confidence);
-cost(state,flip(state)) = cost(state,flip(state))+penalty;
-cost(flip(state),state) = cost(flip(state),state)+penalty;
 order = state(successors(cost(state,state),margin(state),margin(flip(state))));
 % The common line profile supplies a prior, but a strip with unclear
 % direction may be better explained by both of its neighbors.
@@ -108,6 +110,7 @@ for attempt=1:3
         order = reordered;
     end
 end
+order = reverseRuns(order,cost,margin,flip);
 % Retain every alternative for subsequent locked and excluded joins.
 links = zeros(2*n*(n-1),7);
 priority = false(size(links,1),1);
@@ -129,6 +132,35 @@ for i=1:n
     end
 end
 links = [sortrows(links(priority,:),3);sortrows(links(~priority,:),3)];
+end
+
+function [cost,margin] = printCost(profiles,state,flip,profile,delta)
+% Give each usable depth and sampling phase one vote. The primary
+% profile must contain contrast before we can infer a printed order.
+[cost,margin] = edgeCost(profiles{1},state,flip);
+if isempty(cost)
+    return
+end
+count = 1;
+for k=2:numel(profiles)
+    [sample,ends] = edgeCost(profiles{k},state,flip);
+    if ~isempty(sample)
+        cost = cost+sample;
+        margin = margin+ends;
+        count = count+1;
+    end
+end
+cost = cost/count;
+margin = margin/count;
+% A mismatch of line direction costs at most one full correlation
+% range. Blank strips carry no directional evidence.
+confidence = abs(profile'*delta)./max(eps,norm(profile)*sqrt(sum(delta.^2,1)));
+% Each strip contributes two unit vectors, one for ink and one for
+% strokes. Downweight the prior by their shared fraction of energy.
+agreement = norm(profile)^2/(2*numel(state)^2);
+penalty = 2*min(confidence.',confidence)*min(1,agreement);
+cost(state,flip(state)) = cost(state,flip(state))+penalty;
+cost(flip(state),state) = cost(flip(state),state)+penalty;
 end
 
 function [cost,margin] = edgeCost(sides,state,flip)
@@ -211,5 +243,28 @@ cursor = n+1;
 for k=1:n
     cursor = next(cursor);
     path(k) = cursor;
+end
+end
+
+function order = reverseRuns(order,cost,margin,flip)
+% Turning an entire run end for end preserves all its internal joins.
+% Only the two cuts change. Treat either page margin as a cut too.
+n = numel(order);
+dummy = 2*n+1;
+cost = [cost margin.';margin(flip) 0];
+flip = [flip dummy];
+cuts = 1:n+1;
+for pass=1:n
+    left = [dummy order];
+    right = [order dummy];
+    before = cost(left+dummy*(right-1));
+    loss = cost(left,flip(left))+cost(flip(right),right)-before.'-before;
+    loss(cuts.'>=cuts) = inf;
+    [best,index] = min(loss(:));
+    if best>=-1e-12
+        break
+    end
+    [first,last] = ind2sub(size(loss),index);
+    order(first:last-1) = flip(order(last-1:-1:first));
 end
 end
