@@ -46,19 +46,37 @@ if n<16 || size(result.candidates,1)<=2*n*(n-1)
     return
 end
 advance(.98);
+links = result.candidates;
+% A selected oblique plane has already removed most scale variation.
+% Measure longer and shorter arcs at that plane only. The longer window
+% constrains angle while the shorter can retain a partially obscured seam.
+extended = any(result.tilt);
+if extended
+    matchable = false(1,n);
+    for k=1:n
+        matchable(k) = ~isempty(jigsaw_auto.assembly.connectedCut(result.masks{k}));
+    end
+    extra = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[3 8]);
+    links = jigsaw_auto.assembly.mergeFragmentCandidates(links,extra,result.masks);
+end
 candidate=jigsaw_auto.assembly.fragmentLayout(result.tiles,result.masks, ...
-    result.candidates,result.required,result.blocked);
+    links,result.required,result.blocked);
 % Projected contours can corroborate a false seam by chance. Require at
 % least the evidence of one ideal independent contact before changing the
 % selected camera layout.
 minimumGain = 1;
 oldQuality = sum(1./(1+result.cost+result.residual));
 newQuality = sum(1./(1+candidate.cost+candidate.residual));
+% Additional windows can supply plausible competing edges. Accept their
+% global placement only with evidence of an independent loop.
+loop = size(candidate.pairs,1)>n-numel(unique(candidate.groups));
 if newQuality>=oldQuality+minimumGain && ...
-        numel(unique(candidate.groups))<=numel(unique(result.groups))
+        numel(unique(candidate.groups))<=numel(unique(result.groups)) && (~extended || loop)
     candidate.tilt=result.tilt;
     candidate.foreground=result.foreground;
     result=jigsaw_auto.assembly.levelPhoto(candidate);
+else
+    result.candidates = links;
 end
 advance(.99);
 end

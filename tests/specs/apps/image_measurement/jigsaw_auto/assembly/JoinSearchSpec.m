@@ -162,6 +162,18 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(repeated(1:4),votes);
         end
 
+        function preservesDistinctMeasuredPosesAcrossWindowLengths(testCase)
+            masks={true(20,30),true(20,30),true(20,30)};
+            original=[1 2 .3 1 0 30 0;1 3 .5 1 0 0 20];
+            % A repeated window and a repeated new pose must not receive
+            % extra slots. A distinct centroid or angle remains available.
+            additional=[1 2 .2 1 0 30.5 0;1 2 .4 1 0 30 4; ...
+                        1 2 .6 1 0 30 4.5;1 3 .7 0 1 20 20; ...
+                        2 3 .8 1 0 30 0];
+            links=jigsaw_auto.assembly.mergeFragmentCandidates(original,additional,masks);
+            testCase.verifyEqual(links,[original;additional([2 4 5],:)]);
+        end
+
         function recoversAChainOfRotatedPrintedEdges(testCase)
             stream=RandStream('mt19937ar','Seed',934);
             marks=double(rand(stream,160,13)>.35);
@@ -211,6 +223,17 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 samples{k}=min(1,max(0,tile));
             end
             links=jigsaw_auto.assembly.stripOrder(samples,widths(order));
+            selected=links(1:n-1,:);
+            ids=order(selected(:,1:2));
+            testCase.verifyEqual(abs(diff(ids,1,2)),ones(n-1,1));
+            testCase.verifyEqual(selected(:,4),(-1).^sum(half(selected(:,1:2)),2));
+            % The camera samples the same print at a slightly different
+            % subpixel phase. Both observations must preserve all joins.
+            observed=cell(1,n);
+            for k=1:n
+                observed{k}=.8*samples{k}+.2*circshift(samples{k},1,1);
+            end
+            links=jigsaw_auto.assembly.stripOrder(samples,widths(order),observed);
             selected=links(1:n-1,:);
             ids=order(selected(:,1:2));
             testCase.verifyEqual(abs(diff(ids,1,2)),ones(n-1,1));

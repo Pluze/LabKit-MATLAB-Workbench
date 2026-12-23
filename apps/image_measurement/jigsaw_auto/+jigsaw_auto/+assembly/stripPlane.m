@@ -38,6 +38,7 @@ if max(abs(heights-height))>.08*height || min(widths)<4
 end
 samples = cell(1,n);
 faces = samples;
+nearestSamples = samples;
 neutral = true;
 for k=1:n
     % Compare on a common row grid, preserving individual widths.
@@ -51,6 +52,21 @@ for k=1:n
     cols = max(1,min(w,round(real(z))));
     rgb = reshape(tiles{k},[],3);
     sample = reshape(rgb(rows(:)+h*(cols(:)-1),:),height,width,3);
+    nearestSamples{k} = sample;
+    xq = max(1,min(w,real(z)));
+    yq = max(1,min(h,imag(z)));
+    % Preserve the nearest observation as complementary edge evidence.
+    % Interpolating only foreground colors suppresses shifts in narrow
+    % strokes caused by resampling the camera raster at arbitrary angles.
+    coverage = interp2(double(masks{k}),xq,yq,'linear');
+    minimumCoverage = .25;
+    for channel=1:3
+        value = interp2(tiles{k}(:,:,channel).*masks{k},xq,yq,'linear');
+        current = sample(:,:,channel);
+        use = coverage>minimumCoverage;
+        current(use) = value(use)./coverage(use);
+        sample(:,:,channel) = current;
+    end
     chroma = max(sample,[],3)-min(sample,[],3);
     neutral = neutral && mean(chroma(:))<.025;
     samples{k} = sample;
@@ -79,7 +95,7 @@ if neutral
         end
         masks{k} = face;
     end
-    links = jigsaw_auto.assembly.stripOrder(samples,spacing);
+    links = jigsaw_auto.assembly.stripOrder(samples,spacing,nearestSamples);
 else
     links = sortrows(jigsaw_auto.assembly.rasterContacts(samples,faces),3);
 end

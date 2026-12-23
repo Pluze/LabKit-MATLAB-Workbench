@@ -1,12 +1,14 @@
-function links = stripOrder(samples,spacing)
+function links = stripOrder(samples,spacing,nearestSamples)
 % Treat a strip and its half-turn as two states of the same piece.
 % Solve for one predecessor and successor per piece with a dummy
 % margin, then splice disjoint cycles into one open path.
 n = numel(samples);
 height = size(samples{1},1);
+hasNearest = nargin==3;
 rows = zeros(height,n);
 strokes = zeros(height,n);
 sides = zeros(height,2*n);
+nearest = sides;
 % In larger collections a single edge profile leaves more competing
 % neighbors. Compare sampling depths for dense page orders while retaining
 % the established narrow-edge score for smaller collections.
@@ -29,7 +31,17 @@ for k=1:n
     depth = min(3,size(body,2));
     sides(:,k) = min(body(:,end-depth+1:end),[],2);
     sides(:,k+n) = flipud(min(body(:,1:depth),[],2));
+    if hasNearest
+        page = mean(nearestSamples{k},3);
+        ink = 1-page/max(eps,max(page(:)));
+        observed = ink(:,2:end-1);
+        nearest(:,k) = min(observed(:,end-depth+1:end),[],2);
+        nearest(:,k+n) = flipud(min(observed(:,1:depth),[],2));
+    end
     if dense
+        if hasNearest
+            body = 1-mean(samples{k}(:,2:end-1,:),3)/max(eps,max(samples{k}(:)));
+        end
         short = min(2,depth);
         narrow(:,k) = min(body(:,end-short+1:end),[],2);
         narrow(:,k+n) = flipud(min(body(:,1:short),[],2));
@@ -56,12 +68,23 @@ if isempty(cost)
     links = zeros(0,7);
     return
 end
+profileCount = 1;
 if dense
     [second,other] = edgeCost(narrow,state,flip);
     [third,last] = edgeCost(average,state,flip);
     if ~isempty(second) && ~isempty(third)
         cost = (cost+second+third)/3;
         margin = (margin+other+last)/3;
+        profileCount = 3;
+    end
+end
+% Use the same page orientation for both forms of sampling. Each edge
+% profile contributes one vote, irrespective of the number of samples.
+if hasNearest
+    [nearCost,nearMargin] = edgeCost(nearest,state,flip);
+    if ~isempty(nearCost)
+        cost = (profileCount*cost+nearCost)/(profileCount+1);
+        margin = (profileCount*margin+nearMargin)/(profileCount+1);
     end
 end
 % A mismatch of line direction costs at most one full correlation
