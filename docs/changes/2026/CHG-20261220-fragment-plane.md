@@ -20,6 +20,10 @@ For photographs of scattered fragments, local texture can recover enclosed print
 
 Dense continuous searches can reconsider small cuts through the accepted contact graph and compare sparse global pose estimates with the initial layout. Distinct pairs corroborate a proposed placement, inconsistent measurements receive reduced weight, and a misplaced piece can be relocated using multiple neighbors. Repairs retain connected components, locks, and the scale and interior-overlap limits. Camera trials use the initial fit before the selected projection receives the additional search, and require a stronger evidence gain to accept it. For a selected oblique plane, additional long and short contour windows supply distinct relative poses while preserving the original ordering. A changed global placement must retain a closed loop. The strip matcher combines foreground-weighted interpolation with the nearest camera samples, giving equal weight to individual edge profiles.
 
+A lighting gradient can connect unrelated faces across a desk or erase the gap between white strips. A local background estimate can revise the component count when it improves the combined shape and area consistency score. Equal counts alone cannot establish that two masks represent the same bodies. Each alternative outline must overlap at least three quarters of both areas.
+
+Straight edges leave the offset along a join ambiguous. For photographed rectangular pieces, the App now estimates each face from its area moments, retains native pixels for a front view, and tests a grid using edge colors and side lengths. A layout has to survive the overlap check and retain a loop. Other cut shapes continue to use contour registration.
+
 ## Impact
 
 Use **Check joins** to separate missing outlines from ambiguous turns and poorly aligned loops. Users can check the applied correction, inspect evidence for the previous join after exclusion and keep editing without repeating the camera search. Generated irregular puzzles report pixel displacement alongside pose counts. Users can fill short gaps between accepted neighbors in the preview and saved image without altering the evidence.

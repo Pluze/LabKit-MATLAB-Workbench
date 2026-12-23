@@ -1,5 +1,27 @@
 classdef JigsawTableForegroundSpec < matlab.unittest.TestCase
     methods (Test, TestTags = {'Contract:source', 'Env:headless'})
+        function separatesFacesLinkedByFalseShadowBridges(testCase)
+            [x,y] = meshgrid(1:360,1:270);
+            desk = 218+.1*x-.19*y+7*cos(y/11);
+            rgb = repmat(desk,1,1,3);
+            truth = false(size(x));
+            initial = truth;
+            for row=1:6
+                rows = 42*row+(-12:12);
+                initial(42*row+(-1:1),29:331) = true;
+                for col=1:8
+                    truth(rows,40*col+(-11:11)) = true;
+                end
+            end
+            rgb(:,:,1) = desk-70*truth;
+            rgb(:,:,2) = desk-15*truth;
+            % The first mask joined each row. The color change from the
+            % paper to the table is visible even across the bright region.
+            mask = jigsaw_auto.sourceFiles.lightingMask(uint8(rgb),initial | truth);
+            testCase.verifyEqual(mask,truth);
+            testCase.verifyEqual(jigsaw_auto.sourceFiles.lightingMask(uint8(rgb),mask),mask);
+        end
+
         function recoversWeakChromaWithoutIncludingTheTable(testCase)
             image=repmat(uint8(140),160,160,3);
             image(41:120,41:120,1)=143;

@@ -20,6 +20,12 @@ if ~isempty(cuts.shoulders)
         return
     end
 end
+rectangles = jigsaw_auto.assembly.rectanglePlane(cuts);
+if ~isempty(rectangles)
+    rectangles.foreground = cameraMask(cuts);
+    result = jigsaw_auto.assembly.levelPhoto(rectangles);
+    return
+end
 if isempty(rim) || numel(rim.masks)~=numel(cuts.masks)
     result = fitPlane(cuts,advance);
     if ~isempty(cuts.frame)

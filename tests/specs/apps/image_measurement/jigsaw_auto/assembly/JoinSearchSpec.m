@@ -1,5 +1,37 @@
 classdef JoinSearchSpec < matlab.unittest.TestCase
     methods (Test, TestTags = {'Contract:source','Env:headless'})
+        function assemblesFlatFacesWithoutTabOrGridHints(testCase)
+            % Six rotated photographs of a continuous two-dimensional color
+            % ramp. Only the evaluator knows their positions and poses.
+            pitch = 36;
+            [x,y] = meshgrid(1:3*pitch,1:2*pitch);
+            art = cat(3,x/(3*pitch),y/(2*pitch),.5+.3*sin((x+y)/13));
+            order = [4 2 6 1 5 3];
+            turns = [1 3 0 2 1 0];
+            cuts.frame = [150 210];
+            cuts.masks = repmat({true(pitch)},1,6);
+            cuts.images = cell(1,6);
+            centers = zeros(1,6);
+            for k=1:6
+                [row,col] = ind2sub([2 3],order(k));
+                tile = art((row-1)*pitch+(1:pitch),(col-1)*pitch+(1:pitch),:);
+                cuts.images{k} = rot90(tile,turns(k));
+                centers(k) = pitch*complex(col,row);
+                cuts.origins(k,:) = [1 15+70*mod(k-1,3) 15+70*floor((k-1)/3)];
+            end
+            result = jigsaw_auto.assembly.rectanglePlane(cuts);
+            testCase.assertNotEmpty(result);
+            key = struct('pitch',pitch,'centers',centers,'rotation',1i.^turns);
+            grade = jigsaw_auto.assembly.gradeFragments(result,key);
+            testCase.verifyTrue(grade.exact);
+            testCase.verifyLessThan(grade.pixelRMSE,.1);
+            testCase.verifySize(result.pairs,[7 2]);
+            % A circular outline is not evidence for a fourth straight side.
+            [x,y] = meshgrid(1:pitch);
+            cuts.masks{1} = hypot(x-18,y-18)<16;
+            testCase.verifyEmpty(jigsaw_auto.assembly.rectanglePlane(cuts));
+        end
+
         function recoversPaperForegroundUnderUnevenLight(testCase)
             % The renderer knows which source cut supplied each camera pixel.
             % Thresholding brightness alone would also select the shaded paper.

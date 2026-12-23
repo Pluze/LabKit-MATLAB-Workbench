@@ -16,7 +16,11 @@ for k=1:numel(paths)
         rgb = repmat(rgb,1,1,3);
     end
     if isempty(alpha)
-        [mask,region] = jigsaw_auto.sourceFiles.fragmentMask(jigsaw_auto.pixels.bytes(rgb));
+        pixels = jigsaw_auto.pixels.bytes(rgb);
+        [mask,region] = jigsaw_auto.sourceFiles.fragmentMask(pixels);
+        if isscalar(paths)
+            mask = jigsaw_auto.sourceFiles.lightingMask(pixels,mask);
+        end
     else
         mask = alpha>0;
     end
@@ -48,7 +52,7 @@ for k=1:numel(paths)
             % A different count can reflect a shadow bridge. Compare only
             % segmentations describing the same number of physical bodies.
             candidate = extract(rgb,region,k,true);
-            if numel(candidate.masks)==numel(cuts.masks)
+            if sameBodies(cuts,candidate)
                 rim = candidate;
                 rim.frame = cuts.frame;
             end
@@ -93,4 +97,33 @@ take = offsets(:,1)>0;
 cuts.origins = offsets(take,:);
 cuts.images = pieces(take);
 cuts.masks = parts(take);
+end
+
+function ok = sameBodies(cuts,other)
+% A shadow bridge and a detached tip can cancel in the count. Require
+% each alternate face to cover a majority of exactly one original face
+% and vice versa, with clearance for a one-pixel blurred rim.
+ok = numel(cuts.masks)==numel(other.masks);
+if ~ok
+    return
+end
+labels = zeros(cuts.frame);
+areas = cellfun(@nnz,cuts.masks);
+for k=1:numel(areas)
+    labels(indices(cuts,k,cuts.frame)) = k;
+end
+minimumOverlap = .75;
+for k=1:numel(areas)
+    ids = labels(indices(other,k,cuts.frame));
+    source = mode(ids);
+    if source==0 || nnz(ids==source)<minimumOverlap*max(numel(ids),areas(source))
+        ok = false;
+        return
+    end
+end
+end
+
+function ids = indices(cuts,k,frame)
+[row,col] = find(cuts.masks{k});
+ids = sub2ind(frame,row+cuts.origins(k,3)-1,col+cuts.origins(k,2)-1);
 end
