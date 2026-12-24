@@ -26,22 +26,77 @@ if ~isempty(rectangles)
     result = jigsaw_auto.assembly.levelPhoto(rectangles);
     return
 end
-if isempty(rim) || numel(rim.masks)~=numel(cuts.masks)
-    result = fitPlane(cuts,advance);
-    if ~isempty(cuts.frame)
-        result = optimizePhoto(result,advance);
+outlines = {cuts};
+if ~isempty(rim) && numel(rim.masks)==numel(cuts.masks)
+    outlines{2} = rim;
+end
+% Retain the source mask of each hypothesis. A camera transform only
+% makes sense with the centers and contours that were used to fit it.
+n = numel(cuts.masks);
+joint = ~isempty(cuts.frame) && n>8 && n<16;
+best = -inf;
+groupCount = inf;
+for k=1:numel(outlines)
+    progress = @(fraction) advance((k-1+fraction)/numel(outlines));
+    [plane,prior,others] = fitPlane(outlines{k},progress);
+    planes = [{plane} others];
+    for j=1:numel(planes)
+        trial = planes{j};
+        if joint
+            trial = optimizePhoto(trial,@(f) progress(.9+.1*(j-1+f)/numel(planes)));
+        end
+        score = evidence(trial,false)+prior;
+        if joint
+            % A steep projection shortens one axis. Discount its apparent
+            % gain unless measured loops span the reconstruction.
+            span = loopSpan(trial);
+            shortening = 1-cos(norm(trial.tilt)*pi/180);
+            score = score+span-n*shortening*(1-span);
+        end
+        groups = numel(unique(trial.groups));
+        if groups<groupCount || (groups==groupCount && score>best)
+            result = trial;
+            selected = outlines{k};
+            best = score;
+            groupCount = groups;
+        end
+        % Keep a closed primary frame. Additional camera refits address
+        % folded chains, not already corroborated compact layouts.
+        if j==1 && (isscalar(planes) || coverage(trial)>.8)
+            break
+        end
     end
+end
+if ~joint && ~isempty(cuts.frame)
+    result = optimizePhoto(result,advance);
+end
+end
+
+function vote = loopSpan(r)
+% Remove bridges in the measured join graph. A closed path spanning
+% distant pieces has greater leverage than a triangle in one corner.
+vote = 0;
+n = numel(r.groups);
+if size(r.pairs,1)<n || any(r.groups~=r.groups(1))
     return
 end
-[result,prior] = fitPlane(cuts,@(fraction) advance(fraction/2));
-advance(.5);
-[candidate,candidatePrior] = fitPlane(rim,@(fraction) advance(.5+fraction/2));
-if numel(unique(candidate.groups))<=numel(unique(result.groups)) && ...
-        evidence(candidate,false)+candidatePrior>evidence(result,false)+prior
-    result = candidate;
-    selected = rim;
+distance = abs(r.centers(:)-reshape(r.centers,1,[]));
+extent = max(distance(:));
+for edge=1:size(r.pairs,1)
+    pairs = r.pairs;
+    pairs = pairs((1:size(pairs,1))~=edge,:);
+    group = 1:n;
+    for k=1:size(pairs,1)
+        group(group==group(pairs(k,2))) = group(pairs(k,1));
+    end
+    i = r.pairs(edge,1);
+    j = r.pairs(edge,2);
+    if group(i)==group(j)
+        vote = vote+distance(i,j)/(1+r.residual(edge));
+    end
 end
-result = optimizePhoto(result,advance);
+% A cycle must travel there and back. Limit its influence to one join.
+vote = min(1,vote/max(eps,2*extent));
 end
 
 function result = optimizePhoto(result,advance)
@@ -149,7 +204,8 @@ end
 advance(.99);
 end
 
-function [result,prior] = fitPlane(cuts,advance)
+function [result,prior,others] = fitPlane(cuts,advance)
+others = {};
 prior = 0;
 images = cuts.images;
 masks = cuts.masks;
@@ -188,6 +244,8 @@ maxTilt = 35;
 trials = [0 0;round(maxTilt/2)*directions;maxTilt*directions];
 [estimate,oblique] = jigsaw_auto.assembly.estimateTilt(masks(matchable),origins(matchable,:),frame);
 best = evidence(result,true);
+original = result;
+frontal = [];
 if any(estimate)
     % Bracket corner localization error by two degrees on either side.
     around = estimate+[-2;0;2]*sign(estimate);
@@ -206,7 +264,7 @@ if any(oblique)
 end
 [trials,bonus] = jigsaw_auto.assembly.crowdCamera(masks(matchable),origins(matchable,:),frame,trials);
 for k=1:size(trials,1)
-    advance(k/(size(trials,1)+1));
+    advance(.9*k/(size(trials,1)+1));
     tilt = trials(k,:);
     if preserveUnresolved
         [tiles,parts,projected] = jigsaw_auto.assembly.rectifyCuts(images,masks,origins,frame,tilt,matchable);
@@ -217,12 +275,26 @@ for k=1:size(trials,1)
         continue
     end
     candidate = jigsaw_auto.assembly.fragments(tiles,parts,true,projected,false);
+    if ~any(tilt)
+        frontal = candidate;
+    end
     value = evidence(candidate,true)+bonus(k);
     if value>best && numel(unique(candidate.groups))<=numel(unique(result.groups))
         result = candidate;
         result.tilt = tilt;
         best = value;
         prior = bonus(k);
+    end
+end
+if any(result.tilt) && numel(images)>8 && numel(images)<16
+    % Preserve the native free-scale fit and a front-facing rigid fit
+    % alongside the best oblique projection for each measured outline.
+    original.foreground = foreground;
+    others = {jigsaw_auto.assembly.levelPhoto(original)};
+    if ~isempty(frontal)
+        frontal.foreground = foreground;
+        frontal.tilt = [0 0];
+        others{2} = jigsaw_auto.assembly.levelPhoto(frontal);
     end
 end
 result.foreground = foreground;

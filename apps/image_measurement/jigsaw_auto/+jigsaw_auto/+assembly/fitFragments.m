@@ -190,6 +190,29 @@ if polish && ~lattice && all(groups==groups(1))
             end
         end
     end
+    if n>treeBudget && n<minimumGlobalPieces && isempty(required) && isempty(blocked) && ...
+            size(edges,1)>n && frameVote(spin,shift,inside,masks,radius)>0
+        [~,labels] = jigsaw_auto.assembly.paintFragments(images,masks,inside,spin,shift,groups);
+        [y,x] = find(jigsaw_auto.pixels.perimeter(labels>0));
+        [~,axis] = jigsaw_auto.assembly.frameSupport(complex(x,y),nnz(labels));
+        [image,labels,offset] = jigsaw_auto.assembly.paintFragments(images,masks,inside,spin*axis,shift*axis,groups);
+        change = jigsaw_auto.assembly.bandOffsets(image,labels,spin.*centers*axis+offset,median(2*radius));
+        if ~isempty(change)
+            move = shift+change/axis;
+            near = consistent(links,spin,move,groups,centers,radius,allowed,1);
+            [trial,move] = jigsaw_auto.assembly.alignSeams( ...
+                masks,links(near,1:2),spin,move,centers,radius,true);
+            [trial,move,valid] = settleOverlaps(trial,move,groups,inside,masks,centers,blocked);
+            [ids,errors] = consistent(links,trial,move,groups,centers,radius,allowed,1);
+            if valid && numel(ids)>n && sameComponents(links(ids,1:2),groups) && ...
+                    frameVote(trial,move,inside,masks,radius)>0
+                spin = trial;
+                shift = move;
+                edges = links(ids,:);
+                residual = errors;
+            end
+        end
+    end
 end
 end
 

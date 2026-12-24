@@ -1,5 +1,24 @@
 classdef JoinSearchSpec < matlab.unittest.TestCase
     methods (Test, TestTags = {'Contract:source','Env:headless'})
+        function restoresSwappedInteriorBands(testCase)
+            % All vertical joins survive the swap. A smooth horizontal
+            % ramp independently determines how the two runs connect.
+            pitch = 16;
+            labels = repelem(reshape(1:12,2,6),pitch,pitch);
+            order = [1 4 5 2 3 6];
+            [x,y] = meshgrid(1:6,1:2);
+            centers = pitch*complex(x(:).',y(:).');
+            columns = reshape(1:96,pitch,6);
+            image = repmat(reshape(columns(:,order),1,[])/96,32,1,3);
+            shift = jigsaw_auto.assembly.bandOffsets(image,labels,centers,pitch);
+            expected = pitch*repelem(order-(1:6),2);
+            testCase.verifyEqual(shift,expected);
+            aligned = repmat((1:96)/96,32,1,3);
+            testCase.verifyEmpty(jigsaw_auto.assembly.bandOffsets(aligned,labels,centers,pitch));
+            testCase.verifyEqual(jigsaw_auto.assembly.bandOffsets( ...
+                permute(image,[2 1 3]),labels.',1i*conj(centers),pitch),1i*expected);
+        end
+
         function checksTextureInsideBothFaces(testCase)
             labels = [ones(20,10) 2*ones(20,10)];
             ramp = repmat((1:20)'/20,1,20,3);

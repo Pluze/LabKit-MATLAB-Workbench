@@ -76,25 +76,45 @@ end
 % Keep a noise floor on dark surfaces where the contrast is weaker.
 threshold = max(1.5*noise,field/4);
 strength = max(chroma/(1.5*noise),abs(gray-field)./threshold);
-dense = jigsaw_auto.pixels.closeMask(strength>1,ones(3));
-dense = jigsaw_auto.pixels.retain(jigsaw_auto.pixels.fill(dense,'holes'),128);
-bodies = jigsaw_auto.pixels.components(dense);
-% Recover an additional body only if the whole collection becomes more
-% coherent. Same-count changes must improve compactness by ten points.
-if bodies.NumObjects<=8 || bodies.NumObjects<original.NumObjects || ...
-        coherence(bodies,size(gray))<=quality+.1*(original.NumObjects==bodies.NumObjects)
-    return
-end
-for k=1:bodies.NumObjects
-    ids = bodies.PixelIdxList{k};
-    % Smooth neutral glare can create a new island with no edge in the
-    % original mask. Require texture or chroma above the noise floor.
-    unsupported = ~any(mask(ids)) && max(chroma(ids))<noise && std(gray(ids))<noise;
-    if unsupported || max(strength(ids))<1.4
-        return
+% Calibrate a second mask from the local noise floor. Suppress
+% isolated glare by requiring internal contrast in newly found bodies.
+for level=[1 .75]
+    dense = jigsaw_auto.pixels.closeMask(strength>level,ones(3));
+    dense = jigsaw_auto.pixels.retain(jigsaw_auto.pixels.fill(dense,'holes'),128);
+    bodies = jigsaw_auto.pixels.components(dense);
+    if bodies.NumObjects<=8
+        continue
+    end
+    for k=1:bodies.NumObjects
+        ids = bodies.PixelIdxList{k};
+        unsupported = ~any(mask(ids)) && max(chroma(ids))<noise && std(gray(ids))<noise;
+        if unsupported || max(strength(ids))<1.4*level
+            dense(ids) = false;
+        end
+    end
+    % A diagonal-only contact breaks the four-connected contour walk.
+    % Close a one-pixel notch only if the body count is unchanged.
+    bodies = jigsaw_auto.pixels.components(dense);
+    connected = jigsaw_auto.pixels.components(dense,4);
+    if connected.NumObjects>bodies.NumObjects
+        joined = jigsaw_auto.pixels.closeMask(dense,ones(5));
+        connected = jigsaw_auto.pixels.components(joined,4);
+        if connected.NumObjects==bodies.NumObjects
+            dense = joined;
+        end
+    end
+    bodies = jigsaw_auto.pixels.components(dense);
+    if bodies.NumObjects<=8 || bodies.NumObjects<original.NumObjects
+        continue
+    end
+    score = coherence(bodies,size(gray));
+    % Same-count changes must improve compactness by ten points.
+    if score>quality+.1*(original.NumObjects==bodies.NumObjects)
+        mask = dense;
+        original = bodies;
+        quality = score;
     end
 end
-mask = dense;
 end
 
 function value = coherence(parts,frame)

@@ -14,7 +14,7 @@ One slanted photograph can give matching cuts different shapes. A locally attrac
 
 ## What changed
 
-Boundary uncertainty can change the apparent lengths and spacing of adjacent faces. The solver compares alternative clearances and checks the positions of distant pieces. Interior color and slope agreement across each join help rank competing camera angles, outlines and complete layouts. A wider estimate of table illumination can recover faint faces in dense groups. Independent joins can reposition branches even without a rectangular frame.
+Boundary uncertainty can change the apparent lengths and spacing of adjacent faces. The solver compares alternative clearances and checks the positions of distant pieces. Interior color and slope agreement across each join help rank competing camera angles, outlines and complete layouts. Competing outline and camera fits retain their own poses through refinement. Closed paths across the image support camera selection. Texture across an entire row or column can disambiguate repeated cuts before the solver refits the joins. A wider estimate of table illumination and a second contrast level can recover faint faces in dense groups. Independent joins can reposition branches even without a rectangular frame.
 
 For similarly sized curved pieces, competing layouts combine side profiles and measured poses. After free registration a replacement needs stronger evidence and two independent loops of measured contacts. Unequal pieces with inconsistent scale estimates receive an internal alignment before the exterior fit. Consistent half-level rounding of byte samples prevents small interpolation differences from changing background masks.
 
