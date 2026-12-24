@@ -53,9 +53,48 @@ end
 % Change segmentation only to resolve a split or a bridge.
 original = jigsaw_auto.pixels.components(mask);
 proposed = jigsaw_auto.pixels.components(candidate);
-if proposed.NumObjects~=original.NumObjects && coherence(proposed,size(gray))>coherence(original,size(gray))
+quality = coherence(original,size(gray));
+if proposed.NumObjects~=original.NumObjects && coherence(proposed,size(gray))>quality
     mask = candidate;
+    original = proposed;
+    quality = coherence(original,size(gray));
 end
+% A dense cluster can dominate a moving median. Anchor the field to
+% border light and average only table-like pixels over a wider span.
+if max(original.NumObjects,proposed.NumObjects)<3 || original.NumObjects>=32
+    return
+end
+field = mean(base);
+window = 4*radius+1;
+for pass=1:3
+    weights = single(chroma<noise & abs(gray-field)<3*noise);
+    delta = movmean(movmean(weights.*(gray-field),window,1),window,2);
+    mass = movmean(movmean(weights,window,1),window,2);
+    field = field+delta./max(.1,mass);
+end
+% A shadow can take roughly a quarter of the local brightness.
+% Keep a noise floor on dark surfaces where the contrast is weaker.
+threshold = max(1.5*noise,field/4);
+strength = max(chroma/(1.5*noise),abs(gray-field)./threshold);
+dense = jigsaw_auto.pixels.closeMask(strength>1,ones(3));
+dense = jigsaw_auto.pixels.retain(jigsaw_auto.pixels.fill(dense,'holes'),128);
+bodies = jigsaw_auto.pixels.components(dense);
+% Recover an additional body only if the whole collection becomes more
+% coherent. Same-count changes must improve compactness by ten points.
+if bodies.NumObjects<=8 || bodies.NumObjects<original.NumObjects || ...
+        coherence(bodies,size(gray))<=quality+.1*(original.NumObjects==bodies.NumObjects)
+    return
+end
+for k=1:bodies.NumObjects
+    ids = bodies.PixelIdxList{k};
+    % Smooth neutral glare can create a new island with no edge in the
+    % original mask. Require texture or chroma above the noise floor.
+    unsupported = ~any(mask(ids)) && max(chroma(ids))<noise && std(gray(ids))<noise;
+    if unsupported || max(strength(ids))<1.4
+        return
+    end
+end
+mask = dense;
 end
 
 function value = coherence(parts,frame)

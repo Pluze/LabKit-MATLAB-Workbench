@@ -58,6 +58,8 @@ end
 % A raster boundary can lie anywhere in the last pixel. If overlap
 % destroys a loop, allow a quarter pixel on each facing side and
 % halve the weight of length relative to interior color continuity.
+bestScore = -inf;
+measured = [];
 for margin=[0 .5]
     if margin>0 && ~plane.oriented
         return
@@ -68,13 +70,28 @@ for margin=[0 .5]
     cost = costs(i+4*n*(j-1));
     links = [piece(i) piece(j) cost real(spin) imag(spin) real(offset) imag(offset)];
     chosen = ismember([i j],sort(pairs,2),'rows');
+    % Clearance cannot improve an unchanged assignment of facing sides.
+    % Keep its measured spacing to avoid accumulating half-pixel shifts.
+    if isequal(chosen,measured)
+        return
+    end
     primary = sortrows(links(chosen,:),3);
     candidate = jigsaw_auto.assembly.fragmentLayout(plane.images,plane.masks,primary,zeros(0,2),zeros(0,2));
     if all(candidate.groups==candidate.groups(1)) && size(candidate.pairs,1)>=n
+        % Compare complete layouts, including the alternate edge lengths,
+        % using independent interior texture samples.
+        score = jigsaw_auto.assembly.seamSupport(candidate.image,candidate.labels);
+        if score<=bestScore
+            continue
+        end
+        bestScore = score;
+        measured = chosen;
         result = candidate;
         result.tilt = plane.tilt;
         result.candidates = [primary;sortrows(links(~chosen,:),3)];
-        return
+        if n<=8
+            return
+        end
     end
 end
 end

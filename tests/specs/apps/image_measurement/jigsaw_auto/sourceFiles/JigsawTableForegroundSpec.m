@@ -1,5 +1,16 @@
 classdef JigsawTableForegroundSpec < matlab.unittest.TestCase
     methods (Test, TestTags = {'Contract:source', 'Env:headless'})
+        function recoversNeutralFacesOnDarkCloth(testCase)
+            [x,y] = meshgrid(1:200,1:160);
+            truth = abs(mod(x,40)-20)<10 & abs(mod(y,40)-20)<10;
+            rgb = uint8(repmat(60+38*truth,1,1,3));
+            initial = truth & (x<120 | y<70 | mod(x,40)==20);
+            initial(10:110,17:19) = true;
+            mask = jigsaw_auto.sourceFiles.lightingMask(rgb,initial);
+            testCase.verifyEqual(mask,truth);
+            testCase.verifyEqual(jigsaw_auto.sourceFiles.lightingMask(rgb,mask),mask);
+        end
+
         function separatesFacesLinkedByFalseShadowBridges(testCase)
             [x,y] = meshgrid(1:360,1:270);
             desk = 218+.1*x-.19*y+7*cos(y/11);

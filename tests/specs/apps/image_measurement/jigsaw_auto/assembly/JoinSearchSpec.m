@@ -1,5 +1,18 @@
 classdef JoinSearchSpec < matlab.unittest.TestCase
     methods (Test, TestTags = {'Contract:source','Env:headless'})
+        function checksTextureInsideBothFaces(testCase)
+            labels = [ones(20,10) 2*ones(20,10)];
+            ramp = repmat((1:20)'/20,1,20,3);
+            aligned = jigsaw_auto.assembly.seamSupport(ramp,labels);
+            reversed = ramp;
+            reversed(:,11:end,:) = flip(ramp(:,11:end,:),1);
+            % Identical blurred edge pixels cannot conceal a reversed band.
+            reversed(:,10:11,:) = ramp(:,10:11,:);
+            testCase.verifyEqual(aligned,1);
+            testCase.verifyLessThan(jigsaw_auto.assembly.seamSupport(reversed,labels),aligned);
+            testCase.verifyEqual(jigsaw_auto.assembly.seamSupport(ramp,ones(20)),0);
+        end
+
         function assemblesFlatFacesWithoutTabOrGridHints(testCase)
             % Six rotated photographs of a continuous two-dimensional color
             % ramp. Only the evaluator knows their positions and poses.

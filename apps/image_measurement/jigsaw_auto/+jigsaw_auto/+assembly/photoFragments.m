@@ -133,8 +133,11 @@ if fine
         alternative = jigsaw_auto.assembly.fragmentLayout(result.tiles,result.masks, ...
             sortrows(rigid,3),result.required,result.blocked,true,true);
         if all(alternative.groups==alternative.groups(1)) && ...
-                size(alternative.pairs,1)>=n && coverage(alternative)>.8 && ...
-                evidence(alternative,true)>evidence(result,true)
+                size(alternative.pairs,1)>=max(n,size(result.pairs,1)) && ...
+                evidence(alternative,true)>evidence(result,true) && ...
+                (coverage(alternative)>.8 || (n>8 && ...
+                jigsaw_auto.assembly.seamSupport(alternative.image,alternative.labels)> ...
+                jigsaw_auto.assembly.seamSupport(result.image,result.labels)))
             alternative.tilt = result.tilt;
             alternative.foreground = result.foreground;
             result = jigsaw_auto.assembly.levelPhoto(alternative);
@@ -182,13 +185,9 @@ directions = [0 1;0 -1;1 0;-1 0];
 % Half and full steps up to a moderate oblique view. Steeper views
 % magnify pixel uncertainty near the far edge of the photograph.
 maxTilt = 35;
-coarse = [0 0;round(maxTilt/2)*directions;maxTilt*directions];
-trials = coarse;
+trials = [0 0;round(maxTilt/2)*directions;maxTilt*directions];
 [estimate,oblique] = jigsaw_auto.assembly.estimateTilt(masks(matchable),origins(matchable,:),frame);
-native = result;
-nativeScore = evidence(native,true);
-best = nativeScore-cameraPenalty(native,[0 0],estimate,coarse);
-supported = false;
+best = evidence(result,true);
 if any(estimate)
     % Bracket corner localization error by two degrees on either side.
     around = estimate+[-2;0;2]*sign(estimate);
@@ -218,10 +217,7 @@ for k=1:size(trials,1)
         continue
     end
     candidate = jigsaw_auto.assembly.fragments(tiles,parts,true,projected,false);
-    measured = evidence(candidate,true)+bonus(k);
-    supported = supported || (measured>nativeScore && ...
-        numel(unique(candidate.groups))<=numel(unique(native.groups)));
-    value = measured-cameraPenalty(candidate,tilt,estimate,coarse);
+    value = evidence(candidate,true)+bonus(k);
     if value>best && numel(unique(candidate.groups))<=numel(unique(result.groups))
         result = candidate;
         result.tilt = tilt;
@@ -229,36 +225,17 @@ for k=1:size(trials,1)
         prior = bonus(k);
     end
 end
-% An angle prior can rank competing projections, but cannot by itself
-% justify resampling the native image.
-if ~supported
-    result = native;
-    prior = 0;
-end
 result.foreground = foreground;
 result = jigsaw_auto.assembly.levelPhoto(result);
-end
-
-function penalty = cameraPenalty(candidate,tilt,estimate,coarse)
-penalty = 0;
-n = numel(candidate.groups);
-% Eight trees cover all single omissions only through eight pieces.
-% Large collections have their own camera prior. In between, without
-% a measured cycle, compare coarse angles only and discount projected
-% shortening relative to the independent outline estimate.
-if n>8 && n<16 && size(candidate.pairs,1)<n
-    if ~ismember(tilt,coarse,'rows')
-        penalty = inf;
-        return
-    end
-    penalty = 1-cos(norm(tilt-estimate)*pi/180);
-end
 end
 
 function value = evidence(r,requireLoop)
 % A plane needs loop evidence. For comparing two outlines on the same
 % input, use frame agreement even when a closure is missing.
 value = sum(1./(1+r.cost+r.residual));
+if all(r.groups==r.groups(1)) && numel(r.groups)>8 && numel(r.groups)<16
+    value = value+jigsaw_auto.assembly.seamSupport(r.image,r.labels);
+end
 if all(r.groups==r.groups(1)) && (~requireLoop || size(r.pairs,1)>=numel(r.groups))
     [y,x] = find(jigsaw_auto.pixels.perimeter(r.labels>0));
     value = value+jigsaw_auto.assembly.frameSupport(complex(x,y),nnz(r.labels));
