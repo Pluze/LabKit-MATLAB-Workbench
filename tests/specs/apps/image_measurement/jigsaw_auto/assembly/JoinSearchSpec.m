@@ -556,6 +556,50 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             end
         end
 
+        function usesConsistentNormalsForMirroredCuts(testCase)
+            mask = true(27,35);
+            mask(1:9,1:14) = false;
+            mask(17:21,28:end) = false;
+            for face={mask,fliplr(mask),flipud(mask)}
+                cut = jigsaw_auto.assembly.cutOutline(face{1});
+                twiceArea = sum(imag(conj(cut).*circshift(cut,-1)));
+                testCase.verifyGreaterThan(twiceArea,0);
+                testCase.verifyNotEqual(cut(1),cut(end));
+                testCase.verifyLessThanOrEqual(max(abs(diff([cut cut(1)]))),1);
+            end
+        end
+
+        function recoversShortContactsAcrossStraightCuts(testCase)
+            % Straight sides have no bend landmark. The cropped color
+            % ramp distinguishes offsets along the otherwise uniform cut.
+            [x,y] = meshgrid(1:32);
+            face = cat(3,y/32,x/128,y/64);
+            masks = repmat({true(32)},1,3);
+            images = {face face face};
+            links = jigsaw_auto.assembly.fragmentCandidates( ...
+                images,masks,1,true(1,3),[4 6 8],true);
+            near = links(links(:,1)==1 & links(:,2)==2,:);
+            spin = complex(near(:,4),near(:,5));
+            move = complex(near(:,6),near(:,7));
+            testCase.verifyTrue(any(abs(spin-1)<.05 & abs(abs(real(move))-32)<1 ...
+                & abs(imag(move))<1));
+            testCase.verifyEqual(abs(spin),ones(size(spin)),AbsTol=1e-12);
+        end
+
+        function anchorsSlidingColumnsToTheCommonFrame(testCase)
+            masks = repmat({true(32)},1,4);
+            pairs = [1 2;1 3;2 4;3 4];
+            centers = repmat(16.5+16.5i,1,4);
+            target = [0 32 32i 32+32i];
+            % Both vertical joins fit even with the right column low.
+            shift = target+[0 1.5i 0 1.5i];
+            [spin,move] = jigsaw_auto.assembly.alignSeams(masks,pairs, ...
+                ones(1,4),shift,centers,16*ones(1,4),true);
+            placed = spin.*centers+move;
+            relative = (placed-placed(1))/spin(1);
+            testCase.verifyLessThan(max(abs(relative-target)),.5);
+        end
+
         function rechecksTurnOnAnUnconstrainedBranch(testCase)
             masks = repmat({true(25)},1,4);
             images = repmat({zeros(25,25,3,'uint8')},1,4);

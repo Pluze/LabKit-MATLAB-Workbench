@@ -167,14 +167,26 @@ function [a,t,edges,residual] = refinePhoto(a,t,edges,residual,g,links,inside,ma
 n = numel(a);
 compact = frameVote(a,t,inside,masks,radius)>0;
 if compact
-    % Subpixel differences in the measured diameter alone do not
-    % justify disturbing a consistent loop.
+    % Only trust a shared exterior line when the scale estimates agree
+    % to within half a pixel across a typical piece.
     spread = (max(abs(a))-min(abs(a)))*2*median(radius);
-    if size(edges,1)<n || spread<.5
+    if size(edges,1)<n
         return
     end
     proposed = edges;
-    [trial,move] = jigsaw_auto.assembly.alignSeams(masks,edges(:,1:2),a,t,centers,radius);
+    [trial,move] = jigsaw_auto.assembly.alignSeams( ...
+        masks,edges(:,1:2),a,t,centers,radius,spread<.5);
+    if spread<.5
+        % Stay inside the measured join tolerance. A full frame update
+        % can otherwise be discarded because of one tight contact.
+        drift = discrepancy(edges,trial,move,centers,radius);
+        tight = drift>1;
+        if any(tight)
+            fraction = min((1-residual(tight))./(drift(tight)-residual(tight)));
+            move = t+fraction*(move-t);
+            trial = a+fraction*(trial-a);
+        end
+    end
     [trial,move,valid] = settleOverlaps(trial,move,g,inside,masks,centers,blocked);
     if ~valid,return,end
 else

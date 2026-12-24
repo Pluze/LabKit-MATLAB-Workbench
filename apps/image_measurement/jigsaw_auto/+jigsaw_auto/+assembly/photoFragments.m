@@ -61,6 +61,7 @@ end
 % an unequal junction. Do not mix their rankings with free-scale fits.
 small = n<16;
 if small
+    original = result.candidates;
     links = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[4 5 6 8]);
 else
     links = result.candidates;
@@ -114,13 +115,33 @@ end
 % path provide independent support for a common pixel scale.
 % Below a 32-pixel radius the four-pixel raster floor controls the
 % contact tolerance. Larger faces already constrain scale from long arcs.
-if small && all(result.groups==result.groups(1)) && ...
-        median(sqrt(cellfun(@nnz,result.masks))/2)<=32
+fine = small && median(sqrt(cellfun(@nnz,result.masks))/2)<=32;
+if fine && all(result.groups==result.groups(1))
     refined = jigsaw_auto.assembly.fragmentLayout(result.tiles,result.masks, ...
         result.candidates,result.required,result.blocked,true,true);
     refined.tilt = result.tilt;
     refined.foreground = result.foreground;
     result = jigsaw_auto.assembly.levelPhoto(refined);
+end
+if fine
+    % A rejected layout does not invalidate its local measurements.
+    % Keep the chosen ordering first for subsequent manual constraints.
+    local = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[4 6 8],true);
+    rigid = jigsaw_auto.assembly.mergeFragmentCandidates(links,local,result.masks);
+    [~,framed] = coverage(result);
+    if ~framed && size(rigid,1)>size(links,1)
+        alternative = jigsaw_auto.assembly.fragmentLayout(result.tiles,result.masks, ...
+            sortrows(rigid,3),result.required,result.blocked,true,true);
+        if all(alternative.groups==alternative.groups(1)) && ...
+                size(alternative.pairs,1)>=n && coverage(alternative)>.8 && ...
+                evidence(alternative,true)>evidence(result,true)
+            alternative.tilt = result.tilt;
+            alternative.foreground = result.foreground;
+            result = jigsaw_auto.assembly.levelPhoto(alternative);
+        end
+    end
+    result.candidates = jigsaw_auto.assembly.mergeFragmentCandidates( ...
+        result.candidates,[original;rigid],result.masks);
 end
 advance(.99);
 end

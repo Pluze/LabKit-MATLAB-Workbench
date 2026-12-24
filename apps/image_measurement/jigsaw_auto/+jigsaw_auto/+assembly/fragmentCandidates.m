@@ -22,6 +22,11 @@ for i=1:n
     for j=i+1:n
         if ~matchable(j),continue,end
         match=scaledContacts(contours{i},contours{j},colors{i},colors{j},n==2,scales,divisors,localOnly);
+        % A pair alone has no independent closure to constrain a turn
+        % near the end of a straight seam. Preserve its measured window.
+        if localOnly && n>=3 && n<16
+            match = refineArcs(match,contours{i},contours{j});
+        end
         links(count+(1:size(match,1)),:)=[repmat([i j],size(match,1),1) match];
         count=count+size(match,1);
     end
@@ -30,23 +35,8 @@ links=sortrows(links(1:count,:),3);
 end
 
 function [z,color]=outline(mask,image)
-padded=jigsaw_auto.pixels.surround(jigsaw_auto.pixels.fill(mask,'holes'),[1 1]);
-curve=contourc(double(padded),[.5 .5]);
-if size(curve,2)~=curve(2,1)+1,error("jigsaw_auto:Mask","Use one connected outline per piece.");end
-z=complex(curve(1,2:end)-1,curve(2,2:end)-1);
-if sum(imag(conj(z(1:end-1)).*z(2:end)))<0,z=fliplr(z);end
-% Smooth digitization steps on a circular contour before measuring arc.
-% Otherwise the diagonal pixel staircase changes a cut's apparent scale.
-z=z(1:end-1);
-% A closed isoline has no intrinsic start. Anchor the arc samples to the
-% bottom crossing nearest a vertical crop edge. Prefer left on a tie.
-column = ceil(min(real(z)));
-right = floor(max(real(z)));
-if size(mask,2)+1-right<column
-    column = right;
-end
-[~,start] = max(imag(z).*(real(z)==column));
-z = circshift(z,1-start);
+z = jigsaw_auto.assembly.cutOutline(mask);
+% Smooth pixel steps before measuring arc length.
 span=max(2,round(numel(z)/160));
 z=movmean([z(end-span+1:end) z z(1:span)],2*span+1);
 z=z(span+1:end-span);
@@ -211,5 +201,46 @@ for k=1:size(matches,1)
         offset = move;
     end
     matches(k,2:5) = [real(spin) imag(spin) real(offset) imag(offset)];
+end
+end
+
+
+function matches = refineArcs(matches,a,b)
+% Refit opposed samples across the seam, without stretching the pieces.
+% A tangential slip on a straight cut has no normal evidence.
+ta = circshift(a,-3)-circshift(a,3);
+tb = circshift(b,-3)-circshift(b,3);
+na = 1i*ta./max(abs(ta),eps);
+nb = 1i*tb./max(abs(tb),eps);
+for k=1:size(matches,1)
+    spin = complex(matches(k,2),matches(k,3));
+    offset = complex(matches(k,4),matches(k,5));
+    placed = spin*b+offset;
+    [distance,index] = min(abs(a(:)-placed),[],1);
+    use = distance<2 & real(na(index).*conj(spin*nb))<-.7;
+    % Below the minimum contour window a corner alone can mimic a seam.
+    if nnz(use)<12
+        continue
+    end
+    target = a(index(use));
+    source = placed(use);
+    pivot = mean(source);
+    direction = na(index(use))-spin*nb(use);
+    direction = direction./abs(direction);
+    rows = [real(direction);imag(direction);real(conj(direction).*1i.*(source-pivot))].';
+    delta = real(conj(direction).*(target-source)).';
+    % One pixel of translation or one pixel at the end of the arc
+    % contributes one observation to stabilize a straight run.
+    move = [rows;diag([1 1 max(abs(source-pivot))])]\[delta;zeros(3,1)];
+    step = complex(move(1),move(2));
+    turn = exp(1i*move(3));
+    if abs(step)+abs(turn-1)*max(abs(source-pivot))>2
+        continue
+    end
+    offset = pivot+step+turn*(offset-pivot);
+    spin = turn*spin;
+    % Reward measured support beyond the shortest window.
+    cost = matches(k,1)*12/nnz(use);
+    matches(k,:) = [cost real(spin) imag(spin) real(offset) imag(offset)];
 end
 end
