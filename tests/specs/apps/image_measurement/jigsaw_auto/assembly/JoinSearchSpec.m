@@ -614,6 +614,36 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(result.centers(4)-result.centers(1),25i,AbsTol=1e-8);
         end
 
+        function closesFrameDespiteCheaperFalseJoin(testCase)
+            [x,y] = meshgrid(1:96,1:64);
+            u = x+3*sin(y/4);
+            v = y+3*cos(x/4);
+            label = 1+2*(u>32)+2*(u>64)+(v>32);
+            pairs = [1 2;1 3;2 4;3 4;3 5;4 6;5 6];
+            centers = zeros(1,6);
+            masks = cell(1,6);
+            for k=1:6
+                masks{k} = label==k;
+                centers(k) = mean(complex(x(masks{k}),y(masks{k})));
+            end
+            images = repmat({cat(3,x/96,y/64,(x+y)/160)},1,6);
+            radius = sqrt(cellfun(@nnz,masks))/2;
+            links = [pairs .1*ones(7,1) ones(7,1) zeros(7,3)];
+            % A false translation puts the last piece beside the first.
+            links = [1 6 0 1 0 -32 -32;links];
+            [spin,offset] = jigsaw_auto.assembly.curvedFrame( ...
+                images,masks,centers,radius,links);
+            placed = (spin.*centers+offset-offset(1))/spin(1);
+            testCase.verifyLessThan(max(abs(placed-centers)),1.5);
+            testCase.verifyLessThan(max(abs(spin/spin(1)-1)),.02);
+        end
+
+        function roundsHalfLevelsBeforeByteResampling(testCase)
+            pixels = uint8([58 59;59 58]);
+            testCase.verifyEqual(jigsaw_auto.pixels.resize(pixels,[2 1]),uint8([59;59]));
+            testCase.verifyEqual(jigsaw_auto.pixels.resize(double(pixels),[1 2]),[58.5 58.5]);
+        end
+
         function fitsCurvedSeamsWithoutStretchingThePieces(testCase)
             [x,y] = meshgrid(1:96,1:64);
             u = x+3*sin(y/4);

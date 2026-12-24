@@ -1,4 +1,4 @@
-function [spin,shift,groups,edges,residual] = fitFragments(links,required,blocked,inside,masks,centers,optimize,polish)
+function [spin,shift,groups,edges,residual] = fitFragments(links,required,blocked,inside,masks,centers,optimize,polish,images)
 if nargin<8, polish=false; end
 if nargin<7, optimize=true; end
 % Each row maps the right fragment to the left with a complex similarity.
@@ -149,6 +149,23 @@ end
 if polish && ~lattice && all(groups==groups(1))
     [spin,shift,edges,residual] = refinePhoto(spin,shift,edges,residual, ...
         groups,links,inside,masks,centers,radius,blocked);
+    if isempty(required) && isempty(blocked) && frameVote(spin,shift,inside,masks,radius)==0
+        [a,t] = jigsaw_auto.assembly.curvedFrame(images,masks,centers,radius,links);
+        if ~isempty(a)
+            [a,t,valid] = settleOverlaps(a,t,groups,inside,masks,centers,blocked);
+            [ids,errors] = consistent(links,a,t,groups,centers,radius,allowed,1);
+            % Demand at least two independent cycles and a connected
+            % graph of measured contacts after releasing the grid.
+            if valid && numel(ids)>n && sameComponents(links(ids,1:2),groups) && ...
+                    frameVote(a,t,inside,masks,radius)>0 && ...
+                    sum(1./(1+links(ids,3)+errors))>sum(1./(1+edges(:,3)+residual))
+                spin = a;
+                shift = t;
+                edges = links(ids,:);
+                residual = errors;
+            end
+        end
+    end
 end
 end
 
@@ -167,15 +184,18 @@ function [a,t,edges,residual] = refinePhoto(a,t,edges,residual,g,links,inside,ma
 n = numel(a);
 compact = frameVote(a,t,inside,masks,radius)>0;
 if compact
-    % Only trust a shared exterior line when the scale estimates agree
-    % to within half a pixel across a typical piece.
+    % Half a pixel is the rounding uncertainty across a typical face.
     spread = (max(abs(a))-min(abs(a)))*2*median(radius);
     if size(edges,1)<n
         return
     end
+    % Beyond the allowed 1.5 scale ratio, size differences cannot come
+    % from scale alone. These unequal pieces lack a shared pitch to
+    % constrain sliding, so fit exterior lines after the internal seams.
+    unequal = max(radius)>1.5*min(radius);
     proposed = edges;
     [trial,move] = jigsaw_auto.assembly.alignSeams( ...
-        masks,edges(:,1:2),a,t,centers,radius,spread<.5);
+        masks,edges(:,1:2),a,t,centers,radius,spread<.5 || unequal);
     if spread<.5
         % Stay inside the measured join tolerance. A full frame update
         % can otherwise be discarded because of one tight contact.

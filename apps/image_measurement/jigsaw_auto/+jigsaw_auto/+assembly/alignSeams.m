@@ -20,7 +20,13 @@ position = (centers.*spin+shift)/median(abs(spin));
 % Express a small rotation as displacement at a typical fragment radius.
 prior = diag(reshape([ones(2,n);radius],[],1));
 % Recompute nearest points after each small rotation.
-maxSteps = 6;
+% Shared frame lines couple distant faces. Allow a second sweep of
+% nearest-neighbor updates for the correction to propagate.
+sweep = 6;
+maxSteps = sweep*(1+double(fitFrame));
+% With resolvable scale disagreement, restore the common
+% scale on internal contacts before fitting distant exterior lines.
+restoreScale = (max(abs(spin))-min(abs(spin)))*2*median(radius)>=.5;
 for step=1:maxSteps
     design = cell(size(pairs,1),1);
     offset = design;
@@ -47,7 +53,7 @@ for step=1:maxSteps
     end
     border = cell(0,1);
     gap = cell(0,1);
-    if fitFrame
+    if fitFrame && (~restoreScale || step>sweep)
         [border,gap] = frameRows(points,normal,rotation,position);
     end
     move = [vertcat(design{:},border{:});prior]\[vertcat(offset{:},gap{:});zeros(3*n,1)];

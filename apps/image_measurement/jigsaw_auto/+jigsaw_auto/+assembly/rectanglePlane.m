@@ -38,7 +38,7 @@ if best>=meanTolerance
     return
 end
 [distance,normal,depth] = edgeCosts(plane);
-pairs = boardPairs(distance,sides);
+pairs = jigsaw_auto.assembly.boardPairs(distance,sides,zeros(4*n,1));
 % Opposing boundaries each have about one pixel of uncertainty. If
 % every side agrees within that band, pool the pitch to avoid adding
 % an independent rounding error at each step across a uniform grid.
@@ -122,29 +122,4 @@ b = reshape(flip(profiles,2),4*n,[]);
 distance = sqrt(max(0,sum(a.^2,2)+sum(b.^2,2)'-2*a*b')/size(a,2))+abs(log(span./span'));
 piece = ceil((1:4*n)/4);
 distance(piece==piece.') = inf;
-end
-
-function pairs = boardPairs(distance,sides)
-% Compare every factorization by mean seam error so an elongated board
-% does not win simply by having fewer internal edges.
-best = inf;
-pairs = zeros(0,2);
-edge = @(x,d) x-mod(x-1,4)+mod(x-1+d,4);
-for side=sides
-    grid = [side size(distance,1)/(4*side)];
-    % Retain competing orientations until both neighbors can vote.
-    beamWidth = 300;
-    layout = jigsaw_auto.assembly.searchFrame(distance,zeros(size(distance,1),1),grid,beamWidth);
-    top = layout(1:end-1,:);
-    bottom = layout(2:end,:);
-    left = layout(:,1:end-1);
-    right = layout(:,2:end);
-    a = [edge(top(:),2);edge(left(:),1)];
-    b = [bottom(:);edge(right(:),3)];
-    score = mean(distance(a+size(distance,1)*(b-1)));
-    if score<best
-        best = score;
-        pairs = [a b];
-    end
-end
 end
