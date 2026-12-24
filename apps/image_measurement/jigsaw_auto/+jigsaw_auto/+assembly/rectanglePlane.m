@@ -27,18 +27,17 @@ for k=1:size(trials,1)
             continue
         end
     end
-    [center,axis,dims,deviation] = rectangles(masks);
+    [center,axis,dims,deviation,oriented] = rectangles(masks);
     if mean(deviation)<best && max(deviation)<2*meanTolerance
         best = mean(deviation);
         plane = struct('images',{images},'masks',{masks},'tilt',tilt, ...
-            'center',center,'axis',axis,'dims',dims);
+            'center',center,'axis',axis,'dims',dims,'oriented',oriented);
     end
 end
 if best>=meanTolerance
     return
 end
-[distance,normal,depth] = edgeCosts(plane);
-pairs = jigsaw_auto.assembly.boardPairs(distance,sides,zeros(4*n,1));
+[distance,normal,depth,lengthError] = edgeCosts(plane);
 % Opposing boundaries each have about one pixel of uncertainty. If
 % every side agrees within that band, pool the pitch to avoid adding
 % an independent rounding error at each step across a uniform grid.
@@ -53,36 +52,52 @@ piece = ceil((1:4*n)'/4);
 center = plane.center(piece);
 [i,j] = find(piece<piece.');
 spin = -normal(i)./normal(j);
-offset = center(i)+normal(i).*(depth(i)+depth(j))/2-spin.*center(j);
-cost = distance(i+4*n*(j-1));
-links = [piece(i) piece(j) cost real(spin) imag(spin) real(offset) imag(offset)];
-chosen = ismember([i j],sort(pairs,2),'rows');
-primary = sortrows(links(chosen,:),3);
 for k=1:n
     plane.images{k} = labkit.image.im2double(plane.images{k});
 end
-candidate = jigsaw_auto.assembly.fragmentLayout(plane.images,plane.masks,primary,zeros(0,2),zeros(0,2));
-% Reject layouts that lost their closing contact during the overlap test.
-if all(candidate.groups==candidate.groups(1)) && size(candidate.pairs,1)>=n
-    result = candidate;
-    result.tilt = plane.tilt;
-    result.candidates = [primary;sortrows(links(~chosen,:),3)];
+% A raster boundary can lie anywhere in the last pixel. If overlap
+% destroys a loop, allow a quarter pixel on each facing side and
+% halve the weight of length relative to interior color continuity.
+for margin=[0 .5]
+    if margin>0 && ~plane.oriented
+        return
+    end
+    costs = distance-margin*lengthError;
+    pairs = jigsaw_auto.assembly.boardPairs(costs,sides,zeros(4*n,1));
+    offset = center(i)+normal(i).*((depth(i)+depth(j))/2+margin)-spin.*center(j);
+    cost = costs(i+4*n*(j-1));
+    links = [piece(i) piece(j) cost real(spin) imag(spin) real(offset) imag(offset)];
+    chosen = ismember([i j],sort(pairs,2),'rows');
+    primary = sortrows(links(chosen,:),3);
+    candidate = jigsaw_auto.assembly.fragmentLayout(plane.images,plane.masks,primary,zeros(0,2),zeros(0,2));
+    if all(candidate.groups==candidate.groups(1)) && size(candidate.pairs,1)>=n
+        result = candidate;
+        result.tilt = plane.tilt;
+        result.candidates = [primary;sortrows(links(~chosen,:),3)];
+        return
+    end
 end
 end
 
-function [center,axis,dims,residual] = rectangles(masks)
+function [center,axis,dims,residual,oriented] = rectangles(masks)
 n = numel(masks);
 center = zeros(n,1);
 axis = center;
 dims = zeros(n,2);
 residual = center;
+oriented = true;
 for k=1:n
     [y,x] = find(masks{k});
     center(k) = complex(mean(x),mean(y));
     z = complex(x,y)-center(k);
     % The fourth moment retains the axes of a square when its principal
     % variances coincide. Elongated rectangles have a reliable long axis.
-    u = exp(1i*angle(-mean(z.^4))/4);
+    fourth = mean(z.^4);
+    % A disk has no preferred quarter turn. Require a directional
+    % component of at least a tenth of the radial moment before allowing
+    % extra clearance. An ideal square contributes about 0.43.
+    oriented = oriented && abs(fourth)>=.1*mean(abs(z).^4);
+    u = exp(1i*angle(-fourth)/4);
     if abs(mean(z.^2))>.3*mean(abs(z).^2)
         u = exp(1i*angle(mean(z.^2))/2);
     end
@@ -97,7 +112,7 @@ for k=1:n
 end
 end
 
-function [distance,normal,depth] = edgeCosts(plane)
+function [distance,normal,depth,lengthError] = edgeCosts(plane)
 n = numel(plane.images);
 normal = reshape((plane.axis.*[1 1i -1 -1i]).',[],1);
 depth = reshape([plane.dims plane.dims].',[],1);
@@ -119,7 +134,8 @@ end
 a = reshape(profiles,4*n,[]);
 b = reshape(flip(profiles,2),4*n,[]);
 % Relative length disagreement and RMS color mismatch are dimensionless.
-distance = sqrt(max(0,sum(a.^2,2)+sum(b.^2,2)'-2*a*b')/size(a,2))+abs(log(span./span'));
+lengthError = abs(log(span./span'));
+distance = sqrt(max(0,sum(a.^2,2)+sum(b.^2,2)'-2*a*b')/size(a,2))+lengthError;
 piece = ceil((1:4*n)/4);
 distance(piece==piece.') = inf;
 end

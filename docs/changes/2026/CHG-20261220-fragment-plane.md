@@ -14,6 +14,8 @@ One slanted photograph can give matching cuts different shapes. A locally attrac
 
 ## What changed
 
+Boundary uncertainty can change the apparent lengths and spacing of adjacent faces. The solver compares alternative clearances and checks the positions of distant pieces. A chain alone cannot justify fine camera adjustments in small collections with more than eight pieces. Independent joins can reposition branches even without a rectangular frame.
+
 For similarly sized curved pieces, competing layouts combine side profiles and measured poses. After free registration a replacement needs stronger evidence and two independent loops of measured contacts. Unequal pieces with inconsistent scale estimates receive an internal alignment before the exterior fit. Consistent half-level rounding of byte samples prevents small interpolation differences from changing background masks.
 
 Small photographed pieces retain distinct local matches independently of the chosen layout. The search and final fit trace each outline in the same direction so opposing normals constrain short contacts consistently. Shared exterior lines constrain sliding when the frame and scale estimates agree. A repeated neighbor can hide a different relative turn. Small photographed layouts now check that turn before accepting more contacts, allowing a large correction when the pieces first fill the frame. When one join alone connects two branches, another measured turn can restore frame coverage without changing neighbors. A compact layout can use opposing contour normals to refine rotations and translations jointly at a common scale. Near-square pieces share a limited spacing adjustment to reduce accumulated rounding drift.

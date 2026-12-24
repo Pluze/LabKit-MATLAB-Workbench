@@ -1,8 +1,9 @@
-function [rotation,shift] = curvedFrame(images,masks,centers,radius,links)
+function [rotation,shift,regular] = curvedFrame(images,masks,centers,radius,links)
 % Propose a common frame for comparable curved pieces. The frame supplies
 % a starting pose only. Final contacts must come from measured contours.
 rotation = [];
 shift = [];
+regular = [];
 n = numel(masks);
 sides = 2:floor(sqrt(n));
 sides = sides(mod(n,sides)==0);
@@ -27,6 +28,12 @@ rotation(pieces) = -1i./normal(board);
 shift = position-rotation.*centers;
 [rotation,shift] = jigsaw_auto.assembly.alignSeams( ...
     masks,pairs,rotation,shift,centers,radius,true);
+% A faint edge can lose half a pixel on each side. Estimate a second
+% pitch from the less eroded faces, bounded by that one-pixel loss.
+upper = jigsaw_auto.assembly.qtl(2*radius,.9);
+if upper>=pitch+1
+    regular = position*((pitch+1)/pitch)-rotation.*centers;
+end
 end
 
 function [distance,rim,axis] = profiles(images,masks,centers,radius)

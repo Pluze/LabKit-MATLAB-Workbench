@@ -150,17 +150,41 @@ if polish && ~lattice && all(groups==groups(1))
     [spin,shift,edges,residual] = refinePhoto(spin,shift,edges,residual, ...
         groups,links,inside,masks,centers,radius,blocked);
     if isempty(required) && isempty(blocked) && frameVote(spin,shift,inside,masks,radius)==0
-        [a,t] = jigsaw_auto.assembly.curvedFrame(images,masks,centers,radius,links);
-        if ~isempty(a)
-            [a,t,valid] = settleOverlaps(a,t,groups,inside,masks,centers,blocked);
-            [ids,errors] = consistent(links,a,t,groups,centers,radius,allowed,1);
-            % Demand at least two independent cycles and a connected
-            % graph of measured contacts after releasing the grid.
-            if valid && numel(ids)>n && sameComponents(links(ids,1:2),groups) && ...
-                    frameVote(a,t,inside,masks,radius)>0 && ...
-                    sum(1./(1+links(ids,3)+errors))>sum(1./(1+edges(:,3)+residual))
-                spin = a;
-                shift = t;
+        [a,t,regular] = jigsaw_auto.assembly.curvedFrame(images,masks,centers,radius,links);
+        best = sum(1./(1+edges(:,3)+residual));
+        shifts = [t;regular];
+        for proposal=1:size(shifts,1)
+            [trial,move,valid] = settleOverlaps(a,shifts(proposal,:),groups,inside,masks,centers,blocked);
+            if ~valid,continue,end
+            [ids,errors] = consistent(links,trial,move,groups,centers,radius,allowed,1);
+            value = sum(1./(1+links(ids,3)+errors));
+            % A full row and column should predict the same position.
+            % Count agreement at each end only once per piece.
+            if proposal==2
+                delta = move-regular;
+                value = value+sum(abs(delta-mean(delta))<=1)/n;
+            end
+            % Require two independent measured cycles across a connected
+            % graph, including contacts beyond the grid's own neighbors.
+            if numel(ids)>n && sameComponents(links(ids,1:2),groups) && ...
+                    frameVote(trial,move,inside,masks,radius)>0 && value>best
+                spin = trial;
+                shift = move;
+                edges = links(ids,:);
+                residual = errors;
+                % Prefer measured contours once they close. A spacing
+                % prior may rescue an open layout, never stretch a fit.
+                break
+            end
+        end
+        % No comparable grid exists for a prime count or unequal cuts.
+        % Refit across weak graph cuts, requiring a new independent path.
+        if n>treeBudget && isempty(a)
+            [trial,move,~,~] = repairCuts(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
+            [trial,move,ids,errors] = jointRepair(links,trial,move,groups,inside,masks,centers,radius,allowed,required,blocked);
+            if numel(ids)>size(edges,1) && sum(1./(1+links(ids,3)+errors))>best
+                spin = trial;
+                shift = move;
                 edges = links(ids,:);
                 residual = errors;
             end
@@ -296,7 +320,7 @@ for pass=1:12
             % Steps increase in length. Within a step prefer the least
             % deflection, independent of roundoff in the complex norm.
             separation=0;
-            for step=.5:.5:6
+            for step=.25:.25:6
                 for angle=[0 -30 30 -60 60 -90 90 -120 120 -150 150 180]
                     offset=step*scale*direction*exp(1i*angle*pi/180);
                     move=t;move(i)=move(i)-offset/2;move(j)=move(j)+offset/2;

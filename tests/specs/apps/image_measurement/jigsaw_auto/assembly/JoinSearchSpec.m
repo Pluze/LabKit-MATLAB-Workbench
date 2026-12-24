@@ -614,6 +614,25 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(result.centers(4)-result.centers(1),25i,AbsTol=1e-8);
         end
 
+        function closesLongLoopAcrossUnequalBranches(testCase)
+            % Eleven faces on a ring, with no rectangular factorization.
+            % Two measured end joins agree against one cheaper bridge.
+            n = 11;
+            images = repmat({ones(12,12,3)},1,n);
+            masks = repmat({true(12)},1,n);
+            centers = 20*exp(2i*pi*(0:10)/n)/abs(1-exp(2i*pi/n));
+            pairs = [(1:5)' (2:6)';(7:10)' (8:11)';5 8;1 11;6 7];
+            delta = reshape(centers(pairs(:,2))-centers(pairs(:,1)),[],1);
+            delta(10) = delta(10)-35;
+            cost = [.1*ones(9,1);.2;.3;.3];
+            links = [pairs cost ones(12,1) zeros(12,1) real(delta) imag(delta)];
+            result = jigsaw_auto.assembly.fragmentLayout( ...
+                images,masks,links,zeros(0,2),zeros(0,2),true,true);
+            testCase.verifyEqual(sortrows(result.pairs),sortrows(pairs([1:9 11 12],:)));
+            testCase.verifyEqual(result.centers-result.centers(1), ...
+                centers-centers(1),AbsTol=1e-9);
+        end
+
         function closesFrameDespiteCheaperFalseJoin(testCase)
             [x,y] = meshgrid(1:96,1:64);
             u = x+3*sin(y/4);
