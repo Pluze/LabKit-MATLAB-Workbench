@@ -1,4 +1,4 @@
-function [support,spin] = frameSupport(boundary,areaCovered)
+function [support,spin,coverage] = frameSupport(boundary,areaCovered)
 % Reward only the last fifth of frame coverage, saturating at one vote.
 best = inf;
 % A rectangle repeats every quarter turn. One-degree samples bound
@@ -12,5 +12,6 @@ for degrees=-45:44
         spin = unit;
     end
 end
-support = max(0,min(1,(areaCovered/best-.8)/.2));
+coverage = areaCovered/best;
+support = max(0,min(1,(coverage-.8)/.2));
 end

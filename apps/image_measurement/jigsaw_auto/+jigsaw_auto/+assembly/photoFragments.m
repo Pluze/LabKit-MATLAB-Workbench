@@ -48,26 +48,31 @@ function result = optimizePhoto(result,advance)
 % Camera candidates use the bounded initial layout. Optimize the selected
 % observed reconstruction once, preserving its camera and foreground.
 n=numel(result.groups);
-if n<16 || size(result.candidates,1)<=2*n*(n-1)
+if n<3 || size(result.candidates,1)<=2*n*(n-1)
     return
 end
 advance(.98);
-links = result.candidates;
-% A selected oblique plane has already removed most scale variation.
-% Measure longer and shorter arcs at that plane only. The longer window
-% constrains angle while the shorter can retain a partially obscured seam.
 matchable = false(1,n);
 for k=1:n
     matchable(k) = ~isempty(jigsaw_auto.assembly.connectedCut(result.masks{k}));
 end
-if any(result.tilt)
-    extra = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[3 8]);
-    links = jigsaw_auto.assembly.mergeFragmentCandidates(links,extra,result.masks);
+% Small collections can afford an independent search on the chosen
+% plane. A long window anchors rotation, while shorter ones can stop at
+% an unequal junction. Do not mix their rankings with free-scale fits.
+small = n<16;
+if small
+    links = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[4 5 6 8]);
+else
+    links = result.candidates;
+    if any(result.tilt)
+        extra = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[3 8]);
+        links = jigsaw_auto.assembly.mergeFragmentCandidates(links,extra,result.masks);
+    end
+    % A quarter perimeter covers a straight side on a roughly square cut.
+    % Shorter arcs can stop before a junction on a torn or unequal neighbor.
+    local = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[4 6 10],true);
+    links = jigsaw_auto.assembly.mergeFragmentCandidates(links,local,result.masks);
 end
-% A quarter perimeter covers a straight side on a roughly square cut.
-% Shorter arcs can stop before a junction on a torn or unequal neighbor.
-local = jigsaw_auto.assembly.fragmentCandidates(result.tiles,result.masks,1,matchable,[4 6 10],true);
-links = jigsaw_auto.assembly.mergeFragmentCandidates(links,local,result.masks);
 candidate=jigsaw_auto.assembly.fragmentLayout(result.tiles,result.masks, ...
     links,result.required,result.blocked);
 % Projected contours can corroborate a false seam by chance. Require at
@@ -82,12 +87,20 @@ loop = size(candidate.pairs,1)>n-numel(unique(candidate.groups));
 % More weak closures can inflate the sum while degrading the typical
 % contact. Require nondecreasing evidence per accepted join as well.
 preservesMean = newQuality*numel(result.cost)>=oldQuality*numel(candidate.cost);
+if small
+    % A local repair should retain a majority of the original neighbors.
+    % Compare raw coverage even below the frame bonus threshold so a
+    % folded chain cannot win merely by adding one inexpensive contact.
+    kept = ismember(result.pairs,candidate.pairs,'rows');
+    loop = loop && numel(candidate.cost)>numel(result.cost) && ...
+        nnz(kept)>numel(kept)/2 && coverage(candidate)>=coverage(result);
+end
 if preservesMean && newQuality>=oldQuality+minimumGain && ...
         numel(unique(candidate.groups))<=numel(unique(result.groups)) && loop
     candidate.tilt=result.tilt;
     candidate.foreground=result.foreground;
     result=jigsaw_auto.assembly.levelPhoto(candidate);
-else
+elseif ~small
     result.candidates = links;
 end
 advance(.99);
@@ -181,6 +194,11 @@ if all(r.groups==r.groups(1)) && (~requireLoop || size(r.pairs,1)>=numel(r.group
     [y,x] = find(jigsaw_auto.pixels.perimeter(r.labels>0));
     value = value+jigsaw_auto.assembly.frameSupport(complex(x,y),nnz(r.labels));
 end
+end
+
+function fraction = coverage(r)
+[y,x] = find(jigsaw_auto.pixels.perimeter(r.labels>0));
+[~,~,fraction] = jigsaw_auto.assembly.frameSupport(complex(x,y),nnz(r.labels));
 end
 
 function foreground = cameraMask(cuts)

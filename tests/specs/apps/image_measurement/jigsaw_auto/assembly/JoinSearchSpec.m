@@ -556,6 +556,38 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             end
         end
 
+        function closesBothLoopsAcrossShortWavyCuts(testCase)
+            % Six shuffled faces, with oscillating seams shorter than
+            % a full side. Only the evaluator knows their source positions.
+            pitch = 27;
+            [x,y] = meshgrid(1:3*pitch,1:2*pitch);
+            art = cat(3,.5+.2*sin(x/4),.5+.2*cos(y/6),.5+.25*sin((x+y)/7));
+            u = x+2*sin(y/2)+cos(x/4+y/4);
+            v = y+2*sin(x/3)+cos(y/2-x/5);
+            label = 1+(v>pitch)+2*(u>pitch)+2*(u>2*pitch);
+            order = [4 2 6 1 5 3];
+            turns = [1 3 0 2 1 0];
+            cuts.frame = [420 630];
+            cuts.shoulders = [];
+            centers = zeros(1,6);
+            for k=1:6
+                [row,col] = find(label==order(k));
+                centers(k) = complex(mean(col),mean(row));
+                rows = min(row):max(row);
+                cols = min(col):max(col);
+                cuts.images{k} = rot90(art(rows,cols,:),turns(k));
+                cuts.masks{k} = rot90(label(rows,cols)==order(k),turns(k));
+                cuts.origins(k,:) = [1 30+190*mod(k-1,3) 30+190*floor((k-1)/3)];
+            end
+            result = jigsaw_auto.assembly.photoFragments(cuts,[]);
+            key = struct('pitch',pitch,'centers',centers,'rotation',1i.^turns);
+            score = jigsaw_auto.assembly.gradeFragments(result,key);
+            testCase.verifyTrue(score.exact);
+            testCase.verifyLessThan(score.pixelRMSE,.5);
+            expected = [1 2;1 3;2 4;3 4;3 5;4 6;5 6];
+            testCase.verifyEqual(sortrows(sort(order(result.pairs),2)),expected);
+        end
+
         function restoresTiltedPhotoAndPreservesItsEvidence(testCase)
             [x,y]=meshgrid(linspace(0,1,264),linspace(0,1,176));
             art=cat(3,.4+.55*x,.5+.5*y,.12+.18*x.*y);
