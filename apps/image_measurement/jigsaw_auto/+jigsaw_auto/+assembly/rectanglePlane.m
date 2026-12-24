@@ -39,6 +39,15 @@ if best>=meanTolerance
 end
 [distance,normal,depth] = edgeCosts(plane);
 pairs = boardPairs(distance,sides);
+% Opposing boundaries each have about one pixel of uncertainty. If
+% every side agrees within that band, pool the pitch to avoid adding
+% an independent rounding error at each step across a uniform grid.
+pitch = median(plane.dims(:));
+if max(abs(plane.dims(:)-pitch))<=2
+    % Shrink the two-pixel band by at most half a pixel per face.
+    % Full replacement can force neighboring masks to overlap.
+    depth = depth+(pitch-depth)/4;
+end
 % Keep other relative poses for manual repair, after the chosen seams.
 piece = ceil((1:4*n)'/4);
 center = plane.center(piece);

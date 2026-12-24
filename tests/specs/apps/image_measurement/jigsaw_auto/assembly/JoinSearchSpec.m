@@ -556,6 +556,45 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             end
         end
 
+        function rechecksTurnOnAnUnconstrainedBranch(testCase)
+            masks = repmat({true(25)},1,4);
+            images = repmat({zeros(25,25,3,'uint8')},1,4);
+            % The cheaper last join leaves an open staircase. Only the
+            % other turn fills the frame with the same three neighbors.
+            links = [1 2 .1 1 0 25 0;2 3 .1 1 0 0 25; ...
+                3 4 .1 1 0 25.1 0;3 4 .2 0 -1 -25 26];
+            result = jigsaw_auto.assembly.fragmentLayout(images,masks, ...
+                links,zeros(0,2),zeros(0,2),true,true);
+            testCase.verifyEqual(result.pairs,links(1:3,1:2));
+            testCase.verifyEqual(result.rotation(4)/result.rotation(1),-1i,AbsTol=1e-8);
+            testCase.verifyEqual(result.centers(4)-result.centers(1),25i,AbsTol=1e-8);
+        end
+
+        function fitsCurvedSeamsWithoutStretchingThePieces(testCase)
+            [x,y] = meshgrid(1:96,1:64);
+            u = x+3*sin(y/4);
+            v = y+3*cos(x/4);
+            label = 1+2*(u>32)+2*(u>64)+(v>32);
+            pairs = [1 2;1 3;2 4;3 4;3 5;4 6;5 6];
+            centers = zeros(1,6);
+            masks = cell(1,6);
+            for k=1:6
+                masks{k} = label==k;
+                centers(k) = mean(complex(x(masks{k}),y(masks{k})));
+            end
+            % Each face starts about one pixel off with an independent
+            % rotation about its own centroid. Remove one common pose.
+            initial = exp(1i*[.05 -.04 .06 -.03 -.05 .02]);
+            shift = (1-initial).*centers+[1 -1i -.8 1i .8 -.6i];
+            radius = sqrt(cellfun(@nnz,masks))/2;
+            [spin,offset] = jigsaw_auto.assembly.alignSeams( ...
+                masks,pairs,initial,shift,centers,radius);
+            placed = (spin.*centers+offset-offset(1))/spin(1);
+            testCase.verifyLessThan(max(abs(placed-centers)),1.5);
+            testCase.verifyLessThan(max(abs(spin/spin(1)-1)),.02);
+            testCase.verifyEqual(abs(spin),ones(1,6),AbsTol=1e-12);
+        end
+
         function closesBothLoopsAcrossShortWavyCuts(testCase)
             % Six shuffled faces, with oscillating seams shorter than
             % a full side. Only the evaluator knows their source positions.

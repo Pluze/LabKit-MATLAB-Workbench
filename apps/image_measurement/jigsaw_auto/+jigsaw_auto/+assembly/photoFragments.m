@@ -93,7 +93,14 @@ if small
     % folded chain cannot win merely by adding one inexpensive contact.
     kept = ismember(result.pairs,candidate.pairs,'rows');
     loop = loop && numel(candidate.cost)>numel(result.cost) && ...
-        nnz(kept)>numel(kept)/2 && coverage(candidate)>=coverage(result);
+        nnz(kept)>numel(kept)/2;
+    if loop
+        % Closing a previously open frame independently supports a turn
+        % correction. Another open chain cannot provide that evidence.
+        [before,wasFramed] = coverage(result);
+        [after,framed] = coverage(candidate);
+        loop = after>=before && ((framed && ~wasFramed) || stableTurns(result,candidate,kept));
+    end
 end
 if preservesMean && newQuality>=oldQuality+minimumGain && ...
         numel(unique(candidate.groups))<=numel(unique(result.groups)) && loop
@@ -102,6 +109,18 @@ if preservesMean && newQuality>=oldQuality+minimumGain && ...
     result=jigsaw_auto.assembly.levelPhoto(candidate);
 elseif ~small
     result.candidates = links;
+end
+% Fit only the selected plane. A nearly complete frame and a closed
+% path provide independent support for a common pixel scale.
+% Below a 32-pixel radius the four-pixel raster floor controls the
+% contact tolerance. Larger faces already constrain scale from long arcs.
+if small && all(result.groups==result.groups(1)) && ...
+        median(sqrt(cellfun(@nnz,result.masks))/2)<=32
+    refined = jigsaw_auto.assembly.fragmentLayout(result.tiles,result.masks, ...
+        result.candidates,result.required,result.blocked,true,true);
+    refined.tilt = result.tilt;
+    refined.foreground = result.foreground;
+    result = jigsaw_auto.assembly.levelPhoto(refined);
 end
 advance(.99);
 end
@@ -196,9 +215,18 @@ if all(r.groups==r.groups(1)) && (~requireLoop || size(r.pairs,1)>=numel(r.group
 end
 end
 
-function fraction = coverage(r)
+function ok = stableTurns(original,proposal,kept)
+% Compare turns relative to the neighbor, independent of board rotation.
+% Beyond half a quarter turn a shared pair suggests a different side.
+change = proposal.rotation./original.rotation;
+pairs = original.pairs(kept,:);
+ok = all(real(change(pairs(:,1))./change(pairs(:,2)))>cos(pi/4));
+end
+
+function [fraction,framed] = coverage(r)
 [y,x] = find(jigsaw_auto.pixels.perimeter(r.labels>0));
-[~,~,fraction] = jigsaw_auto.assembly.frameSupport(complex(x,y),nnz(r.labels));
+[support,~,fraction] = jigsaw_auto.assembly.frameSupport(complex(x,y),nnz(r.labels));
+framed = support>0;
 end
 
 function foreground = cameraMask(cuts)

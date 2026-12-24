@@ -1,4 +1,5 @@
-function [spin,shift,groups,edges,residual] = fitFragments(links,required,blocked,inside,masks,centers,optimize)
+function [spin,shift,groups,edges,residual] = fitFragments(links,required,blocked,inside,masks,centers,optimize,polish)
+if nargin<8, polish=false; end
 if nargin<7, optimize=true; end
 % Each row maps the right fragment to the left with a complex similarity.
 % Fit a forest, then allow extra contacts only when their poses close a loop.
@@ -97,14 +98,7 @@ for attempt=1:min(n,treeBudget)+double(~isempty(cycleOrder))
     if numel(ids)>=n && all(g==g(1))
         % A nearly full common frame corroborates at most one additional
         % contact. Open and nonrectangular outlines receive no penalty.
-        rim = cell(1,n);
-        for k=1:n
-            points = inside{k};
-            border = jigsaw_auto.pixels.perimeter(masks{k});
-            rim{k} = a(k)*points(border(masks{k}))+t(k);
-        end
-        area = sum(4*radius(:).^2.*abs(a(:)).^2);
-        quality = quality+jigsaw_auto.assembly.frameSupport(vertcat(rim{:}),area);
+        quality = quality+frameVote(a,t,inside,masks,radius);
     end
     % A triangle proposal must close at least one real loop and
     % preserve connectivity after the usual overlap and drift checks.
@@ -151,6 +145,95 @@ if optimize && n>=minimumGlobalPieces && ~lattice && nnz(allowed)>2*n*(n-1)
     edges=links(ids,:);residual=errors;
 end
 
+% Only a common camera plane justifies suppressing independent scale drift.
+if polish && ~lattice && all(groups==groups(1))
+    [spin,shift,edges,residual] = refinePhoto(spin,shift,edges,residual, ...
+        groups,links,inside,masks,centers,radius,blocked);
+end
+end
+
+function vote = frameVote(a,t,inside,masks,radius)
+rim = cell(size(inside));
+for k=1:numel(inside)
+    points = inside{k};
+    border = jigsaw_auto.pixels.perimeter(masks{k});
+    rim{k} = a(k)*points(border(masks{k}))+t(k);
+end
+area = sum(4*radius(:).^2.*abs(a(:)).^2);
+vote = jigsaw_auto.assembly.frameSupport(vertcat(rim{:}),area);
+end
+
+function [a,t,edges,residual] = refinePhoto(a,t,edges,residual,g,links,inside,masks,centers,radius,blocked)
+n = numel(a);
+compact = frameVote(a,t,inside,masks,radius)>0;
+if compact
+    % Subpixel differences in the measured diameter alone do not
+    % justify disturbing a consistent loop.
+    spread = (max(abs(a))-min(abs(a)))*2*median(radius);
+    if size(edges,1)<n || spread<.5
+        return
+    end
+    proposed = edges;
+    [trial,move] = jigsaw_auto.assembly.alignSeams(masks,edges(:,1:2),a,t,centers,radius);
+    [trial,move,valid] = settleOverlaps(trial,move,g,inside,masks,centers,blocked);
+    if ~valid,return,end
+else
+    % A bridge has no other path to check its rotation. Turn the entire
+    % branch about that same pair, retaining every internal measurement.
+    best = 0;
+    pairs = edges(:,1:2);
+    for k=1:size(pairs,1)
+        i = pairs(k,1);
+        j = pairs(k,2);
+        right = branch(pairs,1:size(pairs,1),k,j,n);
+        if right(i),continue,end
+        choices = links(all(links(:,1:2)==[i j],2),:);
+        % Bound the search to the four best measured poses per pair.
+        for q=1:min(4,size(choices,1))
+            spin = a(i)*complex(choices(q,4),choices(q,5))/a(j);
+            if abs(angle(spin))<=pi/4,continue,end
+            offset = t(i)+a(i)*complex(choices(q,6),choices(q,7))-spin*t(j);
+            u = a;
+            z = t;
+            u(right) = spin*a(right);
+            z(right) = spin*t(right)+offset;
+            if frameVote(u,z,inside,masks,radius)==0,continue,end
+            [u,z,clearance] = settleOverlaps(u,z,g,inside,masks,centers,blocked);
+            if ~clearance,continue,end
+            score = frameVote(u,z,inside,masks,radius)/(1+choices(q,3));
+            if score>best
+                trial = u;
+                move = z;
+                proposed = edges;
+                proposed(k,:) = choices(q,:);
+                best = score;
+            end
+        end
+    end
+    if best==0,return,end
+end
+drift = discrepancy(proposed,trial,move,centers,radius);
+if all(drift<=1) && frameVote(trial,move,inside,masks,radius)>0
+    a = trial;
+    t = move;
+    edges = proposed;
+    residual = drift;
+end
+end
+
+function connected = branch(pairs,tree,edge,start,n)
+connected = false(1,n);
+connected(start) = true;
+tree = tree(tree~=edge);
+for step=1:n
+    previous = connected;
+    for k=reshape(tree,1,[])
+        i = pairs(k,1);
+        j = pairs(k,2);
+        if connected(i) || connected(j),connected([i j])=true;end
+    end
+    if isequal(previous,connected),break,end
+end
 end
 
 function yes = sameComponents(pairs,groups)
@@ -178,19 +261,22 @@ for pass=1:12
             scale=min(abs(a([i j])));
             direction=a(j)*centers(j)+t(j)-a(i)*centers(i)-t(i);
             direction=direction/max(eps,abs(direction));
-            best=inf;separation=0;
+            % Steps increase in length. Within a step prefer the least
+            % deflection, independent of roundoff in the complex norm.
+            separation=0;
             for step=.5:.5:6
                 for angle=[0 -30 30 -60 60 -90 90 -120 120 -150 150 180]
                     offset=step*scale*direction*exp(1i*angle*pi/180);
                     move=t;move(i)=move(i)-offset/2;move(j)=move(j)+offset/2;
                     value=pairOverlap(i,j,a,move,inside,masks);
-                    if value<=.025 && abs(offset)<best
-                        best=abs(offset);separation=offset;
+                    if value<=.025
+                        separation=offset;
+                        break
                     end
                 end
-                if isfinite(best),break,end
+                if separation~=0,break,end
             end
-            if ~isfinite(best),return,end
+            if separation==0,return,end
             t(i)=t(i)-separation/2;t(j)=t(j)+separation/2;changed=true;
         end
     end
@@ -335,18 +421,7 @@ for pass=1:2
     tree=tree(1:used);
     for edge=reshape(tree,1,[])
         i=pairs(edge,1);j=pairs(edge,2);
-        group=find(g==g(i));
-        left=false(1,n);left(i)=true;
-        for step=1:numel(group)
-            connected=left;
-            for m=reshape(tree,1,[])
-                if m==edge,continue,end
-                p=pairs(m,1);q=pairs(m,2);
-                if left(p)||left(q),connected([p q])=true;end
-            end
-            if isequal(connected,left),break,end
-            left=connected;
-        end
+        left=branch(pairs,tree,edge,i,n);
         if left(j),continue,end
         right=(g==g(i)) & ~left;
         if nnz(left)<nnz(right),tmp=left;left=right;right=tmp;end
