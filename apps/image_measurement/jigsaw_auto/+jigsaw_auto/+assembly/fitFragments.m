@@ -132,25 +132,25 @@ end
 if optimize && n>=minimumGlobalPieces && ~lattice && nnz(allowed)>2*n*(n-1)
     [spin,shift,~,~] = repairCuts(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked,regional);
     [spin,shift,ids,errors] = jointRepair(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
-    edges=links(ids,:);residual=errors;
-    quality=sum(1./(1+edges(:,3)+residual));
-    for factor=[1.25 1.5 1.75]
-        [trial,move,group]=syncPoses(links(allowed,:),centers,radius,factor);
-        if numel(unique(group))>numel(unique(groups)) || any(~isfinite(trial)) || ...
-                any(~isfinite(move)) || any(abs(trial)<eps)
-            continue
+    edges = links(ids,:);
+    residual = errors;
+    % Small camera layouts already have a rigid fit below. A free-scale
+    % solve there can bend an otherwise correctly aligned short loop.
+    if isempty(required) && isempty(blocked)
+        [trial,move] = jointPoses(links,spin,shift,groups,centers,radius,allowed);
+        [trial,move,valid] = settleOverlaps(trial,move,groups,inside,masks,centers,blocked);
+        if valid
+            [more,drift] = consistent(links,trial,move,groups,centers,radius,allowed,1);
+            value = sum(1./(1+links(more,3)+drift));
+            if numel(more)>=size(edges,1) && sameComponents(links(more,1:2),groups) && ...
+                    value>sum(1./(1+edges(:,3)+residual))
+                spin = trial;
+                shift = move;
+                edges = links(more,:);
+                residual = drift;
+            end
         end
-        [trial,move,valid]=settleOverlaps(trial,move,group,inside,masks,centers,blocked);
-        if ~valid,continue,end
-        [trial,move,more,drift]=jointRepair(links,trial,move,group,inside,masks,centers,radius,allowed,required,blocked);
-        value=sum(1./(1+links(more,3)+drift));
-        if numel(more)<size(edges,1) || value<=quality || ~all(ismember(required,links(more,1:2),'rows')),continue,end
-        if ~sameComponents(links(more,1:2),group),continue,end
-        spin=trial;shift=move;groups=group;edges=links(more,:);quality=value;
     end
-    [spin,shift,~,~] = relocate(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
-    [spin,shift,ids,errors] = jointRepair(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
-    edges=links(ids,:);residual=errors;
 end
 
 % Only a common camera plane justifies suppressing independent scale drift.
@@ -386,57 +386,26 @@ x=round(real(z));y=round(imag(z));take=x>=1 & x<=size(mask,2) & y>=1 & y<=size(m
 value=nnz(mask(y(take)+(x(take)-1)*size(mask,1)))/min(numel(inside{i}),numel(inside{j}));
 end
 
-function [a,t,g]=syncPoses(links,centers,radius,factor)
-n=numel(centers);
-[~,ix]=sort(links(:,3));[~,first]=unique(links(ix,1:2),'rows','stable');
-pairs=ix(first);
-% Top distinct pair measurements plus the cheapest links needed to span.
-keep=false(size(pairs));keep(1:min(numel(pairs),ceil(factor*n)))=true;
-g=1:n;
-for k=1:numel(pairs)
- i=links(pairs(k),1);j=links(pairs(k),2);
- if g(i)~=g(j),keep(k)=true;g(g==g(j))=g(i);end
+function [a,t] = jointPoses(links,a,t,g,centers,radius,allowed)
+% Start at roughly a fragment radius, then contract to the measured
+% closure tolerance. One vote per pair, with a Cauchy influence weight.
+% Reopen all hypotheses after every fit, including previous outliers.
+for scale = [4 2 1]
+    for iteration = 1:3
+        [ids,errors] = consistent(links,a,t,g,centers,radius,allowed,scale);
+        edges = links(ids,:);
+        if isempty(ids) || ~sameComponents(edges(:,1:2),g)
+            return
+        end
+        edges(:,3) = (1+edges(:,3)).*sqrt(1+(errors/scale).^2)-1;
+        [rotation,shift] = refine(edges,a,t,g,centers,radius);
+        if any(~isfinite(shift)) || any(~isfinite(rotation)) || any(abs(rotation)<eps)
+            return
+        end
+        a = rotation;
+        t = shift;
+    end
 end
-selected=pairs(keep);
-edges=links(selected,:);i=edges(:,1);j=edges(:,2);m=numel(i);
-u=complex(edges(:,4),edges(:,5));v=complex(edges(:,6),edges(:,7));centers=centers(:);
-z=u.*centers(j)+v-centers(i);
-D=zeros(m,n);
-R=zeros(m,n);
-for k=1:m
- D(k,[i(k),j(k)])=[-1 1];
- R(k,[i(k),j(k)])=[-u(k)/abs(u(k)) 1];
-end
-[~,anchors]=unique(g);
-free=true(1,n);free(anchors)=false;
-raw=1./(1+edges(:,3)).^2;
-weight=raw;
-for iteration=1:10
- w=sqrt(weight);
- rotationMatrix=R(:,free).*w;
- rotationTarget=-sum(R(:,~free),2).*w;
- % Solve the complex system in real coordinates on every runtime.
- solution=[real(rotationMatrix) -imag(rotationMatrix); ...
-     imag(rotationMatrix) real(rotationMatrix)]\[real(rotationTarget);imag(rotationTarget)];
- count=nnz(free);
- angle=ones(n,1);
- angle(free)=complex(solution(1:count),solution(count+1:end));
- angle=angle./max(eps,abs(angle));
- scale=zeros(n,1);
- scale(free)=(D(:,free).*w)\(log(abs(u)).*w);
- a=angle.*exp(scale);
- p=zeros(n,1);
- positionTarget=a(i).*z.*w;
- position=(D(:,free).*w)\[real(positionTarget) imag(positionTarget)];
- p(free)=complex(position(:,1),position(:,2));
- t=p-a.*centers;
- rotation=abs(a(i).*u-a(j));
- error=(abs(a(i).*z-p(j)+p(i))+rotation.*radius(j).')./max(4,.125*radius(j).');
- % Cauchy weighting retains plausible loops but downweights incompatible
- % directions or translations relative to the observed piece size.
- weight=raw./(1+(error/2).^2);
-end
-a=a.';t=t.';
 end
 
 function [a,t,ids,errors] = jointRepair(links,a,t,g,inside,masks,centers,radius,allowed,required,blocked)
@@ -595,66 +564,6 @@ width=max(4,median(radius(right))*.125)*scale;
 span=max(width,max(abs(z(right)-center)));
 angleWidth=min(.25,width/span);
 features=[real(point)/width imag(point)/width angle(spin)/angleWidth log(abs(spin))/angleWidth];
-order = rankProposals(features,edges);
-end
-
-function [a,t,ids,errors] = relocate(links,a,t,g,inside,masks,centers,radius,allowed,required,blocked)
-% Reconsider each piece against all other fixed neighbors. Require two
-% independently measured contacts and preserve the exact overlap contract.
-[ids,errors] = consistent(links,a,t,g,centers,radius,allowed,1);
-n=numel(g);
-for pass=1:3
-    changed=false;
-    for k=1:n
-        group=find(g==g(k));
-        other=group(group~=k);
-        if numel(other)<2,continue,end
-        crossing=allowed & ((links(:,1)==k & ismember(links(:,2),other)) | ...
-            (links(:,2)==k & ismember(links(:,1),other)));
-        candidates=find(crossing);
-        if numel(candidates)<2,continue,end
-        incident=links(ids,1)==k | links(ids,2)==k;
-        old=sum(1./(1+links(ids(incident),3)+errors(incident)));
-        oldCount=nnz(incident);
-        [spins,moves,order] = pieceProposals(links(candidates,:),a,t,k,centers,radius);
-        best=old;bestSpin=a(k);bestMove=t(k);
-        known=required(any(required==k,2),:);
-        for j=reshape(order,1,[])
-            trial=a;trial(k)=spins(j);
-            move=t;move(k)=moves(j);
-            drift=discrepancy(links(candidates,:),trial,move,centers,radius);
-            keep = exclusive(links(candidates,:),drift,1);
-            if numel(keep)<2,continue,end
-            quality=sum(1./(1+links(candidates(keep),3)+drift(keep)));
-            if numel(keep)<2 || numel(keep)<=oldCount || quality<best+.03 || ...
-                    ~all(ismember(known,links(candidates(keep),1:2),'rows'))
-                continue
-            end
-            if conflict(other,k,trial,move,inside,masks,blocked),continue,end
-            [allIds,~]=consistent(links,trial,move,g,centers,radius,allowed,1);
-            if ~sameComponents(links(allIds,1:2),g),continue,end
-            best=quality;bestSpin=trial(k);bestMove=move(k);
-        end
-        if best>old
-            a(k)=bestSpin;t(k)=bestMove;changed=true;
-            [ids,errors]=consistent(links,a,t,g,centers,radius,allowed,1);
-        end
-    end
-    if ~changed,break,end
-end
-end
-
-function [spin,move,order] = pieceProposals(edges,a,t,k,centers,radius)
-i=edges(:,1);j=edges(:,2);a=a(:);t=t(:);
-unit=complex(edges(:,4),edges(:,5));delta=complex(edges(:,6),edges(:,7));
-spin=a(i).*unit;move=t(i)+a(i).*delta;
-reverse=i==k;
-spin(reverse)=a(j(reverse))./unit(reverse);
-move(reverse)=t(j(reverse))-spin(reverse).*delta(reverse);
-center=spin*centers(k)+move;
-width=max(4,.125*radius(k))*median(abs(spin));
-angleWidth=min(.25,width/max(width,radius(k)*median(abs(spin))));
-features=[real(center)/width imag(center)/width angle(spin)/angleWidth log(abs(spin))/angleWidth];
 order = rankProposals(features,edges);
 end
 
