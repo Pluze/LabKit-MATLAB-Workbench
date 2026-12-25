@@ -25,6 +25,12 @@ position = zeros(1,n);
 rotation = position;
 position(pieces) = complex(x,y)*pitch;
 rotation(pieces) = -1i./normal(board);
+% Equivalent traversals can differ by a global quarter turn.
+% Fix the frame relative to the first observed face before rasterization.
+turns = [1 -1i -1 1i];
+frame = turns(1+mod(round(angle(rotation(1))*2/pi),4));
+rotation = rotation*frame;
+position = position*frame;
 shift = position-rotation.*centers;
 [rotation,shift] = jigsaw_auto.assembly.alignSeams( ...
     masks,pairs,rotation,shift,centers,radius,true);

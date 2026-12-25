@@ -113,6 +113,11 @@ for k=1:numel(areas)
     labels(indices(cuts,k,cuts.frame)) = k;
 end
 minimumOverlap = .75;
+if numel(areas)>8 && numel(areas)<16
+    % Competing camera fits can favor a wider shadow rim. Limit the
+    % larger face to 1.25 times the shared area before comparing poses.
+    minimumOverlap = 1/1.25;
+end
 for k=1:numel(areas)
     ids = labels(indices(other,k,cuts.frame));
     source = mode(ids);

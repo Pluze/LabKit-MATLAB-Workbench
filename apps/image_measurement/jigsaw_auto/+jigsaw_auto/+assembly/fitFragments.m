@@ -28,6 +28,15 @@ order = [find(forced);find(allowed & ~forced)];
 % strips. Only the denser sliding-window search has competing landmarks.
 % If every tree edge can already be withheld in turn, keep that search.
 treeBudget = 8;
+minimumGlobalPieces = 16;
+regional = polish && ~lattice && n>treeBudget && n<minimumGlobalPieces && ...
+    isempty(required) && isempty(blocked);
+if regional && size(links,1)>n*(n-1)/2
+    % Tiny differences in contour interpolation must not decide ties
+    % between mutually exclusive poses. Keep nine decimal places before
+    % comparing drift, far below the pixel tolerance.
+    links = round(links*1e9)/1e9;
+end
 cycleOrder = [];
 if n>treeBudget && ~lattice && size(links,1)>2*n*(n-1)
     free = find(allowed & ~forced);
@@ -120,9 +129,8 @@ if ~isfinite(best)
 end
 % Try moving connected subassemblies across weak bridges. Preserve every
 % internal contact and every locked pair while comparing alternative joins.
-minimumGlobalPieces = 16;
 if optimize && n>=minimumGlobalPieces && ~lattice && nnz(allowed)>2*n*(n-1)
-    [spin,shift,~,~] = repairCuts(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
+    [spin,shift,~,~] = repairCuts(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked,regional);
     [spin,shift,ids,errors] = jointRepair(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
     edges=links(ids,:);residual=errors;
     quality=sum(1./(1+edges(:,3)+residual));
@@ -177,12 +185,14 @@ if polish && ~lattice && all(groups==groups(1))
                 break
             end
         end
-        % No comparable grid exists for a prime count or unequal cuts.
-        % Refit across weak graph cuts, requiring a new independent path.
-        if n>treeBudget && isempty(a)
-            [trial,move,~,~] = repairCuts(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked);
+        % A proposed grid can itself fail. Reopen weak cuts in the
+        % remaining graph, moving each branch as a rigid unit before
+        % fitting nearby contacts together. Never loosen an edited join.
+        if n>treeBudget && (isempty(a) || (regional && frameVote(spin,shift,inside,masks,radius)==0))
+            [trial,move,~,~] = repairCuts(links,spin,shift,groups,inside,masks,centers,radius,allowed,required,blocked,regional);
             [trial,move,ids,errors] = jointRepair(links,trial,move,groups,inside,masks,centers,radius,allowed,required,blocked);
-            if numel(ids)>size(edges,1) && sum(1./(1+links(ids,3)+errors))>best
+            if numel(ids)>size(edges,1) && sum(1./(1+links(ids,3)+errors))>best && ...
+                    sameComponents(links(ids,1:2),groups)
                 spin = trial;
                 shift = move;
                 edges = links(ids,:);
@@ -190,8 +200,7 @@ if polish && ~lattice && all(groups==groups(1))
             end
         end
     end
-    if n>treeBudget && n<minimumGlobalPieces && isempty(required) && isempty(blocked) && ...
-            size(edges,1)>n && frameVote(spin,shift,inside,masks,radius)>0
+    if regional && size(edges,1)>n && frameVote(spin,shift,inside,masks,radius)>0
         [~,labels] = jigsaw_auto.assembly.paintFragments(images,masks,inside,spin,shift,groups);
         [y,x] = find(jigsaw_auto.pixels.perimeter(labels>0));
         [~,axis] = jigsaw_auto.assembly.frameSupport(complex(x,y),nnz(labels));
@@ -475,7 +484,7 @@ for pass=1:3
 end
 end
 
-function [a,t,ids,errors] = repairCuts(links,a,t,g,inside,masks,centers,radius,allowed,required,blocked)
+function [a,t,ids,errors] = repairCuts(links,a,t,g,inside,masks,centers,radius,allowed,required,blocked,joint)
 % Split the accepted graph at a small cut, and compare coherent relative
 % poses between the two internally unchanged components. Rank candidates
 % by both raw edge evidence and repeated transform bins.
@@ -483,6 +492,8 @@ function [a,t,ids,errors] = repairCuts(links,a,t,g,inside,masks,centers,radius,a
 n=numel(g);
 for pass=1:2
     best=0;bestA=a;bestT=t;
+    % Store one transform per cut, including moves blocked by another
+    % branch in its current pose. Test occupancy after both have moved.
     pairs=links(ids,1:2);
     % A maximum-evidence spanning forest exposes small cuts through weak
     % loops as well as bridges. Inspect a bounded number of disputed joins.
@@ -498,6 +509,10 @@ for pass=1:2
         end
     end
     tree=tree(1:used);
+    capacity = numel(ids)*double(joint);
+    moving = false(capacity,n);
+    rotations = zeros(capacity,n);
+    shifts = zeros(capacity,n);
     for edge=reshape(tree,1,[])
         i=pairs(edge,1);j=pairs(edge,2);
         left=branch(pairs,tree,edge,i,n);
@@ -517,21 +532,46 @@ for pass=1:2
         end
         old=sum(strength(oldEdges));
         [proposalSpin,proposalShift,order] = bridgeProposals(links(candidates,:),a,t,right,centers,radius);
+        gain = 0;
         for k=reshape(order,1,[])
             trial=a;trial(right)=proposalSpin(k)*a(right);
             move=t;move(right)=proposalSpin(k)*t(right)+proposalShift(k);
             drift=discrepancy(links(candidates,:),trial,move,centers,radius);
-            keep=find(drift<=1);
+            keep = exclusive(links(candidates,:),drift,1);
             if numel(keep)<2,continue,end
-            [~,rank]=sort(links(candidates(keep),3)+drift(keep));
-            keep=keep(rank);
-            [~,first]=unique(links(candidates(keep),1:2),'rows','stable');
-            keep=keep(first);
             quality=sum(1./(1+links(candidates(keep),3)+drift(keep)));
             % A single rival contact does not justify tearing a group apart.
-            if numel(keep)<max(2,oldCount) || quality-old<=best,continue,end
+            if numel(keep)<oldCount,continue,end
+            if joint && quality-old>gain
+                gain = quality-old;
+                moving(edge,:) = right;
+                rotations(edge,:) = trial;
+                shifts(edge,:) = move;
+            end
+            if quality-old<=best,continue,end
             if conflict(find(left),find(right),trial,move,inside,masks,blocked),continue,end
             best=quality-old;bestA=trial;bestT=move;
+        end
+    end
+    % Keep a feasible single move. Joint displacement is needed only
+    % when the branches obstruct one another.
+    active = find(any(moving,2) & best==0).';
+    for i=active
+        for j=active(active>i)
+            if any(moving(i,:) & moving(j,:)),continue,end
+            trial=rotations(i,:);
+            move=shifts(i,:);
+            part=moving(j,:);
+            trial(part)=rotations(j,part);
+            move(part)=shifts(j,part);
+            [next,drift]=consistent(links,trial,move,g,centers,radius,allowed,1);
+            gain=sum(1./(1+links(next,3)+drift))-sum(strength);
+            if gain<=best || numel(next)<=numel(ids) || ~sameComponents(links(next,1:2),g)
+                continue
+            end
+            if validGroups(trial,move,g,inside,masks,blocked)
+                best=gain;bestA=trial;bestT=move;
+            end
         end
     end
     if best<=0,break,end
@@ -583,12 +623,8 @@ for pass=1:3
             trial=a;trial(k)=spins(j);
             move=t;move(k)=moves(j);
             drift=discrepancy(links(candidates,:),trial,move,centers,radius);
-            keep=find(drift<=1);
+            keep = exclusive(links(candidates,:),drift,1);
             if numel(keep)<2,continue,end
-            [~,rank]=sort(links(candidates(keep),3)+drift(keep));
-            keep=keep(rank);
-            [~,first]=unique(links(candidates(keep),1:2),'rows','stable');
-            keep=keep(first);
             quality=sum(1./(1+links(candidates(keep),3)+drift(keep)));
             if numel(keep)<2 || numel(keep)<=oldCount || quality<best+.03 || ...
                     ~all(ismember(known,links(candidates(keep),1:2),'rows'))
@@ -763,22 +799,21 @@ if isempty(ids)
     return
 end
 errors = discrepancy(links(ids,:),a,t,centers,radius);
+keep = exclusive(links(ids,:),errors,limit);
+ids = ids(keep);
+errors = errors(keep);
+end
+
+function keep = exclusive(edges,errors,limit)
+% Competing relative rotations of a pair can contribute only one vote.
 keep = find(errors<=limit);
-if isempty(keep)
-    ids = zeros(0,1);
-    errors = zeros(0,1);
+if numel(keep)<2
     return
 end
-if isscalar(keep)
-    ids = ids(keep);
-    errors = errors(keep);
-    return
-end
-[~,rank] = sort(links(ids(keep),3)+errors(keep));
+[~,rank] = sort(edges(keep,3)+errors(keep));
 keep = keep(rank);
-[~,first] = unique(links(ids(keep),1:2),'rows','stable');
-ids = ids(keep(first));
-errors = errors(keep(first));
+[~,first] = unique(edges(keep,1:2),'rows','stable');
+keep = keep(first);
 end
 
 function error = discrepancy(edges,a,t,centers,radius)

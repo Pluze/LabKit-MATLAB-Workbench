@@ -45,11 +45,12 @@ for k=1:numel(outlines)
         if joint
             trial = optimizePhoto(trial,@(f) progress(.9+.1*(j-1+f)/numel(planes)));
         end
-        score = evidence(trial,false)+prior;
+        [score,agreement] = evidence(trial,false);
+        score = score+prior;
         if joint
             % A steep projection shortens one axis. Discount its apparent
             % gain unless measured loops span the reconstruction.
-            span = loopSpan(trial);
+            span = loopSpan(trial,agreement);
             shortening = 1-cos(norm(trial.tilt)*pi/180);
             score = score+span-n*shortening*(1-span);
         end
@@ -72,19 +73,23 @@ if ~joint && ~isempty(cuts.frame)
 end
 end
 
-function vote = loopSpan(r)
+function vote = loopSpan(r,agreement)
 % Remove bridges in the measured join graph. A closed path spanning
 % distant pieces has greater leverage than a triangle in one corner.
 vote = 0;
 n = numel(r.groups);
-if size(r.pairs,1)<n || any(r.groups~=r.groups(1))
+if size(r.pairs,1)<n || size(agreement,1)~=n || any(r.groups~=r.groups(1))
     return
 end
 distance = abs(r.centers(:)-reshape(r.centers,1,[]));
 extent = max(distance(:));
+observed = agreement(r.pairs(:,1)+n*(r.pairs(:,2)-1))>0;
 for edge=1:size(r.pairs,1)
-    pairs = r.pairs;
-    pairs = pairs((1:size(pairs,1))~=edge,:);
+    % Withhold this join. Only an alternate path with observed texture
+    % on every edge can corroborate it. A closed polygon alone cannot.
+    visible = observed;
+    visible(edge) = false;
+    pairs = r.pairs(visible,:);
     group = 1:n;
     for k=1:size(pairs,1)
         group(group==group(pairs(k,2))) = group(pairs(k,1));
@@ -92,7 +97,7 @@ for edge=1:size(r.pairs,1)
     i = r.pairs(edge,1);
     j = r.pairs(edge,2);
     if group(i)==group(j)
-        vote = vote+distance(i,j)/(1+r.residual(edge));
+        vote = vote+agreement(i,j)*distance(i,j)/(1+r.residual(edge));
     end
 end
 % A cycle must travel there and back. Limit its influence to one join.
@@ -301,12 +306,14 @@ result.foreground = foreground;
 result = jigsaw_auto.assembly.levelPhoto(result);
 end
 
-function value = evidence(r,requireLoop)
+function [value,agreement] = evidence(r,requireLoop)
+agreement = [];
 % A plane needs loop evidence. For comparing two outlines on the same
 % input, use frame agreement even when a closure is missing.
 value = sum(1./(1+r.cost+r.residual));
 if all(r.groups==r.groups(1)) && numel(r.groups)>8 && numel(r.groups)<16
-    value = value+jigsaw_auto.assembly.seamSupport(r.image,r.labels);
+    [texture,agreement] = jigsaw_auto.assembly.seamSupport(r.image,r.labels);
+    value = value+texture;
 end
 if all(r.groups==r.groups(1)) && (~requireLoop || size(r.pairs,1)>=numel(r.groups))
     [y,x] = find(jigsaw_auto.pixels.perimeter(r.labels>0));

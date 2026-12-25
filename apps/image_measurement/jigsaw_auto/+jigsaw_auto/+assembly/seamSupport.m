@@ -1,4 +1,4 @@
-function vote = seamSupport(image,labels)
+function [vote,agreement] = seamSupport(image,labels)
 % Compare strips on both sides of each seam, skipping the blurred rim.
 % Count each physical pair once so a long flat side cannot dominate.
 n = double(max(labels(:)));
@@ -33,5 +33,7 @@ for step=[1 size(labels,1)]
 end
 % Four samples span one interior stencil. Half credit at 10% RGB error.
 keep = count>=4;
-vote = sum(1./(1+10*total(keep)./count(keep)))/max(1,n-1);
+agreement = zeros(n);
+agreement(keep) = 1./(1+10*total(keep)./count(keep));
+vote = sum(agreement(:))/max(1,n-1);
 end

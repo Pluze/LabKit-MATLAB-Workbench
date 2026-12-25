@@ -78,7 +78,10 @@ threshold = max(1.5*noise,field/4);
 strength = max(chroma/(1.5*noise),abs(gray-field)./threshold);
 % Calibrate a second mask from the local noise floor. Suppress
 % isolated glare by requiring internal contrast in newly found bodies.
-for level=[1 .75]
+% A one-noise-band threshold can recover faint faces. A stronger
+% threshold can separate a glare bridge. Require a new body in either
+% case so that extrapolating the range cannot merely widen a cut.
+for level=[1 .75 2/3 1.25]
     dense = jigsaw_auto.pixels.closeMask(strength>level,ones(3));
     dense = jigsaw_auto.pixels.retain(jigsaw_auto.pixels.fill(dense,'holes'),128);
     bodies = jigsaw_auto.pixels.components(dense);
@@ -109,7 +112,11 @@ for level=[1 .75]
     end
     score = coherence(bodies,size(gray));
     % Same-count changes must improve compactness by ten points.
-    if score>quality+.1*(original.NumObjects==bodies.NumObjects)
+    sameCount = original.NumObjects==bodies.NumObjects;
+    if sameCount && (level<.75 || level>1)
+        continue
+    end
+    if score>quality+.1*sameCount
         mask = dense;
         original = bodies;
         quality = score;

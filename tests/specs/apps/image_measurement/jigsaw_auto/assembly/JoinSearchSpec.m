@@ -22,13 +22,19 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
         function checksTextureInsideBothFaces(testCase)
             labels = [ones(20,10) 2*ones(20,10)];
             ramp = repmat((1:20)'/20,1,20,3);
-            aligned = jigsaw_auto.assembly.seamSupport(ramp,labels);
+            [aligned,support] = jigsaw_auto.assembly.seamSupport(ramp,labels);
             reversed = ramp;
             reversed(:,11:end,:) = flip(ramp(:,11:end,:),1);
             % Identical blurred edge pixels cannot conceal a reversed band.
             reversed(:,10:11,:) = ramp(:,10:11,:);
             testCase.verifyEqual(aligned,1);
-            testCase.verifyLessThan(jigsaw_auto.assembly.seamSupport(reversed,labels),aligned);
+            testCase.verifyEqual(support,[0 1;0 0]);
+            [score,wrong] = jigsaw_auto.assembly.seamSupport(reversed,labels);
+            testCase.verifyLessThan(score,aligned);
+            testCase.verifyLessThan(wrong(1,2),support(1,2));
+            labels(:,10) = 0;
+            [~,gap] = jigsaw_auto.assembly.seamSupport(ramp,labels);
+            testCase.verifyEqual(gap,zeros(2));
             testCase.verifyEqual(jigsaw_auto.assembly.seamSupport(ramp,ones(20)),0);
         end
 
@@ -665,6 +671,25 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 centers-centers(1),AbsTol=1e-9);
         end
 
+        function exchangesTwoOccupiedBranchPositions(testCase)
+            % The two leaves occupy one another's destinations. Moving
+            % either alone would collide with the other. Repeated windows
+            % on the cheap wrong joins must not outvote two distinct cuts.
+            images = repmat({ones(12,12,3)},1,11);
+            masks = repmat({true(12)},1,11);
+            centers = [0:8 1.5+1i 6.5+1i]*20.5;
+            pairs = [(1:8)' (2:9)';7 10;2 11;2 10;3 10;7 11;8 11];
+            delta = reshape(centers(pairs(:,2))-centers(pairs(:,1)),[],1);
+            delta(9:10) = delta([13 11]);
+            cost = [.1*ones(8,1);.2;.2;.3*ones(4,1)];
+            links = [pairs cost ones(14,1) zeros(14,1) real(delta) imag(delta)];
+            links = links([1:10 9 10 11:14],:);
+            result = jigsaw_auto.assembly.fragmentLayout( ...
+                images,masks,links,zeros(0,2),zeros(0,2),true,true);
+            testCase.verifyEqual(sortrows(result.pairs),sortrows(pairs([1:8 11:14],:)));
+            testCase.verifyEqual(result.centers-result.centers(1),centers,AbsTol=1e-8);
+        end
+
         function closesFrameDespiteCheaperFalseJoin(testCase)
             [x,y] = meshgrid(1:96,1:64);
             u = x+3*sin(y/4);
@@ -684,6 +709,7 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             links = [1 6 0 1 0 -32 -32;links];
             [spin,offset] = jigsaw_auto.assembly.curvedFrame( ...
                 images,masks,centers,radius,links);
+            testCase.verifyLessThan(abs(angle(spin(1))),pi/4);
             placed = (spin.*centers+offset-offset(1))/spin(1);
             testCase.verifyLessThan(max(abs(placed-centers)),1.5);
             testCase.verifyLessThan(max(abs(spin/spin(1)-1)),.02);
@@ -714,6 +740,7 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             radius = sqrt(cellfun(@nnz,masks))/2;
             [spin,offset] = jigsaw_auto.assembly.alignSeams( ...
                 masks,pairs,initial,shift,centers,radius);
+            testCase.verifyLessThan(abs(angle(spin(1))),pi/4);
             placed = (spin.*centers+offset-offset(1))/spin(1);
             testCase.verifyLessThan(max(abs(placed-centers)),1.5);
             testCase.verifyLessThan(max(abs(spin/spin(1)-1)),.02);
