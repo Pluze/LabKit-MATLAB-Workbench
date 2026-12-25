@@ -41,6 +41,29 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 links,pairs,true(4,1),masks,pose,placed),zeros(4,1));
         end
 
+        function keepsJointClosureThroughBeamPruning(testCase)
+            % A cheap partial column can force an expensive fourth
+            % corner. All 4! * 4^4 oriented boards fit the wide search.
+            stream = RandStream('mt19937ar','Seed',4);
+            distance = rand(stream,16);
+            distance = distance+distance.';
+            piece = ceil((1:16)/4);
+            distance(piece==piece.') = inf;
+            relative = distance-.5*(min(distance,[],2)+min(distance));
+            edge = @(x,d) x-mod(x-1,4)+mod(x-1+d,4);
+            widths = [3 3 6144];
+            scores = zeros(1,3);
+            for k=1:3
+                layout = jigsaw_auto.assembly.searchFrame( ...
+                    distance,zeros(16,1),[2 2],widths(k),[],k==2);
+                a = [edge(layout(1,:),2) edge(layout(:,1).',1)];
+                b = [layout(2,:) edge(layout(:,2).',3)];
+                scores(k) = sum(relative(a+16*(b-1)));
+            end
+            testCase.verifyGreaterThan(scores(1),scores(3));
+            testCase.verifyEqual(scores(2),scores(3),'AbsTol',1e-12);
+        end
+
         function comparesFacingGradientsOnFlatAndTexturedEdges(testCase)
             % Reverse the traversal on the facing piece. A repeated
             % edge in the same traversal direction is a false match.
@@ -959,6 +982,12 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyFalse(any(result.groups(1:2)==result.groups(3)));
             testCase.verifyEqual(result.masks{3},broken);
             testCase.verifyTrue(any(result.labels(:)==3));
+
+            cuts = struct('images',{images},'masks',{masks},'origins',origins, ...
+                'frame',[128 224],'shoulders',[]);
+            photo = jigsaw_auto.assembly.photoFragments(cuts,[]);
+            testCase.verifyFalse(any(photo.candidates(:,1:2)==3,'all'));
+            testCase.verifyTrue(any(photo.labels(:)==3));
         end
 
         function distinguishesRivalTurnsFromWeakLoops(testCase)

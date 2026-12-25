@@ -129,11 +129,6 @@ def interpolate_grid(*args):
         args = (*args, "linear", np.nan) if len(args) == 5 else (*args, np.nan)
     if len(args) in (4, 5):
         values, x_query, y_query, method, *fill = args
-        grid = np.asarray(values)
-        if grid.ndim != 2:
-            raise NumericalError("Interpolation requires a matrix.")
-        rows, columns = grid.shape
-        x, y = np.arange(1, columns + 1), np.arange(1, rows + 1)
         outside = fill[0] if fill else np.nan
     elif len(args) == 7:
         x, y, values, x_query, y_query, method, outside = args
@@ -141,8 +136,17 @@ def interpolate_grid(*args):
         raise Unsupported("interp2 requires linear interpolation on an explicit or unit grid")
     if method not in ("linear", "nearest") or not isinstance(outside, Real):
         raise Unsupported("interp2 currently links bilinear coordinates with scalar extrapolation")
-    x, y = (np.asarray(axis, dtype=float).ravel(order="F") for axis in (x, y))
+    # A channel reduction can leave trailing singleton axes in storage.
+    # Leading or interior singleton axes still participate in MATLAB size.
     grid = np.asarray(values)
+    shape = matlab_shape(grid)
+    if len(shape) != 2:
+        raise NumericalError("Interpolation requires a matrix.")
+    grid = grid.reshape(shape)
+    if len(args) != 7:
+        rows, columns = shape
+        x, y = np.arange(1, columns + 1), np.arange(1, rows + 1)
+    x, y = (np.asarray(axis, dtype=float).ravel(order="F") for axis in (x, y))
     if (grid.shape != (y.size, x.size) or grid.dtype.kind not in "iuf" or
             any(axis.size < 2 or not np.isfinite(axis).all() or not np.all(np.diff(axis) > 0)
                 for axis in (x, y))):

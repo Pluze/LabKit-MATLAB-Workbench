@@ -40,20 +40,29 @@ end
 for k=1:n
     plane.images{k} = labkit.image.im2double(plane.images{k});
 end
-[distance,normal,depth] = edgeCosts(plane);
-pairs = jigsaw_auto.assembly.boardPairs(distance,sides,zeros(4*n,1));
-% Opposite edges contribute independent depth measurements. Pool the
-% pitch as one additional observation for nearly equal square cuts.
+[distance,normal,depth,uniform] = edgeCosts(plane);
 pitch = median(depth);
-if max(abs(depth-pitch))<=2
-    depth = depth+(pitch-depth)/4;
+reference = 0;
+if uniform
+    [distance,reference] = lineEvidence(plane,distance);
 end
+pairs = jigsaw_auto.assembly.boardPairs(distance-reference,sides,zeros(4*n,1),uniform);
 piece = ceil((1:4*n)'/4);
 center = plane.center(piece);
 [i,j] = find(piece<piece.');
 spin = -normal(i)./normal(j);
 chosen = ismember([i j],sort(pairs,2),'rows');
 delta = normal(i).*((depth(i)+depth(j))/2);
+if uniform
+    % Each piece has one sampling scale shared by all its neighbors.
+    % A clipped corner can shorten either axis. Pool the least-squares
+    % side and the enclosing side, with the board pitch as a floor so
+    % an eroded mask cannot enlarge its entire row.
+    extent = max(pitch,(mean(plane.dims,2)+max(plane.dims,[],2))/2);
+    localPitch = extent(piece);
+    spin = spin.*(localPitch(i)./localPitch(j));
+    delta = normal(i).*localPitch(i);
+end
 offset = center(i)+delta-spin.*center(j);
 cost = distance(i+4*n*(j-1));
 links = [piece(i) piece(j) cost real(spin) imag(spin) real(offset) imag(offset)];
@@ -83,6 +92,11 @@ for k=1:n
     u = exp(1i*angle(-fourth)/4);
     if abs(mean(z.^2))>.3*mean(abs(z).^2)
         u = exp(1i*angle(mean(z.^2))/2);
+    elseif abs(fourth)<.1*mean(abs(z).^4)
+        % A square contributes about 0.43 of the radial fourth moment.
+        % Below a tenth, raster noise can set the angle of a round face.
+        residual(k) = inf;
+        continue
     end
     axis(k) = u;
     p = z/u;
@@ -95,8 +109,7 @@ for k=1:n
 end
 end
 
-
-function [distance,normal,depth] = edgeCosts(plane)
+function [distance,normal,depth,uniform] = edgeCosts(plane)
 n = numel(plane.images);
 normal = reshape((plane.axis.*[1 1i -1 -1i]).',[],1);
 depth = reshape([plane.dims plane.dims].',[],1);
@@ -124,9 +137,53 @@ distance = jigsaw_auto.assembly.gradientCosts(outer,inner);
 % express relative mismatch in units of the typical fractional error.
 % The absolute loss limits the effect of a clipped corner.
 uncertainty = 2;
-if median(abs(span-median(span)))>uncertainty
+uniform = median(abs(span-median(span)))<=uncertainty;
+if ~uniform
     distance = sqrt(distance)+median(span)*abs(log(span./span.'))/uncertainty;
 end
 piece = ceil((1:4*n)/4);
 distance(piece==piece.') = inf;
+end
+
+function [distance,reference] = lineEvidence(plane,distance)
+% Monochrome print has a measurable direction even when two facing
+% margins are blank. Compare profiles perpendicular to the text lines.
+reference = 0;
+n = numel(plane.images);
+samples = 48;
+profiles = zeros(4*n,samples);
+for k=1:n
+    rgb = plane.images{k};
+    chroma = max(rgb,[],3)-min(rgb,[],3);
+    % Same neutral-paper criterion as stripPlane, excluding the desk.
+    if mean(chroma(plane.masks{k}))>=.025
+        return
+    end
+    % Leave the outer seven percent on each side out of the projection.
+    w = linspace(-.43,.43,samples)*sqrt(nnz(plane.masks{k}));
+    z = plane.center(k)+plane.axis(k)*(w+1i*w.');
+    patch = interp2(mean(rgb,3),real(z),imag(z),'linear',0);
+    patch = (patch-mean(patch(:)))/max(eps,std(patch(:)));
+    rows = mean(patch,2).';
+    columns = mean(patch,1);
+    profiles(4*k-3:4*k,:) = [rows;fliplr(columns);fliplr(rows);columns];
+end
+strength = std(profiles,0,2);
+axis = strength(1:4:end)-strength(2:4:end);
+% Require a typical directional difference of a quarter of the patch
+% contrast. The two opposite sides of each face share an axis.
+if median(abs(axis))<.25
+    return
+end
+contrast = reshape([1;-1;1;-1]*axis.',[],1);
+profiles = profiles./max(eps,strength);
+agreement = profiles*flip(profiles,2).'/(samples-1);
+% Five profile units per gradient unit on the printed development set.
+% Discount phase evidence unless both sides carry horizontal lines.
+profileWeight = 5;
+support = max(0,min(contrast,contrast.'));
+distance = distance+abs(contrast-contrast.')+profileWeight*support.*(1-agreement);
+% Charge an unobserved seam the median gradient cost across the pool,
+% so a narrow board cannot avoid evidence by exposing more margins.
+reference = 1;
 end

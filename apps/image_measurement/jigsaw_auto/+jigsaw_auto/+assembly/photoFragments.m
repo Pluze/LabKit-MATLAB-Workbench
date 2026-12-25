@@ -212,19 +212,16 @@ if isempty(frame)
     result.tilt = [0 0];
     return
 end
-% A large photographed collection can contain a few damaged detections.
-% They remain in the layout as isolated observed pieces, so one uncertain
-% outline cannot prevent matching the other fragments.
-preserveUnresolved = numel(masks)>=32;
+% A disconnected camera detection cannot supply a contour. Keep its
+% pixels for review without discarding all the remaining measurements.
 matchable = true(size(masks));
-if preserveUnresolved
-    for k=1:numel(masks)
-        matchable(k) = ~isempty(jigsaw_auto.assembly.connectedCut(masks{k}));
-    end
-    if nnz(matchable)<2
-        error("jigsaw_auto:Mask","Fewer than two connected photographed outlines remain.");
-    end
+for k=1:numel(masks)
+    matchable(k) = ~isempty(jigsaw_auto.assembly.connectedCut(masks{k}));
 end
+if nnz(matchable)<2
+    error("jigsaw_auto:Mask","Fewer than two connected photographed outlines remain.");
+end
+preserveUnresolved = any(~matchable) || numel(masks)>=32;
 result = jigsaw_auto.assembly.fragments(images,masks,false,matchable,false);
 result.tilt = [0 0];
 foreground = cameraMask(cuts);

@@ -1,4 +1,7 @@
-function [pairs,board] = boardPairs(distance,sides,rim)
+function [pairs,board] = boardPairs(distance,sides,rim,lookAhead)
+if nargin<4
+    lookAhead = false;
+end
 % Compare every factorization by mean seam error so an elongated board
 % does not win simply by having fewer internal edges.
 best = inf;
@@ -13,7 +16,7 @@ for side=sides
         % Curved boundaries can fit several sides before a loop closes.
         beamWidth = 800;
     end
-    layout = jigsaw_auto.assembly.searchFrame(distance,rim,grid,beamWidth);
+    layout = jigsaw_auto.assembly.searchFrame(distance,rim,grid,beamWidth,[],lookAhead);
     top = layout(1:end-1,:);
     bottom = layout(2:end,:);
     left = layout(:,1:end-1);
