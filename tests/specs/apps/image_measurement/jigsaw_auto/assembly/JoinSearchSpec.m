@@ -80,6 +80,15 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyGreaterThan(changed(1,2),cost(1,2));
         end
 
+        function prefersOneHighlightToAConsistentMismatch(testCase)
+            % One saturated sample should not make a matching gray edge
+            % worse than a band with an offset across its entire length.
+            bands = repmat([.4;.4;.45],1,21,3);
+            bands(2,11,:) = 1;
+            cost = jigsaw_auto.assembly.gradientCosts(bands,bands);
+            testCase.verifyLessThan(cost(1,2),cost(1,3));
+        end
+
         function checksTextureInsideBothFaces(testCase)
             labels = [ones(20,10) 2*ones(20,10)];
             ramp = repmat((1:20)'/20,1,20,3);

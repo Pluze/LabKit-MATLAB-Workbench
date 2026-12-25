@@ -24,7 +24,11 @@ for side=sides
     a = [edge(top(:),2);edge(left(:),1)];
     b = [bottom(:);edge(right(:),3)];
     score = mean(distance(a+size(distance,1)*(b-1)));
-    if any(rim)
+    if lookAhead
+        % Each additional seam replaces two exposed edges. Compare its
+        % cost with the reference already subtracted by the caller.
+        score = score*numel(a);
+    elseif any(rim)
         exterior = [layout(1,:) edge(layout(end,:),2) ...
             edge(layout(:,1),3).' edge(layout(:,end),1).'];
         score = score*numel(a)+sum(rim(exterior));
