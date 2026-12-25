@@ -83,23 +83,13 @@ if size(r.pairs,1)<n || size(agreement,1)~=n || any(r.groups~=r.groups(1))
 end
 distance = abs(r.centers(:)-reshape(r.centers,1,[]));
 extent = max(distance(:));
-observed = agreement(r.pairs(:,1)+n*(r.pairs(:,2)-1))>0;
-for edge=1:size(r.pairs,1)
-    % Withhold this join. Only an alternate path with observed texture
-    % on every edge can corroborate it. A closed polygon alone cannot.
-    visible = observed;
-    visible(edge) = false;
-    pairs = r.pairs(visible,:);
-    group = 1:n;
-    for k=1:size(pairs,1)
-        group(group==group(pairs(k,2))) = group(pairs(k,1));
-    end
-    i = r.pairs(edge,1);
-    j = r.pairs(edge,2);
-    if group(i)==group(j)
-        vote = vote+agreement(i,j)*distance(i,j)/(1+r.residual(edge));
-    end
-end
+% A fitted pose graph closes by construction. Test the independently
+% measured best transform of each pair before rewarding its texture.
+pairs = r.pairs;
+ids = pairs(:,1)+n*(pairs(:,2)-1);
+observed = agreement(ids)>0;
+support = jigsaw_auto.assembly.pathSupport(r.candidates,pairs,observed,r.masks);
+vote = sum(agreement(ids).*distance(ids).*support./(1+r.residual(:)));
 % A cycle must travel there and back. Limit its influence to one join.
 vote = min(1,vote/max(eps,2*extent));
 end

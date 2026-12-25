@@ -19,6 +19,23 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 permute(image,[2 1 3]),labels.',1i*conj(centers),pitch),1i*expected);
         end
 
+        function verifiesMeasuredLoopsBeforeUsingFittedCoordinates(testCase)
+            masks = repmat({true(16)},1,4);
+            pairs = [1 2;2 3;3 4;1 4];
+            links = [pairs ones(4,2) zeros(4,1) [16;0;-16;0] [0;16;0;16]];
+            visible = true(4,1);
+            testCase.verifyEqual(jigsaw_auto.assembly.pathSupport( ...
+                links,pairs,visible,masks),ones(4,1));
+            % One hidden edge leaves a tree, even with duplicate windows.
+            visible(2) = false;
+            testCase.verifyEqual(jigsaw_auto.assembly.pathSupport( ...
+                [links;links],pairs,visible,masks),zeros(4,1));
+            % Identical graph topology cannot certify a wrong local turn.
+            links(4,4:5) = [0 1];
+            testCase.verifyEqual(jigsaw_auto.assembly.pathSupport( ...
+                links,pairs,true(4,1),masks),zeros(4,1));
+        end
+
         function checksTextureInsideBothFaces(testCase)
             labels = [ones(20,10) 2*ones(20,10)];
             ramp = repmat((1:20)'/20,1,20,3);

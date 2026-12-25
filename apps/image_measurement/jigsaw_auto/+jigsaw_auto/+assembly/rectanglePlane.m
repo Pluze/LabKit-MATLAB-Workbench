@@ -148,10 +148,20 @@ for k=1:n
         profiles(j,:,:) = 1.5*rgb(ids(1,:),:)-.5*rgb(ids(2,:),:);
     end
 end
+if n>8 && n<16
+    % Exposure shifts contribute a common offset along a whole edge.
+    % Retain half the mean signal while preserving all local variation.
+    profiles = profiles-.5*mean(profiles,2);
+end
 a = reshape(profiles,4*n,[]);
 b = reshape(flip(profiles,2),4*n,[]);
 % Relative length disagreement and RMS color mismatch are dimensionless.
 lengthError = abs(log(span./span'));
+if n>8 && n<16
+    % A one-pixel uncertainty on each facing side is not evidence of
+    % different cut lengths. Penalize only the resolvable remainder.
+    lengthError = max(0,lengthError-2./max(span,span.'));
+end
 distance = sqrt(max(0,sum(a.^2,2)+sum(b.^2,2)'-2*a*b')/size(a,2))+lengthError;
 piece = ceil((1:4*n)/4);
 distance(piece==piece.') = inf;

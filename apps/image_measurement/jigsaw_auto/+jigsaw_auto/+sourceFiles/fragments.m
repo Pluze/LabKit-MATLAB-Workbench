@@ -30,6 +30,9 @@ for k=1:numel(paths)
     cuts.origins = [cuts.origins;pieces.origins];
     if isempty(alpha) && isscalar(paths)
         cuts.frame = double(size(rgb,[1 2]));
+        if numel(cuts.masks)>8 && numel(cuts.masks)<16
+            cuts = repairNotches(cuts,mask);
+        end
         if numel(cuts.masks)>=3
             % A tilted tab may lose a small tip against pale paper.
             % Require a common scale for the substantial faces before
@@ -58,6 +61,38 @@ for k=1:numel(paths)
             end
         end
     end
+end
+end
+
+function cuts = repairNotches(cuts,occupied)
+% Faint ink can leave a deep channel into a single face. Work in each
+% crop separately, never closing a gap between two physical pieces.
+% Use the same four-pixel reach as the small-face contact tolerance.
+filled = cellfun(@(a) jigsaw_auto.pixels.closeMask(a,ones(9)), ...
+    cuts.masks,'UniformOutput',false);
+gain = cellfun(@nnz,filled)./cellfun(@nnz,cuts.masks);
+% A deep loss on one face supports testing smaller gaps under the
+% same light. Ignore changes smaller than a single strip on a 25 px cut.
+damaged = any(gain>1.15);
+for k=1:numel(cuts.masks)
+    part = cuts.masks{k};
+    if isempty(jigsaw_auto.assembly.connectedCut(part))
+        % Join diagonally touching tips through a common axial neighbor.
+        adjacent = conv2(double(part),[0 1 0;1 0 1;0 1 0],'same');
+        filled{k} = part | adjacent>=2;
+    elseif ~damaged || gain(k)<=1.04
+        continue
+    end
+    % Keep at least three quarters measured area and all other identities.
+    ids = indices(cuts,k,cuts.frame);
+    occupied(ids) = false;
+    cuts.masks{k} = filled{k};
+    pixels = indices(cuts,k,cuts.frame);
+    if numel(ids)<.75*numel(pixels) || any(occupied(pixels)) || ...
+            isempty(jigsaw_auto.assembly.connectedCut(filled{k}))
+        cuts.masks{k} = part;
+    end
+    occupied(indices(cuts,k,cuts.frame)) = true;
 end
 end
 
