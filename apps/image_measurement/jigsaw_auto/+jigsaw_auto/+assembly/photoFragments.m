@@ -88,7 +88,8 @@ extent = max(distance(:));
 pairs = r.pairs;
 ids = pairs(:,1)+n*(pairs(:,2)-1);
 observed = agreement(ids)>0;
-support = jigsaw_auto.assembly.pathSupport(r.candidates,pairs,observed,r.masks);
+support = jigsaw_auto.assembly.pathSupport(r.candidates,pairs,observed,r.masks, ...
+    r.rotation.*r.scale,r.centers);
 vote = sum(agreement(ids).*distance(ids).*support./(1+r.residual(:)));
 % A cycle must travel there and back. Limit its influence to one join.
 vote = min(1,vote/max(eps,2*extent));

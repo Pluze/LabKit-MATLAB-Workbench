@@ -1,4 +1,4 @@
-function support = pathSupport(links,pairs,visible,masks)
+function support = pathSupport(links,pairs,visible,masks,pose,placed)
 % Withhold each observed contact. Compose local measurements along a
 % shortest alternate path, never using coordinates from the fitted board.
 n = numel(masks);
@@ -19,6 +19,13 @@ for edge=reshape(find(visible),1,[])
     link = links(rows(best),:);
     a = complex(link(4),link(5));
     t = a*centers(j)+complex(link(6),link(7))-centers(i);
+    % The layout may have chosen a different window. A coherent loop
+    % cannot validate that placement if its direct measurement disagrees.
+    local = (placed(j)-placed(i))/pose(i);
+    mismatch = abs(local-t)+radius(j)*abs(pose(j)/pose(i)-a);
+    if mismatch>max(4,radius(i)/8)
+        continue
+    end
     spin(i,j) = a;
     shift(i,j) = t;
     spin(j,i) = 1/a;

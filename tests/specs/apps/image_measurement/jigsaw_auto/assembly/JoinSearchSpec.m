@@ -24,16 +24,37 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             pairs = [1 2;2 3;3 4;1 4];
             links = [pairs ones(4,2) zeros(4,1) [16;0;-16;0] [0;16;0;16]];
             visible = true(4,1);
+            pose = ones(1,4);
+            placed = [0 16 16+16i 16i];
             testCase.verifyEqual(jigsaw_auto.assembly.pathSupport( ...
-                links,pairs,visible,masks),ones(4,1));
+                links,pairs,visible,masks,pose,placed),ones(4,1));
+            % A good local loop cannot vouch for another global turn.
+            testCase.verifyEqual(jigsaw_auto.assembly.pathSupport( ...
+                links,pairs,visible,masks,[1 1i 1 1],placed),zeros(4,1));
             % One hidden edge leaves a tree, even with duplicate windows.
             visible(2) = false;
             testCase.verifyEqual(jigsaw_auto.assembly.pathSupport( ...
-                [links;links],pairs,visible,masks),zeros(4,1));
+                [links;links],pairs,visible,masks,pose,placed),zeros(4,1));
             % Identical graph topology cannot certify a wrong local turn.
             links(4,4:5) = [0 1];
             testCase.verifyEqual(jigsaw_auto.assembly.pathSupport( ...
-                links,pairs,true(4,1),masks),zeros(4,1));
+                links,pairs,true(4,1),masks,pose,placed),zeros(4,1));
+        end
+
+        function favorsFourDistinctPiecesOverAnAmbiguousStraightJoin(testCase)
+            piece = ceil((1:16)/4);
+            distance = ones(16);
+            distance(piece==piece.') = inf;
+            % Either face 5 or 7 fits face 1. Only 5 completes a square
+            % through the neighboring edges of pieces 3 and 4.
+            for pair = [4 9;6 13;12 14].'
+                distance(pair(1),pair(2)) = .1;
+                distance(pair(2),pair(1)) = .1;
+            end
+            cost = jigsaw_auto.assembly.cornerCosts(distance);
+            testCase.verifyLessThan(cost(1,5),cost(1,7));
+            testCase.verifyEqual(cost,cost.');
+            testCase.verifyTrue(all(isinf(cost(piece==piece.'))));
         end
 
         function checksTextureInsideBothFaces(testCase)

@@ -34,11 +34,17 @@ position = position*frame;
 shift = position-rotation.*centers;
 [rotation,shift] = jigsaw_auto.assembly.alignSeams( ...
     masks,pairs,rotation,shift,centers,radius,true);
-% A faint edge can lose half a pixel on each side. Estimate a second
-% pitch from the less eroded faces, bounded by that one-pixel loss.
+% If a typical edge follows a pixel row to within one pixel at its
+% end, both raster boundaries can lose the same half pixel. On oblique
+% edges the sampling phase varies, so allow only half that correction.
+rimDrift = pitch/2*abs(angle(axis.^4))/4;
+allowance = .5;
+if median(rimDrift)<=1
+    allowance = 1;
+end
 upper = jigsaw_auto.assembly.qtl(2*radius,.9);
-if upper>=pitch+1
-    regular = position*((pitch+1)/pitch)-rotation.*centers;
+if upper>=pitch+allowance
+    regular = position*((pitch+allowance)/pitch)-rotation.*centers;
 end
 end
 

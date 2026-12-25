@@ -76,12 +76,23 @@ end
 % Keep a noise floor on dark surfaces where the contrast is weaker.
 threshold = max(1.5*noise,field/4);
 strength = max(chroma/(1.5*noise),abs(gray-field)./threshold);
-% Calibrate a second mask from the local noise floor. Suppress
-% isolated glare by requiring internal contrast in newly found bodies.
-% A one-noise-band threshold can recover faint faces. A stronger
-% threshold can separate a glare bridge. Require a new body in either
-% case so that extrapolating the range cannot merely widen a cut.
-for level=[1 .75 2/3 1.25]
+% A wider search is useful on small boards with unreliable outlines.
+% A broad reflection on a dark desk may lift brightness several noise
+% bands without changing hue. Raise only the intensity floor in that case.
+levels = [1 .75 2/3 1.25];
+small = original.NumObjects>8 && original.NumObjects<16;
+if small
+    levels = [levels .5 1.5 2];
+end
+ordinary = numel(levels);
+if small && mean(base)<8*noise
+    levels = [levels 1 .75];
+end
+for step=1:numel(levels)
+    level = levels(step);
+    if step>ordinary
+        strength = max(chroma/(1.5*noise),abs(gray-field)./max(6*noise,threshold));
+    end
     dense = jigsaw_auto.pixels.closeMask(strength>level,ones(3));
     dense = jigsaw_auto.pixels.retain(jigsaw_auto.pixels.fill(dense,'holes'),128);
     bodies = jigsaw_auto.pixels.components(dense);
@@ -111,12 +122,17 @@ for level=[1 .75 2/3 1.25]
         continue
     end
     score = coherence(bodies,size(gray));
-    % Same-count changes must improve compactness by ten points.
+    % Permit a wider search for poor small-board masks only. A five
+    % point coherence gain is about one strip on a 20-pixel face.
     sameCount = original.NumObjects==bodies.NumObjects;
-    if sameCount && (level<.75 || level>1)
+    if sameCount && (level<.75 || level>1) && (original.NumObjects>15 || quality>.8)
         continue
     end
-    if score>quality+.1*sameCount
+    gain = .1;
+    if bodies.NumObjects<16
+        gain = .05;
+    end
+    if score>quality+gain*sameCount
         mask = dense;
         original = bodies;
         quality = score;

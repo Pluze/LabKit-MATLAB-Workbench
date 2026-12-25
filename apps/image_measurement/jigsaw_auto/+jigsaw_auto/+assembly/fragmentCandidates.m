@@ -25,7 +25,7 @@ for i=1:n
         % A pair alone has no independent closure to constrain a turn
         % near the end of a straight seam. Preserve its measured window.
         if localOnly && n>=3 && n<16
-            match = refineArcs(match,contours{i},contours{j},colors{i},colors{j});
+            match = refineArcs(match,contours{i},contours{j});
         end
         links(count+(1:size(match,1)),:)=[repmat([i j],size(match,1),1) match];
         count=count+size(match,1);
@@ -205,61 +205,42 @@ end
 end
 
 
-function matches = refineArcs(matches,a,b,ca,cb)
-% Recompute opposing normals after each bounded rigid correction. Weight
-% by normal residual so the last few pixels across a corner cannot steer
-% a whole seam. The source window fixes unconstrained tangential motion.
+function matches = refineArcs(matches,a,b)
+% Refit opposed samples across the seam, without stretching the pieces.
+% A tangential slip on a straight cut has no normal evidence.
 ta = circshift(a,-3)-circshift(a,3);
 tb = circshift(b,-3)-circshift(b,3);
 na = 1i*ta./max(abs(ta),eps);
 nb = 1i*tb./max(abs(tb),eps);
-band = 2; % Two raster boundaries, each uncertain by about a pixel.
-minimum = 12; % Same support as the shortest measured arc.
 for k=1:size(matches,1)
     spin = complex(matches(k,2),matches(k,3));
     offset = complex(matches(k,4),matches(k,5));
-    initial = spin*b+offset;
-    windowCost = matches(k,1);
-    for pass=1:3
-        placed = spin*b+offset;
-        [distance,index] = min(abs(a(:)-placed),[],1);
-        use = distance<band & real(na(index).*conj(spin*nb))<-.7;
-        if nnz(use)<minimum
-            break
-        end
-        ids = index(use);
-        source = placed(use);
-        pivot = mean(source);
-        direction = na(ids)-spin*nb(use);
-        direction = direction./abs(direction);
-        delta = real(conj(direction).*(a(ids)-source)).';
-        % Subpixel scatter within half a pixel needs no outlier model.
-        excess = max(0,abs(delta)-.5);
-        weight = 1./sqrt(1+excess.^2);
-        arm = max(abs(source-pivot));
-        rows = [real(direction);imag(direction);real(conj(direction).*1i.*(source-pivot))].';
-        move = [rows.*weight;diag([1 1 arm])]\[delta.*weight;zeros(3,1)];
-        step = complex(move(1),move(2));
-        turn = exp(1i*move(3));
-        next = pivot+step+turn*(source-pivot);
-        if max(abs(next-initial(use)))>band
-            break
-        end
-        spin = turn*spin;
-        offset = pivot+step+turn*(offset-pivot);
-        % Subtract the per-channel exposure offset only when measuring
-        % texture variation. Retain absolute color in the window cost.
-        color = ca(ids,:)-cb(use,:);
-        variation = color-mean(color,1);
-        % Use the same eight-pixel RGB scale as the initial matcher.
-        mismatch = sqrt(mean((delta-rows*move).^2))+8*sqrt(mean(variation(:).^2));
-        support = sum(weight.^2);
-        % Score the original measurement once, irrespective of pass count.
-        cost = (windowCost+mismatch)*minimum/support;
-        matches(k,:) = [cost real(spin) imag(spin) real(offset) imag(offset)];
-        if abs(step)+arm*abs(move(3))<.25
-            break
-        end
+    placed = spin*b+offset;
+    [distance,index] = min(abs(a(:)-placed),[],1);
+    use = distance<2 & real(na(index).*conj(spin*nb))<-.7;
+    % Below the minimum contour window a corner alone can mimic a seam.
+    if nnz(use)<12
+        continue
     end
+    target = a(index(use));
+    source = placed(use);
+    pivot = mean(source);
+    direction = na(index(use))-spin*nb(use);
+    direction = direction./abs(direction);
+    rows = [real(direction);imag(direction);real(conj(direction).*1i.*(source-pivot))].';
+    delta = real(conj(direction).*(target-source)).';
+    % One pixel of translation or one pixel at the end of the arc
+    % contributes one observation to stabilize a straight run.
+    move = [rows;diag([1 1 max(abs(source-pivot))])]\[delta;zeros(3,1)];
+    step = complex(move(1),move(2));
+    turn = exp(1i*move(3));
+    if abs(step)+abs(turn-1)*max(abs(source-pivot))>2
+        continue
+    end
+    offset = pivot+step+turn*(offset-pivot);
+    spin = turn*spin;
+    % Reward measured support beyond the shortest window.
+    cost = matches(k,1)*12/nnz(use);
+    matches(k,:) = [cost real(spin) imag(spin) real(offset) imag(offset)];
 end
 end

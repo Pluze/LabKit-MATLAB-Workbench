@@ -37,12 +37,16 @@ end
 if best>=meanTolerance
     return
 end
-[distance,normal,depth,lengthError] = edgeCosts(plane);
+pitch = median(plane.dims(:));
+% A single torn corner may bias one fitted side. Use typical scatter
+% to select the color model, but never pool a visibly different pitch.
+deviation = abs(plane.dims(:)-pitch);
+uniform = n>8 && n<16 && median(deviation)<=2;
+[distance,normal,depth,lengthError] = edgeCosts(plane,uniform);
 % Opposing boundaries each have about one pixel of uncertainty. If
 % every side agrees within that band, pool the pitch to avoid adding
 % an independent rounding error at each step across a uniform grid.
-pitch = median(plane.dims(:));
-if max(abs(plane.dims(:)-pitch))<=2
+if max(deviation)<=2
     % Shrink the two-pixel band by at most half a pixel per face.
     % Full replacement can force neighboring masks to overlap.
     depth = depth+(pitch-depth)/4;
@@ -60,11 +64,18 @@ end
 % halve the weight of length relative to interior color continuity.
 bestScore = -inf;
 measured = [];
-for margin=[0 .5]
-    if margin>0 && ~plane.oriented
-        return
-    end
-    costs = distance-margin*lengthError;
+% Compete on the rendered seams, including a second assignment using
+% four-piece support when length cannot distinguish the neighbors.
+assignments = {distance};
+if uniform
+    assignments{end+1} = jigsaw_auto.assembly.cornerCosts(distance);
+end
+if plane.oriented
+    assignments{end+1} = distance-.5*lengthError;
+end
+for k=1:numel(assignments)
+    margin = .5*(plane.oriented && k==numel(assignments));
+    costs = assignments{k};
     pairs = jigsaw_auto.assembly.boardPairs(costs,sides,zeros(4*n,1));
     offset = center(i)+normal(i).*((depth(i)+depth(j))/2+margin)-spin.*center(j);
     cost = costs(i+4*n*(j-1));
@@ -73,7 +84,7 @@ for margin=[0 .5]
     % Clearance cannot improve an unchanged assignment of facing sides.
     % Keep its measured spacing to avoid accumulating half-pixel shifts.
     if isequal(chosen,measured)
-        return
+        continue
     end
     primary = sortrows(links(chosen,:),3);
     candidate = jigsaw_auto.assembly.fragmentLayout(plane.images,plane.masks,primary,zeros(0,2),zeros(0,2));
@@ -129,7 +140,7 @@ for k=1:n
 end
 end
 
-function [distance,normal,depth,lengthError] = edgeCosts(plane)
+function [distance,normal,depth,lengthError] = edgeCosts(plane,uniform)
 n = numel(plane.images);
 normal = reshape((plane.axis.*[1 1i -1 -1i]).',[],1);
 depth = reshape([plane.dims plane.dims].',[],1);
@@ -148,7 +159,8 @@ for k=1:n
         profiles(j,:,:) = 1.5*rgb(ids(1,:),:)-.5*rgb(ids(2,:),:);
     end
 end
-if n>8 && n<16
+if uniform
+    % Retain the full length and brightness evidence for unequal cuts.
     % Exposure shifts contribute a common offset along a whole edge.
     % Retain half the mean signal while preserving all local variation.
     profiles = profiles-.5*mean(profiles,2);
@@ -157,7 +169,7 @@ a = reshape(profiles,4*n,[]);
 b = reshape(flip(profiles,2),4*n,[]);
 % Relative length disagreement and RMS color mismatch are dimensionless.
 lengthError = abs(log(span./span'));
-if n>8 && n<16
+if uniform
     % A one-pixel uncertainty on each facing side is not evidence of
     % different cut lengths. Penalize only the resolvable remainder.
     lengthError = max(0,lengthError-2./max(span,span.'));

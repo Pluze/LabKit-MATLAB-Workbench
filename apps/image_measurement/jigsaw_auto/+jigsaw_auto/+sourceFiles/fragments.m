@@ -83,6 +83,11 @@ for k=1:numel(cuts.masks)
     elseif ~damaged || gain(k)<=1.04
         continue
     end
+    % A gap inside a face should reduce its mean squared radius per
+    % measured pixel. Growth into a protruding shadow increases it.
+    if spread(filled{k})>spread(part)
+        continue
+    end
     % Keep at least three quarters measured area and all other identities.
     ids = indices(cuts,k,cuts.frame);
     occupied(ids) = false;
@@ -94,6 +99,11 @@ for k=1:numel(cuts.masks)
     end
     occupied(indices(cuts,k,cuts.frame)) = true;
 end
+end
+
+function value = spread(mask)
+[y,x] = find(mask);
+value = mean((x-mean(x)).^2+(y-mean(y)).^2)/numel(x);
 end
 
 function cuts = extract(rgb,mask,fileIndex,trim)
