@@ -11,7 +11,7 @@ from graph_runtime import graph, connected_components
 from matlab_numeric import binary_contours, eigenpairs, linear_subscripts, page_inverse, page_product, quarter_turns
 from sparse_runtime import dmperm
 from matlab_values import Cell, NumericalError, Unsupported
-from matlab_subset import assign_index, assign_index2, index, right_divide, row, times
+from matlab_subset import assign_index, assign_index2, index, index2, right_divide, row, times
 
 # Page-shaped numeric selectors preserve every index dimension, even
 # for a column source. Logical selection always gathers a column.
@@ -19,6 +19,14 @@ query = np.array([[[6, 2], [1, 5]]])
 for source in (np.arange(1, 7).reshape(2, 3, order="F"), np.arange(1, 7)[:, None]):
     np.testing.assert_equal(index(source, query), query)
     np.testing.assert_equal(index(source, query > 3), [[1], [4]])
+
+# Two subscripts select Cartesian axes, even when one selector is a
+# single stored array, an empty matrix or a matrix of repeated indices.
+fixture = np.arange(1., 7.).reshape(3, 2)
+np.testing.assert_array_equal(index2(fixture, np.array(2.), np.arange(1, 3)), [[3, 4]])
+assert index2(fixture, np.empty((0, 0)), np.arange(1, 3)).shape == (0, 2)
+np.testing.assert_array_equal(index2(fixture, np.array([[3, 2], [1, 1]]), np.array([2, 1])),
+                              [[6, 5], [2, 1], [4, 3], [2, 1]])
 
 # Noncontiguous two-subscript growth preserves the old upper left block.
 for a, r, c, value in ((np.eye(2), 4, 4, 0), (np.ones((2, 1), dtype=np.float32), 5, 1, 3j),
@@ -258,6 +266,18 @@ paths = x * x;
 both = x & x.';
 end
 """, encoding="utf-8")
+    (root / "repeatScalar.m").write_text("""function [across,down,block] = repeatScalar(a)
+across = a([1 1]);
+down = a([1;1]);
+block = a([1 1;1 1]);
+end
+""", encoding="utf-8")
+    (root / "reduceJoin.m").write_text("""function [up,across] = reduceJoin(pages)
+plane = mean(pages,3);
+up = [plane(1:2,:);plane];
+across = [plane plane(:,1:2)];
+end
+""", encoding="utf-8")
     (root / "stackProbe.m").write_text("""function joined = stackProbe(dim, first, second)
 joined = cat(dim, [], first, second);
 end
@@ -278,7 +298,7 @@ a = [empty batches{:}];
 end
 """, encoding="utf-8")
     code, _ = link([
-        "cellRowProbe", "flagsProbe", "stackProbe", "logicalProbe", "tensorProbe",
+        "repeatScalar", "reduceJoin", "cellRowProbe", "flagsProbe", "stackProbe", "logicalProbe", "tensorProbe",
         "sizeProbe", "joinProbe", "solveProbe", "elementProbe", "repeatProbe",
         "momentProbe", "scatterProbe", "cellPage", "clipProbe", "powerProbe",
         "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe",
@@ -326,6 +346,13 @@ end
         with np.testing.assert_raises(NumericalError):
             shape(volume, np.array(invalid), _m_nargout=6)
     print("PASS size queries distinguish requested dimensions from collapsed trailing pages")
+    for dtype in (np.float32, np.float64):
+        cube = np.arange(36, dtype=dtype).reshape(3, 4, 3)
+        up, across = scope["ENTRIES"]["reduceJoin"](cube)
+        face = cube[:, :, 1]
+        np.testing.assert_array_equal(up, np.vstack([face[:2], face]), strict=True)
+        np.testing.assert_array_equal(across, np.hstack([face, face[:, :2]]), strict=True)
+    print("PASS row and column concatenation after a trailing page reduction")
     join = scope["ENTRIES"]["joinProbe"]
     for dtype in (np.float64, np.float32, np.uint8, np.bool_):
         a = np.arange(12).reshape((2, 3, 2), order="F").astype(dtype)
@@ -447,7 +474,15 @@ end
         pass
     else:
         raise AssertionError("a nontrivial third dimension is not a matrix")
+    for value in (3., np.array([3.]), np.array([[3.]]), 3j, np.array([[3j]])):
+        across, down, block = scope["ENTRIES"]["repeatScalar"](value)
+        for actual, shape in zip((across, down, block), ((1, 2), (2, 1), (2, 2)), strict=True):
+            expected = np.full(shape, np.asarray(value).item())
+            np.testing.assert_array_equal(np.atleast_2d(actual), expected, strict=True)
     power = scope["ENTRIES"]["powerProbe"]
+    for dtype in (np.float32, np.float64, np.complex64, np.complex128):
+        actual = power(np.array([[3]], dtype=dtype), np.array([[2.]]))
+        assert actual == 9 and np.asarray(actual).dtype == dtype
     for dtype in (np.complex64, np.complex128):
         assert [power(dtype(1j), k) for k in range(5)] == [1, 1j, -1, -1j, 1]
         assert isinstance(power(dtype(2+3j), 2), dtype)

@@ -813,7 +813,9 @@ Run `PYTHONPATH=. uv run --locked python coverage/verify_matrix_pages.py` for th
 | `RandStream`, `randperm`, `randi` | Explicit MT19937 seeds, full and partial permutations | Check selected indices and subsequent draws against MATLAB. |
 | `conncomp`, `dmperm` | Undirected graphs and symmetric sparsity patterns with full diagonal | Check block membership including isolated nodes. A valid permutation need not be unique. |
 
-The compiler links single-output `min` and `max` for numeric reductions and comparisons. With two outputs, the default reduction uses the first nonsingleton dimension and returns one-based indices for the first occurrence. The linked explicit-dimension form supports dimensions 1 and 2. Run `PYTHONPATH=. uv run --locked python coverage/verify_reductions.py` to check matrix, vector, empty, NaN and tie cases against Base MATLAB output.
+The compiler links single-output `min` and `max` for numeric reductions and comparisons. With two outputs, the default reduction uses the first nonsingleton dimension and returns one-based indices for the first occurrence. The linked explicit-dimension form accepts one positive dimension, including a page or a trailing singleton. A tie returns the first matching position. An all-NaN slice returns NaN and index one. Run `PYTHONPATH=. uv run --locked python coverage/verify_reductions.py` to check matrix, vector, empty, NaN and tie cases against Base MATLAB output.
+
+`cumsum` and `cumprod` work along the first nonsingleton dimension or one positive integer dimension. They preserve shape, single or double precision and complex values. Logical inputs produce doubles. Integer arrays keep their class and saturate at each step. A dimension beyond the rank has length one. Reverse accumulation and missing-value flags are outside this subset.
 
 Default `sum` and `mean` use the first nonsingleton dimension. The `omitnan` option applies the same reduction dimension and retains MATLAB's empty and all-NaN results. Default reductions accumulate logical and integer inputs as double and preserve single-precision floating-point inputs. Both operations also accept a positive dimension, a vector of unique positive dimensions, or `"all"`. Dimensions beyond the array rank are singleton dimensions.
 
@@ -1117,11 +1119,15 @@ observed scalar integer saturation behavior. The original DIC reference
 enhancement is checked by `coverage/verify_image_enhancement.py`.
 Two-subscript reads and existing-element assignments on dense numeric or logical tensors fold trailing dimensions into the second subscript in column-major order. In this form, `end` in the final position uses the folded extent. Complex arrays can pass through translated function arguments, including FFT spectra stored in a scalar struct.
 
-Run `PYTHONPATH=. uv run --locked python coverage/verify_reductions.py` to check `prod` over explicit dimensions, the default dimension and all elements, including NaN omission. This probe also checks column accumulation with `@min` or `@max`, where empty groups retain zero and occupied groups start from their own values. Run `coverage/verify_struct_index.py` in the same environment for field assignment into empty numeric, logical and cell arrays and indexed structure growth.
+Run `PYTHONPATH=. uv run --locked python coverage/verify_reductions.py` to check cumulative sums, cumulative products, integer saturation and `prod` over explicit dimensions, the default dimension and all elements, including NaN omission. This probe also checks column accumulation with `@min` or `@max`, where empty groups retain zero and occupied groups start from their own values. Run `coverage/verify_struct_index.py` in the same environment for field assignment into empty numeric, logical and cell arrays and indexed structure growth.
 
 MAT export with the literal `save(destination, "-struct", "localStruct")` form writes fields as top-level variables. The packager includes the locked MAT object profile for this form so runtime field values such as MATLAB strings retain their class. File-based `whos` accepts explicit variable names.
 
-The shared runtime links matching rectilinear bilinear query grids,
+For linear and nearest `interp2` on increasing rectilinear axes, matching
+query arrays specify individual points. Opposite row and column vectors
+(or a vector and scalar) specify a Cartesian grid with X along columns.
+Both queries need matching floating-point precision. Single-precision
+sample values produce single-precision output. The shared runtime also links
 same-size 2-D convolution with a row or column kernel, and indexed RGB
 conversion for sampled matrix inputs. `coverage/verify_grid_math.py` compares
 the original DIC linear resize and Gaussian smoothing with MATLAB.

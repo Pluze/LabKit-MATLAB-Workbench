@@ -14,9 +14,9 @@ Photograph rectification and matching depend on both geometry and array layout. 
 
 ## What changed
 
-The runtime preserves complex coordinates through repetition, indexing, page assignment, multiplication and dense linear solves. It supports radian tangents, integer powers of complex scalars, symmetric matrix square roots, single precision matrix products and clipping, and interpolation on a plane obtained by reducing a color tensor.
+The runtime preserves complex coordinates through repetition, indexing, page assignment, multiplication and dense linear solves. It supports radian tangents, integer powers of complex scalars, symmetric matrix square roots, single precision matrix products and clipping, and interpolation on a plane obtained by reducing a color tensor. Opposite query vectors sample a Cartesian grid while preserving the precision of the image.
 
-Explicit dimension queries, concatenation, logical arithmetic, products, moving medians, diagonal offsets and grouped extrema follow MATLAB dimension order. Indexed growth preserves the destination class. The first field assignment can create a scalar structure from an empty numeric, logical or cell array. Formatted output distinguishes console character counts from file byte counts.
+Explicit dimension queries, concatenation, logical arithmetic, products, moving medians, diagonal offsets and grouped extrema follow MATLAB dimension order. Scalar indexing follows the shape of repeated numeric subscripts. Two-subscript indexing flattens each selector in column order before taking the Cartesian product. Page extrema retain one-based positions, and row and column concatenation ignore trailing singleton axes left by reductions. Cumulative products and sums preserve the scan dimension and saturate integer prefixes before the next operation. Indexed growth preserves the destination class. The first field assignment can create a scalar structure from an empty numeric, logical or cell array. Formatted output distinguishes console character counts from file byte counts.
 
 ## Impact
 

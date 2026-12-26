@@ -155,7 +155,9 @@ BUILTINS = {
     "bitand": "_m_numeric.bit_and", "expm1": "_m_np.expm1",
     "dec2bin": "_m_numeric.binary_digits", "dec2hex": "_m_numeric.hex_digits",
     "bitxor": "_m_numeric.bit_xor",
-    "abs": "_m_np.abs", "sum": "_m_reduce.sum_values", "cumsum": "_m_reduce.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
+    "abs": "_m_np.abs", "sum": "_m_reduce.sum_values",
+    "cumsum": "_m_reduce.cumulative", "cumprod": "_m_reduce.cumulative",
+    "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
     "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_reduce.minimum", "max": "_m_reduce.maximum",
     "sortrows": "_m_runtime.sort_rows",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
@@ -1365,6 +1367,13 @@ class Emitter:
                 fail(node, "semantic", f"{name} requires values and an optional dimension")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.logical_reduce({name!r}, {args})"
+        if target == "_m_reduce.cumulative":
+            if (outputs != 1 or not 1 <= len(node.l_args) <= 2
+                    or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)
+                    or isinstance(node.l_args[-1], (a.String_Literal, a.Char_Array_Literal))):
+                fail(node, "semantic", f"{name} links one output with an optional dimension")
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_reduce.cumulative({name!r}, {args})"
         if target in ("_m_numeric.cumulative_max", "_m_numeric.cumulative_min") and (outputs != 1 or not 1 <= len(node.l_args) <= 3
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "cummax links one output with optional dimension and NaN mode")

@@ -4296,6 +4296,16 @@ def index(value, key, *, outputs=1):
             return StructVector(selected, fields=value.fields,
                                 column=value.column or isinstance(key, slice) and key == slice(None))
         return GraphicsHandles(selected, column=value.column or isinstance(key, slice) and key == slice(None))
+    # A scalar has no preferred vector orientation. Repeated numeric
+    # subscripts reproduce the index shape even for a stored 1-by-1 array.
+    if isinstance(value, (Real, complex, np.complexfloating, np.bool_)):
+        value = np.asarray([value])
+    if isinstance(value, np.ndarray) and value.size == 1:
+        data = value.reshape(1)
+        result = data[subscript(data, key)]
+        if isinstance(result, np.ndarray) and np.asarray(key).dtype.kind == "b":
+            return result.reshape((1, 1) if result.size else (0, 0))
+        return Text(result) if isinstance(result, np.str_) else result
     if isinstance(value, np.ndarray) and value.ndim >= 2:
         selected = index(flatten(value), flatten(key) if np.ndim(key) else key)
         if isinstance(selected, np.ndarray):
@@ -4308,10 +4318,6 @@ def index(value, key, *, outputs=1):
             if indices.ndim >= 2:
                 return selected.reshape(indices.shape, order="F")
         return selected
-    if isinstance(value, (Real, np.bool_)):
-        value = np.asarray([value])
-    if isinstance(value, np.ndarray) and value.ndim == 0:
-        value = value.reshape(1)
     # A compact row indexed by a column vector keeps the source orientation.
     if (isinstance(value, np.ndarray) and value.ndim == 1
             and isinstance(key, np.ndarray) and key.ndim == 2 and 1 in key.shape):
@@ -4565,8 +4571,10 @@ def concatenate_dimension(dimension, *values):
     classes = {array.real.dtype for array in arrays if array.dtype.kind != "b"}
     if len(classes) > 1 and not classes <= {np.dtype(int), np.dtype(float)}:
         raise Unsupported("cat requires matching explicit numeric classes")
-    dimensions = max(2, dimension, *(array.ndim for array in arrays))
+    # A reduction can retain storage axes of length one. Only the MATLAB
+    # shape and the explicitly selected direction determine the result rank.
     shapes = [matlab_shape(array) for array in arrays]
+    dimensions = max(2, dimension, *(len(shape) for shape in shapes))
     shaped = [array.reshape((*shape, *((1,) * (dimensions - len(shape)))))
               for array, shape in zip(arrays, shapes, strict=True)]
     try:
@@ -5524,7 +5532,9 @@ def matrix_indices(value, row, column):
     def offset(key, dimension):
         if isinstance(key, slice) and key == slice(None):
             return key
-        if isinstance(key, np.ndarray) and key.ndim == 2 and 1 in key.shape:
+        # Each Cartesian subscript contributes a single axis in column
+        # order, including matrix-shaped, empty and scalar index arrays.
+        if isinstance(key, np.ndarray):
             key = key.ravel(order="F")
         return subscript(np.arange(value.shape[dimension]), key)
 
@@ -6436,6 +6446,11 @@ def is_cell(value):
 
 
 def power(base, exponent):
+    # Linear indexing and explicit reductions can store a scalar as 1-by-1.
+    if isinstance(base, np.ndarray) and base.size == 1:
+        base = base.flat[0]
+    if isinstance(exponent, np.ndarray) and exponent.size == 1:
+        exponent = exponent.flat[0]
     if isinstance(base, np.ndarray) and isinstance(exponent, Real) and exponent == .5:
         if base.ndim != 2 or base.dtype not in (np.float32, np.float64):
             raise Unsupported("The half power requires a floating-point matrix")
@@ -6453,7 +6468,8 @@ def power(base, exponent):
         raise Unsupported("Only scalar powers and real symmetric matrix square roots are linked")
     if base < 0 and not float(exponent).is_integer():
         raise Unsupported("Complex scalar powers are outside the experiment")
-    return float(base) ** float(exponent)
+    result = float(base) ** float(exponent)
+    return np.float32(result) if isinstance(base, np.float32) or isinstance(exponent, np.float32) else result
 
 
 def count_text(value, pattern):
@@ -7015,6 +7031,8 @@ def concatenate_rows(values):
         elif np.shape(value) == (0,):
             array = array.reshape(0, 0)
         arrays.append(array)
+    if any(item.ndim > 2 for item in arrays):
+        return concatenate_dimension(1, *arrays)
     arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
     if not arrays:
         return np.empty((0, 0))

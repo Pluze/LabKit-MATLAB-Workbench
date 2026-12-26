@@ -152,8 +152,17 @@ def interpolate_grid(*args):
                 for axis in (x, y))):
         raise NumericalError("Interpolation requires a matrix and two increasing sample axes.")
     qx, qy = np.asarray(x_query), np.asarray(y_query)
-    if qx.shape != qy.shape:
-        raise Unsupported("interp2 query grids must have matching shapes")
+    if (qx.dtype == np.float32) != (qy.dtype == np.float32):
+        raise NumericalError("Interpolation query coordinates must have matching precision.")
+    sx, sy = matlab_shape(qx), matlab_shape(qy)
+    if sx != sy:
+        # Opposite vector orientations request a grid, with X along columns.
+        # A scalar and a vector also describe a one-row or one-column grid.
+        if len(sx) != 2 or len(sy) != 2 or not (sx[0] == sy[1] == 1 or sx[1] == sy[0] == 1):
+            raise NumericalError("Expected matching query arrays or opposite query vectors.")
+        qx, qy = qx.reshape(1, -1), qy.reshape(-1, 1)
+    elif qx.shape != qy.shape:
+        qx, qy = qx.reshape(sx), qy.reshape(sy)
 
     def intervals(axis, query):
         lower = np.clip(np.searchsorted(axis, query, side="right") - 1, 0, axis.size - 2)
@@ -171,13 +180,13 @@ def interpolate_grid(*args):
     if method == "nearest":
         sampled = grid[rows + (wy >= .5), cols + (wx >= .5)]
         result = np.where(valid_x & valid_y, sampled, outside)
-        if grid.dtype.kind == "f":
-            result = result.astype(grid.dtype)
-        return result.item() if not result.ndim else result
-    above = blend(grid[rows, cols], grid[rows, cols + 1], wx)
-    below = blend(grid[rows + 1, cols], grid[rows + 1, cols + 1], wx)
-    result = np.where(valid_x & valid_y, blend(above, below, wy), outside)
-    return result.item() if not result.ndim else result
+    else:
+        above = blend(grid[rows, cols], grid[rows, cols + 1], wx)
+        below = blend(grid[rows + 1, cols], grid[rows + 1, cols + 1], wx)
+        result = np.where(valid_x & valid_y, blend(above, below, wy), outside)
+    if grid.dtype.kind == "f":
+        result = result.astype(grid.dtype, copy=False)
+    return result[()] if not result.ndim else result
 
 
 def cumulative_min(value, dimension=None, missing=None):

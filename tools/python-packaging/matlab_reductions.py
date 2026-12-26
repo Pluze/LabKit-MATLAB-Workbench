@@ -1,5 +1,6 @@
 """Array and vector reductions with MATLAB result and dimension semantics."""
 from numbers import Real
+from operator import add, mul
 
 import numpy as np
 
@@ -97,13 +98,26 @@ def maximum(value, other=None, option=None, mode=None):
     return extremum(value, other, option, mode, np.fmax, np.maximum)
 
 
+def scan_axis(shape, dim, name):
+    if dim is None:
+        return first_nonsingleton_axis(shape)
+    argument = np.asarray(dim)
+    if argument.size != 1 or argument.dtype.kind not in "biuf":
+        raise Unsupported(f"{name} requires a positive integer dimension")
+    dimension = argument.item()
+    if not np.isfinite(dimension) or dimension < 1 or int(dimension) != dimension:
+        raise Unsupported(f"{name} requires a positive integer dimension")
+    return int(dimension) - 1
+
+
 def indexed_extremum(value, placeholder=None, dimension=None, *, high=False):
     data = np.asarray(value)
-    if data.dtype.kind not in "bifu" or (dimension is not None and (
-            np.size(placeholder) or dimension not in (1, 2))):
+    if data.dtype.kind not in "bifu" or (dimension is not None and np.size(placeholder)):
         raise Unsupported("Indexed extrema link real numeric or logical arrays with an optional dimension")
-    shape = matlab_shape(data)
-    axis = first_nonsingleton_axis(shape) if dimension is None else int(dimension) - 1
+    shape = matlab_shape(value)
+    axis = scan_axis(shape, dimension, "Indexed extrema")
+    if axis >= len(shape):
+        return data.reshape(shape).copy(), np.ones(shape)
     if shape[axis] == 0:
         empty = data if dimension is None else data.reshape(shape)
         return empty.copy(), np.empty(empty.shape, dtype=float)
@@ -117,7 +131,8 @@ def indexed_extremum(value, placeholder=None, dimension=None, *, high=False):
     selected = np.take_along_axis(shaped, positions, axis=axis)
     if dimension is None and selected.size == 1 and len(shape) == 2:
         return selected[0, 0], float(positions[0, 0] + 1)
-    return selected, positions.astype(float) + 1
+    result_shape = matlab_shape(selected)
+    return selected.reshape(result_shape), positions.reshape(result_shape).astype(float) + 1
 
 
 def reduction_axis(value, dim):
@@ -126,21 +141,27 @@ def reduction_axis(value, dim):
     return int(dim) - 1
 
 
-def cumulative_sum(value, dim=None):
+def cumulative(name, value, dim=None):
+    """Prefix sums and products, preserving the original MATLAB shape."""
     data = np.asarray(value)
-    if data.dtype.kind not in "biuf":
-        raise Unsupported("cumsum currently links real numeric and logical inputs")
+    if data.dtype.kind not in "biufc":
+        raise Unsupported(f"{name} requires numeric or logical input")
     shape = matlab_shape(value)
-    if dim is None:
-        axis = first_nonsingleton_axis(shape)
-    elif isinstance(dim, Real) and np.isfinite(dim) and dim >= 1 and int(dim) == dim:
-        axis = int(dim) - 1
-    else:
-        raise Unsupported("cumsum requires a positive integer dimension")
-    if data.dtype.kind in "biu":
+    axis = scan_axis(shape, dim, name)
+    if data.dtype.kind == "b":
         data = data.astype(float)
-    if axis < len(shape):
-        data = np.cumsum(data.reshape(shape), axis=axis)
+    if axis < len(shape) and shape[axis] > 1:
+        data = data.reshape(shape)
+        if data.dtype.kind in "iu":
+            # Clamp each prefix, including before a later sign change or
+            # zero. Python integers preserve intermediates beyond 64 bits.
+            limits = np.iinfo(data.dtype)
+            combine = add if name == "cumsum" else mul
+            bounded = np.frompyfunc(lambda a, b: min(limits.max, max(limits.min, combine(a, b))), 2, 1)
+            data = bounded.accumulate(data.astype(object), axis=axis).astype(data.dtype)
+        else:
+            operation = np.add if name == "cumsum" else np.multiply
+            data = operation.accumulate(data, axis=axis)
     return data.reshape(np.shape(value))[()]
 
 
