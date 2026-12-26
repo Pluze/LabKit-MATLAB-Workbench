@@ -1,6 +1,6 @@
-function layout = searchFrame(distance, rim, grid, width, required, lookAhead)
+function layout = searchFrame(distance, rim, grid, width, required, squareFaces)
 if nargin<6
-    lookAhead = false;
+    squareFaces = false;
 end
 % Each beam row is a partial permutation of pieces with four poses apiece.
 % Traverse both frame orientations from the top and bottom. Mirroring the
@@ -14,12 +14,15 @@ piece = ceil(poses/4);
 edge = @(direction) poses + mod(poses-1+direction,4) - mod(poses-1,4);
 % Subtract the mean of each endpoint's best contact so a universally
 % difficult cut does not displace an otherwise consistent partial board.
-distance = distance - .5*(min(distance,[],2) + min(distance));
+% Square faces already account for competing contacts on both ends.
+if ~squareFaces
+    distance = distance - .5*(min(distance,[],2) + min(distance));
+end
 layout = [];
 best = inf;
 for direction = 1:4
     reverse = direction > 2;
-    if lookAhead && mod(direction,2)==1
+    if squareFaces && mod(direction,2)==1
         % The next slot can close two seams. Minimize their joint
         % cost over a single shared pose before pruning its parents.
         down = distance(edge(2-2*reverse),edge(2*reverse));
@@ -57,7 +60,7 @@ for direction = 1:4
             costs = reserveNeighbors(costs,states,used,piece,required,grid,slot,row,column);
         end
         rank = costs;
-        if lookAhead && row<grid(1) && column>1
+        if squareFaces && row<grid(1) && column>1
             rank = rank+bound(states(:,slot+1-grid(1)),:);
         end
         [~,indices] = mink(rank(:),min(width,nnz(isfinite(rank))));

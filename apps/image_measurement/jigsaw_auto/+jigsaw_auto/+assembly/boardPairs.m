@@ -1,9 +1,8 @@
-function [pairs,board] = boardPairs(distance,sides,rim,lookAhead)
-if nargin<4
-    lookAhead = false;
+function [pairs,board] = boardPairs(distance,sides,rim,searchCost)
+squareFaces = nargin>=4 && ~isempty(searchCost);
+if ~squareFaces
+    searchCost = distance;
 end
-% Compare every factorization by mean seam error so an elongated board
-% does not win simply by having fewer internal edges.
 best = inf;
 board = [];
 pairs = zeros(0,2);
@@ -16,18 +15,17 @@ for side=sides
         % Curved boundaries can fit several sides before a loop closes.
         beamWidth = 800;
     end
-    layout = jigsaw_auto.assembly.searchFrame(distance,rim,grid,beamWidth,[],lookAhead);
+    layout = jigsaw_auto.assembly.searchFrame(searchCost,rim,grid,beamWidth,[],squareFaces);
     top = layout(1:end-1,:);
     bottom = layout(2:end,:);
     left = layout(:,1:end-1);
     right = layout(:,2:end);
     a = [edge(top(:),2);edge(left(:),1)];
     b = [bottom(:);edge(right(:),3)];
-    score = mean(distance(a+size(distance,1)*(b-1)));
-    if lookAhead
-        % Each additional seam replaces two exposed edges. Compare its
-        % cost with the reference already subtracted by the caller.
-        score = score*numel(a);
+    seams = distance(a+size(distance,1)*(b-1));
+    score = mean(seams);
+    if squareFaces
+        score = sum(seams);
     elseif any(rim)
         exterior = [layout(1,:) edge(layout(end,:),2) ...
             edge(layout(:,1),3).' edge(layout(:,end),1).'];

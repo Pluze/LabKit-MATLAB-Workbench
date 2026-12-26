@@ -50,17 +50,26 @@ for k=1:n
 end
 [distance,normal,depth,uniform] = edgeCosts(plane);
 pitch = median(depth);
-reference = 0;
+frameCost = distance;
+searchCost = [];
 if uniform
     [distance,printed] = lineEvidence(plane,distance);
-    % An extra seam replaces a possible match on the margin. With
-    % directional print, random contacts also pay a line penalty.
-    reference = median(min(distance));
     if printed
-        reference = median(distance(:));
+        % Absolute line penalties distinguish crosswise rows even
+        % where several blank margins tie for second place.
+        frameCost = distance-median(distance(:));
+        searchCost = frameCost-.5*(min(frameCost,[],2)+min(frameCost));
+    else
+        % A seam replaces two exposed sides. Compare its cost with
+        % the geometric mean of their runner-up costs. A tied best
+        % match contributes no evidence on that side.
+        ranked = mink(distance,2,1);
+        alternative = log(max(eps,ranked(2,:)));
+        frameCost = log(max(eps,distance))-.5*(alternative+alternative.');
+        searchCost = frameCost;
     end
 end
-pairs = jigsaw_auto.assembly.boardPairs(distance-reference,sides,zeros(4*n,1),uniform);
+pairs = jigsaw_auto.assembly.boardPairs(frameCost,sides,zeros(4*n,1),searchCost);
 piece = ceil((1:4*n)'/4);
 center = plane.center(piece);
 [i,j] = find(piece<piece.');

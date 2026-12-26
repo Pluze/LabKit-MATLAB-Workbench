@@ -54,14 +54,32 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             widths = [3 3 6144];
             scores = zeros(1,3);
             for k=1:3
+                % A pre-scored square must be compared with the same
+                % objective as the exhaustive uncalibrated search.
+                input = distance;
+                if k==2
+                    input = relative;
+                end
                 layout = jigsaw_auto.assembly.searchFrame( ...
-                    distance,zeros(16,1),[2 2],widths(k),[],k==2);
+                    input,zeros(16,1),[2 2],widths(k),[],k==2);
                 a = [edge(layout(1,:),2) edge(layout(:,1).',1)];
                 b = [layout(2,:) edge(layout(:,2).',3)];
                 scores(k) = sum(relative(a+16*(b-1)));
             end
             testCase.verifyGreaterThan(scores(1),scores(3));
             testCase.verifyEqual(scores(2),scores(3),'AbsTol',1e-12);
+        end
+
+        function preservesDistinctiveSeamsAgainstTiedMargins(testCase)
+            % Only one pairing has evidence above the tied alternatives.
+            % Renormalizing each endpoint would erase the negative cost.
+            costs = zeros(16);
+            piece = ceil((1:16)/4);
+            costs(piece==piece.') = inf;
+            costs(4,16) = -1;
+            costs(16,4) = -1;
+            pairs = jigsaw_auto.assembly.boardPairs(costs,2,zeros(16,1),costs);
+            testCase.verifyTrue(ismember([4 16],sort(pairs,2),'rows'));
         end
 
         function comparesFacingGradientsOnFlatAndTexturedEdges(testCase)
