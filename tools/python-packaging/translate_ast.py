@@ -209,7 +209,7 @@ BUILTINS = {
     "permute": "_m_numeric.permute_dimensions", "circshift": "_m_numeric.circular_shift",
     "rot90": "_m_numeric.quarter_turns", "sub2ind": "_m_numeric.linear_indices",
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows", "fliplr": "_m_runtime.flip_columns",
-    "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_numeric.convolve_vector",
+    "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "tan": "_m_numeric.tangent", "conv": "_m_numeric.convolve_vector",
     "fft": "_m_numeric.fft_values", "ifft": "_m_numeric.ifft_values", "nextpow2": "_m_numeric.next_power_exponent", "conj": "_m_np.conjugate",
     "acosd": "_m_runtime.acosd",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
@@ -240,7 +240,7 @@ BUILTINS = {
     "nargin": "_m_runtime.function_input_count",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"mode", "trace", "angle", "imag", "isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "cool", "turbo", "log1p", "sign", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"mode", "trace", "angle", "imag", "isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "cool", "turbo", "log1p", "sign", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flipud", "fliplr", "deg2rad", "sin", "cos", "tan", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -561,14 +561,15 @@ class Emitter:
             keys = self.subscripts(left, target.l_args)
             count = len(target.l_args)
             if count >= 3:
-                return f"{left} = _m_runtime.assign_tensor({left}, {right}, {keys})"
-            operation = "assign_index" if count == 1 else "assign_index2"
-            value = (f"locals().get({left!r}, _m_runtime.MISSING)"
-                     if count == 1 and isinstance(target.n_ident, a.Identifier) else left)
-            if count == 1 and isinstance(target.n_ident, a.Selection):
-                parent = self.expression(target.n_ident.n_prefix)
-                value = f"_m_runtime.indexed_field({parent}, {str(target.n_ident.n_field)!r})"
-            updated = f"_m_runtime.{operation}({value}, {keys}, {right})"
+                updated = f"_m_runtime.assign_tensor({left}, {right}, {keys})"
+            else:
+                operation = "assign_index" if count == 1 else "assign_index2"
+                value = (f"locals().get({left!r}, _m_runtime.MISSING)"
+                         if count == 1 and isinstance(target.n_ident, a.Identifier) else left)
+                if count == 1 and isinstance(target.n_ident, a.Selection):
+                    parent = self.expression(target.n_ident.n_prefix)
+                    value = f"_m_runtime.indexed_field({parent}, {str(target.n_ident.n_field)!r})"
+                updated = f"_m_runtime.{operation}({value}, {keys}, {right})"
             if isinstance(target.n_ident, a.Cell_Reference):
                 return self.assignment(target.n_ident, updated)
             return f"{left} = {updated}"

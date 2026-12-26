@@ -10,7 +10,7 @@ from graph_runtime import graph, connected_components
 from matlab_numeric import binary_contours, eigenpairs, linear_subscripts, page_inverse, page_product, quarter_turns
 from sparse_runtime import dmperm
 from matlab_values import NumericalError, Unsupported
-from matlab_subset import index, right_divide, row
+from matlab_subset import index, right_divide, row, times
 
 # MATLAB [z ones(2,1)] retains both imaginary components.
 z = np.array([[1 + 2j], [3 - 4j]])
@@ -28,6 +28,15 @@ else:
 # MATLAB single([5 6; 7 8; -1 2]) / single([2 1; 0 4])
 pixels = np.array([[5, 6], [7, 8], [-1, 2]], dtype=np.float32)
 factor = np.array([[2, 1], [0, 4]], dtype=np.float32)
+product = times(pixels, factor)
+assert product.dtype == np.float32
+np.testing.assert_array_equal(product, [[10, 29], [14, 39], [-2, 7]])
+try:
+    times(pixels, pixels)
+except NumericalError:
+    pass
+else:
+    raise AssertionError("incompatible inner dimensions accepted")
 scaled = right_divide(pixels, factor)
 assert scaled.dtype == np.float32
 np.testing.assert_array_equal(scaled, [[2.5, .875], [3.5, 1.125], [-.5, .625]])
@@ -139,9 +148,63 @@ forward = @(x) target(x+1);
 forward(6);
 end
 """, encoding="utf-8")
-    code, _ = link(["forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
+    (root / "angleProbe.m").write_text("function y=angleProbe(x)\ny=tan(x);\nend\n", encoding="utf-8")
+    (root / "powerProbe.m").write_text("function y=powerProbe(z,n)\ny=z^n;\nend\n", encoding="utf-8")
+    (root / "clipProbe.m").write_text("function y=clipProbe(x)\ny=min(max(1,mean(x,2)),4);\nend\n", encoding="utf-8")
+    (root / "cellPage.m").write_text("""function [old,new]=cellPage(x)
+pages={x,x};
+pages{2}(:,2,:)=pages{2}(:,1,:);
+old=pages{1};
+new=pages{2};
+end
+""", encoding="utf-8")
+    (root / "scatterProbe.m").write_text("""function y=scatterProbe(x,ids,b)
+y=x;
+y(ids)=b;
+end
+""", encoding="utf-8")
+    code, _ = link(["scatterProbe", "cellPage", "clipProbe", "powerProbe", "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
     scope = {}
     exec(code, scope)
+    scatter = scope["ENTRIES"]["scatterProbe"]
+    for shape in [(4, 1), (2, 2)]:
+        ids = np.array([3., 2., 4., 1.]).reshape(shape, order="F")
+        values = np.array([[10., 30.], [20., 40.]])
+        np.testing.assert_array_equal(scatter(np.zeros(4), ids, values), [40., 20., 10., 30.])
+    rgb = np.arange(18, dtype=np.float32).reshape(2, 3, 3)
+    old, new = scope["ENTRIES"]["cellPage"](rgb.copy())
+    np.testing.assert_array_equal(old, rgb)
+    np.testing.assert_array_equal(new, rgb[:, [0, 0, 2], :])
+    for dtype in (np.float32, np.float64):
+        clipped = scope["ENTRIES"]["clipProbe"](np.array([[0, 0], [2, 3], [4, 6]], dtype=dtype))
+        assert clipped.dtype == dtype
+        np.testing.assert_array_equal(clipped, [[1], [2.5], [4]])
+    power = scope["ENTRIES"]["powerProbe"]
+    for dtype in (np.complex64, np.complex128):
+        assert [power(dtype(1j), k) for k in range(5)] == [1, 1j, -1, -1j, 1]
+        assert isinstance(power(dtype(2+3j), 2), dtype)
+        assert power(dtype(2+3j), 2) == -5+12j
+    for z, n in ((1j, .5), (1j, -1), (1j, 1j), (np.eye(2), 2)):
+        try:
+            power(z, n)
+        except Unsupported:
+            continue
+        raise AssertionError("out-of-domain matrix power accepted")
+    tangent = scope["ENTRIES"]["angleProbe"]
+    for dtype in (np.float32, np.float64, np.complex64, np.complex128):
+        angles = np.array([[-np.pi / 4, 0], [np.pi / 6, np.pi / 4]], dtype=dtype)
+        actual = tangent(angles)
+        assert actual.dtype == angles.dtype
+        np.testing.assert_allclose(actual, [[-1, 0], [1 / np.sqrt(3), 1]], rtol=4 * np.finfo(dtype).eps)
+        assert tangent(angles[:, :0]).shape == (2, 0)
+    assert tangent(0) == 0.0
+    np.testing.assert_allclose(tangent(1j), 0.7615941559557649j, rtol=1e-14)
+    try:
+        tangent(np.array([1], dtype=np.int32))
+    except Unsupported:
+        pass
+    else:
+        raise AssertionError("integer tangent input accepted")
     assert scope["ENTRIES"]["forwardProbe"]() == 7
     pages = scope["ENTRIES"]["pageProbe"]
     # Independent MATLAB outputs include the stream position after shuffling.

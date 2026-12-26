@@ -9,10 +9,20 @@ for step=1:numel(seen)
     reached = seen(other(:,1)) | seen(other(:,2));
     seen(other(reached,:)) = true;
 end
-if ~seen(pair(2))
-    reason = "No other path links them.";
+% A second orientation at no higher cost is direct evidence of ambiguity.
+% Neighboring windows on the same curve are not independent alternatives.
+links = result.candidates;
+same = links(:,1)==pair(1) & links(:,2)==pair(2);
+spin = complex(links(same,4),links(same,5));
+relative = result.rotation(pair(2))/result.rotation(pair(1));
+% A quarter turn or more changes the facing side of a piece.
+opposed = real(spin*conj(relative))<=0;
+if any(opposed & links(same,3)<=result.cost(seam))
+    reason = "Another turn fits as well.";
+elseif ~seen(pair(2))
+    reason = "Single link. Check cut.";
 elseif result.residual(seam)>.5
-    reason = "Other cuts align poorly.";
+    reason = "Loop mismatch. Check cut.";
 else
     reason = "Other cuts also align.";
 end

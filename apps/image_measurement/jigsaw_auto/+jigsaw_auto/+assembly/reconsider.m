@@ -21,7 +21,17 @@ else
     blocked=[blocked;sort(pair)];
 end
 if free
+    if nargin==3 && ~ismember(sort(pair),old.candidates(:,1:2),'rows')
+        error("jigsaw_auto:NoFit","No matching cut for these pieces. Check the outlines or try separate PNGs.");
+    end
     result=jigsaw_auto.assembly.fragmentLayout(old.tiles,old.masks,old.candidates,required,blocked);
+    result.foreground=old.foreground;
+    if isfield(old,'tilt')
+        result.tilt=old.tilt;
+    end
+    if ~isempty(result.foreground)
+        result=jigsaw_auto.assembly.levelPhoto(result);
+    end
     result=jigsaw_auto.assembly.turnFragments(result,old.turns);
     if isfield(old,'key')
         result.key=old.key;
@@ -31,9 +41,9 @@ if free
     if nargin==3
         message=compose("Locked %d + %d.",pair(1),pair(2));
     else
-        message=compose("Excluded %d + %d. Prior fit · ",pair(1),pair(2))+jigsaw_auto.assembly.fragmentReason(old,seam);
+        message=compose("Excluded %d + %d. ",pair(1),pair(2))+jigsaw_auto.assembly.fragmentReason(old,seam);
     end
-    message=message+compose(" Joins removed %d · Groups %d",removed,numel(unique(result.groups)));
+    message=message+compose(" Removed %d · Groups %d",removed,numel(unique(result.groups)));
     return
 end
 D=old.matrix;
@@ -91,7 +101,7 @@ else
         reason=compose("Better fits exist (ranks %d, %d)",ranks(1),ranks(2));
     end
     changed=nnz(~ismember(sort(old.pairs,2),sort(result.pairs,2),'rows'));
-    message=compose("Excluded %d + %d. Prior fit · %s. Cost %.2f → %.2f here. %d joins replaced.", ...
+    message=compose("Excluded %d + %d. %s. Cost %.2f → %.2f here. %d joins replaced.", ...
         pair(1),pair(2),reason,cost,result.cost(seam),changed);
 end
 if isfield(old,'truth')

@@ -4474,7 +4474,9 @@ def assign_index(value, key, replacement):
         grown = np.zeros(int(numeric_key.max()), dtype=value.dtype)
         grown[:value.size] = value
         value = grown
-    indices = subscript(value, key)
+    # Linear assignment consumes the index and the values in the same
+    # column-major order, independently of the shape of the index array.
+    indices = subscript(value, flatten(key) if np.ndim(key) > 1 else key)
     if isinstance(replacement, np.ndarray) and replacement.ndim > 1:
         replacement = flatten(replacement)
     if np.size(replacement) not in (1, np.size(value[indices])):
@@ -4975,7 +4977,8 @@ def times(left, right):
         return left @ right
     if np.size(left) == 1 or np.size(right) == 1:
         return left * right
-    if np.iscomplexobj(left) or np.iscomplexobj(right):
+    single = np.asarray(left).dtype == np.float32 and np.asarray(right).dtype == np.float32
+    if single or np.iscomplexobj(left) or np.iscomplexobj(right):
         left, right = np.atleast_2d(left), np.atleast_2d(right)
         if left.ndim != 2 or right.ndim != 2:
             raise Unsupported("Matrix multiplication requires two matrices")
@@ -6322,6 +6325,11 @@ def is_cell(value):
 
 
 def power(base, exponent):
+    if isinstance(base, (complex, np.complexfloating)) and isinstance(exponent, Real):
+        if not float(exponent).is_integer() or exponent < 0:
+            raise Unsupported("Complex matrix power requires a nonnegative integer exponent")
+        dtype = np.complex64 if isinstance(base, np.complex64) or isinstance(exponent, np.float32) else np.complex128
+        return dtype(complex(base) ** int(exponent))
     if not isinstance(base, Real) or not isinstance(exponent, Real):
         raise Unsupported("Only scalar matrix power is linked")
     if base < 0 and not float(exponent).is_integer():

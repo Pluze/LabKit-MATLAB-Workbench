@@ -4,13 +4,18 @@ function score = gradeFragments(result,key)
 % every other piece. A pose includes center, angle and sampling scale.
 n = numel(key.centers);
 centers = zeros(1,n);
+area = zeros(1,n);
+moment = zeros(1,n);
 for k=1:n
     [y,x] = find(result.masks{k});
     centers(k) = complex(mean(x),mean(y));
+    area(k) = numel(x);
+    moment(k) = sum(abs(complex(x,y)-centers(k)).^2);
 end
 transform = result.rotation.*result.scale;
 placed = transform.*centers+result.shift;
 best = -1;
+score.pixelRMSE = inf;
 % Allow about four pixels of drift and five degrees of raster uncertainty.
 tolerance = .05*key.pitch;
 for k=1:n
@@ -20,7 +25,12 @@ for k=1:n
     positions = same & distance<=tolerance;
     poses = positions & abs(align*transform-key.rotation)<=.09;
     correct = nnz(poses);
-    if correct>best
+    % Exact sum of squared pixel displacement about each centroid. The
+    % cross term vanishes because centered source coordinates sum to zero.
+    squared = area.*distance.^2+moment.*abs(align*transform-key.rotation).^2;
+    rmse = sqrt(sum(squared)/sum(area));
+    if correct>best || (correct==best && rmse<score.pixelRMSE)
+        score.pixelRMSE = rmse;
         best = correct;
         score.correct = correct;
         score.positions = nnz(positions);
@@ -29,5 +39,5 @@ for k=1:n
     end
 end
 score.exact = best==n;
-score.summary = compose("%d/%d poses · Groups %d",best,n,numel(unique(result.groups)));
+score.summary = compose("%d/%d poses · %.2f px RMS",best,n,score.pixelRMSE);
 end

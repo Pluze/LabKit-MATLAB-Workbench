@@ -112,15 +112,26 @@ s.revision=old.revision+1;
 state.session=s;
 end
 
-function state=freeform(state,~)
-[images,masks,~]=jigsaw_auto.sourceFiles.fragments(labkit.app.source.paths(state.project.sources));
-r=jigsaw_auto.assembly.fragments(images,masks);
+function state=freeform(state,context)
+[stage,advance]=jigsaw_auto.assembly.progress(@publish);
+stage("Finding foreground");
+[cuts,rim]=jigsaw_auto.sourceFiles.fragments(labkit.app.source.paths(state.project.sources));
+stage("Matching cuts");
+r=jigsaw_auto.assembly.photoFragments(cuts,rim,advance);
 s=jigsaw_auto.createSession(state.project);
 s.result=r;
 s.note=compose("Fragments %d · Groups %d · Scale %.2f–%.2f", ...
-    numel(images),numel(unique(r.groups)),min(r.scale),max(r.scale));
+    numel(r.groups),numel(unique(r.groups)),min(r.scale),max(r.scale));
+if ~isempty(cuts.frame)
+    s.note=compose("%d pieces · Groups %d · Correction %.1f°. Check Mask.", ...
+        numel(r.groups),numel(unique(r.groups)),hypot(r.tilt(1),r.tilt(2)));
+end
 s.revision=state.session.revision+1;
 state.session=s;
+advance(1);
+    function publish(message)
+        context.log("info","jigsaw.assembly.progress",message,Audience="user");
+    end
 end
 
 function state=numbers(state,~)
@@ -200,7 +211,11 @@ end
 function state=smooth(state,~)
 s=state.session;
 if isempty(s.clean)
-    s.clean=jigsaw_auto.reconstruction.smoothSeams(s.result.image,s.result.labels,s.result.board);
+    if isfield(s.result,'groups')
+        s.clean=jigsaw_auto.reconstruction.bridgeGaps(s.result);
+    else
+        s.clean=jigsaw_auto.reconstruction.smoothSeams(s.result.image,s.result.labels,s.result.board);
+    end
 end
 s.smooth=~s.smooth;
 s.mode="Board";
