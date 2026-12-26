@@ -15,6 +15,17 @@ np.testing.assert_equal(maximum(matrix, [], "includenan"), [[np.nan, 4]])
 assert np.isnan(maximum([np.nan, np.nan], [], "omitnan"))
 assert maximum(np.zeros((0, 2))).shape == (0, 2)
 np.testing.assert_equal(maximum([np.nan, 1], [2, np.nan]), [2, 1])
+
+# MATLAB extends singleton dimensions after the last axis. A channel
+# reduction is a matrix, and can also be compared with every input page.
+pages = np.arange(24, dtype=np.float32).reshape(3, 4, 2)
+floor = np.full((3, 4), 6, dtype=np.float32)
+peak = maximum(pages, [], 3)
+clamped = maximum(floor, peak)
+assert clamped.dtype == np.float32
+np.testing.assert_array_equal(clamped, np.maximum(floor, pages[:, :, 1]))
+np.testing.assert_array_equal(minimum(pages, floor), np.minimum(pages, floor[:, :, None]))
+
 print("PASS MATLAB extrema reductions, NaN handling and elementwise comparison")
 
 with TemporaryDirectory(prefix="LabKit indexed extrema ") as folder:
@@ -39,10 +50,57 @@ with TemporaryDirectory(prefix="LabKit indexed extrema ") as folder:
         'finiteTotal = sum(value, "omitnan");\nfiniteAverage = mean(value, "omitnan");\nend\n',
         encoding="utf-8",
     )
-    code, _ = link(["defaultExtrema", "rowExtrema", "shadowExtrema", "defaultReductions"], [root])
+    (root / "groupExtrema.m").write_text(
+        "function [lo,hi] = groupExtrema(index,value)\n"
+        "lo = accumarray(index,value,[4 1],@min);\n"
+        "hi = accumarray(index,value,[4 1],@max);\nend\n",
+        encoding="utf-8",
+    )
+    (root / "productProbe.m").write_text(
+        """function [columns, peeled, overall, regular] = productProbe(a)
+columns = prod(a,1);
+peeled = prod(a,[1 3],'omitnan');
+overall = prod(a,'all');
+regular = prod(a);
+end
+""", encoding="utf-8")
+    code, _ = link(["productProbe", "groupExtrema", "defaultExtrema", "rowExtrema", "shadowExtrema", "defaultReductions"], [root])
 namespace = {}
 exec(code, namespace)
 entries = namespace["ENTRIES"]
+multiply = entries["productProbe"]
+cube = np.arange(1, 25, dtype=np.float32).reshape((2, 3, 4), order="F")
+columns, peeled, overall, regular = multiply(cube, _m_nargout=4)
+assert columns.shape == (1, 3, 4) and columns.dtype == np.float32
+np.testing.assert_equal(columns.ravel(order="F"), [2, 12, 30, 56, 90, 132, 182, 240, 306, 380, 462, 552])
+np.testing.assert_equal(columns, regular)
+assert multiply(np.array([10, 30], dtype=np.uint8), _m_nargout=4)[3] == 300
+assert multiply(np.empty((0, 0)), _m_nargout=4)[3] == 1
+_, reduced, full, _ = multiply(np.array([[np.nan, 3], [2, 4]]), _m_nargout=4)
+assert np.isnan(full)
+np.testing.assert_equal(reduced, [[2, 12]])
+# MATLAB positions are doubles even if the selected values are logical.
+for values in (np.array([[True, False], [False, True]]), np.empty((2, 0))):
+    _, position = entries["rowExtrema"](values)
+    assert position.dtype == np.float64
+lo, hi = entries["groupExtrema"](np.array([[3], [1], [3], [1]]), np.array([[-2.], [7.], [-8.], [5.]]))
+np.testing.assert_array_equal(lo, [[5], [0], [-8], [0]])
+np.testing.assert_array_equal(hi, [[7], [0], [-2], [0]])
+for dtype in (np.float32, np.float64, np.uint8):
+    lo, hi = entries["groupExtrema"](np.array([[3], [1], [3], [1]]), np.array([[9], [0], [4], [7]], dtype=dtype))
+    assert lo.dtype == hi.dtype == dtype
+    np.testing.assert_array_equal(lo, [[0], [0], [4], [0]])
+    np.testing.assert_array_equal(hi, [[7], [0], [9], [0]])
+    empty = np.zeros((0, 1), dtype=dtype)
+    for value in entries["groupExtrema"](empty, empty):
+        assert value.dtype == dtype
+        np.testing.assert_array_equal(value, np.zeros((4, 1)))
+for value in entries["groupExtrema"](np.array([3, 1, 3, 1]), np.array([np.nan, 7, -8, np.nan])):
+    np.testing.assert_array_equal(value, [[7], [0], [-8], [0]])
+for value in entries["groupExtrema"](np.array([3, 1, 3, 1]), -2.):
+    np.testing.assert_array_equal(value, [[-2], [0], [-2], [0]])
+print("PASS linked group extrema, data class, missing values, scalar expansion and empty groups")
+
 default = entries["defaultExtrema"]
 three_columns = np.array([[2, np.nan, 4], [2, np.nan, 1], [np.nan, np.nan, 4]])
 for actual, expected in zip(default(three_columns),

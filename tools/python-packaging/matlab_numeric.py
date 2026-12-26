@@ -407,21 +407,43 @@ def page_inverse(value):
     return np.moveaxis(np.linalg.inv(data), (-2, -1), (0, 1))
 
 
+def _window_median(values, axis):
+    if values.dtype.kind not in "iu":
+        return np.median(values, axis=axis)
+    # Integer midpoints round away from zero. Avoid overflow or rounding
+    # both neighbors to double before finding the midpoint of int64 data.
+    left, right = (len(values) - 1) // 2, len(values) // 2
+    middle = np.partition(values, (left, right), axis=axis)
+    a, b = middle[left], middle[right]
+    midpoint = (a & b) + ((a ^ b) >> 1)
+    return midpoint + (((a ^ b) & 1) & (midpoint >= 0))
+
+
 def moving_window(operation, value, width, dimension=None):
     data = numeric_pages(value)
-    axis = first_nonsingleton_axis(data.shape) if dimension is None else integer_vector(dimension)[0] - 1
+    if dimension is None:
+        axis = first_nonsingleton_axis(data.shape)
+    else:
+        dims = integer_vector(dimension)
+        if len(dims) != 1:
+            raise NumericalError("Expected one moving dimension")
+        axis = dims[0] - 1
     extent = integer_vector(width)
     if len(extent) == 1:
         extent = (extent[0] // 2, (extent[0] - 1) // 2)
     if len(extent) != 2 or min(extent) < 0 or axis < 0:
         raise NumericalError("Invalid moving window or dimension")
-    if operation in ("movsum", "movmean") and data.dtype.kind in "ibu":
+    if operation == "movmedian" and data.dtype.kind == "c":
+        raise Unsupported("Moving median requires real data")
+    if ((operation in ("movsum", "movmean") and data.dtype.kind in "ibu")
+            or (operation == "movmedian" and data.dtype.kind == "b")):
         data = data.astype(float)
     if axis >= data.ndim or not data.size:
         return data.copy()
     if data.dtype.kind == "c" and operation in ("movmin", "movmax"):
         raise Unsupported("Complex window extrema are not linked")
-    reduction = {"movmean": np.mean, "movsum": np.sum, "movmax": np.nanmax, "movmin": np.nanmin}[operation]
+    reduction = {"movmean": np.mean, "movmedian": _window_median, "movsum": np.sum,
+                 "movmax": np.nanmax, "movmin": np.nanmin}[operation]
     rows = np.moveaxis(data, axis, 0)
     result = np.empty_like(rows)
     before, after = extent

@@ -3,14 +3,65 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from scipy import sparse
 from PySide6.QtGui import QImage
 
 from link_matlab import link
 from graph_runtime import graph, connected_components
 from matlab_numeric import binary_contours, eigenpairs, linear_subscripts, page_inverse, page_product, quarter_turns
 from sparse_runtime import dmperm
-from matlab_values import NumericalError, Unsupported
-from matlab_subset import index, right_divide, row, times
+from matlab_values import Cell, NumericalError, Unsupported
+from matlab_subset import assign_index, assign_index2, index, right_divide, row, times
+
+# Page-shaped numeric selectors preserve every index dimension, even
+# for a column source. Logical selection always gathers a column.
+query = np.array([[[6, 2], [1, 5]]])
+for source in (np.arange(1, 7).reshape(2, 3, order="F"), np.arange(1, 7)[:, None]):
+    np.testing.assert_equal(index(source, query), query)
+    np.testing.assert_equal(index(source, query > 3), [[1], [4]])
+
+# Noncontiguous two-subscript growth preserves the old upper left block.
+for a, r, c, value in ((np.eye(2), 4, 4, 0), (np.ones((2, 1), dtype=np.float32), 5, 1, 3j),
+                       (np.ones((1, 3), dtype=np.uint8), 1, 5, 262)):
+    grown = assign_index2(a, r, c, value)
+    expected = np.zeros((r, c), dtype=np.result_type(a.dtype, np.complex64) if np.iscomplexobj(value) else a.dtype)
+    expected[:a.shape[0], :a.shape[1]] = a
+    expected[-1, -1] = 255 if value == 262 else value
+    assert grown.dtype == expected.dtype
+    np.testing.assert_equal(grown, expected)
+
+# Entire rows and columns use scalar expansion even with skipped indices.
+all_entries = slice(None)
+for dtype in (np.float64, np.float32, np.uint8, bool):
+    start = np.ones((2, 3), dtype=dtype)
+    for transpose in (False, True):
+        grown = (assign_index2(start.T, all_entries, 4, 2).T if transpose
+                 else assign_index2(start, 4, all_entries, 2))
+        assert grown.dtype == dtype
+        np.testing.assert_equal(grown, np.array([[1]*3, [1]*3, [0]*3, [2]*3], dtype=dtype))
+np.testing.assert_equal(assign_index2(np.empty((0, 0)), 3, all_entries, [[1], [2]]),
+                        [[0, 0], [0, 0], [1, 2]])
+assert assign_index2(np.empty((2, 0)), 4, all_entries, 2).shape == (4, 0)
+assert assign_index2(np.empty((0, 4)), all_entries, 5, 2).shape == (0, 5)
+assert assign_index2(np.empty((0, 0)), all_entries, 5, 2).shape == (1, 5)
+for invalid in (np.arange(3), np.ones((2, 2)), np.empty((0, 0))):
+    with np.testing.assert_raises(NumericalError):
+        assign_index2(np.eye(4), 6, all_entries, invalid)
+
+# MATLAB scalar linear growth, including a one-element array from indexing.
+for initial, key, value, expected, dtype in (
+    (3, 2, 4, [[3, 4]], np.float64),
+    (np.array([[3.]]), np.array([[3], [4]]), [1, 2], [[3, 0, 1, 2]], np.float64),
+    (np.float32(4), 4, 1.3, [[4, 0, 0, 1.3]], np.float32),
+    (np.uint8(197), 2, 334, [[197, 255]], np.uint8),
+    (False, 2, 4, [[False, True]], np.bool_),
+    (np.complex64(1 + 2j), 2, 7, [[1 + 2j, 7]], np.complex64),
+    (3., 1, np.array([]), [[]], np.float64),
+):
+    grown = assign_index(initial, key, value)
+    assert grown.dtype == dtype
+    np.testing.assert_array_equal(grown, np.asarray(expected, dtype=dtype))
+print("PASS scalar linear assignment grows rows and retains the destination class")
 
 # MATLAB [z ones(2,1)] retains both imaginary components.
 z = np.array([[1 + 2j], [3 - 4j]])
@@ -117,6 +168,26 @@ order = randperm(s,6);
 draws = randi(s,4,1,5);
 end
 """, encoding="utf-8")
+    (root / "assignProbe.m").write_text(
+        """function labels = assignProbe(labels, x)
+labels(:,2) = x;
+labels(end+1,:) = [1.5 4];
+labels(1) = 6;
+end
+""", encoding="utf-8")
+    (root / "diagProbe.m").write_text(
+        """function [band, lower] = diagProbe(x, k)
+band = diag(x, k);
+lower = diag(band, -k);
+end
+""", encoding="utf-8")
+    (root / "medianProbe.m").write_text(
+        """function [rows, cols, next] = medianProbe(values)
+rows = movmedian(values, 2, 2);
+cols = movmedian(values, 3);
+next = movmedian(values, [0 1], 1);
+end
+""", encoding="utf-8")
     (root / "rankProbe.m").write_text(
         """function [small, big, order, groups, upper, d, contour, means, totals] = rankProbe(values, mat)
 small = mink(values, 2, 2);
@@ -148,7 +219,11 @@ forward = @(x) target(x+1);
 forward(6);
 end
 """, encoding="utf-8")
+    (root / "solveProbe.m").write_text("function x=solveProbe(a,b)\nx=a\\b;\nend\n", encoding="utf-8")
     (root / "angleProbe.m").write_text("function y=angleProbe(x)\ny=tan(x);\nend\n", encoding="utf-8")
+    (root / "elementProbe.m").write_text("function y=elementProbe(z,n)\ny=repelem(z,n);\nend\n", encoding="utf-8")
+    (root / "repeatProbe.m").write_text("function y=repeatProbe(z,n)\ny=repmat(z,n,2);\nend\n", encoding="utf-8")
+    (root / "momentProbe.m").write_text("function y=momentProbe(x,w)\ny=mean(x,3)*w;\nend\n", encoding="utf-8")
     (root / "powerProbe.m").write_text("function y=powerProbe(z,n)\ny=z^n;\nend\n", encoding="utf-8")
     (root / "clipProbe.m").write_text("function y=clipProbe(x)\ny=min(max(1,mean(x,2)),4);\nend\n", encoding="utf-8")
     (root / "cellPage.m").write_text("""function [old,new]=cellPage(x)
@@ -163,9 +238,161 @@ y=x;
 y(ids)=b;
 end
 """, encoding="utf-8")
-    code, _ = link(["scatterProbe", "cellPage", "clipProbe", "powerProbe", "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe", "shuffleProbe", "rankProbe"], [root])
+    (root / "joinProbe.m").write_text("function y=joinProbe(a,b)\ny=[a b];\nend\n", encoding="utf-8")
+    (root / "sizeProbe.m").write_text("""function [x,y,h,w,p,q] = sizeProbe(a,d)
+[x,y] = size(a,d);
+[h,w] = size(a);
+[p,q] = size(a,3,1);
+end
+""", encoding="utf-8")
+    (root / "tensorProbe.m").write_text("""function [slice, updated] = tensorProbe(original, updated)
+slice = original(2,:,:);
+updated(1,:,:) = slice;
+end
+""", encoding="utf-8")
+    (root / "logicalProbe.m").write_text("""function [count, difference, overlap, paths, both] = logicalProbe(x)
+count = x + x;
+difference = x - x.';
+overlap = x .* x.';
+paths = x * x;
+both = x & x.';
+end
+""", encoding="utf-8")
+    (root / "stackProbe.m").write_text("""function joined = stackProbe(dim, first, second)
+joined = cat(dim, [], first, second);
+end
+""", encoding="utf-8")
+    (root / "flagsProbe.m").write_text("""function [pages, copy, small, row] = flagsProbe(dims)
+pages = false(2,3,4);
+pages(:,2,3) = true(2,1);
+copy = true(size(pages));
+small = true(dims);
+row = pages(:,2,3);
+end
+""", encoding="utf-8")
+    (root / "cellRowProbe.m").write_text("""function a = cellRowProbe(empty)
+batches = cell(1,4);
+batches{2} = {7,8};
+batches{4} = {9};
+a = [empty batches{:}];
+end
+""", encoding="utf-8")
+    code, _ = link([
+        "cellRowProbe", "flagsProbe", "stackProbe", "logicalProbe", "tensorProbe",
+        "sizeProbe", "joinProbe", "solveProbe", "elementProbe", "repeatProbe",
+        "momentProbe", "scatterProbe", "cellPage", "clipProbe", "powerProbe",
+        "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe",
+        "shuffleProbe", "rankProbe", "medianProbe", "diagProbe", "assignProbe",
+    ], [root])
     scope = {}
     exec(code, scope)
+    for blank in (np.empty((0, 0)), np.empty((2, 0), dtype=bool), Cell(shape=(1, 0))):
+        joined = scope["ENTRIES"]["cellRowProbe"](blank)
+        assert isinstance(joined, Cell) and joined.shape == (1, 3) and joined == [7, 8, 9]
+    flags = scope["ENTRIES"]["flagsProbe"]
+    pages, copy, small, row_flags = flags(np.array([2, 0, 3, 1]), _m_nargout=4)
+    assert all(x.dtype == bool for x in (pages, copy, small, row_flags))
+    assert copy.shape == pages.shape == (2, 3, 4) and copy.all()
+    assert small.shape == (2, 0, 3) and row_flags.shape == (2, 1) and row_flags.all()
+    np.testing.assert_equal(np.flatnonzero(pages.ravel(order="F"))+1, [15, 16])
+    assert flags(np.array([[2, 3, 1]]), _m_nargout=4)[2].shape == (2, 3)
+    assert flags(np.array([]), _m_nargout=4)[2].shape == (0, 0)
+    assert flags(np.array([2, -1]), _m_nargout=4)[2].shape == (2, 0)
+    assert flags(-1.2, _m_nargout=4)[2].shape == (0, 0)
+    with np.testing.assert_raises(NumericalError) as caught:
+        flags(np.inf, _m_nargout=4)
+    assert caught.exception.identifier == "MATLAB:nonaninf"
+    for invalid in (np.array([[3], [4]]), np.eye(2), 2.5):
+        with np.testing.assert_raises(NumericalError):
+            flags(invalid, _m_nargout=4)
+    with np.testing.assert_raises(Unsupported):
+        flags(np.ones(33), _m_nargout=4)
+    counts = scope["ENTRIES"]["logicalProbe"](np.array([[True, True], [False, True]]), _m_nargout=5)
+    for actual, expected in zip(counts, ([[2, 2], [0, 2]], [[0, 1], [-1, 0]], np.eye(2), [[1, 2], [0, 1]], np.eye(2)), strict=True):
+        np.testing.assert_equal(actual, expected)
+    assert all(q.dtype == np.float64 for q in counts[:4]) and counts[4].dtype == bool
+    pages = np.arange(24).reshape((2, 3, 4), order="F") + 7j
+    for precision in (np.float32, np.float64):
+        result, updated = scope["ENTRIES"]["tensorProbe"](pages, np.zeros_like(pages.real, dtype=precision), _m_nargout=2)
+        np.testing.assert_equal(result, pages[1:2])
+        assert updated.dtype == np.result_type(precision, np.complex64)
+        np.testing.assert_equal(updated[0], pages[1])
+        np.testing.assert_equal(updated[1], np.zeros((3, 4)))
+    shape = scope["ENTRIES"]["sizeProbe"]
+    volume = np.empty((2, 3, 4))
+    for query, result in (([2, 1], (3, 2)), ([[1], [4]], (2, 1)), ([2, 2], (3, 3))):
+        assert shape(volume, np.array(query), _m_nargout=6) == (*result, 2, 12, 4, 2)
+    for invalid in ([3], [], [2, 3, 4], [0, 2], [1.5, 1], [[1, 2], [1, 2]]):
+        with np.testing.assert_raises(NumericalError):
+            shape(volume, np.array(invalid), _m_nargout=6)
+    print("PASS size queries distinguish requested dimensions from collapsed trailing pages")
+    join = scope["ENTRIES"]["joinProbe"]
+    for dtype in (np.float64, np.float32, np.uint8, np.bool_):
+        a = np.arange(12).reshape((2, 3, 2), order="F").astype(dtype)
+        b = a[:, :1, :]
+        joined = join(a, b)
+        assert joined.dtype == dtype
+        np.testing.assert_array_equal(joined, np.concatenate([a, b], axis=1))
+        np.testing.assert_array_equal(join(a, np.empty((0, 0))), a)
+    try:
+        join(a, np.ones((2, 1, 3), dtype=bool))
+    except NumericalError as error:
+        assert error.identifier == "MATLAB:catenate:dimensionMismatch"
+    else:
+        raise AssertionError("inconsistent page counts accepted")
+    stack = scope["ENTRIES"]["stackProbe"]
+    for dtype in (np.float64, np.float32, np.uint8, np.bool_):
+        volume = (np.arange(120) % 3).reshape((2, 5, 3, 4), order="F").astype(dtype)
+        for dim in range(1, 5):
+            front, back = np.split(volume, [1], axis=dim - 1)
+            actual = stack(np.array([[dim]]), front, back)
+            assert actual.dtype == dtype
+            np.testing.assert_array_equal(actual, volume)
+        np.testing.assert_array_equal(join(volume[:, :1], volume[:, 1:]), volume)
+        np.testing.assert_array_equal(stack(4, volume[..., 0], volume[..., 1:]), volume)
+        np.testing.assert_array_equal(stack(5, volume, volume), np.stack([volume, volume], axis=4))
+    for dtype in (np.float32, np.float64, np.int16, np.uint8, np.complex64, np.complex128):
+        data = np.arange(6, dtype=dtype).reshape(2, 3, order="F")
+        if np.iscomplexobj(data):
+            data += 2j
+        mask = np.eye(2, 3, dtype=bool)
+        for front, back in ((mask, data), (data, mask)):
+            joined = stack(3, front, back)
+            assert joined.dtype == dtype
+            np.testing.assert_equal(joined, np.stack((front, back), axis=2))
+    for dtype in (np.float32, np.float64):
+        real = np.arange(6, dtype=dtype).reshape(2, 3, order="F")
+        z = real + 1j * (real + 2)
+        for front, back in ((z, real), (real, z), (z, z.conj())):
+            joined = stack(3, front, back)
+            assert joined.dtype == z.dtype
+            np.testing.assert_equal(joined, np.stack((front, back), axis=2))
+    with np.testing.assert_raises(Unsupported):
+        stack(3, z.astype(np.complex64), real)
+    for dim in (0, -1, 1.5, np.nan, [1, 3], 2):
+        expected = "dimensionMismatch" if dim == 2 else "invalidDimension"
+        with np.testing.assert_raises(NumericalError) as caught:
+            stack(dim, volume, volume[:, :, :1])
+        assert caught.exception.identifier == f"MATLAB:catenate:{expected}"
+    print("PASS dimensioned concatenation preserves page order, class and mismatch errors")
+    solve = scope["ENTRIES"]["solveProbe"]
+    # Dense square and full-column-rank rectangular systems, checked in MATLAB.
+    a = np.array([[3, 1+2j], [1-2j, 5]])
+    b = np.array([[1., 2.], [4., 5.]])
+    expected = [[.1-.8j, .5-1j], [1.1+.2j, 1.3+.4j]]
+    answer = solve(a, b)
+    assert answer.dtype == np.complex128
+    np.testing.assert_allclose(answer, expected, rtol=1e-13)
+    x = solve(np.array([[2., -1.], [3., 4.]]), np.array([[1+2j], [5-3j]]))
+    np.testing.assert_allclose(x, np.array([[9+5j], [7-12j]]) / 11, rtol=1e-13)
+    x = solve(np.vstack((a, [1j, 1])), np.array([[1], [4], [2+3j]]))
+    np.testing.assert_allclose(x, np.array([[141-167j], [175+117j]]) / 176, rtol=1e-13)
+    for invalid in (a.astype(np.complex64), a[:, :, None], np.zeros_like(a)):
+        try:
+            solve(invalid, b)
+        except Unsupported:
+            continue
+        raise AssertionError("Expected unsupported dense system")
     scatter = scope["ENTRIES"]["scatterProbe"]
     for shape in [(4, 1), (2, 2)]:
         ids = np.array([3., 2., 4., 1.]).reshape(shape, order="F")
@@ -179,12 +406,67 @@ end
         clipped = scope["ENTRIES"]["clipProbe"](np.array([[0, 0], [2, 3], [4, 6]], dtype=dtype))
         assert clipped.dtype == dtype
         np.testing.assert_array_equal(clipped, [[1], [2.5], [4]])
+    elements = scope["ENTRIES"]["elementProbe"]
+    for dtype in (np.complex64, np.complex128):
+        z = np.array([[1+2j, 3-4j]], dtype=dtype)
+        out = elements(z, 2)
+        assert out.dtype == dtype
+        np.testing.assert_array_equal(out, [[1+2j, 1+2j, 3-4j, 3-4j]])
+        np.testing.assert_array_equal(elements(z.T, np.array([[2, 1]])), [[1+2j], [1+2j], [3-4j]])
+        np.testing.assert_array_equal(elements(dtype(1j), 2), [[1j, 1j]])
+        assert elements(z, 0).shape == (1, 0) and elements(z.T, 0).shape == (0, 1)
+        assert elements(z, 0).dtype == z.real.dtype
+        assert elements(np.array([[1j, 2]], dtype=dtype), np.array([[0, 1]])).dtype == z.real.dtype
+    for values, counts, label in (
+        (z, 1j, "complexReplications"), (z, -1, "invalidReplications"),
+        (z, np.nan, "invalidReplications"), (z, 1.5, "invalidReplications"),
+        (z, np.ones((3, 1)), "mismatchedReplicationsVector"), (np.eye(2), 2, "twoInputNonVector"),
+    ):
+        try:
+            elements(values, counts)
+        except NumericalError as exc:
+            assert exc.identifier == "MATLAB:repelem:" + label
+        else:
+            raise AssertionError("repelem accepted an invalid repetition")
+    repeat = scope["ENTRIES"]["repeatProbe"]
+    for dtype in (np.complex64, np.complex128):
+        z = np.array([[1+2j], [3-1j]], dtype=dtype)
+        repeated = repeat(z, 2)
+        assert repeated.dtype == dtype
+        np.testing.assert_array_equal(repeated, [[1+2j, 1+2j], [3-1j, 3-1j]] * 2)
+        np.testing.assert_array_equal(repeat(dtype(1j), 1), [[1j, 1j]])
+        assert repeat(z, 0).shape == (0, 2)
+    moment = scope["ENTRIES"]["momentProbe"]
+    x = np.arange(12., dtype=float).reshape(2, 3, 2)
+    w = np.array([[2.], [0.], [-1.]])
+    np.testing.assert_array_equal(moment(x, w), [[-3.5], [2.5]])
+    np.testing.assert_array_equal(times(w.T, x.mean(2).T[:, :, None]), [[-3.5, 2.5]])
+    try:
+        times(np.ones((2, 1, 3)), np.ones((3, 2)))
+    except Unsupported:
+        pass
+    else:
+        raise AssertionError("a nontrivial third dimension is not a matrix")
     power = scope["ENTRIES"]["powerProbe"]
     for dtype in (np.complex64, np.complex128):
         assert [power(dtype(1j), k) for k in range(5)] == [1, 1j, -1, -1j, 1]
         assert isinstance(power(dtype(2+3j), 2), dtype)
         assert power(dtype(2+3j), 2) == -5+12j
-    for z, n in ((1j, .5), (1j, -1), (1j, 1j), (np.eye(2), 2)):
+    for dtype, exponent, result_class in ((np.float64, .5, np.float64), (np.float32, .5, np.float32),
+                                          (np.float64, np.float32(.5), np.float32)):
+        base = np.array([[5, 4], [4, 5]], dtype=dtype)
+        actual = power(base, exponent)
+        assert actual.dtype == result_class
+        np.testing.assert_allclose(actual, [[2, 1], [1, 2]], rtol=4*np.finfo(result_class).eps)
+        # An oblique rank-one stretch has two repeated eigenvalues.
+        base = np.eye(3, dtype=dtype) + np.outer([1, 2, 3], [1, 2, 3]).astype(dtype)
+        actual = power(base, exponent)
+        np.testing.assert_allclose(actual @ actual, base, rtol=8*np.finfo(result_class).eps)
+    with np.testing.assert_raises(NumericalError):
+        power(np.zeros((2, 3)), .5)
+    for z, n in ((1j, .5), (1j, -1), (1j, 1j), (np.eye(2), 2), (np.eye(2), .3),
+                 (np.array([[1., 2.], [2., 1.]]), .5), (np.triu(np.ones((2, 2))), .5),
+                 (np.eye(2, dtype=np.complex128), .5), (np.full((2, 2), np.nan), .5)):
         try:
             power(z, n)
         except Unsupported:
@@ -218,6 +500,48 @@ end
     for n, k, expected in ((4, 4, [4, 2, 3, 1]), (6, 3, [6, 4, 3]), (48, 3, [40, 43, 6])):
         np.testing.assert_array_equal(sample(n, k), [expected])
     values = np.array([[3., 3., 2.], [0., 4., 1.], [3., 3., 2.]])
+    for dtype, expected in (
+        (np.uint8, [[6, 0], [0, 255], [2, 4]]),
+        (np.uint32, [[6, 0], [0, 334], [2, 4]]),
+        (np.float32, [[6, -1.5], [0, 334], [1.5, 4]]),
+        (np.bool_, [[True, True], [False, True], [True, True]]),
+    ):
+        assigned = scope["ENTRIES"]["assignProbe"](np.zeros((2, 2), dtype=dtype), np.array([[-1.5], [334.]]))
+        assert assigned.dtype == dtype
+        np.testing.assert_array_equal(assigned, expected)
+    diagonal = scope["ENTRIES"]["diagProbe"]
+    matrix_input = np.arange(1., 13.).reshape(3, 4)
+    for data in (matrix_input, sparse.csc_matrix(matrix_input)):
+        for k, expected in ((-1, [5, 10]), (0, [1, 6, 11]), (2, [3, 8])):
+            band, lower = diagonal(data, float(k))
+            assert sparse.issparse(band) == sparse.issparse(lower) == sparse.issparse(data)
+            np.testing.assert_array_equal(band.toarray() if sparse.issparse(band) else band,
+                                          np.array(expected)[:, None])
+            np.testing.assert_array_equal(lower.toarray() if sparse.issparse(lower) else lower, np.diag(expected, -k))
+        assert diagonal(data, 4)[0].shape == (0, 1)
+    for shape in ((1, 1, 3), (1, 2, 3), (2, 2, 2)):
+        with np.testing.assert_raises(NumericalError) as caught:
+            diagonal(np.ones(shape), 1)
+        assert caught.exception.identifier == "MATLAB:diag:firstInputMustBe2D"
+    np.testing.assert_array_equal(diagonal(matrix_input[:, :, None], 1)[0], [[2], [7], [12]])
+    median = scope["ENTRIES"]["medianProbe"]
+    rows, cols, following = median(np.array([[1, 4, 2, 5], [3, 7, 2, 6], [7, 0, 1, 1]], dtype=np.float32))
+    assert rows.dtype == cols.dtype == following.dtype == np.float32
+    np.testing.assert_array_equal(rows, [[1, 2.5, 3, 3.5], [3, 5, 4.5, 4], [7, 3.5, .5, 1]])
+    np.testing.assert_array_equal(cols, [[2, 5.5, 2, 5.5], [3, 4, 2, 5], [5, 3.5, 1.5, 3.5]])
+    np.testing.assert_array_equal(following, [[2, 5.5, 2, 5.5], [5, 3.5, 1.5, 3.5], [7, 0, 1, 1]])
+    for data, expected, dtype in (
+        (np.array([[True, False, False, True]]), [1, .5, 0, .5], np.float64),
+        (np.array([[1., np.nan, 5., 2.]]), [1., np.nan, np.nan, 3.5], np.float64),
+        (np.array([[1, 4, 2, 5]], dtype=np.uint8), [1, 3, 3, 4], np.uint8),
+        (np.array([[-1, -4, -2, -5, -128, 127]], dtype=np.int8), [-1, -3, -3, -4, -67, -1], np.int8),
+        (np.array([[2**63-1, 2**63-2]], dtype=np.int64), [2**63-1, 2**63-1], np.int64),
+    ):
+        actual = median(data)[0]
+        assert actual.dtype == dtype
+        np.testing.assert_array_equal(actual, [expected])
+    np.testing.assert_array_equal(median(np.array([[1., 4., 2., 5.]]))[1], [[2.5, 2, 4, 3.5]])
+    assert median(np.empty((0, 3)))[1].shape == (0, 3)
     result = scope["ENTRIES"]["rankProbe"](values, np.array([[4., 2.], [2., 4.]]))
     for got, expected in zip(result, ([[2, 3], [0, 1], [2, 3]], [[3, 3], [4, 1], [3, 3]],
                                       [[1, 2], [2, 3], [1, 2]], [[1], [2], [1]],

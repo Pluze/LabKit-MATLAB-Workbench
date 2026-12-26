@@ -56,11 +56,28 @@ def kron(a, b):
     return np.kron(a, b)
 
 
-def diag(a):
+def diag(a, offset=0):
+    value = np.asarray(offset)
+    if (value.size != 1 or value.dtype.kind not in "iuf" or not np.isfinite(value.item())
+            or int(value.item()) != value.item()):
+        raise NumericalError("Expected one signed diagonal index")
+    k = int(value.item())
     if sp.issparse(a):
-        return sp.csc_matrix(a.diagonal()[:, None])
+        if 1 in a.shape:
+            # Build directly from stored entries, including implicit zeros.
+            v = a.tocoo()
+            pos = v.row + v.col
+            size = max(a.shape) + abs(k) if min(a.shape) else abs(k)
+            return sp.csc_matrix((v.data, (pos + max(-k, 0), pos + max(k, 0))), shape=(size, size))
+        return sp.csc_matrix(a.diagonal(k)[:, None]) if a.shape != (0, 0) else a.copy()
     a = np.asarray(a)
-    return np.diag(a.ravel()) if a.ndim < 2 or 1 in a.shape else np.diag(a)[:, None]
+    if a.ndim > 2:
+        if any(size != 1 for size in a.shape[2:]):
+            raise NumericalError("Expected a vector or matrix for diag", identifier="MATLAB:diag:firstInputMustBe2D")
+        a = a.reshape(a.shape[:2])
+    if a.ndim < 2 or 1 in a.shape:
+        return np.diag(a.ravel(), k)
+    return np.diag(a, k)[:, None].copy() if a.shape != (0, 0) else a.copy()
 
 
 def ichol(matrix, options):

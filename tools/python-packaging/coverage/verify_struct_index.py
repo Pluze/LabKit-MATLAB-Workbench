@@ -6,7 +6,14 @@ import numpy as np
 
 from link_matlab import link
 
-from matlab_subset import NumericalError, StructVector, index, struct
+from matlab_subset import NumericalError, StructVector, assign_scalar_field, index, struct
+
+for shape in ((0, 0), (0, 2), (1, 0)):
+    for dtype in (float, np.float32, np.uint8, bool):
+        assert assign_scalar_field(np.empty(shape, dtype=dtype), "value", 7) == {"value": 7}
+for invalid in (np.array([1.]), np.empty((0, 0), dtype=str)):
+    with np.testing.assert_raises(NumericalError):
+        assign_scalar_field(invalid, "value", 7)
 
 record = struct("value", 7)
 assert index(record, 1) == record
@@ -26,7 +33,11 @@ with TemporaryDirectory(prefix="LabKit struct append ") as directory:
     (root / "structAppendProbe.m").write_text("""function out = structAppendProbe()
 s = struct('value', 7);
 s(:) = [];
-wasEmpty = isequal(size(s), [0 0]);
+fromEmpty = [];
+fromEmpty.value = 7;
+emptyCell = {};
+emptyCell.value = 7;
+wasEmpty = fromEmpty.value==7 && emptyCell.value==7 && isequal(size(s), [0 0]);
 s(end+1, 1) = struct('value', 11);
 s(end+1, 1) = struct('value', 22);
 c = repmat(struct('value', 0), 0, 1);

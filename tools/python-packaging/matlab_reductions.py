@@ -3,7 +3,7 @@ from numbers import Real
 
 import numpy as np
 
-from matlab_dimensions import first_nonsingleton_axis, matlab_shape
+from matlab_dimensions import aligned_operands, first_nonsingleton_axis, matlab_shape
 from matlab_values import Unsupported, vector
 
 
@@ -69,7 +69,7 @@ def extremum(value, other, option, mode, omit, include):
         if (np.ndim(other) == 0 and (type(other) in (int, float) or np.asarray(other).dtype == np.float64)
                 and data.dtype == np.float32):
             other = np.float32(other)
-        return omit(data, other)
+        return omit(*aligned_operands(data, other))
     if option == "all" and mode in (None, "omitnan", "omitmissing", "includenan", "includemissing"):
         reducer = include if mode in ("includenan", "includemissing") else omit
         return reducer.reduce(data, axis=None).item() if data.size else data
@@ -106,7 +106,7 @@ def indexed_extremum(value, placeholder=None, dimension=None, *, high=False):
     axis = first_nonsingleton_axis(shape) if dimension is None else int(dimension) - 1
     if shape[axis] == 0:
         empty = data if dimension is None else data.reshape(shape)
-        return empty.copy(), np.empty(empty.shape, dtype=np.intp)
+        return empty.copy(), np.empty(empty.shape, dtype=float)
 
     shaped = data.reshape(shape)
     reducer = np.fmax if high else np.fmin
@@ -116,8 +116,8 @@ def indexed_extremum(value, placeholder=None, dimension=None, *, high=False):
     positions = np.argmax(shaped == extremum, axis=axis, keepdims=True)
     selected = np.take_along_axis(shaped, positions, axis=axis)
     if dimension is None and selected.size == 1 and len(shape) == 2:
-        return selected[0, 0], int(positions[0, 0]) + 1
-    return selected, positions + 1
+        return selected[0, 0], float(positions[0, 0] + 1)
+    return selected, positions.astype(float) + 1
 
 
 def reduction_axis(value, dim):
@@ -151,7 +151,7 @@ def reduction_arguments(value, dim, mode):
         raise Unsupported("Unsupported reduction mode")
     data = np.asarray(value)
     if data.dtype.kind not in "biufc":
-        raise Unsupported("Sum and mean require numeric or logical arrays")
+        raise Unsupported("Sum, product and mean require numeric or logical arrays")
     if data.dtype.kind in "biu":
         data = data.astype(float)
     shape = matlab_shape(value)
@@ -202,11 +202,10 @@ def mean(value, dim=None, mode=None):
     return scalar_reduction(result, scalar_result)
 
 
-def product(value):
-    data = np.asarray(value)
-    if data.ndim == 2 and 1 in data.shape:
-        return np.prod(data)
-    return np.prod(data, axis=first_nonsingleton_axis(data.shape), keepdims=data.ndim > 1 and 1 not in data.shape)
+def product(value, dim=None, mode=None):
+    data, axis, omit, scalar_result = reduction_arguments(value, dim, mode)
+    reduce = np.nanprod if omit else np.prod
+    return scalar_reduction(reduce(data, axis=axis, keepdims=True), scalar_result)
 
 
 def cumulative_trapezoid(x, y):

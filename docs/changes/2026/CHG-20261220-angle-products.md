@@ -1,4 +1,4 @@
-# Link camera and rotation arithmetic
+# Preserve camera, array and rotation calculations in Python packages
 
 ```labkit-change
 id: CHG-20261220-angle-products
@@ -10,16 +10,18 @@ component: repository
 
 ## Why
 
-Plane correction needs the tangent of a camera angle. Image segmentation multiplies color samples by a single-precision matrix. Exact rotations also use powers of a complex scalar. Each operation needs shared runtime support.
+Photograph rectification and matching depend on both geometry and array layout. A dropped imaginary coordinate, a transposed index or a rounded intensity can move a cut and change the chosen neighbor. The shared translator and runtime implement these MATLAB operations so an App can use one source workflow for both targets.
 
 ## What changed
 
-The common Python translator and runtime support elementwise radian tangents of single and double values, including complex angles, products of two compatible real single matrices and nonnegative integer powers of complex scalars. Elementwise extrema with a double scalar preserve a real single array’s precision. Three-dimensional slice assignments inside a cell write the modified tensor back to that cell. Grid interpolation accepts the MATLAB matrix shape of a reduced color tensor on both unit and explicit axes. A non-singleton third dimension is still rejected. Linear vector assignment visits multidimensional indices in the same column-major order as the replacement values.
+The runtime preserves complex coordinates through repetition, indexing, page assignment, multiplication and dense linear solves. It supports radian tangents, integer powers of complex scalars, symmetric matrix square roots, single precision matrix products and clipping, and interpolation on a plane obtained by reducing a color tensor.
+
+Explicit dimension queries, concatenation, logical arithmetic, products, moving medians, diagonal offsets and grouped extrema follow MATLAB dimension order. Indexed growth preserves the destination class. The first field assignment can create a scalar structure from an empty numeric, logical or cell array. Formatted output distinguishes console character counts from file byte counts.
 
 ## Impact
 
-Rebuilt Python packages can apply the same camera projection and color normalization operations as the MATLAB source.
+Rebuilding a package lets the original source carry measurements from the camera through layout and report progress on the available console. Package authors can check supported shapes, precisions and errors in the Python packaging guide.
 
 ## Compatibility and limits
 
-Complex scalar powers exclude negative and fractional exponents. The new matrix case requires two dimensions and matching inner sizes. The tangent operation does not support integer arrays. Rebuild existing archives to use these operations.
+Dense matrix left division covers nonsingular square and full-column-rank tall double systems. The matrix half power requires finite real symmetric input with nonnegative eigenvalues. Negative and fractional powers of complex scalar bases and integer tangent inputs remain unsupported. A non-singleton third dimension cannot serve as a two-dimensional interpolation grid. Existing archives retain their bundled runtime.
