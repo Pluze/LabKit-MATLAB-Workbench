@@ -26,8 +26,18 @@ if isempty(plan)
 end
 camera.shear = original.shear;
 camera.slope = original.slope;
-[trial,missing] = refine(camera,observed,plan,14);
-if ~isempty(trial) && isempty(missing) && (isempty(fit) || trial.loss<fit.loss)
+[trial,missing,weak] = refine(camera,observed,plan,14);
+if isempty(trial) || ~isempty(missing)
+    return
+end
+% Compare supported fits by their total loss. To rescue an unsupported
+% piece, require strong refitted contours or enough measured area to
+% cover the original cavity. A tangent circle can otherwise pass.
+if isempty(fit)
+    if isempty(weak) || plan.covers
+        fit = trial;
+    end
+elseif trial.loss<fit.loss
     fit = trial;
 end
 end

@@ -1,23 +1,8 @@
-function [links,complete] = rasterContacts(images,masks)
+function [links,complete] = rasterContacts(images,masks,rectangles)
 % Estimate relative poses from coincident pixel boundaries on one lattice.
-% A contact can have any orientation or position on a nonrectangular board.
 n = numel(masks);
-rectangles = true;
-for k=1:n
-    rectangles = rectangles && all(masks{k}(:));
-end
 prior = [];
 if rectangles
-    height = cellfun(@(a) size(a,1),images);
-    width = cellfun(@(a) size(a,2),images);
-    if n>=64 && median(max(height,width)./min(height,width))>=3 && min([height width])>=2
-        links = jigsaw_auto.assembly.paperContacts(images);
-        if isempty(links)
-            error("jigsaw_auto:NoFit","No distinctive printed edges. Keep full resolution or include more printed pieces.");
-        end
-        complete = true;
-        return
-    end
     prior = strokeModel(images);
 end
 profiles = cell(1,n);

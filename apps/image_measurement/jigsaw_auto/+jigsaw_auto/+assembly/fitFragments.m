@@ -13,7 +13,7 @@ lattice = ~isempty(links) && all(all(links(:,4:7)==round(links(:,4:7)))) && ...
 % area counts exactly the same pixels as a mask lookup. Edited exclusions
 % still require the expanded forbidden footprint.
 extent = [];
-if lattice && isempty(blocked) && all(cellfun(@numel,inside)==reshape(cellfun(@numel,masks),1,[]))
+if lattice && isempty(blocked)
     extent = zeros(1,n);
     for k=1:n
         extent(k) = complex(size(masks{k},2),size(masks{k},1));
@@ -122,6 +122,11 @@ for attempt=1:min(n,treeBudget)+double(~isempty(cycleOrder))
         groups = g;
         edges = links(ids,:);
         residual = errors;
+    end
+    % All allowed poses already agree on one lattice. Removing an edge
+    % can only split a component or reproduce the same layout.
+    if lattice && numel(ids)==nnz(allowed)
+        break
     end
 end
 if ~isfinite(best)
@@ -611,7 +616,7 @@ for index=1:numel(order)
     if isempty(extent)
         overlaps = conflict(left,right,trial,move,inside,masks,blocked);
     else
-        overlaps = rectangleConflict(left,right,trial,move,extent);
+        overlaps = latticeConflict(left,right,trial,move,extent,inside,masks);
     end
     if overlaps
         continue
@@ -628,14 +633,27 @@ end
 tree = tree(1:count);
 end
 
-function bad = rectangleConflict(left,right,a,t,extent)
-% Transform opposite pixel centers and count the inclusive intersection.
+function bad = latticeConflict(left,right,a,t,extent,inside,masks)
+% For an irregular lattice cut only overlapping boxes need a mask check.
 first = (1+1i)*a+t;
 last = extent.*a+t;
 width = sharedPixels(real(first),real(last),left,right);
 height = sharedPixels(imag(first),imag(last),left,right);
 area = real(extent).*imag(extent);
-bad = any(any(interiorOverlap(width.*height,min(area(left).',area(right)))));
+[i,j] = find(width.*height>0);
+bad = false;
+for k=1:numel(i)
+    u = left(i(k));
+    v = right(j(k));
+    if numel(inside{u})==area(u) && numel(inside{v})==area(v)
+        bad = interiorOverlap(width(i(k),j(k))*height(i(k),j(k)),min(area(u),area(v)));
+    else
+        bad = conflict(u,v,a,t,inside,masks,[]);
+    end
+    if bad
+        return
+    end
+end
 end
 
 function bad = interiorOverlap(hits,smallerArea)

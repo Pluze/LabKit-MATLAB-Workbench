@@ -32,14 +32,13 @@ padded = jigsaw_auto.pixels.surround(occupied,[1 1],true);
 distance = jigsaw_auto.pixels.distance(padded);
 space = jigsaw_auto.pixels.components(distance(2:end-1,2:end-1)>1,4);
 area = cellfun(@numel,space.PixelIdxList);
-% After the one-cell inset a cavity must fit inside the projected
-% paper area. A round piece can touch every side of a square hole
-% while leaving its corners empty. Use the homography area Jacobian
+% A round piece may touch every side of a square hole without
+% filling it. Estimate coverage using the homography area Jacobian
 % for each measured pixel, independent of the candidate rotation.
 [y,x] = find(cuts.masks{missing});
 ray = complex(x,y)+complex(cuts.origins(missing,2)-1,cuts.origins(missing,3)-1)-camera.mid;
 projected = (1-abs(shear)^2)*sum((1+real(ray*conj(slope))).^(-3));
-holes = find(area>.1*(pitch/step)^2 & area*step^2<=projected);
+holes = find(area>.1*(pitch/step)^2);
 if isempty(holes)
     return
 end
@@ -91,6 +90,7 @@ for j=1:numel(holes)
         spin(missing) = angles(index);
         shift(missing) = center(index)-spin(missing)*origin(missing);
         plan = struct('shift',shift,'spin',spin,'width',fit.width,'height',fit.height);
+        plan.covers = area(holes(j))*step^2<=projected;
     end
 end
 end

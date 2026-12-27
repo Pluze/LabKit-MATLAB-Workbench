@@ -1,7 +1,11 @@
-function mask = connectedCut(mask)
-% Rotated or reprojected mattes can shed diagonal tips. Retain one body
-% only when isolated pixels account for at most one percent of the area.
-regions = jigsaw_auto.pixels.components(mask,4);
+function mask = connectedCut(mask,paper)
+% Keep a single connected face. An indexed paper tooth can meet the
+% next scan line at a corner. Free curves need an edge-connected path.
+connectivity = 4;
+if nargin>1 && paper
+    connectivity = 8;
+end
+regions = jigsaw_auto.pixels.components(mask,connectivity);
 if regions.NumObjects==1
     return
 end

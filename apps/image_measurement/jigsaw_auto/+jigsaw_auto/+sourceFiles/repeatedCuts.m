@@ -18,7 +18,9 @@ area = real(main(:,1));
 compact = min(1,real(main(:,5))).^4;
 [slope,shear,~,weight] = jigsaw_auto.assembly.areaPlane(area,main(:,2),span,compact);
 inliers = weight>.3*max(weight);
-if nnz(inliers)<minimum || nnz(inliers)<numel(inliers)/2
+% Surface texture may produce more components than the paper. Test
+% the supported area, so a small island has only a small vote.
+if nnz(inliers)<minimum || sum(area(inliers))<sum(area)/2
     return
 end
 [~,~,areas,lengths] = measure(main(inliers,:),shear,slope);
@@ -36,7 +38,13 @@ end
 % of the observed foreground. Preserve narrow, high-confidence gaps.
 level = max(1.25,min(3,jigsaw_auto.assembly.qtl(score(1:3:end,1:3:end),.95)/4));
 cores = shapes(jigsaw_auto.pixels.openMask(score>1.5*level,ones(3)),mid);
-candidates = [cores;main];
+% A pale face may have almost the same intensity as the table.
+% Test it against the color distribution along the image border.
+% Admit only shapes within a factor of about 1.4 of the inferred area.
+material = jigsaw_auto.sourceFiles.tableMask(jigsaw_auto.pixels.bytes(rgb),2);
+faint = shapes(material,mid);
+[~,~,weakArea] = measure(faint,shear,slope);
+candidates = [cores;main;faint(weakArea>.70*scale & weakArea<1.45*scale,:)];
 [center,axis,area] = measure(candidates,shear,slope);
 good = area>.075*scale & area<1.9*scale & real(candidates(:,5))>.45;
 if nnz(good)<minimum
@@ -48,14 +56,15 @@ if min(model.dims)<6 || abs(model.shear)>.16 || abs(model.slope)*span>1 || ...
         any(~isfinite([model.dims model.shear model.slope]))
     return
 end
-keep = separate(model,area(good),double(score)/level);
+supportField = max(double(score)/level,-double(shade)/.16);
+keep = separate(model,area(good),max(supportField,double(material)));
 if numel(keep)<minimum
     return
 end
 model.center = model.center(keep);
 model.axis = model.axis(keep);
 model.quality = model.quality(keep);
-cuts = extract(rgb,model);
+cuts = extract(rgb,model,minimum);
 end
 
 function table = shapes(binary,mid)
@@ -141,7 +150,7 @@ y = max(1,min(size(score,1),imag(z)));
 value = mean(min(1,interp2(score,x,y,'linear')),2);
 end
 
-function cuts = extract(rgb,m)
+function cuts = extract(rgb,m,minimum)
 cuts = [];
 len = m.dims(1);
 width = m.dims(end);
@@ -153,6 +162,7 @@ taken = false(h,w);
 images = cell(1,n);
 masks = images;
 origins = ones(n,3);
+accepted = false(n,1);
 for k=1:n
     x = max(1,floor(min(real(corners(k,:))))):min(w,ceil(max(real(corners(k,:)))));
     y = max(1,floor(min(imag(corners(k,:))))):min(h,ceil(max(imag(corners(k,:)))));
@@ -165,13 +175,20 @@ for k=1:n
     % Reject overlap beyond a one-pixel band along the short edge.
     overlap = mask & taken(y,x);
     if nnz(mask)<4 || nnz(overlap)>nnz(mask)/len
-        return
+        continue
     end
+    accepted(k) = true;
     mask(overlap) = false;
     taken(y,x) = mask | taken(y,x);
     masks{k} = mask;
     images{k} = rgb(y,x,:);
     origins(k,:) = [1 x(1) y(1)];
 end
-cuts = struct('masks',{masks},'images',{images},'origins',origins,'faces',m);
+if nnz(accepted)<minimum
+    return
+end
+m.center = m.center(accepted);
+m.axis = m.axis(accepted);
+m.quality = m.quality(accepted);
+cuts = struct('masks',{masks(accepted)},'images',{images(accepted)},'origins',origins(accepted,:),'faces',m);
 end
