@@ -1,22 +1,38 @@
-function drawFragments(ax,detail,s)
+function drawFragments(ax,detail,s,dense)
 % Show the actual transformed pixels, not a straight chord through a tear.
 r = s.result;
 pair = r.pairs(s.seam,:);
-first = r.labels==pair(1);
-second = r.labels==pair(2);
-near = jigsaw_auto.pixels.expand(first,ones(7)) & jigsaw_auto.pixels.expand(second,ones(7));
-selected = first | second;
+selected = r.labels==pair(1) | r.labels==pair(2);
 [y,x] = find(selected);
 rows = min(y):max(y);
 cols = min(x):max(x);
+% Bound the two mask operations by the selected pair, even on a full page.
+labels = r.labels(rows,cols);
+near = jigsaw_auto.pixels.perimeter(labels==pair(1)) & ...
+    jigsaw_auto.pixels.expand(labels==pair(2),ones(7));
+[y,x] = find(near);
+y = y+rows(1)-1;
+x = x+cols(1)-1;
 if s.mode=="Pieces"
     if isfield(r,'stripPath')
         showStripPair(ax,r,pair,selected,rows,cols);
     else
         crop = r.image(rows,cols,:);
-        crop(repmat(~selected(rows,cols),1,1,3)) = 1;
-        image(ax,crop);
+        % Give white paper a visible edge and narrow pairs room for the title.
+        crop(repmat(~selected(rows,cols),1,1,3)) = .55;
+        height = numel(rows);
+        width = numel(cols);
+        pad = ceil(.06*max(height,width));
+        margin = pad+max(0,ceil((height-width)/2));
+        view = .55*ones(height+2*pad,width+2*margin,3,'single');
+        view(pad+(1:height),margin+(1:width),:) = crop;
+        image(ax,view);
         axis(ax,'image','off');
+        if ~isempty(x)
+            hold(ax,'on');
+            plot(ax,x-cols(1)+1+margin,y-rows(1)+1+pad,'.',Color=[.95 .56 .04],MarkerSize=4);
+            hold(ax,'off');
+        end
         title(ax,compose("Pieces %d and %d",pair(1),pair(2)));
     end
 elseif s.smooth
@@ -27,15 +43,16 @@ elseif s.smooth
     end
 else
     hold(ax,'on');
-    [y,x] = find(near & jigsaw_auto.pixels.perimeter(first));
     if ~isempty(x)
         plot(ax,x,y,'.',Color=[1 .82 .05],MarkerSize=3);
     end
-    z = r.centers(pair);
-    if isfield(r,'stripPath')
-        z = z+(-1i)^r.turns*1i*[-1 1]*r.stripPath.height/8;
+    if ~dense || isfield(r,'stripPath')
+        z = r.centers(pair);
+        if isfield(r,'stripPath')
+            z = z+(-1i)^r.turns*1i*[-1 1]*r.stripPath.height/8;
+        end
+        text(ax,real(z),imag(z),string(pair),BackgroundColor="white",Color="black",HorizontalAlignment="center");
     end
-    text(ax,real(z),imag(z),string(pair),BackgroundColor="white",Color="black",HorizontalAlignment="center");
     if isfield(r,'stripPath')
         title(ax,compose("Strips %d + %d · %s",pair(1),pair(2),r.stripPath.source));
     else
@@ -52,7 +69,6 @@ if isfield(r,'stripPath') && any(r.stripPath.blank(pair))
 end
 % Sample the cut along its longer axis so a tall cut remains legible
 % in the shallow detail pane. Leave the source colors untouched.
-[y,x] = find(near & jigsaw_auto.pixels.perimeter(first));
 if isempty(x)
     title(detail,"No close contact. Check the gap between the pieces.");
     return

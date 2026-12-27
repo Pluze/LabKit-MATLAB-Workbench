@@ -18,7 +18,7 @@ A shadow can fuse two pieces. Perspective can make matching edges look different
 - For photographed fragments, the solver compares plausible outlines and camera projections. It keeps alternative poses for a pair, checks neighboring placements against independent paths and fits the poses together. On rectangular sheets it compares competing edge matches, texture across rows and columns, and the costs of closing corners before discarding a layout.
 - For full-length paper strips, the App estimates a common page height and compares printed strokes, cut profiles and both possible directions. It can reverse a whole run of strips. On separate rectangular chips it compares printed edges and cutting intervals. On ragged chips it checks complementary teeth against the original contours and looks for independent support around a loop.
 - **Check joins** shows the evidence for a proposed contact, including ambiguous turns, a group held by one cut, and blank paper. Users can exclude a wrong pair or lock a known contact, solve again and undo the correction. Generated irregular puzzles report pixel displacement alongside the number of correct poses.
-- **Repair** can preview interpolated gaps or more even paper brightness, depending on the layout. **Save PNG** exports the selected appearance. Close-ups and grading use the measured pixels.
+- On dense boards and strips, **Repair** highlights two pieces in place of overlapping numbers. It can preview interpolated gaps or more even paper brightness, depending on the layout. **Save PNG** exports the selected appearance. Close-ups and grading use the measured pixels.
 
 ## Impact
 

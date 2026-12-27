@@ -17,12 +17,7 @@ if isfield(result,'stripPath')
 end
 other = result.pairs;
 other(seam,:) = [];
-seen = false(1,numel(result.groups));
-seen(pair(1)) = true;
-for step=1:numel(seen)
-    reached = seen(other(:,1)) | seen(other(:,2));
-    seen(other(reached,:)) = true;
-end
+component = conncomp(graph(other(:,1),other(:,2),[],numel(result.groups)));
 % A second orientation at no higher cost is direct evidence of ambiguity.
 % Neighboring windows on the same curve are not independent alternatives.
 links = result.candidates;
@@ -33,7 +28,7 @@ relative = result.rotation(pair(2))/result.rotation(pair(1));
 opposed = real(spin*conj(relative))<=0;
 if any(opposed & links(same,3)<=result.cost(seam))
     reason = "Another turn fits as well.";
-elseif ~seen(pair(2))
+elseif component(pair(1))~=component(pair(2))
     reason = "Single link. Check cut.";
 elseif result.residual(seam)>.5
     reason = "Loop mismatch. Check cut.";
