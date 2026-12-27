@@ -2,6 +2,7 @@
 from math import isfinite
 from numbers import Real
 import re
+import sys
 
 import numpy as np
 
@@ -70,8 +71,21 @@ def write_file(identifier, value, precision):
     return strlength(value)
 
 
-def write_formatted(identifier, template, *values):
-    stream = file_stream(identifier, "writable")
+def write_formatted(identifier, *arguments):
+    # A leading format string uses standard output. Only file handles
+    # carry an encoding; MATLAB counts displayed UTF-16 units separately.
+    if isinstance(identifier, str):
+        identifier, arguments = 1, (identifier, *arguments)
+    console = not isinstance(identifier, FileId) and isinstance(identifier, Real) and identifier in (1, 2)
+    if console:
+        stream = sys.stdout if identifier == 1 else sys.stderr
+        if stream is None:
+            raise Unsupported("No console available for formatted output")
+    else:
+        stream = file_stream(identifier, "writable")
+    if not arguments:
+        raise NumericalError("Expected a format string")
+    template, *values = arguments
     if not isinstance(template, str):
         raise Unsupported("Formatted file output requires scalar text format")
     escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}
@@ -106,4 +120,4 @@ def write_formatted(identifier, template, *values):
         raise
     except (OSError, TypeError, ValueError) as error:
         raise NumericalError(str(error)) from error
-    return len(formatted.encode("utf-8"))
+    return strlength(formatted) if console else len(formatted.encode("utf-8"))

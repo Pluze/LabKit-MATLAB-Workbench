@@ -6,7 +6,7 @@ art=labkit.app.layout.fileList("artwork",Label="Optional reference",Bind="projec
     SourceRole="art",SourceIdPrefix="art",SelectionMode="single",MaxFiles=1, ...
     ChooseLabel="Choose artwork",Filters=["*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff" "Artwork"]);
 inputs=labkit.app.layout.tab("inputs","Assemble",{labkit.app.layout.section("tiles","Photos or cutouts",{files, ...
-    labkit.app.layout.button("freeform","Join irregular fragments",@freeform,BusyMessage="Comparing torn edges"), ...
+    labkit.app.layout.button("freeform","Join fragments or strips",@freeform,BusyMessage="Comparing torn edges"), ...
     labkit.app.layout.button("example","Try six tiles",@example)}),labkit.app.layout.section("guide","Completed artwork", ...
     {art,labkit.app.layout.button("clearArt","Remove reference",@clearArt)})});
 create=labkit.app.layout.tab("create","Create",{labkit.app.layout.section("puzzle","Cut a complete image",{ ...
@@ -26,14 +26,15 @@ review=labkit.app.layout.tab("review","Check joins",{labkit.app.layout.section("
     labkit.app.layout.button("reject","Exclude pair and solve",@reject,BusyMessage="Searching without this join"), ...
     labkit.app.layout.field("note",Kind="readonly",Label="Evidence")})});
 repair=labkit.app.layout.tab("repair","Repair",{ ...
-    labkit.app.layout.section("constraint","Keep two pieces together",{ ...
+    labkit.app.layout.section("constraint","Lock neighbors and export",{ ...
     labkit.app.layout.button("numbers","Pick two pieces on board",@numbers), ...
-    labkit.app.layout.field("first",Kind="numeric",Label="First piece",Bind="session.first",Limits=[1 2147483647]), ...
-    labkit.app.layout.field("second",Kind="numeric",Label="Second piece",Bind="session.second",Limits=[1 2147483647]), ...
-    labkit.app.layout.button("require","Lock pair and solve",@require,BusyMessage="Applying required neighbors"), ...
+    labkit.app.layout.group("pair",{ ...
+    labkit.app.layout.field("first",Kind="numeric",Label="First",Bind="session.first",Limits=[1 2147483647]), ...
+    labkit.app.layout.field("second",Kind="numeric",Label="Second",Bind="session.second",Limits=[1 2147483647])},Layout="horizontal"), ...
+    labkit.app.layout.group("changes",{ ...
+    labkit.app.layout.button("require","Lock and solve",@require,BusyMessage="Applying required neighbors"), ...
+    labkit.app.layout.button("undo","Undo",@undo)},Layout="horizontal"), ...
     labkit.app.layout.field("locks",Kind="readonly",Label="Locked pairs"), ...
-    labkit.app.layout.button("undo","Undo last change",@undo)}), ...
-    labkit.app.layout.section("output","Finish",{ ...
     labkit.app.layout.group("tools",{ ...
     labkit.app.layout.button("rotateBoard","Rotate left 90°",@rotateLeft), ...
     labkit.app.layout.button("smooth","Blend seams",@smooth)},Layout="horizontal"), ...
@@ -83,8 +84,12 @@ elseif all(R.layout(:)>0)
         s.note="Sky cue: rotated "+string(90*turns)+"° left. Check before export.";
     end
 end
-if isempty(s.result.matrix) || any(R.layout(:)==0)
-    s.note=s.note+" No complete contact matrix for correction.";
+if any(R.layout(:)==0)
+    s.note=compose("%d pieces · %d possible gaps. Check Mask for missed pieces.", ...
+        nnz(R.layout),nnz(R.layout==0));
+end
+if isempty(s.result.matrix)
+    s.note=s.note+" No contact scores for correction.";
 end
 state.session=s;
 advance(1)
@@ -112,15 +117,45 @@ s.revision=old.revision+1;
 state.session=s;
 end
 
-function state=freeform(state,~)
-[images,masks,~]=jigsaw_auto.sourceFiles.fragments(labkit.app.source.paths(state.project.sources));
-r=jigsaw_auto.assembly.fragments(images,masks);
+function state=freeform(state,context)
+[stage,advance]=jigsaw_auto.assembly.progress(@publish);
+stage("Finding foreground");
+[cuts,rim]=jigsaw_auto.sourceFiles.fragments(labkit.app.source.paths(state.project.sources));
+stage("Matching cuts");
+r=jigsaw_auto.assembly.photoFragments(cuts,rim,advance);
 s=jigsaw_auto.createSession(state.project);
 s.result=r;
 s.note=compose("Fragments %d · Groups %d · Scale %.2f–%.2f", ...
-    numel(images),numel(unique(r.groups)),min(r.scale),max(r.scale));
+    numel(r.groups),numel(unique(r.groups)),min(r.scale),max(r.scale));
+if isfield(r,'stripPath')
+    if r.readingCue
+        s.note=compose("%d strips · Text direction estimated",numel(r.groups));
+    else
+        s.note=compose("%d strips · Check page rotation",numel(r.groups));
+    end
+    uncertain=any(r.stripPath.blank(r.pairs),2);
+    if any(uncertain)
+        s.seam=find(uncertain,1);
+        s.note=compose("%s · %d blank",r.stripPath.source,nnz(r.stripPath.blank));
+    else
+        [~,s.seam]=min(r.stripAdvantage);
+    end
+elseif isfield(r,'stems')
+    if r.readingCue
+        s.note=compose("%d pieces · Text direction estimated",numel(r.groups));
+    else
+        s.note=compose("%d pieces · Check page rotation",numel(r.groups));
+    end
+elseif ~isempty(cuts.frame)
+    s.note=compose("%d pieces · Groups %d · Correction %.1f°. Check Mask.", ...
+        numel(r.groups),numel(unique(r.groups)),hypot(r.tilt(1),r.tilt(2)));
+end
 s.revision=state.session.revision+1;
 state.session=s;
+advance(1);
+    function publish(message)
+        context.log("info","jigsaw.assembly.progress",message,Audience="user");
+    end
 end
 
 function state=numbers(state,~)
@@ -148,7 +183,11 @@ else
 end
 s.previous=s.result;
 s.result=r;
-s.seam=1;s.mode="Board";s.clean=[];s.smooth=false;
+% Only a new grid changes the order of the seam list.
+if ~isfield(r,'groups')
+    s.seam=1;
+end
+s.mode="Board";s.clean=[];s.smooth=false;
 s.revision=s.revision+1;s.note="Rotated the output 90° left.";
 state.session=s;
 end
@@ -200,7 +239,21 @@ end
 function state=smooth(state,~)
 s=state.session;
 if isempty(s.clean)
-    s.clean=jigsaw_auto.reconstruction.smoothSeams(s.result.image,s.result.labels,s.result.board);
+    if isfield(s.result,'stripPath')
+        s.clean=s.result.image;
+        path=s.result.stripPath;
+        if isfield(path,'tableCenter')
+            s.clean=jigsaw_auto.assembly.balanceLighting(s.result);
+        elseif isfield(path,'samples') && path.paper
+            s.clean=jigsaw_auto.assembly.levelPaper(s.clean,s.result.turns);
+        end
+    elseif isfield(s.result,'sheetSize')
+        s.clean=jigsaw_auto.assembly.paintFaces(s.result,s.result.sheetSize,true);
+    elseif isfield(s.result,'groups')
+        s.clean=jigsaw_auto.reconstruction.bridgeGaps(s.result);
+    else
+        s.clean=jigsaw_auto.reconstruction.smoothSeams(s.result.image,s.result.labels,s.result.board);
+    end
 end
 s.smooth=~s.smooth;
 s.mode="Board";

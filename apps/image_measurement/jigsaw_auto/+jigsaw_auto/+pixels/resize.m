@@ -30,6 +30,11 @@ for dim=1:2
     rows=repmat((1:numel(x))',1,size(idx,2));
     op=sparse(rows(:),idx(:),weights(:),numel(x),n);
     out=permute(reshape(op*reshape(out,n,[]),numel(x),size(out,2),size(out,3)),[2 1 3]);
+    % Snap byte samples at a half level before casting. Coordinate
+    % roundoff can otherwise change the rounded value by one level.
+    if isa(a,"uint8")
+        out = floor(out+.5+n*eps(256));
+    end
     out=double(cast(out,'like',a));
 end
 out=cast(out,'like',a);

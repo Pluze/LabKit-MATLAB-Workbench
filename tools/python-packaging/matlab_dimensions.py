@@ -3,7 +3,7 @@ import numpy as np
 
 from matlab_datetime import DateTimeColumn, MissingDateTimes
 from matlab_table import TableColumn
-from matlab_values import Cell, StructVector, strlength
+from matlab_values import Cell, StructVector, Unsupported, strlength
 
 
 def matlab_shape(value):
@@ -23,3 +23,16 @@ def matlab_shape(value):
 
 def first_nonsingleton_axis(shape):
     return next((axis for axis, size in enumerate(shape) if size != 1), 0)
+
+
+def aligned_operands(left, right):
+    """Expand from the first MATLAB dimension, with absent trailing axes of size one."""
+    if not np.ndim(left) or not np.ndim(right) or np.shape(left) == np.shape(right):
+        return left, right
+    a, b = matlab_shape(left), matlab_shape(right)
+    rank = max(len(a), len(b))
+    a += (1,) * (rank - len(a))
+    b += (1,) * (rank - len(b))
+    if not all(x == y or x == 1 or y == 1 for x, y in zip(a, b, strict=True)):
+        raise Unsupported("Array dimensions must match or be singleton")
+    return np.reshape(left, a), np.reshape(right, b)

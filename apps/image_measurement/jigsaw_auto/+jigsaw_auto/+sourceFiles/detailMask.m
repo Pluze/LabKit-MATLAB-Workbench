@@ -33,39 +33,5 @@ paint = jigsaw_auto.pixels.openMask(distance>colorOutlier,ones(3));
 boundary = jigsaw_auto.pixels.closeMask(paint | detail>cutoff,ones(5));
 filled = jigsaw_auto.pixels.fill(boundary,'holes');
 mask = jigsaw_auto.pixels.retain(jigsaw_auto.pixels.openMask(filled,ones(5)),256);
-mask = separateCores(mask);
-end
-
-function mask = separateCores(mask)
-% A shadow can bridge adjacent pieces. Estimate typical size by foreground
-% mass so that numerous tiny specks cannot set the erosion radius.
-regions = jigsaw_auto.pixels.components(mask);
-areas = sort(cellfun(@numel,regions.PixelIdxList));
-if isempty(areas)
-    return
-end
-typical = areas(find(cumsum(areas)>=sum(areas)/2,1));
-% Keep distant pieces down to roughly half the nominal linear scale.
-mask = jigsaw_auto.pixels.retain(mask,.22*typical);
-regions = jigsaw_auto.pixels.components(mask);
-areas = cellfun(@numel,regions.PixelIdxList);
-area = median(areas);
-% A single tab can add area but cannot enclose a core one fifth of a
-% pitch from the boundary. Ignore cores smaller than a quarter pitch square.
-for i=find(areas>1.25*area)
-    [y,x] = ind2sub(size(mask),regions.PixelIdxList{i});
-    rows = min(y):max(y);
-    cols = min(x):max(x);
-    part = false(numel(rows)+2,numel(cols)+2);
-    part(sub2ind(size(part),y-min(y)+2,x-min(x)+2)) = true;
-    depth = jigsaw_auto.pixels.distance(~part);
-    labels = jigsaw_auto.pixels.coreLabels(depth>.20*sqrt(area),.06*area);
-    if isempty(labels)
-        continue
-    end
-    % Remove only the shared boundary so the area fit sees separate cuts.
-    boundary = jigsaw_auto.pixels.expand(labels,ones(3))~=jigsaw_auto.pixels.shrink(labels,ones(3));
-    erase = boundary & part;
-    mask(rows,cols) = mask(rows,cols) & ~erase(2:end-1,2:end-1);
-end
+mask = jigsaw_auto.sourceFiles.separateCores(mask,mask);
 end

@@ -1,4 +1,4 @@
-function [photo,labels,poses]=tabletopPhoto(art,grid,seed,tilt,falloff,gloss,spacing,surface,style)
+function [photo,labels,poses]=tabletopPhoto(art,grid,seed,tilt,falloff,gloss,spacing,surface,style,focal,roll)
 % Back-project a pinhole camera onto one plane. Source coordinates use
 % column-major tile IDs. Keep masks and centers out of the solver input.
 if nargin<8
@@ -9,12 +9,20 @@ if nargin<9
 end
 stream=RandStream('mt19937ar','Seed',seed);
 n=prod(grid);
-h=1200;w=1600;focal=1540;
+h=1200;w=1600;
+if nargin<10
+    focal=1540;
+end
 [x,y]=meshgrid((1:w)-(w+1)/2,(1:h)-(h+1)/2);
 depth=max(grid)*spacing*1.59;
-den=focal*cosd(tilt)+y*sind(tilt);
-X=x*depth*cosd(tilt)./den;
-Y=y*depth./den;
+if nargin<11
+    roll=0;
+end
+sensorX=x*cosd(roll)+y*sind(roll);
+sensorY=y*cosd(roll)-x*sind(roll);
+den=focal*cosd(tilt)+sensorY*sind(tilt);
+X=sensorX*depth*cosd(tilt)./den;
+Y=sensorY*depth./den;
 % Each internal cut owns one circular tab with a narrower neck.
 pitch=180;
 [rows,cols]=ndgrid(((1:grid(1)*pitch)-.5)/pitch,((1:grid(2)*pitch)-.5)/pitch);
@@ -43,7 +51,8 @@ for k=1:n
         if any(hypot(centers(1:k-1,1)-u,centers(1:k-1,2)-v)<1.03),continue,end
         a=2*pi*rand(stream);
         scale=focal/(depth-v*sind(tilt));
-        cx=(w+1)/2+scale*u;cy=(h+1)/2+scale*v*cosd(tilt);
+        cx=(w+1)/2+scale*u*cosd(roll)-scale*v*cosd(tilt)*sind(roll);
+        cy=(h+1)/2+scale*u*sind(roll)+scale*v*cosd(tilt)*cosd(roll);
         radius=ceil(1.65*scale);
         rr=max(1,floor(cy)-radius):min(h,ceil(cy)+radius);
         cc=max(1,floor(cx)-radius):min(w,ceil(cx)+radius);
@@ -61,7 +70,7 @@ for k=1:n
         if any(labels(dst)),continue,end
         if style~="Grid" && any(reserved(dst)),continue,end
         centers(k,:)=[u v];
-        poses(k,:)=[k cx cy -a];
+        poses(k,:)=[k cx cy -a-roll*pi/180];
         labels(dst)=k;
         if style~="Grid"
             % Allow shadow contact but leave room for the actual paper.

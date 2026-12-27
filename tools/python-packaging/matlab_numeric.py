@@ -11,6 +11,15 @@ from matlab_subset import named_arguments
 from matlab_values import AnonymousFunction, cell_literal_rows, MISSING, NumericalError, Unsupported, invoke_anonymous, vector
 
 
+def tangent(value):
+    """Elementwise tangent in radians, preserving MATLAB floating-point class."""
+    # Plain integer literals have MATLAB class double. Typed integers do not.
+    data = np.asarray(float(value) if type(value) is int else value)
+    if data.dtype not in (np.float32, np.float64, np.complex64, np.complex128):
+        raise Unsupported("tan requires single or double angles in radians")
+    return np.tan(data)
+
+
 def gradient(value, *, outputs):
     data = numeric_pages(value)
     if data.ndim > 2 or data.dtype.kind not in "fc":
@@ -120,11 +129,6 @@ def interpolate_grid(*args):
         args = (*args, "linear", np.nan) if len(args) == 5 else (*args, np.nan)
     if len(args) in (4, 5):
         values, x_query, y_query, method, *fill = args
-        grid = np.asarray(values)
-        if grid.ndim != 2:
-            raise NumericalError("Interpolation requires a matrix.")
-        rows, columns = grid.shape
-        x, y = np.arange(1, columns + 1), np.arange(1, rows + 1)
         outside = fill[0] if fill else np.nan
     elif len(args) == 7:
         x, y, values, x_query, y_query, method, outside = args
@@ -132,15 +136,33 @@ def interpolate_grid(*args):
         raise Unsupported("interp2 requires linear interpolation on an explicit or unit grid")
     if method not in ("linear", "nearest") or not isinstance(outside, Real):
         raise Unsupported("interp2 currently links bilinear coordinates with scalar extrapolation")
-    x, y = (np.asarray(axis, dtype=float).ravel(order="F") for axis in (x, y))
+    # A channel reduction can leave trailing singleton axes in storage.
+    # Leading or interior singleton axes still participate in MATLAB size.
     grid = np.asarray(values)
+    shape = matlab_shape(grid)
+    if len(shape) != 2:
+        raise NumericalError("Interpolation requires a matrix.")
+    grid = grid.reshape(shape)
+    if len(args) != 7:
+        rows, columns = shape
+        x, y = np.arange(1, columns + 1), np.arange(1, rows + 1)
+    x, y = (np.asarray(axis, dtype=float).ravel(order="F") for axis in (x, y))
     if (grid.shape != (y.size, x.size) or grid.dtype.kind not in "iuf" or
             any(axis.size < 2 or not np.isfinite(axis).all() or not np.all(np.diff(axis) > 0)
                 for axis in (x, y))):
         raise NumericalError("Interpolation requires a matrix and two increasing sample axes.")
     qx, qy = np.asarray(x_query), np.asarray(y_query)
-    if qx.shape != qy.shape:
-        raise Unsupported("interp2 query grids must have matching shapes")
+    if (qx.dtype == np.float32) != (qy.dtype == np.float32):
+        raise NumericalError("Interpolation query coordinates must have matching precision.")
+    sx, sy = matlab_shape(qx), matlab_shape(qy)
+    if sx != sy:
+        # Opposite vector orientations request a grid, with X along columns.
+        # A scalar and a vector also describe a one-row or one-column grid.
+        if len(sx) != 2 or len(sy) != 2 or not (sx[0] == sy[1] == 1 or sx[1] == sy[0] == 1):
+            raise NumericalError("Expected matching query arrays or opposite query vectors.")
+        qx, qy = qx.reshape(1, -1), qy.reshape(-1, 1)
+    elif qx.shape != qy.shape:
+        qx, qy = qx.reshape(sx), qy.reshape(sy)
 
     def intervals(axis, query):
         lower = np.clip(np.searchsorted(axis, query, side="right") - 1, 0, axis.size - 2)
@@ -158,13 +180,13 @@ def interpolate_grid(*args):
     if method == "nearest":
         sampled = grid[rows + (wy >= .5), cols + (wx >= .5)]
         result = np.where(valid_x & valid_y, sampled, outside)
-        if grid.dtype.kind == "f":
-            result = result.astype(grid.dtype)
-        return result.item() if not result.ndim else result
-    above = blend(grid[rows, cols], grid[rows, cols + 1], wx)
-    below = blend(grid[rows + 1, cols], grid[rows + 1, cols + 1], wx)
-    result = np.where(valid_x & valid_y, blend(above, below, wy), outside)
-    return result.item() if not result.ndim else result
+    else:
+        above = blend(grid[rows, cols], grid[rows, cols + 1], wx)
+        below = blend(grid[rows + 1, cols], grid[rows + 1, cols + 1], wx)
+        result = np.where(valid_x & valid_y, blend(above, below, wy), outside)
+    if grid.dtype.kind == "f":
+        result = result.astype(grid.dtype, copy=False)
+    return result[()] if not result.ndim else result
 
 
 def cumulative_min(value, dimension=None, missing=None):
@@ -394,21 +416,43 @@ def page_inverse(value):
     return np.moveaxis(np.linalg.inv(data), (-2, -1), (0, 1))
 
 
+def _window_median(values, axis):
+    if values.dtype.kind not in "iu":
+        return np.median(values, axis=axis)
+    # Integer midpoints round away from zero. Avoid overflow or rounding
+    # both neighbors to double before finding the midpoint of int64 data.
+    left, right = (len(values) - 1) // 2, len(values) // 2
+    middle = np.partition(values, (left, right), axis=axis)
+    a, b = middle[left], middle[right]
+    midpoint = (a & b) + ((a ^ b) >> 1)
+    return midpoint + (((a ^ b) & 1) & (midpoint >= 0))
+
+
 def moving_window(operation, value, width, dimension=None):
     data = numeric_pages(value)
-    axis = first_nonsingleton_axis(data.shape) if dimension is None else integer_vector(dimension)[0] - 1
+    if dimension is None:
+        axis = first_nonsingleton_axis(data.shape)
+    else:
+        dims = integer_vector(dimension)
+        if len(dims) != 1:
+            raise NumericalError("Expected one moving dimension")
+        axis = dims[0] - 1
     extent = integer_vector(width)
     if len(extent) == 1:
         extent = (extent[0] // 2, (extent[0] - 1) // 2)
     if len(extent) != 2 or min(extent) < 0 or axis < 0:
         raise NumericalError("Invalid moving window or dimension")
-    if operation in ("movsum", "movmean") and data.dtype.kind in "ibu":
+    if operation == "movmedian" and data.dtype.kind == "c":
+        raise Unsupported("Moving median requires real data")
+    if ((operation in ("movsum", "movmean") and data.dtype.kind in "ibu")
+            or (operation == "movmedian" and data.dtype.kind == "b")):
         data = data.astype(float)
     if axis >= data.ndim or not data.size:
         return data.copy()
     if data.dtype.kind == "c" and operation in ("movmin", "movmax"):
         raise Unsupported("Complex window extrema are not linked")
-    reduction = {"movmean": np.mean, "movsum": np.sum, "movmax": np.nanmax, "movmin": np.nanmin}[operation]
+    reduction = {"movmean": np.mean, "movmedian": _window_median, "movsum": np.sum,
+                 "movmax": np.nanmax, "movmin": np.nanmin}[operation]
     rows = np.moveaxis(data, axis, 0)
     result = np.empty_like(rows)
     before, after = extent
@@ -694,7 +738,7 @@ def linear_subscripts(shape, indices, *, outputs):
     coordinates = []
     for size in sizes:
         remaining, offset = np.divmod(remaining, size)
-        coordinates.append(offset + 1)
+        coordinates.append(offset.astype(float) + 1)
     return tuple(coordinates)
 
 

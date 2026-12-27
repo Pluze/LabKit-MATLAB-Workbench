@@ -108,6 +108,9 @@ if white
  end
 end
 m=jigsaw_auto.pixels.fill(closepad(jigsaw_auto.pixels.openMask(m,jigsaw_auto.pixels.footprint('diamond',2)),5,6),'holes');[lab,c]=labels(m);ids=find(c>numel(g)*.0013&c<numel(g)*.12);
+if ~wood && numel(ids)>3
+    [lab,ids,c]=splitShadows(lab,ids,c,g,bg,sat);
+end
 if relaxed&&numel(ids)>3
  rep=median(c(ids));pitch=sqrt(rep);new=zeros(1,8*numel(ids));out=0;last=numel(c);c=[c zeros(1,8*numel(ids))];
  for i=ids(:)'
@@ -126,8 +129,59 @@ if relaxed&&numel(ids)>3
  end
  ids=new(1:out);
 end
-if white&&~isempty(ids),rep=median(c(ids));ids=ids(c(ids)>.42*rep&c(ids)<2.05*rep);end
+if white && ~isempty(ids)
+    rep=median(c(ids));
+    ids=ids(c(ids)>.42*rep & c(ids)<2.05*rep);
+end
 raw=crops(a,lab,ids,strong,grad,~white);
+end
+function [lab,ids,areas]=splitShadows(lab,ids,areas,gray,background,saturation)
+% Neighboring tabs may be joined by a broad shadow on a light substrate.
+% Normalize to the local field. Keep the original region unless at least
+% two substantial cores explain most of the observed area.
+typical=median(areas(ids));
+large=ids(areas(ids)>1.15*typical);
+minimumCore=.35*typical;
+next=numel(areas);
+capacity=next+floor(sum(areas(large))/minimumCore);
+areas=[areas zeros(1,capacity-next)];
+active=false(1,capacity);
+active(ids)=true;
+for id=large(:)'
+    [y,x]=find(lab==id);
+    rows=min(y):max(y);
+    cols=min(x):max(x);
+    region=lab(rows,cols);
+    % A one-quarter drop in brightness or a strong chromatic difference
+    % separates printed faces from weak, nearly neutral cast shadows.
+    dark=gray(rows,cols)<.74*background(rows,cols);
+    core=(region==id) & (dark | saturation(rows,cols)>.16);
+    core=jigsaw_auto.pixels.openMask(core,ones(3));
+    core=jigsaw_auto.pixels.fill(jigsaw_auto.pixels.closeMask(core,ones(3)),'holes');
+    bodies=jigsaw_auto.pixels.components(core & region==id,4);
+    sizes=cellfun(@numel,bodies.PixelIdxList);
+    % Permit foreshortening at the far end of an oblique scene.
+    keep=find(sizes>minimumCore);
+    if numel(keep)<2 || sum(sizes(keep))<.75*areas(id)
+        continue
+    end
+    % Adjacent equal-pitch faces share local magnification. A factor
+    % of two in area already allows a 41 percent linear difference.
+    if max(sizes(keep))>2*min(sizes(keep))
+        continue
+    end
+    region(region==id)=0;
+    active(id)=false;
+    for j=keep(:)'
+        next=next+1;
+        region(bodies.PixelIdxList{j})=next;
+        areas(next)=sizes(j);
+        active(next)=true;
+    end
+    lab(rows,cols)=region;
+end
+ids=find(active);
+areas=areas(1:next);
 end
 function m=closepad(m,n,p)
 a=jigsaw_auto.pixels.surround(m,[p p],false);a=jigsaw_auto.pixels.closeMask(a,jigsaw_auto.pixels.footprint('diamond',n));m=a(p+1:end-p,p+1:end-p);

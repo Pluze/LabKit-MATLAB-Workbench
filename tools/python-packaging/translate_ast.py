@@ -155,8 +155,10 @@ BUILTINS = {
     "bitand": "_m_numeric.bit_and", "expm1": "_m_np.expm1",
     "dec2bin": "_m_numeric.binary_digits", "dec2hex": "_m_numeric.hex_digits",
     "bitxor": "_m_numeric.bit_xor",
-    "abs": "_m_np.abs", "sum": "_m_reduce.sum_values", "cumsum": "_m_reduce.cumulative_sum", "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
-    "movmedian": "_m_runtime.moving_median", "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_reduce.minimum", "max": "_m_reduce.maximum",
+    "abs": "_m_np.abs", "sum": "_m_reduce.sum_values",
+    "cumsum": "_m_reduce.cumulative", "cumprod": "_m_reduce.cumulative",
+    "isreal": "_m_np.isrealobj", "isfinite": "_m_np.isfinite", "isinf": "_m_np.isinf",
+    "numel": "_m_runtime.numel", "any": "_m_runtime.logical_reduce", "all": "_m_runtime.logical_reduce", "min": "_m_reduce.minimum", "max": "_m_reduce.maximum",
     "sortrows": "_m_runtime.sort_rows",
     "interp1": "_m_runtime.interp1", "zeros": "_m_runtime.zeros", "sort": "_m_runtime.sort_vector", "unique": "_m_runtime.unique_values",
     "logical": "_m_runtime.logical_array", "islogical": "_m_runtime.is_logical", "strings": "_m_runtime.strings",
@@ -197,7 +199,7 @@ BUILTINS = {
     "dot": "_m_runtime.vector_dot", "sqrt": "_m_np.sqrt", "hypot": "_m_np.hypot", "mod": "_m_np.mod",
     "RandStream": "_m_numeric.random_stream", "rand": "_m_numeric.uniform_samples",
     "randi": "_m_numeric.integer_samples", "randperm": "_m_numeric.random_permutation",
-    **{name: "_m_numeric.moving_window" for name in ("movmean", "movsum", "movmin", "movmax")},
+    **{name: "_m_numeric.moving_window" for name in ("movmean", "movmedian", "movsum", "movmin", "movmax")},
     "ndgrid": "_m_numeric.dimension_grid", "deal": "_m_numeric.deal_values",
     "nchoosek": "_m_numeric.combinations", "triu": "_m_numeric.upper_triangle",
     "pagemtimes": "_m_numeric.page_product", "pageinv": "_m_numeric.page_inverse",
@@ -209,7 +211,7 @@ BUILTINS = {
     "permute": "_m_numeric.permute_dimensions", "circshift": "_m_numeric.circular_shift",
     "rot90": "_m_numeric.quarter_turns", "sub2ind": "_m_numeric.linear_indices",
     "flip": "_m_runtime.flip_values", "flipud": "_m_runtime.flip_rows", "fliplr": "_m_runtime.flip_columns",
-    "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "conv": "_m_numeric.convolve_vector",
+    "deg2rad": "_m_np.deg2rad", "sin": "_m_np.sin", "cos": "_m_np.cos", "tan": "_m_numeric.tangent", "conv": "_m_numeric.convolve_vector",
     "fft": "_m_numeric.fft_values", "ifft": "_m_numeric.ifft_values", "nextpow2": "_m_numeric.next_power_exponent", "conj": "_m_np.conjugate",
     "acosd": "_m_runtime.acosd",
     "sind": "_m_runtime.sind", "cosd": "_m_runtime.cosd", "atan2d": "_m_runtime.atan2d",
@@ -240,7 +242,7 @@ BUILTINS = {
     "nargin": "_m_runtime.function_input_count",
     "matlab.lang.makeUniqueStrings": "_m_runtime.make_unique_strings",
 }
-ONE_INPUT = {"mode", "trace", "angle", "imag", "isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "cool", "turbo", "log1p", "sign", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flipud", "fliplr", "deg2rad", "sin", "cos", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
+ONE_INPUT = {"mode", "trace", "angle", "imag", "isnat", "isdatetime", "isvector", "sheetnames", "ismissing", "hot", "cool", "turbo", "log1p", "sign", "det", "isvalid", "close", "dir", "getenv", "class", "isinteger", "isreal", "acosd", "fix", "ischar", "isrow", "iscolumn", "flipud", "fliplr", "deg2rad", "sin", "cos", "tan", "table2array", "strtrim", "struct2cell", "ismatrix", "intmin", "rgb2hsv", "hsv2rgb", "ndims", "intmax", "jet", "gray", "imread", "imfinfo", "isfile", "isfolder", "double", "isstruct", "istable", "squeeze", "isstring", "iscell", "strlength", "jsondecode", "fileread"}
 MATRIX_OPERATORS = {"*": "times", "/": "right_divide", "\\": "left_divide"}
 OPS = {
     "+": "add", "-": "subtract", ".*": "multiply", "./": "divide",
@@ -561,14 +563,15 @@ class Emitter:
             keys = self.subscripts(left, target.l_args)
             count = len(target.l_args)
             if count >= 3:
-                return f"{left} = _m_runtime.assign_tensor({left}, {right}, {keys})"
-            operation = "assign_index" if count == 1 else "assign_index2"
-            value = (f"locals().get({left!r}, _m_runtime.MISSING)"
-                     if count == 1 and isinstance(target.n_ident, a.Identifier) else left)
-            if count == 1 and isinstance(target.n_ident, a.Selection):
-                parent = self.expression(target.n_ident.n_prefix)
-                value = f"_m_runtime.indexed_field({parent}, {str(target.n_ident.n_field)!r})"
-            updated = f"_m_runtime.{operation}({value}, {keys}, {right})"
+                updated = f"_m_runtime.assign_tensor({left}, {right}, {keys})"
+            else:
+                operation = "assign_index" if count == 1 else "assign_index2"
+                value = (f"locals().get({left!r}, _m_runtime.MISSING)"
+                         if count == 1 and isinstance(target.n_ident, a.Identifier) else left)
+                if count == 1 and isinstance(target.n_ident, a.Selection):
+                    parent = self.expression(target.n_ident.n_prefix)
+                    value = f"_m_runtime.indexed_field({parent}, {str(target.n_ident.n_field)!r})"
+                updated = f"_m_runtime.{operation}({value}, {keys}, {right})"
             if isinstance(target.n_ident, a.Cell_Reference):
                 return self.assignment(target.n_ident, updated)
             return f"{left} = {updated}"
@@ -691,7 +694,7 @@ class Emitter:
                 if lambda_outputs == 1:
                     return "_m_runtime.AnonymousFunction(lambda p: _m_polygon.centroid(p)[0], 1)"
                 return "_m_runtime.AnonymousFunction(_m_polygon.centroid, 1)"
-            if name in ("isempty", "isfile", "area", "numel", "nnz", "max") and name not in self.locals:
+            if name in ("isempty", "isfile", "area", "numel", "nnz", "min", "max") and name not in self.locals:
                 return f"_m_runtime.AnonymousFunction({BUILTINS[name]}, 1)"
             fail(node, "semantic", f"unlinked function handle {name}")
         if isinstance(node, a.Lambda_Function):
@@ -991,7 +994,9 @@ class Emitter:
             return f"_m_runtime.{operation}({target}, {self.subscripts(target, node.l_args)})"
         if (name in ("true", "false") and name not in self.targets and name not in self.links
                 and (self.resolve is None or self.resolve(name, None) is None)):
-            if outputs != 1 or len(node.l_args) > 2:
+            if (outputs != 1 or len(node.l_args) > 32 or any(
+                    isinstance(arg, (a.Name_Value_Pair, a.String_Literal, a.Char_Array_Literal))
+                    for arg in node.l_args)):
                 fail(node, "semantic", f"Unsupported logical array constructor: {name}")
             args = [repr(name == "true"), *(self.expression(arg) for arg in node.l_args)]
             return f"_m_runtime.logical_matrix({', '.join(args)})"
@@ -1296,9 +1301,10 @@ class Emitter:
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.find({args}, outputs={outputs})"
         if target == "_m_runtime.size" and outputs > 1:
-            if len(node.l_args) != 1:
-                fail(node, "semantic", "multiple size outputs require one input")
-            return f"_m_runtime.size({self.expression(node.l_args[0])}, outputs={outputs})"
+            if not node.l_args or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args):
+                fail(node, "semantic", "size requires an array and optional positional dimension indices")
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_runtime.size({args}, outputs={outputs})"
         if target == "_m_runtime.array_fun" and outputs > 1:
             if not node.l_args or not isinstance(node.l_args[0], (a.Lambda_Function, a.Function_Pointer)):
                 fail(node, "semantic", "Expected a function handle for multiple arrayfun outputs")
@@ -1361,6 +1367,13 @@ class Emitter:
                 fail(node, "semantic", f"{name} requires values and an optional dimension")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"_m_runtime.logical_reduce({name!r}, {args})"
+        if target == "_m_reduce.cumulative":
+            if (outputs != 1 or not 1 <= len(node.l_args) <= 2
+                    or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)
+                    or isinstance(node.l_args[-1], (a.String_Literal, a.Char_Array_Literal))):
+                fail(node, "semantic", f"{name} links one output with an optional dimension")
+            args = ", ".join(self.expression(arg) for arg in node.l_args)
+            return f"_m_reduce.cumulative({name!r}, {args})"
         if target in ("_m_numeric.cumulative_max", "_m_numeric.cumulative_min") and (outputs != 1 or not 1 <= len(node.l_args) <= 3
                 or any(isinstance(arg, a.Name_Value_Pair) for arg in node.l_args)):
             fail(node, "semantic", "cummax links one output with optional dimension and NaN mode")
@@ -1512,8 +1525,9 @@ class Emitter:
                 fail(node, "semantic", f"{name} expects one input or one per output")
             args = ", ".join(self.expression(arg) for arg in node.l_args)
             return f"{target}({args}, outputs={outputs})"
-        numeric_counts = {"_m_numeric.combinations": (2,), "_m_numeric.upper_triangle": (1, 2),
+        numeric_counts = {"_m_sparse.diag": (1, 2), "_m_numeric.combinations": (2,), "_m_numeric.upper_triangle": (1, 2),
                           "_m_numeric.page_product": (2, 4), "_m_numeric.page_inverse": (1,),
+                          "_m_reduce.product": (1, 2, 3),
                           "_m_np.logical_xor": (2,), "_m_np.tanh": (1,), "_m_np.arctanh": (1,)}
         if target in numeric_counts and len(node.l_args) not in numeric_counts[target]:
             fail(node, "semantic", f"Unsupported input count for {name}")

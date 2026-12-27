@@ -1,4 +1,6 @@
 """Compare mechanically linked CIC and VT writers with native CSV references."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -21,6 +23,19 @@ def track_open(*args):
 
 with TemporaryDirectory(prefix="LabKit writer ") as temporary, patch.object(runtime, "open_file", track_open):
     folder = Path(temporary)
+    (folder / "consoleProbe.m").write_text(r"""function [a,b,c] = consoleProbe(label)
+a = fprintf('%s\n', label);
+b = fprintf(1,'ok %d\n', 1);
+c = fprintf(2,'test %s\n', '🧩');
+end
+""", encoding="utf-8")
+    code, _ = link(["consoleProbe"], [folder])
+    scope = {}
+    exec(code, scope)
+    with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+        assert scope["ENTRIES"]["consoleProbe"]("A\u00e9", _m_nargout=3) == (3, 5, 8)
+    assert out.getvalue() == "A\u00e9\nok 1\n" and err.getvalue() == "test 🧩\n"
+    print("PASS implicit and explicit console streams count UTF-16 units")
     for app in ("cic", "vt_resistance"):
         symbol = f"{app}.resultFiles.writeResultsCSV"
         code, _ = link([symbol], [repository / "apps" / "electrochem" / app])

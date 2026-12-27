@@ -26,9 +26,10 @@ from graphics_colors import bone, cool, copper, graphics_color_order, graphics_l
 from graphics_raster import image_pixels
 from matlab_datetime import (FIXED_DATETIME_FORMATS, DateTimeColumn, DateTimeValue, MissingDateTimes, SecondsDuration,
                              datetime_column, datetime_string, is_datetime, is_not_a_time, local_timezone_name)
-from matlab_dimensions import matlab_shape as data_shape
+from matlab_dimensions import aligned_operands, matlab_shape as data_shape
 from matlab_numeric_values import (NUMERIC_DTYPES, cast_like, cast_numeric, class_of_numeric, floating_spacing,
                                    is_integer, logical_array, real_double_matrix, round_scalar, swapbytes, typecast)
+from matlab_reductions import maximum, minimum
 from matlab_table import (Table, TableColumn, Timetable, is_table_column, struct_to_table, table_column_storage,
                           table_height, table_to_array, table_variable_positions)
 from matlab_values import (
@@ -3798,17 +3799,28 @@ def clone(value):
     return deepcopy(value)
 
 
-def logical_matrix(value, rows=1, columns=None):
-    if isinstance(rows, np.ndarray):
-        if rows.shape != (2,) or columns is not None:
-            raise Unsupported("Logical array requires explicit two-dimensional dimensions")
-        rows, columns = rows
-    if columns is None:
-        columns = rows
-    if any(not isinstance(n, Real) or not np.isfinite(n) or int(n) != n or n < 0
-           for n in (rows, columns)):
-        raise Unsupported("Logical array requires nonnegative integer dimensions")
-    return np.full((int(rows), int(columns)), value, dtype=bool)
+def logical_matrix(value, *dimensions):
+    """Fill a dense logical array. An explicit size vector must be a row."""
+    if len(dimensions) == 1 and isinstance(dimensions[0], np.ndarray):
+        row = dimensions[0]
+        if row.shape == (0, 0) or row.shape == (0,):
+            dimensions = (0, 0)
+        elif row.ndim > 2 or (row.ndim == 2 and row.shape[0] != 1):
+            raise NumericalError("Size vector must be a row.", identifier="MATLAB:NonIntegerInput")
+        else:
+            dimensions = tuple(row.flat)
+    if len(dimensions) > 32:
+        raise Unsupported("Logical constructors link at most 32 dimensions")
+    sizes = []
+    for n in dimensions:
+        if isinstance(n, np.ndarray) and n.size == 1:
+            n = n.item()
+        if isinstance(n, Real) and not np.isfinite(n):
+            raise NumericalError("Sizes must be finite.", identifier="MATLAB:nonaninf")
+        if not isinstance(n, Real) or n > 0 and int(n) != n:
+            raise NumericalError("Sizes must be real integers.", identifier="MATLAB:NonIntegerInput")
+        sizes.append(max(0, n))
+    return np.full(array_dimensions(sizes or (1, 1)), value, dtype=bool)
 
 
 def condition_truth(value):
@@ -4284,21 +4296,30 @@ def index(value, key, *, outputs=1):
             return StructVector(selected, fields=value.fields,
                                 column=value.column or isinstance(key, slice) and key == slice(None))
         return GraphicsHandles(selected, column=value.column or isinstance(key, slice) and key == slice(None))
+    # A scalar has no preferred vector orientation. Repeated numeric
+    # subscripts reproduce the index shape even for a stored 1-by-1 array.
+    if isinstance(value, (Real, complex, np.complexfloating, np.bool_)):
+        value = np.asarray([value])
+    if isinstance(value, np.ndarray) and value.size == 1:
+        data = value.reshape(1)
+        result = data[subscript(data, key)]
+        if isinstance(result, np.ndarray) and np.asarray(key).dtype.kind == "b":
+            return result.reshape((1, 1) if result.size else (0, 0))
+        if value.ndim >= 2 and isinstance(result, np.ndarray) and result.ndim == 1:
+            return result.reshape(1, -1)
+        return Text(result) if isinstance(result, np.str_) else result
     if isinstance(value, np.ndarray) and value.ndim >= 2:
         selected = index(flatten(value), flatten(key) if np.ndim(key) else key)
         if isinstance(selected, np.ndarray):
             indices = np.asarray(key)
-            if value.ndim == 2 and 1 in value.shape and (indices.ndim < 2 or 1 in indices.shape):
+            vector_key = indices.ndim < 2 or indices.ndim == 2 and 1 in indices.shape
+            if value.ndim == 2 and 1 in value.shape and vector_key:
                 return selected.reshape(-1, 1) if value.shape[1] == 1 else selected.reshape(1, -1)
             if indices.dtype.kind == "b":
                 return selected.reshape(-1, 1)
-            if indices.ndim == 2:
+            if indices.ndim >= 2:
                 return selected.reshape(indices.shape, order="F")
         return selected
-    if isinstance(value, (Real, np.bool_)):
-        value = np.asarray([value])
-    if isinstance(value, np.ndarray) and value.ndim == 0:
-        value = value.reshape(1)
     # A compact row indexed by a column vector keeps the source orientation.
     if (isinstance(value, np.ndarray) and value.ndim == 1
             and isinstance(key, np.ndarray) and key.ndim == 2 and 1 in key.shape):
@@ -4341,7 +4362,10 @@ def is_append(key, length):
 
 
 def assign_scalar_field(record, key, value):
-    if record is MISSING:
+    # MATLAB permits the first field assignment into an empty numeric,
+    # logical or cell array. Nonempty data and string arrays keep their type.
+    if (record is MISSING or isinstance(record, Cell) and numel(record) == 0
+            or isinstance(record, np.ndarray) and record.size == 0 and record.dtype.kind in "biufc"):
         record = {}
     if not isinstance(record, (dict, GraphicsHandle, RuntimeHandle, InputParser)):
         raise NumericalError("Dot assignment requires a scalar structure or compatible object")
@@ -4353,12 +4377,34 @@ def indexed_field(parent, field):
     return parent.get(field, MISSING) if isinstance(parent, dict) else parent[field]
 
 
+def indexed_values(value, replacement):
+    """Numeric indexed assignment converts to the existing array class."""
+    data = np.asarray(replacement)
+    if data.dtype == value.dtype:
+        return value.dtype, data
+    if value.dtype.kind in "fc" and data.dtype.kind in "biufc":
+        dtype = np.result_type(value.dtype, np.complex64) if data.dtype.kind == "c" else value.dtype
+        return dtype, data
+    if (value.dtype.kind == "b" or value.dtype in NUMERIC_DTYPES.values()) and data.dtype.kind in "biufc":
+        return value.dtype, np.asarray(cast_like(data, value))
+    return np.result_type(value.dtype, data.dtype), data
+
+
+def assignment_scalar(value):
+    """Normalize MATLAB scalars without choosing the axis of growth."""
+    if isinstance(value, (Complex, np.bool_)):
+        return np.asarray(value, dtype=float if type(value) is int else None)
+    if isinstance(value, np.ndarray) and value.shape in ((), (1, 1)) and value.dtype.kind in "biufc":
+        return value
+    return None
+
+
 def assign_index(value, key, replacement):
-    if isinstance(value, Real) and isinstance(key, (bool, np.bool_)):
-        if not key:
-            return value
-        if np.size(replacement) == 1:
-            return np.asarray(replacement).item()
+    # A numeric scalar grows along the row with a single subscript.
+    source = assignment_scalar(value)
+    if source is not None:
+        updated = assign_index(source.reshape(1), key, replacement)
+        return updated[0] if updated.size == 1 else updated.reshape(1, -1)
     if value is MISSING and isinstance(replacement, dict):
         value = StructVector(({k: np.empty((0, 0)) for k in replacement} for _ in range(int(key)-1)))
     if isinstance(value, MatlabMap):
@@ -4464,7 +4510,8 @@ def assign_index(value, key, replacement):
     if isinstance(key, Real) and isinstance(replacement, np.ndarray) and replacement.size == 1:
         replacement = replacement.item()
     if is_append(key, len(value)) and np.ndim(replacement) == 0:
-        return np.append(value, replacement)
+        dtype, data = indexed_values(value, replacement)
+        return np.concatenate((value, data.reshape(1)), dtype=dtype)
     numeric_key = np.asarray(key)
     if (value.dtype.kind in "biufc" and numeric_key.dtype.kind in "iuf"
             and numeric_key.size and np.any(numeric_key > value.size)):
@@ -4474,58 +4521,92 @@ def assign_index(value, key, replacement):
         grown = np.zeros(int(numeric_key.max()), dtype=value.dtype)
         grown[:value.size] = value
         value = grown
-    indices = subscript(value, key)
+    # Linear assignment consumes the index and the values in the same
+    # column-major order, independently of the shape of the index array.
+    indices = subscript(value, flatten(key) if np.ndim(key) > 1 else key)
     if isinstance(replacement, np.ndarray) and replacement.ndim > 1:
         replacement = flatten(replacement)
     if np.size(replacement) not in (1, np.size(value[indices])):
         raise NumericalError("Unable to assign arrays with a different number of elements.",
                              identifier="MATLAB:matrix:singleSubscriptNumelMismatch")
-    updated = value.astype(np.result_type(value, np.asarray(replacement).dtype), copy=True)
-    updated[indices] = replacement
+    dtype, data = indexed_values(value, replacement)
+    updated = value.astype(dtype, copy=True)
+    updated[indices] = data.item() if data.size == 1 else data
     return updated
 
 
 def colon(first, last, stride=1):
-    first, last, stride = (value.item() if isinstance(value, np.ndarray) and value.size == 1 else value
-                           for value in (first, last, stride))
-    values = (first, last, stride)
-    if any(not isinstance(value, Real) or not np.isfinite(value) for value in values):
+    # MATLAB numeric literals and dimensions are doubles, even when
+    # represented by Python ints. A typed scalar bound or step selects
+    # the class of the entire row, including a zero-length interval.
+    values = tuple(v.flat[0] if isinstance(v, np.ndarray) and v.size == 1 else v
+                   for v in (first, last, stride))
+    if any(not isinstance(v, Real) or not np.isfinite(v) for v in values):
         raise Unsupported("Range bounds and step must be finite real scalars")
+    typed = {v.dtype for v in values if isinstance(v, np.generic)
+             and v.dtype in NUMERIC_DTYPES.values() and v.dtype != np.float64}
+    if len(typed) > 1:
+        raise NumericalError("Range operands must share one non-double class.",
+                             identifier="MATLAB:colon:mixedNonDoubleOperands")
+    dtype = next(iter(typed), np.dtype(float))
+    first, last, stride = (v.item() if isinstance(v, np.generic) else v for v in values)
+    integral = all(int(v) == v for v in (first, last, stride))
+    if dtype.kind in "iu":
+        if not integral:
+            raise NumericalError("Integer ranges require whole numbers.",
+                                 identifier="MATLAB:colon:scalarDoubleMustBeIntegerValued")
+        limits = np.iinfo(dtype)
+        if min(first, last) < limits.min or max(first, last) > limits.max:
+            raise NumericalError("Range bounds exceed the integer class.", identifier="MATLAB:colon:OutOfRange")
     if stride == 0:
-        raise NumericalError("Range step may not be zero")
-    if all(int(value) == value for value in values):
-        return np.arange(int(first), int(last) + (1 if stride > 0 else -1), int(stride))
+        return np.empty(0, dtype=dtype)
+    if integral:
+        stop = int(last) + (1 if stride > 0 else -1)
+        return np.arange(int(first), stop, int(stride), dtype=dtype)
     quotient = (last - first) / stride
     if quotient < 0:
-        return np.empty(0)
+        return np.empty(0, dtype=dtype)
     closest = round(quotient)
     candidate = first + closest * stride
-    tolerance = 2 * np.spacing(max(abs(first), abs(last)))
+    tolerance = 2 * np.spacing(dtype.type(max(abs(first), abs(last))))
     reaches_end = closest > 0 and abs(candidate - last) <= tolerance
     steps = closest if reaches_end else int(np.floor(quotient))
     end = last if reaches_end else first + steps * stride
     offsets = np.arange(steps + 1)
     return np.where(2 * offsets <= steps, first + offsets * stride,
-                    end - (steps - offsets) * stride)
+                    end - (steps - offsets) * stride).astype(dtype, copy=False)
 
 
 def concatenate_dimension(dimension, *values):
-    if not isinstance(dimension, Real) or dimension not in (1, 2, 3):
-        raise Unsupported("cat requires a dimension from one to three")
+    axis = np.asarray(dimension)
+    if (axis.size != 1 or axis.dtype.kind not in "iuf" or not np.isfinite(axis.item())
+            or axis.item() < 1 or int(axis.item()) != axis.item()):
+        raise NumericalError("Dimension must be a positive integer scalar.",
+                             identifier="MATLAB:catenate:invalidDimension")
+    dimension = int(axis.item())
+    # Keep the request within the portable rank limit before padding the shapes.
+    if dimension > 32:
+        raise Unsupported("cat links dimensions up to 32")
     arrays = [np.asarray(value) for value in values]
-    if any(array.ndim > 3 or array.dtype.kind not in "biuf" for array in arrays):
-        raise Unsupported("cat currently requires real numeric or logical arrays")
+    if any(array.dtype.kind not in "biufc" for array in arrays):
+        raise Unsupported("cat requires dense numeric or logical arrays")
     if not arrays:
         return np.empty((0, 0))
-    if len({array.dtype for array in arrays}) > 1 and any(
-            array.dtype not in (np.dtype(int), np.dtype(float)) for array in arrays):
-        raise Unsupported("cat currently requires matching explicit numeric classes")
-    dimensions = max(2, int(dimension), *(array.ndim for array in arrays))
+    # [] is neutral. A typed empty page (e.g. 3-by-2-by-0) still has a shape.
+    arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
+    # Complex storage changes neither the MATLAB class nor its precision.
+    # Logical data joins the numeric class without increasing precision.
+    classes = {array.real.dtype for array in arrays if array.dtype.kind != "b"}
+    if len(classes) > 1 and not classes <= {np.dtype(int), np.dtype(float)}:
+        raise Unsupported("cat requires matching explicit numeric classes")
+    # A reduction can retain storage axes of length one. Only the MATLAB
+    # shape and the explicitly selected direction determine the result rank.
     shapes = [matlab_shape(array) for array in arrays]
+    dimensions = max(2, dimension, *(len(shape) for shape in shapes))
     shaped = [array.reshape((*shape, *((1,) * (dimensions - len(shape)))))
               for array, shape in zip(arrays, shapes, strict=True)]
     try:
-        return np.concatenate(shaped, axis=int(dimension) - 1)
+        return np.concatenate(shaped, axis=dimension - 1)
     except ValueError as error:
         raise NumericalError("Dimensions of arrays being concatenated are not consistent.",
                              identifier="MATLAB:catenate:dimensionMismatch") from error
@@ -4640,11 +4721,11 @@ def for_columns(value):
         for unit in char_units(value):
             yield char_from_units(unit)
         return
-    if isinstance(value, (Real, np.bool_)):
+    if isinstance(value, (Complex, np.bool_)):
         yield value
         return
-    if not isinstance(value, np.ndarray) or value.ndim not in (1, 2) or value.dtype.kind not in "bifuU":
-        raise Unsupported("for currently requires a real, logical, text, struct or graphics handle array")
+    if not isinstance(value, np.ndarray) or value.ndim not in (1, 2) or value.dtype.kind not in "bifucU":
+        raise Unsupported("for currently requires a numeric, logical, text, struct or graphics handle array")
     rows = np.atleast_2d(value)
     for column in rows.T:
         if column.size == 1:
@@ -4705,6 +4786,15 @@ def accumulate_values(indices, values, shape=None, function=None):
         rows = int(dimensions[0])
     if weights.size not in (1, offsets.size):
         raise NumericalError("Accumulation values must be scalar or match the index count.")
+    if isinstance(function, AnonymousFunction) and function.function in (minimum, maximum):
+        # Seed only occupied groups. Empty groups keep the zero of the
+        # input class, even when there is no observation at all.
+        indices = offsets.astype(np.intp) - 1
+        result = np.zeros(rows, dtype=weights.dtype)
+        result[indices] = weights
+        reduce = np.fmin if function.function is minimum else np.fmax
+        reduce.at(result, indices, weights)
+        return result[:, None]
     if function is not None:
         groups = [[] for _ in range(rows)]
         for idx, value in zip(offsets, np.broadcast_to(weights, offsets.shape), strict=True):
@@ -4848,16 +4938,6 @@ def sort_vector(x, dimension_or_direction="ascend", direction=None):
     return sort_vector_with_indices(x, dimension_or_direction, direction)[0]
 
 
-def moving_median(x, width):
-    values = vector(x)
-    if not isinstance(width, Real) or int(width) != width or width < 1:
-        raise Unsupported("Moving median requires a positive integer window")
-    preceding = int(width) // 2
-    following = int(width) - preceding
-    return np.array([np.median(values[max(0, i - preceding):i + following])
-                     for i in range(len(values))]).reshape(np.shape(x))
-
-
 def diff_values(value, count=1, dimension=None):
     if hasattr(value, "tocsc") and count == 1 and dimension in (None, 1):
         return value[1:, :] - value[:-1, :]
@@ -4959,12 +5039,15 @@ def sample_covariance(value):
 
 
 def symmetric_matrix_sqrt(value):
-    data = real_double_matrix(value)
-    if data.shape[0] != data.shape[1] or not np.all(np.isfinite(data)) or not np.array_equal(data, data.T):
-        raise Unsupported("sqrtm requires a finite real symmetric matrix")
+    data = np.atleast_2d(value)
+    if data.dtype != np.float32:
+        data = real_double_matrix(value)
+    if (data.ndim != 2 or data.shape[0] != data.shape[1] or not np.all(np.isfinite(data))
+            or not np.array_equal(data, data.T)):
+        raise Unsupported("A matrix square root requires a finite real symmetric matrix")
     eigenvalues, basis = np.linalg.eigh(data)
     if np.any(eigenvalues < 0):
-        raise Unsupported("sqrtm with negative eigenvalues is not linked")
+        raise Unsupported("Matrix square roots with negative eigenvalues are not linked")
     return (basis * np.sqrt(eigenvalues)) @ basis.T
 
 
@@ -4973,10 +5056,16 @@ def times(left, right):
         if np.isscalar(left) or np.isscalar(right):
             return left * right
         return left @ right
+    if np.asarray(left).dtype.kind == np.asarray(right).dtype.kind == "b":
+        left, right = np.asarray(left, dtype=float), np.asarray(right, dtype=float)
     if np.size(left) == 1 or np.size(right) == 1:
         return left * right
-    if np.iscomplexobj(left) or np.iscomplexobj(right):
-        left, right = np.atleast_2d(left), np.atleast_2d(right)
+    # Reductions retain storage axes. MATLAB ignores trailing singleton
+    # dimensions for matrix products, while an actual page stays a page.
+    left = np.asarray(left).reshape(matlab_shape(left))
+    right = np.asarray(right).reshape(matlab_shape(right))
+    single = np.asarray(left).dtype == np.float32 and np.asarray(right).dtype == np.float32
+    if single or np.iscomplexobj(left) or np.iscomplexobj(right):
         if left.ndim != 2 or right.ndim != 2:
             raise Unsupported("Matrix multiplication requires two matrices")
     else:
@@ -5004,6 +5093,13 @@ def right_divide(left, right):
         raise Unsupported("Singular matrix right division is not linked") from error
 
 
+def dense_division_matrix(value):
+    data = np.atleast_2d(value)
+    if data.ndim == 2 and data.dtype == np.complex128:
+        return data
+    return real_double_matrix(data)
+
+
 def left_divide(left, right):
     if hasattr(left, "tocsc"):
         from scipy.sparse.linalg import splu
@@ -5023,7 +5119,7 @@ def left_divide(left, right):
     divisor = np.asarray(left)
     if divisor.size == 1:
         return np.divide(right, divisor.item())
-    divisor, right = real_double_matrix(divisor), real_double_matrix(right)
+    divisor, right = dense_division_matrix(divisor), dense_division_matrix(right)
     rows, columns = divisor.shape
     if rows != right.shape[0]:
         raise NumericalError("Matrix left division requires matching row counts")
@@ -5069,13 +5165,12 @@ def pairwise(op, left, right):
         limits = np.iinfo(left.dtype)
         result = int(left) + int(right) if op == "add" else int(left) - int(right)
         return type(left)(max(limits.min, min(limits.max, result)))
-    if np.ndim(left) and np.ndim(right) and np.shape(left) != np.shape(right):
-        left, right = np.atleast_2d(left), np.atleast_2d(right)
-        rank = max(left.ndim, right.ndim)
-        left = left.reshape(left.shape + (1,) * (rank - left.ndim))
-        right = right.reshape(right.shape + (1,) * (rank - right.ndim))
-        if not all(a == b or a == 1 or b == 1 for a, b in zip(left.shape, right.shape, strict=True)):
-            raise Unsupported("Array dimensions must match or be singleton")
+    left, right = aligned_operands(left, right)
+    # MATLAB arithmetic on two logical arrays counts both operands.
+    # NumPy instead treats boolean addition as a logical union.
+    if (op in ("add", "subtract", "multiply")
+            and np.asarray(left).dtype.kind == np.asarray(right).dtype.kind == "b"):
+        return getattr(np, op)(left, right, dtype=float)
     if op == "divide":
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.divide(left, right)
@@ -5091,8 +5186,14 @@ def row(values):
             raise Unsupported("Horizontal graphics concatenation currently links row vectors")
         return GraphicsHandles(chain.from_iterable(part if isinstance(part, GraphicsHandles) else (part,)
                                                   for part in parts), column=False)
+    if any(isinstance(item, Cell) for item in values):
+        # Unfilled positions in an expanded cell list contribute numeric [].
+        # They do not turn a row of cells into an array of Python objects.
+        values = [item for item in values if not (
+            isinstance(item, np.ndarray) and item.dtype.kind in "biufc" and not item.size)]
     if values and all(isinstance(item, Cell) for item in values):
-        parts = [item for item in values if item.shape != (0, 0)]
+        nonempty = any(all(item.shape) for item in values)
+        parts = [item for item in values if all(item.shape) or not nonempty and item.shape != (0, 0)]
         if not parts:
             return Cell()
         height = parts[0].shape[0]
@@ -5143,8 +5244,9 @@ def row(values):
         return np.array(values)
     if any(np.ndim(value) > 1 for value in values):
         arrays = [np.atleast_2d(value) for value in values]
-        if any(item.ndim != 2 for item in arrays):
-            raise Unsupported("Horizontal concatenation currently links matrices")
+        if any(item.ndim > 2 for item in arrays):
+            # Horizontal page concatenation shares cat's class and dimension checks.
+            return concatenate_dimension(2, *arrays)
         populated = [item for item in arrays if item.size]
         typed = populated or [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
         if any(item.dtype.kind == "c" for item in typed):
@@ -5301,20 +5403,32 @@ def is_matrix(value):
     return num_dimensions(value) == 2
 
 
-def size(value, dimension=None, *, outputs=1):
+def size(value, dimension=None, *more, outputs=1):
     shape = matlab_shape(value)
-    if outputs > 1:
+    if dimension is None:
+        if outputs == 1:
+            return np.asarray(shape)
         prefix = (*shape[:outputs - 1], *((1,) * max(0, outputs - 1 - len(shape))))
         return (*prefix, int(np.prod(shape[outputs - 1:], dtype=np.intp)))
-    if dimension is None:
-        return np.asarray(shape)
-    if isinstance(dimension, np.ndarray) and dimension.ndim > 0:
-        if dimension.ndim > 2 or dimension.ndim == 2 and 1 not in dimension.shape:
+    # Only an unqualified size collapses trailing dimensions. Explicit
+    # indices preserve order and repetitions, including trailing singletons.
+    if more:
+        if any(np.size(arg) != 1 for arg in (dimension, *more)):
+            raise NumericalError("Separate size dimensions must be scalar.")
+        dims = [np.asarray(d).item() for d in (dimension, *more)]
+    else:
+        vector = np.asarray(dimension)
+        if vector.ndim > 2 or vector.ndim == 2 and 1 not in vector.shape and vector.shape != (0, 0):
             raise NumericalError("Size dimensions must be a vector.")
-        return np.asarray([size(value, d) for d in dimension.ravel()])
-    if not isinstance(dimension, Real) or not np.isfinite(dimension) or dimension < 1 or int(dimension) != dimension:
+        dims = vector.ravel()
+    if outputs > 1 and len(dims) != outputs:
+        raise NumericalError("Expected one output per dimension.", identifier="MATLAB:size:NumOutNotEqualNumDims")
+    if any(not isinstance(d, Real) or not np.isfinite(d) or d < 1 or int(d) != d for d in dims):
         raise NumericalError("Array dimension must be a positive integer.")
-    return shape[int(dimension) - 1] if dimension <= len(shape) else 1
+    lengths = tuple(shape[int(d) - 1] if d <= len(shape) else 1 for d in dims)
+    if outputs > 1:
+        return lengths
+    return lengths[0] if len(lengths) == 1 else np.asarray(lengths)
 
 
 def linear_space(first, last, count=100):
@@ -5446,7 +5560,9 @@ def matrix_indices(value, row, column):
     def offset(key, dimension):
         if isinstance(key, slice) and key == slice(None):
             return key
-        if isinstance(key, np.ndarray) and key.ndim == 2 and 1 in key.shape:
+        # Each Cartesian subscript contributes a single axis in column
+        # order, including matrix-shaped, empty and scalar index arrays.
+        if isinstance(key, np.ndarray):
             key = key.ravel(order="F")
         return subscript(np.arange(value.shape[dimension]), key)
 
@@ -5493,7 +5609,13 @@ def index2(value, row, column):
         if result.size == 1 and isinstance(row, Real) and isinstance(column, Real):
             return result[0, 0]
         return result
-    if isinstance(value, np.ndarray) and value.ndim == 1:
+    # Repeated row and column subscripts also apply to scalars. Use
+    # the usual Cartesian selector so logical masks and bounds agree.
+    if isinstance(value, (Real, complex, np.complexfloating, np.bool_)):
+        value = np.asarray(value).reshape(1, 1)
+    elif isinstance(value, np.ndarray) and value.ndim == 0 and value.dtype.kind in "bifuc":
+        value = value.reshape(1, 1)
+    elif isinstance(value, np.ndarray) and value.ndim == 1:
         value = value[:, None] if isinstance(value, TableColumn) else value[None, :]
     rows, columns = matrix_indices(value, row, column)
     result = value[rows, columns]
@@ -5513,8 +5635,10 @@ def tensor_indices(shape, *keys):
 
 
 def tensor_view(value, count):
-    if not isinstance(value, np.ndarray) or value.dtype.kind not in "bifu":
-        raise Unsupported("Tensor indexing requires a real numeric or logical array")
+    if isinstance(value, (Real, complex, np.complexfloating, np.bool_)):
+        value = np.asarray(float(value) if type(value) is int else value)
+    if not isinstance(value, np.ndarray) or value.dtype.kind not in "bifuc":
+        raise Unsupported("Tensor indexing requires a numeric or logical array")
     shape = matlab_shape(value)
     if len(shape) < count:
         shape = (*shape, *((1,) * (count - len(shape))))
@@ -5546,15 +5670,46 @@ def assign_tensor(value, replacement, *indices):
     keys = tensor_indices(tensor.shape, *indices)
     shape = tuple(key.size for key in keys)
     data = np.asarray(replacement)
-    if value.dtype.kind in "biu" and data.dtype != value.dtype:
+    if tensor.dtype.kind in "biu" and data.dtype != tensor.dtype:
         raise Unsupported("Assignment into integer or logical tensors requires matching classes")
     selected_shape = tuple(extent for extent in shape if extent != 1)
     replacement_shape = tuple(extent for extent in data.shape if extent != 1)
     if data.size != 1 and replacement_shape != selected_shape:
         raise NumericalError("The indexed tensor and replacement must have matching nonsingleton dimensions.")
-    updated = tensor.copy()
+    dtype, data = indexed_values(tensor, data)
+    updated = tensor.astype(dtype, copy=True)
     updated[keys] = data.reshape(shape, order="F") if data.size != 1 else data.item()
-    return updated.reshape(value.shape, order="F")
+    return updated.reshape(np.shape(value) or (1, 1), order="F")
+
+
+def grow_matrix(value, row, column, replacement):
+    """Extend at a scalar position or along an entire row or column."""
+    shape = list(value.shape)
+    across = None
+    target = []
+    for axis, key in enumerate((row, column)):
+        if isinstance(key, slice) and key == slice(None):
+            across = axis
+            target.append(key)
+        elif isinstance(key, Real) and not isinstance(key, bool) and np.isfinite(key) and int(key) == key and key > 0:
+            shape[axis] = max(shape[axis], int(key))
+            target.append(int(key) - 1)
+        else:
+            return None
+    if tuple(shape) == value.shape:
+        return None
+    dtype, data = indexed_values(value, replacement)
+    # Only [] infers the extent behind a colon from the replacement.
+    # A shaped empty (e.g. 2-by-0) retains that extent, including zero.
+    if across is not None and value.shape == (0, 0):
+        shape[across] = data.size
+    count = 1 if across is None else shape[across]
+    if data.size != 1 and (data.size != count or not count or sum(d > 1 for d in data.shape) > 1):
+        raise NumericalError("Replacement must match the indexed length.", identifier="MATLAB:subsassigndimmismatch")
+    result = np.zeros(shape, dtype=dtype)
+    result[:value.shape[0], :value.shape[1]] = value
+    result[tuple(target)] = data.item() if data.size == 1 else data.ravel(order="F")
+    return result
 
 
 def assign_index2(value, row, column, replacement):
@@ -5617,15 +5772,22 @@ def assign_index2(value, row, column, replacement):
         return updated
     if isinstance(value, np.ndarray) and value.ndim > 2:
         return assign_tensor(value, replacement, row, column)
-    if isinstance(row, Real) and isinstance(column, Real) and column == 1:
-        if isinstance(value, np.ndarray) and value.ndim == 2:
-            if value.shape[1] == 1 and is_append(row, len(value)):
-                return assign_index(value, row, replacement)
-            if (value.shape == (1, 0) and value.dtype.kind in "UO"
-                    and is_append(row, len(value)) and isinstance(replacement, str)):
-                return np.array([[None], [replacement]], dtype=object)
-    if isinstance(value, np.ndarray) and value.ndim == 1:
+    source = assignment_scalar(value)
+    if source is not None:
+        value = source.reshape(1, 1)
+    elif isinstance(value, np.ndarray) and value.ndim == 1:
         value = value[:, None] if isinstance(value, TableColumn) else value[None, :]
+    if isinstance(value, np.ndarray) and value.ndim == 2:
+        if value.dtype.kind in "biufc":
+            # A(end+1,1) grows a column even when A(end+1) would grow a row.
+            extended = grow_matrix(value, row, column, replacement)
+            if extended is not None:
+                return extended
+        elif isinstance(column, Real) and column == 1 and is_append(row, len(value)):
+            if value.shape[1] == 1:
+                return assign_index(value, row, replacement)
+            if value.shape == (1, 0) and value.dtype.kind in "UO" and isinstance(replacement, str):
+                return np.array([[None], [replacement]], dtype=object)
     if isinstance(value, np.ndarray) and value.ndim == 2 and isinstance(column, slice) and column == slice(None):
         if isinstance(replacement, np.ndarray) and not replacement.size:
             selected = subscript(np.arange(value.shape[0]), row)
@@ -5634,10 +5796,11 @@ def assign_index2(value, row, column, replacement):
             appended = np.asarray(replacement)
             if appended.shape not in ((value.shape[1],), (1, value.shape[1])):
                 raise NumericalError("Appended row must have the same width.")
-            return np.concatenate((value, appended.reshape(1, -1)), axis=0)
+            dtype, data = indexed_values(value, appended)
+            return np.concatenate((value, data.reshape(1, -1)), axis=0, dtype=dtype)
     indices = matrix_indices(value, row, column)
-    data = np.asarray(replacement)
-    result = value.astype(np.result_type(value, data.dtype), copy=True)
+    dtype, data = indexed_values(value, replacement)
+    result = value.astype(dtype, copy=True)
     target_shape = result[indices].shape
     if data.size == 1:
         data = data.item()
@@ -6322,11 +6485,30 @@ def is_cell(value):
 
 
 def power(base, exponent):
+    # Linear indexing and explicit reductions can store a scalar as 1-by-1.
+    if isinstance(base, np.ndarray) and base.size == 1:
+        base = base.flat[0]
+    if isinstance(exponent, np.ndarray) and exponent.size == 1:
+        exponent = exponent.flat[0]
+    if isinstance(base, np.ndarray) and isinstance(exponent, Real) and exponent == .5:
+        if base.ndim != 2 or base.dtype not in (np.float32, np.float64):
+            raise Unsupported("The half power requires a floating-point matrix")
+        if base.shape[0] != base.shape[1]:
+            raise NumericalError("Expected a square matrix.", identifier="MATLAB:mpower:notScalarAndSquareMatrix")
+        if isinstance(exponent, np.float32):
+            base = base.astype(np.float32, copy=False)
+        return symmetric_matrix_sqrt(base)
+    if isinstance(base, (complex, np.complexfloating)) and isinstance(exponent, Real):
+        if not float(exponent).is_integer() or exponent < 0:
+            raise Unsupported("Complex matrix power requires a nonnegative integer exponent")
+        dtype = np.complex64 if isinstance(base, np.complex64) or isinstance(exponent, np.float32) else np.complex128
+        return dtype(complex(base) ** int(exponent))
     if not isinstance(base, Real) or not isinstance(exponent, Real):
-        raise Unsupported("Only scalar matrix power is linked")
+        raise Unsupported("Only scalar powers and real symmetric matrix square roots are linked")
     if base < 0 and not float(exponent).is_integer():
         raise Unsupported("Complex scalar powers are outside the experiment")
-    return float(base) ** float(exponent)
+    result = float(base) ** float(exponent)
+    return np.float32(result) if isinstance(base, np.float32) or isinstance(exponent, np.float32) else result
 
 
 def count_text(value, pattern):
@@ -6545,19 +6727,24 @@ def repeat_elements(value, count, columns=None):
         if any(not isinstance(n, Real) or n < 0 or int(n) != n for n in (count, columns)):
             raise NumericalError("Expected nonnegative integer repetition counts")
         return np.repeat(np.repeat(data, int(count), axis=0), int(columns), axis=1)
-    data = np.atleast_1d(value)
-    if (data.dtype.kind not in "biuf" or data.ndim not in (1, 2)
-            or data.ndim == 2 and 1 not in data.shape):
-        raise Unsupported("repelem links a real numeric or logical vector")
-    if isinstance(count, np.ndarray) and count.size == data.size:
-        if not np.all(np.isfinite(count) & (count >= 0) & (np.floor(count) == count)):
-            raise NumericalError("Invalid repetition counts")
-        axis = 0 if data.ndim == 1 or data.shape[1] == 1 else 1
-        return np.repeat(data, count.ravel().astype(int), axis=axis)
-    if not isinstance(count, Real) or not np.isfinite(count) or int(count) != count or count < 0:
-        raise NumericalError("Repetition count must be a nonnegative integer.")
-    axis = 0 if data.ndim == 1 or data.shape[1] == 1 else 1
-    return np.repeat(data, int(count), axis=axis)
+    data = np.asarray(value)
+    if data.dtype.kind not in "biufc":
+        raise Unsupported("repelem links a numeric or logical vector")
+    shape = matlab_shape(value)
+    if len(shape) != 2 or 1 not in shape:
+        raise NumericalError("Two-input repelem requires a vector.", identifier="MATLAB:repelem:twoInputNonVector")
+    counts = np.asarray(count)
+    if np.iscomplexobj(counts):
+        raise NumericalError("Repetitions must be real.", identifier="MATLAB:repelem:complexReplications")
+    if (counts.dtype.kind not in "biuf" or counts.ndim > 2 or counts.ndim == 2 and 1 not in counts.shape
+            or not np.all(np.isfinite(counts) & (counts >= 0) & (np.floor(counts) == counts))):
+        raise NumericalError("Expected nonnegative integer repetitions.", identifier="MATLAB:repelem:invalidReplications")
+    if counts.size not in (1, data.size):
+        raise NumericalError("Supply one count per element.", identifier="MATLAB:repelem:mismatchedReplicationsVector")
+    # MATLAB preserves the input vector direction, including a row for a
+    # scalar. An empty or entirely real selection drops the complex part.
+    result = np.repeat(data.reshape(shape), counts.ravel().astype(np.intp), axis=int(shape[0] == 1))
+    return result.real if np.iscomplexobj(result) and not np.any(result.imag) else result
 
 
 def repeat_cell(values, rows, columns=None, *extra):
@@ -6574,9 +6761,9 @@ def repeat_cell(values, rows, columns=None, *extra):
     if len(repeats) == 1:
         repeats *= 2
 
-    if isinstance(values, (np.ndarray, Real, np.bool_, Text)):
+    if isinstance(values, (np.ndarray, Complex, np.bool_, Text)):
         data = np.asarray(values)
-        if (data.dtype.kind not in "bifuU" and not
+        if (data.dtype.kind not in "bifucU" and not
                 (data.dtype.kind == "O" and all(item is None or isinstance(item, str) for item in data.flat))):
             raise Unsupported("repmat requires a linked numeric, logical or string array")
         shape = matlab_shape(values)
@@ -6883,6 +7070,8 @@ def concatenate_rows(values):
         elif np.shape(value) == (0,):
             array = array.reshape(0, 0)
         arrays.append(array)
+    if any(item.ndim > 2 for item in arrays):
+        return concatenate_dimension(1, *arrays)
     arrays = [item for item in arrays if item.shape != (0, 0)] or arrays[:1]
     if not arrays:
         return np.empty((0, 0))
@@ -7013,9 +7202,11 @@ def find(values, count=None, direction="first", *, outputs=1):
             indices = indices[-limit:]
         else:
             raise Unsupported("find direction must be first or last")
+    # MATLAB positions are doubles. Keep integer offsets until the
+    # optional third result has gathered the original typed values.
     def orient(selected):
         if selected.size == 1:
-            return selected.item()
+            return selected[0]
         if data.ndim == 1:
             return selected
         if not selected.size and data.shape in ((), (1, 1), (0, 0)):
@@ -7025,13 +7216,13 @@ def find(values, count=None, direction="first", *, outputs=1):
         return selected.reshape(-1, 1)
 
     if outputs == 1:
-        return orient(indices)
+        return orient(indices.astype(float))
     height = matlab_shape(data)[0]
     rows, columns = np.empty(0, dtype=np.intp), np.empty(0, dtype=np.intp)
     if indices.size:
         columns, rows = np.divmod(indices - 1, height)
         columns, rows = columns + 1, rows + 1
-    result = (orient(rows), orient(columns))
+    result = (orient(rows.astype(float)), orient(columns.astype(float)))
     return (*result, orient(data.ravel(order="F")[indices - 1])) if outputs == 3 else result
 
 

@@ -12,7 +12,7 @@ for k=1:6
     masks{k}=jigsaw_auto.pixels.surround(true(pitch),[32 32]);
 end
 [R.layout,~,R.contactCost,R.rimCost]=jigsaw_auto.assembly.fitFrame(tiles,masks, ...
-    zeros(24,pitch),[2 3],1400,zeros(1,6),[],[]);
+    zeros(24,pitch),[2 3],1400,zeros(0,2),[]);
 R.inspection=struct('tiles',{tiles},'masks',{masks});
 [R.image,R.labels]=jigsaw_auto.reconstruction.composeLayout(R.layout,tiles,masks,[]);
 r=jigsaw_auto.assembly.reviewBoard(R);

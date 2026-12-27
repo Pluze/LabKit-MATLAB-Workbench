@@ -10,7 +10,7 @@ function draw(axesById,s)
         title(ax,"Start with a photo or try the example");
         prompt="Try six tiles to explore the controls";
         if s.photoCount>0
-            prompt="Grid puzzle → Solve puzzle    ·    Irregular → Join irregular fragments";
+            prompt="Grid → Solve puzzle    ·    Other cuts → Join fragments or strips";
         end
         text(ax,0.5,0.55,prompt,Units="normalized",HorizontalAlignment="center",FontSize=13);
         text(ax,0.5,0.45,"For a complete image, open Create and choose a cut style.",Units="normalized",HorizontalAlignment="center");
@@ -23,47 +23,25 @@ function draw(axesById,s)
         title(ax,"Detected foreground · first photograph");
         title(detail,"");
         axis(detail,"normal");
-        text(detail,.5,.5,"Look for missing pieces and outlines that touch.", ...
+        text(detail,.5,.5,"Check for missing or touching pieces. If needed, retake with gaps.", ...
             Units="normalized",HorizontalAlignment="center",FontSize=13);
         return
     end
     pixels=r.image;
     if s.smooth,pixels=s.clean;end
+    % At the compact workbench size eight labels fit comfortably across
+    % a square board. Narrow strips leave even less room for printed IDs.
+    count = numel(r.tiles);
+    dense = count>8^2 || isfield(r,'stripPath');
     if s.mode=="Numbers"
-        image(ax,pixels);
-        axis(ax,'image','off');
-        if isfield(r,'groups')
-            id=1:numel(r.groups);
-            positions=r.centers;
-        else
-            [row,col,id]=find(ceil(r.board/4));
-            pitch=size(pixels,1)/size(r.board,1);
-            positions=complex(col-.5,row-.5)*pitch;
-        end
-        for k=1:numel(id)
-            color=[1 1 1];
-            if id(k)==s.first || (~s.picking && id(k)==s.second)
-                color=[1 .85 .1];
-            end
-            text(ax,real(positions(k)),imag(positions(k)),string(id(k)), ...
-                BackgroundColor=color,Color="black",HorizontalAlignment="center");
-        end
-        if s.picking
-            title(ax,"Pick the second piece");
-        else
-            title(ax,"Pick a pair or enter its IDs");
-        end
-        axis(detail,"normal");
-        title(detail,"");
-        if s.picking
-            prompt=compose("Piece %d selected · click its neighbor",s.first);
-        else
-            prompt=compose("Pieces %d + %d · choose Lock pair and solve",s.first,s.second);
-        end
-        text(detail,.5,.5,prompt,Units="normalized",HorizontalAlignment="center");
+        drawSelection(ax,detail,s,pixels,dense);
         return
     end
     if s.mode=="Board"
+        if dense && ~s.smooth && isfield(r,'groups') && ~isempty(r.cost) && ~isfield(r,'stripPath')
+            pair = r.pairs(s.seam,:);
+            pixels = jigsaw_auto.workbench.markSelection(pixels,r.labels,pair(1),pair(2),false);
+        end
         image(ax,pixels);
         axis(ax,'image','off');
     end
@@ -77,7 +55,7 @@ function draw(axesById,s)
         return
     end
     if isfield(r,'groups')
-        jigsaw_auto.workbench.drawFragments(ax,detail,s);
+        jigsaw_auto.workbench.drawFragments(ax,detail,s,dense);
         return
     end
     side=size(pixels,1)/size(r.board,1);
@@ -130,4 +108,45 @@ function draw(axesById,s)
     end
     title(detail,caption);
 
+end
+
+function drawSelection(ax,detail,s,pixels,dense)
+r = s.result;
+if dense
+    pixels = jigsaw_auto.workbench.markSelection(pixels,r.labels,s.first,s.second,s.picking);
+end
+image(ax,pixels);
+axis(ax,'image','off');
+if ~dense
+    if isfield(r,'groups')
+        id = 1:numel(r.groups);
+        positions = r.centers;
+    else
+        [row,col,id] = find(ceil(r.board/4));
+        pitch = size(pixels,1)/size(r.board,1);
+        positions = complex(col-.5,row-.5)*pitch;
+    end
+    for k=1:numel(id)
+        color = [1 1 1];
+        if id(k)==s.first || (~s.picking && id(k)==s.second)
+            color = [1 .85 .1];
+        end
+        text(ax,real(positions(k)),imag(positions(k)),string(id(k)), ...
+            BackgroundColor=color,Color="black",HorizontalAlignment="center");
+    end
+end
+if s.picking
+    title(ax,"Pick the second piece");
+    prompt = compose("Piece %d selected · click its neighbor",s.first);
+else
+    title(ax,"Pick a pair or enter its IDs");
+    prompt = compose("Pieces %d + %d · choose Lock and solve",s.first,s.second);
+    if dense
+        title(ax,"Click a piece, then its neighbor");
+        prompt = compose("First %d (blue) · Second %d (gold) · Lock and solve",s.first,s.second);
+    end
+end
+axis(detail,"normal");
+title(detail,"");
+text(detail,.5,.5,prompt,Units="normalized",HorizontalAlignment="center");
 end
