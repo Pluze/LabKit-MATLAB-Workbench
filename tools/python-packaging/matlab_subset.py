@@ -4390,11 +4390,19 @@ def indexed_values(value, replacement):
     return np.result_type(value.dtype, data.dtype), data
 
 
+def assignment_scalar(value):
+    """Normalize MATLAB scalars without choosing the axis of growth."""
+    if isinstance(value, (Complex, np.bool_)):
+        return np.asarray(value, dtype=float if type(value) is int else None)
+    if isinstance(value, np.ndarray) and value.shape in ((), (1, 1)) and value.dtype.kind in "biufc":
+        return value
+    return None
+
+
 def assign_index(value, key, replacement):
     # A numeric scalar grows along the row with a single subscript.
-    if (isinstance(value, (Complex, np.bool_))
-            or isinstance(value, np.ndarray) and value.shape in ((), (1, 1)) and value.dtype.kind in "biufc"):
-        source = np.asarray(value, dtype=float if type(value) in (int, float) else None)
+    source = assignment_scalar(value)
+    if source is not None:
         updated = assign_index(source.reshape(1), key, replacement)
         return updated[0] if updated.size == 1 else updated.reshape(1, -1)
     if value is MISSING and isinstance(replacement, dict):
@@ -5764,19 +5772,22 @@ def assign_index2(value, row, column, replacement):
         return updated
     if isinstance(value, np.ndarray) and value.ndim > 2:
         return assign_tensor(value, replacement, row, column)
-    if isinstance(row, Real) and isinstance(column, Real) and column == 1:
-        if isinstance(value, np.ndarray) and value.ndim == 2:
-            if value.shape[1] == 1 and is_append(row, len(value)):
-                return assign_index(value, row, replacement)
-            if (value.shape == (1, 0) and value.dtype.kind in "UO"
-                    and is_append(row, len(value)) and isinstance(replacement, str)):
-                return np.array([[None], [replacement]], dtype=object)
-    if isinstance(value, np.ndarray) and value.ndim == 1:
+    source = assignment_scalar(value)
+    if source is not None:
+        value = source.reshape(1, 1)
+    elif isinstance(value, np.ndarray) and value.ndim == 1:
         value = value[:, None] if isinstance(value, TableColumn) else value[None, :]
-    if isinstance(value, np.ndarray) and value.ndim == 2 and value.dtype.kind in "biufc":
-        extended = grow_matrix(value, row, column, replacement)
-        if extended is not None:
-            return extended
+    if isinstance(value, np.ndarray) and value.ndim == 2:
+        if value.dtype.kind in "biufc":
+            # A(end+1,1) grows a column even when A(end+1) would grow a row.
+            extended = grow_matrix(value, row, column, replacement)
+            if extended is not None:
+                return extended
+        elif isinstance(column, Real) and column == 1 and is_append(row, len(value)):
+            if value.shape[1] == 1:
+                return assign_index(value, row, replacement)
+            if value.shape == (1, 0) and value.dtype.kind in "UO" and isinstance(replacement, str):
+                return np.array([[None], [replacement]], dtype=object)
     if isinstance(value, np.ndarray) and value.ndim == 2 and isinstance(column, slice) and column == slice(None):
         if isinstance(replacement, np.ndarray) and not replacement.size:
             selected = subscript(np.arange(value.shape[0]), row)

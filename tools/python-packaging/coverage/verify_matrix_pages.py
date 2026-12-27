@@ -56,6 +56,17 @@ assert index2(fixture, np.empty((0, 0)), np.arange(1, 3)).shape == (0, 2)
 np.testing.assert_array_equal(index2(fixture, np.array([[3, 2], [1, 1]]), np.array([2, 1])),
                               [[6, 5], [2, 1], [4, 3], [2, 1]])
 
+# An explicit second subscript keeps the growing axis even at 1-by-1.
+for dtype in (np.float64, np.float32, np.uint8, np.bool_, np.complex64):
+    column = np.empty((0, 1), dtype=dtype)
+    for i in range(1, 5):
+        column = assign_index2(column, i, 1, i % 2)
+        assert column.shape == (i, 1) and column.dtype == dtype
+    np.testing.assert_array_equal(column, [[1], [0], [1], [0]])
+    for initial in (dtype(1), np.array(1, dtype=dtype), column[:1]):
+        np.testing.assert_array_equal(assign_index2(initial, 2, 1, 0), [[1], [0]])
+        np.testing.assert_array_equal(assign_index2(initial, 1, 2, 0), [[1, 0]])
+
 # Noncontiguous two-subscript growth preserves the old upper left block.
 for a, r, c, value in ((np.eye(2), 4, 4, 0), (np.ones((2, 1), dtype=np.float32), 5, 1, 3j),
                        (np.ones((1, 3), dtype=np.uint8), 1, 5, 262)):
