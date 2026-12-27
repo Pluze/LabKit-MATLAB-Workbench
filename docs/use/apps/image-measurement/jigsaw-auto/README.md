@@ -30,7 +30,7 @@ To supply local paths programmatically, pass `jigsaw_auto.initialData(files)` or
 
 First check that the foreground separates every piece. The detector compares the table color, lighting, shadows and fine texture. A shadow can connect two printed regions on pale paper. A wide band of light can hide dark fragments on a mat. The App can reconsider those outlines before fitting the grid. Compare the **Mask** with the photo when the detected count or board shape looks wrong.
 
-The App aligns the pieces, compares facing cuts and tests whether other contacts around a loop support each join. It checks the spacing and outside edges of a proposed board. A good fit across a single edge can still leave a gap, rotate a block or produce the wrong number of rows. Only photographed pieces supply the reconstruction pixels.
+The App aligns the pieces, compares facing cuts and tests whether other contacts around a loop support each join. It checks the spacing and outside edges of a proposed board. A good fit across a single edge can still leave a gap, rotate a block or produce the wrong number of rows. On a straight-cut board, the estimated cell can extend past the photographed edge of a clipped piece. The preview and PNG repeat the nearest available edge color there. Check the original photograph before relying on fine detail at that edge.
 
 A lower contact cost indicates closer agreement within a scoring model. **Mutual first choice** means each edge uniquely ranked the other first. The two ranks below the board count how many alternatives cost less on each side, plus one. Two ranks of one can include ties. Repeated patterns, poor segmentation and distorted edges can still produce convincing wrong matches. A score is not an accuracy probability.
 

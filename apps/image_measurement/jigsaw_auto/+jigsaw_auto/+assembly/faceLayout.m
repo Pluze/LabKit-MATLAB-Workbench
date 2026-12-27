@@ -111,9 +111,8 @@ for k=1:numel(board)
     [cols,x] = gridPoints(column,width);
     z = origin(id)+(x+1i*y.')/rotation(id);
     labels(rows,cols) = id;
-    for channel=1:3
-        image(rows,cols,channel) = interp2(faces.tiles{id}(:,:,channel),real(z),imag(z),'linear');
-    end
+    % A shared row or column can extend beyond a clipped tile's raster.
+    image(rows,cols,:) = jigsaw_auto.assembly.samplePhoto(faces.tiles{id},z);
 end
 end
 

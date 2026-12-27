@@ -34,6 +34,22 @@ classdef TableAssemblySpec < matlab.unittest.TestCase
             end
         end
 
+        function samplesAClippedFaceWithinItsRaster(testCase)
+            % Two full neighbors set a nine-pixel row height. The clipped
+            % face has a smaller raster and its outer rows must stay finite.
+            tiles = repmat({zeros(13,13,3)},1,6);
+            masks = repmat({true(13)},1,6);
+            tiles{1} = repmat((1:7).'/8,1,7,3);
+            masks{1} = true(7);
+            faces = struct('tiles',{tiles},'masks',{masks},'faceAxis',-1i*ones(6,1), ...
+                'width',[3 6;repmat([9 6],5,1)],'matrix',inf(24));
+            empty = zeros(0,2);
+            result = jigsaw_auto.assembly.faceLayout(faces,empty,empty,empty,[1 5 9;13 17 21]);
+            testCase.verifyEqual(result.labels(1:9,1:6),ones(9,6,'uint32'));
+            expected = single([1 1 2 3 4 5 6 7 7].'/8);
+            testCase.verifyEqual(result.image(1:9,1:6,:),repmat(expected,1,6,3));
+        end
+
         function chargesOnlyOccupiedSquaresAndPhysicalContacts(testCase)
             rim = (1:16).';
             cost = 2*ones(16);
