@@ -11,12 +11,15 @@ if nargin<5,optimize=true;end
 if n<2 || numel(masks)~=n,error("jigsaw_auto:Fragments","Supply at least two masked pieces.");end
 for k=1:n
     mask=logical(masks{k});
-    if ~isequal(size(mask),size(images{k},[1 2])) || nnz(mask)<64
-        error("jigsaw_auto:Mask","Each mask must match its image and contain at least 64 pixels.");
+    % A cross-cut page can leave short tails at the two ends. A
+    % rectangle needs two samples for the edge gradient, not an arc.
+    rectangle = all(mask(:)) && min(size(mask))>=2;
+    if ~isequal(size(mask),size(images{k},[1 2])) || (~rectangle && nnz(mask)<64)
+        error("jigsaw_auto:Mask","Match the mask to the piece. Free outlines require at least 64 pixels.");
     end
     images{k}=labkit.image.im2double(images{k});
     if ismatrix(images{k}),images{k}=repmat(images{k},1,1,3);end
-    if matchable(k)
+    if matchable(k) && ~rectangle
         mask = jigsaw_auto.assembly.connectedCut(mask);
         if isempty(mask)
             error("jigsaw_auto:Mask","Use one connected outline per piece.");

@@ -12,11 +12,7 @@ assert(~isempty(paths),'At least one image is required.');
 timer=tic;ds=struct([]);
 if isscalar(paths)
  advance(0);
- R=jigsaw_auto.assembly.largeSheet(paths{1},progress,advance,live,reference,[],policy);
- if isempty(reference) && strcmpi(policy,'auto') && isfield(R,'inspection') && ...
-         R.inspection.table && size(R.centers,1)<=256
-     R=jigsaw_auto.assembly.reviewSheet(R,paths{1},progress,live);
- end
+ R=jigsaw_auto.assembly.largeSheet(paths{1},progress,advance,live,reference,policy);
  if ~isempty(R)
      R.elapsed=toc(timer);
      advance(1);

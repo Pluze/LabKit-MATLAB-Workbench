@@ -1,4 +1,7 @@
-function [pairs,board] = boardPairs(distance,sides,rim,searchCost)
+function [pairs,board] = boardPairs(distance,sides,rim,searchCost,required)
+if nargin<5
+    required = [];
+end
 squareFaces = nargin>=4 && ~isempty(searchCost);
 if ~squareFaces
     searchCost = distance;
@@ -15,7 +18,10 @@ for side=sides
         % Curved boundaries can fit several sides before a loop closes.
         beamWidth = 800;
     end
-    layout = jigsaw_auto.assembly.searchFrame(searchCost,rim,grid,beamWidth,[],squareFaces);
+    layout = jigsaw_auto.assembly.searchFrame(searchCost,rim,grid,beamWidth,required,squareFaces);
+    if isempty(layout)
+        continue
+    end
     top = layout(1:end-1,:);
     bottom = layout(2:end,:);
     left = layout(:,1:end-1);

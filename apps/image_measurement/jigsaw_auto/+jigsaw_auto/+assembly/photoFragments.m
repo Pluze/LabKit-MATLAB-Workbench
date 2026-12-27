@@ -5,9 +5,23 @@ if nargin<3
     advance = @(~)[];
 end
 selected = cuts;
+if isfield(cuts,'faces')
+    foreground = cameraMask(cuts);
+    faces = jigsaw_auto.assembly.sampleFaces(labkit.image.im2double(cuts.photo),~foreground,cuts.faces);
+    % An exposed side occurs on approximately 1/sqrt(n) of the sides
+    % of a compact grid. Use its log odds at the square witness scale.
+    n = numel(faces.faceAxis);
+    faces.matrix = jigsaw_auto.assembly.headingEvidence(faces.matrix,faces.faceAxis,faces.width);
+    faces.rim = .30*log(sqrt(n)-1)*ones(4*n,1);
+    result = jigsaw_auto.assembly.faceLayout(faces,zeros(0,2),zeros(0,2));
+    result.foreground = foreground;
+    return
+end
 strips = jigsaw_auto.assembly.stripPlane(cuts);
 if ~isempty(strips)
-    strips.foreground = cameraMask(cuts);
+    if ~isempty(cuts.frame)
+        strips.foreground = cameraMask(cuts);
+    end
     result = strips;
     return
 end
@@ -23,7 +37,10 @@ end
 rectangles = jigsaw_auto.assembly.rectanglePlane(cuts);
 if ~isempty(rectangles)
     rectangles.foreground = cameraMask(cuts);
-    result = jigsaw_auto.assembly.levelPhoto(rectangles);
+    result = rectangles;
+    if ~isfield(result,'sheetSize')
+        result = jigsaw_auto.assembly.levelPhoto(result);
+    end
     return
 end
 outlines = {cuts};

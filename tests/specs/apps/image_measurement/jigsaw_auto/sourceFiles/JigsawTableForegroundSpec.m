@@ -1,5 +1,22 @@
 classdef JigsawTableForegroundSpec < matlab.unittest.TestCase
     methods (Test, TestTags = {'Contract:source', 'Env:headless'})
+        function bridgesInkAcrossAFullLengthStripOnly(testCase)
+            page = false(240,220);
+            for col=[20 52 84 116 148 180]
+                page(25:215,col+(1:11)) = true;
+            end
+            broken = page;
+            broken(70:73,53:63) = false;
+            rgb = uint8(repmat(43+179*broken,1,1,3));
+            restored = jigsaw_auto.sourceFiles.lightingMask(rgb,broken);
+            testCase.verifyEqual(restored,page);
+            % The same four-pixel gap must not join parallel full strips.
+            separate = page;
+            separate(25:215,36:46) = true;
+            rgb = uint8(repmat(43+179*separate,1,1,3));
+            testCase.verifyEqual(jigsaw_auto.sourceFiles.lightingMask(rgb,separate),separate);
+        end
+
         function recoversNeutralFacesOnDarkCloth(testCase)
             [x,y] = meshgrid(1:200,1:160);
             truth = abs(mod(x,40)-20)<10 & abs(mod(y,40)-20)<10;

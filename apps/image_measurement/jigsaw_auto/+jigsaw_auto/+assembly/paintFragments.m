@@ -3,11 +3,22 @@ function [pixels,labels,shift] = paintFragments(images,masks,inside,rotation,shi
 n = numel(images);
 % Lay disconnected components side by side without inventing joins.
 cursor=1;
+top=1;
+bottom=1;
+span=inf;
+if numel(unique(group))>16
+    span=ceil(sqrt(2*sum(cellfun(@numel,inside))));
+end
 for id=unique(group)
     ids=find(group==id);
     [lo,hi]=boundsOf(ids,inside,rotation,shift);
-    shift(ids)=shift(ids)+cursor+1i-lo;
+    if cursor>1 && cursor+real(hi-lo)>span
+        cursor=1;
+        top=bottom+12;
+    end
+    shift(ids)=shift(ids)+cursor+1i*top-lo;
     cursor=cursor+real(hi-lo)+12;
+    bottom=max(bottom,top+imag(hi-lo));
 end
 [~,hi]=boundsOf(1:n,inside,rotation,shift);
 dims=ceil([imag(hi) real(hi)]);

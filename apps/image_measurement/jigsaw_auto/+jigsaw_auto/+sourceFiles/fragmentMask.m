@@ -1,8 +1,10 @@
-function [mask,region] = fragmentMask(rgb)
+function [mask,region,paper,onMat] = fragmentMask(rgb)
 % Recover shadow bridges only when a second segmentation independently
 % isolates substantial bodies inside the same foreground.
 % On a dark neutral desk, the light substrate of a printed page is
 % stronger evidence than individual glyphs or reflected light on grain.
+paper = false;
+onMat = false;
 gray = mean(single(rgb),3);
 depth = min(8,size(gray,1));
 border = gray([1:depth end-depth+1:end],:);
@@ -23,12 +25,26 @@ if median(border(:))<85 && nnz(gray>160)>.005*numel(gray)
         if parts.NumObjects>bodies.NumObjects && min(areas)>.4*median(areas)
             page = fine;
         end
+        % A gray photograph can also have bright islands. Trust a
+        % substrate only when it surrounds repeated ink marks, with
+        % at least three times as much exposed paper as ink. Ignore
+        % two pixels at a cut and marks no larger than a 2-by-2 speck.
+        inside = jigsaw_auto.pixels.shrink(page,ones(5));
+        ink = inside & ~bright;
+        marks = jigsaw_auto.pixels.components(ink);
+        marksPerBody = 8; % Two short rows of four separated strokes.
+        paper = nnz(ink)*4<=nnz(inside) && ...
+            nnz(cellfun(@numel,marks.PixelIdxList)>4)>=marksPerBody*max(bodies.NumObjects,parts.NumObjects);
         mask = page;
         region = page;
         return
     end
 end
-mask = jigsaw_auto.sourceFiles.tableMask(rgb);
+[mask,onMat] = jigsaw_auto.sourceFiles.tableMask(rgb);
+if onMat
+    region = mask;
+    return
+end
 initial = jigsaw_auto.pixels.components(mask);
 areas = cellfun(@numel,initial.PixelIdxList);
 % A sparse field of small fragments on a dark mat can expose illumination

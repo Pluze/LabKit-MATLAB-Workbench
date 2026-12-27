@@ -1,4 +1,4 @@
-function [tiles,parts,matchable] = rectifyCuts(images,masks,origins,frame,tilt,matchable)
+function [tiles,parts,matchable,anchor] = rectifyCuts(images,masks,origins,frame,tilt,matchable)
 preserveUnresolved = nargin==6;
 if ~preserveUnresolved,matchable=true(size(masks));end
 % Inverse sample one pinhole plane. Crop origins are one-based [file x y].
@@ -7,6 +7,7 @@ focal = max(frame);
 center = (fliplr(frame)+1)/2;
 tiles = cell(size(images));
 parts = cell(size(masks));
+anchor = zeros(1,numel(masks));
 magnitude = hypot(tilt(1),tilt(2));
 axisVector = tilt/max(magnitude,eps);
 angle = magnitude*pi/180;
@@ -30,6 +31,8 @@ for k=1:numel(images)
     x = (x+(stretch-1)*along*axisVector(1))./denominator;
     y = (y+(stretch-1)*along*axisVector(2))./denominator;
     [u,v] = meshgrid(floor(min(x)):ceil(max(x)),floor(min(y)):ceil(max(y)));
+    % Position of the crop's first pixel in the rectified camera plane.
+    anchor(k) = complex(u(1),v(1));
     along = (axisVector(1)*u+axisVector(2)*v)/stretch;
     scale = 1-slope*along;
     u = u-(stretch-1)*along*axisVector(1);

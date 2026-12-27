@@ -4,13 +4,15 @@ r=s.result;
 ready=~isempty(r);
 hasJoin=ready && ~isempty(r.cost);
 free=ready && isfield(r,'groups');
-canCorrect=free || (hasJoin && ~isempty(r.matrix) && all(r.board(:)>0));
+canCorrect=free || (hasJoin && ~isempty(r.matrix) && size(r.matrix,1)==4*nnz(r.board));
 score="Solve first to inspect a seam.";
 if free && ~hasJoin
     score="No matching cuts. Check piece outlines.";
 elseif hasJoin
     score=compose("Join %d of %d",s.seam,numel(r.cost));
-    if isfinite(r.cost(s.seam))
+    if isfield(r,'stripPath')
+        score=score+" · "+jigsaw_auto.assembly.fragmentReason(r,s.seam);
+    elseif isfinite(r.cost(s.seam))
         score=score+compose(" · cost %.2f",r.cost(s.seam));
         if free
             score=score+" · "+jigsaw_auto.assembly.fragmentReason(r,s.seam);
@@ -42,9 +44,19 @@ if s.mode=="Numbers" && s.picking
 else
     view=view.text("numbers","Pick two pieces on board");
 end
-if s.smooth
+if free && isfield(r,'stripPath')
+    if s.smooth
+        view=view.text("smooth","Show joins");
+    elseif isfield(r.stripPath,'tableCenter')
+        view=view.text("smooth","Balance light");
+    elseif isfield(r.stripPath,'samples') && r.stripPath.paper
+        view=view.text("smooth","Level paper");
+    else
+        view=view.text("smooth","Preview PNG");
+    end
+elseif s.smooth
     view=view.text("smooth","Restore cuts");
-elseif free
+elseif free && ~isfield(r,'sheetSize')
     view=view.text("smooth","Fill narrow gaps");
 else
     view=view.text("smooth","Blend seams");

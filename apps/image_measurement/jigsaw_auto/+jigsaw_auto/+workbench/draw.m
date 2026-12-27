@@ -10,7 +10,7 @@ function draw(axesById,s)
         title(ax,"Start with a photo or try the example");
         prompt="Try six tiles to explore the controls";
         if s.photoCount>0
-            prompt="Grid puzzle → Solve puzzle    ·    Irregular → Join irregular fragments";
+            prompt="Grid → Solve puzzle    ·    Other cuts → Join fragments or strips";
         end
         text(ax,0.5,0.55,prompt,Units="normalized",HorizontalAlignment="center",FontSize=13);
         text(ax,0.5,0.45,"For a complete image, open Create and choose a cut style.",Units="normalized",HorizontalAlignment="center");
@@ -30,11 +30,32 @@ function draw(axesById,s)
     pixels=r.image;
     if s.smooth,pixels=s.clean;end
     if s.mode=="Numbers"
+        if isfield(r,'stripPath')
+            % Mark the full clickable strip even when its number is wider
+            % than the strip itself. Neither overlay is part of the export.
+            marked = r.labels==s.first | (~s.picking & r.labels==s.second);
+            channel = pixels(:,:,3);
+            channel(marked) = .35*channel(marked);
+            pixels(:,:,3) = channel;
+        end
         image(ax,pixels);
         axis(ax,'image','off');
         if isfield(r,'groups')
             id=1:numel(r.groups);
             positions=r.centers;
+            if isfield(r,'stripPath')
+                % Stagger IDs along the long axis. Hit testing continues
+                % to use the strip pixels even when the page is rotated.
+                lanes=min(9,ceil(numel(id)/8));
+                along=(1+mod(id-1,lanes))/(lanes+1);
+                if mod(r.turns,2)==0
+                    [~,order]=sort(real(positions));
+                    positions(order)=complex(real(positions(order)),1+along*(size(pixels,1)-1));
+                else
+                    [~,order]=sort(imag(positions));
+                    positions(order)=complex(1+along*(size(pixels,2)-1),imag(positions(order)));
+                end
+            end
         else
             [row,col,id]=find(ceil(r.board/4));
             pitch=size(pixels,1)/size(r.board,1);
@@ -58,7 +79,7 @@ function draw(axesById,s)
         if s.picking
             prompt=compose("Piece %d selected · click its neighbor",s.first);
         else
-            prompt=compose("Pieces %d + %d · choose Lock pair and solve",s.first,s.second);
+            prompt=compose("Pieces %d + %d · choose Lock and solve",s.first,s.second);
         end
         text(detail,.5,.5,prompt,Units="normalized",HorizontalAlignment="center");
         return

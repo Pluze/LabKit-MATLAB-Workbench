@@ -1,15 +1,29 @@
 function result = rectanglePlane(cuts)
 % A rectangular board is identifiable only if the individual faces
-% support four straight sides in one camera plane.
+% support a common frame in one camera plane.
 result = [];
 n = numel(cuts.masks);
 sides = 2:floor(sqrt(n));
 sides = sides(mod(n,sides)==0);
-if isempty(sides) || isempty(cuts.frame)
+if n<4 || isempty(cuts.frame)
     return
 end
+[result,areaAngle,observation] = jigsaw_auto.assembly.photoPlane(cuts,~isempty(sides));
+% Resolve straight rectangles with measurable side lengths before
+% allowing a sheet to introduce forks along their common sides.
+if isempty(result) && ~isempty(sides)
+    result = rectanglesInPlane(cuts,areaAngle,sides);
+end
+if isempty(result) && ~isempty(observation)
+    result = jigsaw_auto.assembly.sheetPlane(cuts,observation);
+end
+end
+
+function result = rectanglesInPlane(cuts,areaAngle,sides)
+result = [];
+n = numel(cuts.masks);
 [axial,oblique] = jigsaw_auto.assembly.estimateTilt(cuts.masks,cuts.origins,cuts.frame);
-trials = unique([0 0;axial;oblique;areaTilt(cuts)],'rows');
+trials = unique([0 0;axial;oblique;areaAngle],'rows');
 % A mean edge residual of three percent is about one pixel on a
 % 32-pixel face. Larger deviations need free contour matching.
 meanTolerance = .03;
@@ -53,21 +67,8 @@ pitch = median(depth);
 frameCost = distance;
 searchCost = [];
 if uniform
-    [distance,printed] = lineEvidence(plane,distance);
-    if printed
-        % Absolute line penalties distinguish crosswise rows even
-        % where several blank margins tie for second place.
-        frameCost = distance-median(distance(:));
-        searchCost = frameCost-.5*(min(frameCost,[],2)+min(frameCost));
-    else
-        % A seam replaces two exposed sides. Compare its cost with
-        % the geometric mean of their runner-up costs. A tied best
-        % match contributes no evidence on that side.
-        ranked = mink(distance,2,1);
-        alternative = log(max(eps,ranked(2,:)));
-        frameCost = log(max(eps,distance))-.5*(alternative+alternative.');
-        searchCost = frameCost;
-    end
+    frameCost = jigsaw_auto.assembly.contactEvidence(distance);
+    searchCost = frameCost;
 end
 pairs = jigsaw_auto.assembly.boardPairs(frameCost,sides,zeros(4*n,1),searchCost);
 piece = ceil((1:4*n)'/4);
@@ -99,33 +100,6 @@ for clearance=0:double(uniform)
         result.candidates = [primary;sortrows(links(~chosen,:),3)];
         return
     end
-end
-end
-
-function tilt = areaTilt(cuts)
-% The inverse projection has Jacobian proportional to (1+slope*x)^-3.
-% For equal faces the cube root of observed area is affine in location.
-tilt = [0 0];
-n = numel(cuts.masks);
-xy = zeros(n,2);
-width = zeros(n,1);
-for k=1:n
-    [y,x] = find(cuts.masks{k});
-    xy(k,:) = cuts.origins(k,2:3)-1+[mean(x) mean(y)];
-    width(k) = numel(x)^(1/3);
-end
-xy = (xy-(fliplr(cuts.frame)+1)/2)/max(cuts.frame);
-design = xy-mean(xy,1);
-gram = design.'*design;
-if gram(1,1)*gram(2,2)-gram(1,2)^2<=eps
-    return
-end
-gradient = gram\(design.'*(width-mean(width)));
-offset = mean(width)-mean(xy,1)*gradient;
-% Stay inside the same camera range as the corner estimator.
-angle = atan(norm(gradient)/max(eps,offset))*180/pi;
-if angle>=2 && angle<=40
-    tilt = angle*gradient.'/norm(gradient);
 end
 end
 
@@ -186,7 +160,8 @@ for k=1:n
         end
     end
 end
-distance = jigsaw_auto.assembly.gradientCosts(outer(:,2:end-1,:),inner(:,2:end-1,:));
+distance = jigsaw_auto.assembly.gradientCosts(outer(:,2:end-1,:),inner(:,2:end-1,:),false);
+distance = distance/max(eps,median(distance(:)));
 % One uncertain pixel per endpoint. When length distinguishes cuts,
 % express relative mismatch in units of the typical fractional error.
 % The absolute loss limits the effect of a clipped corner.
@@ -197,45 +172,4 @@ if ~uniform
 end
 piece = ceil((1:4*n)/4);
 distance(piece==piece.') = inf;
-end
-
-function [distance,printed] = lineEvidence(plane,distance)
-printed = false;
-% Monochrome print has a measurable direction even when two facing
-% margins are blank. Compare profiles perpendicular to the text lines.
-n = numel(plane.images);
-samples = 48;
-profiles = zeros(4*n,samples);
-for k=1:n
-    rgb = plane.images{k};
-    chroma = max(rgb,[],3)-min(rgb,[],3);
-    % Same neutral-paper criterion as stripPlane, excluding the desk.
-    if mean(chroma(plane.masks{k}))>=.025
-        return
-    end
-    % Leave the outer seven percent on each side out of the projection.
-    w = linspace(-.43,.43,samples)*sqrt(nnz(plane.masks{k}));
-    z = plane.center(k)+plane.axis(k)*(w+1i*w.');
-    patch = interp2(mean(rgb,3),real(z),imag(z),'linear',0);
-    patch = (patch-mean(patch(:)))/max(eps,std(patch(:)));
-    rows = mean(patch,2).';
-    columns = mean(patch,1);
-    profiles(4*k-3:4*k,:) = [rows;fliplr(columns);fliplr(rows);columns];
-end
-strength = std(profiles,0,2);
-axis = strength(1:4:end)-strength(2:4:end);
-% Require a typical directional difference of a quarter of the patch
-% contrast. The two opposite sides of each face share an axis.
-if median(abs(axis))<.25
-    return
-end
-contrast = reshape([1;-1;1;-1]*axis.',[],1);
-profiles = profiles./max(eps,strength);
-agreement = profiles*flip(profiles,2).'/(samples-1);
-% Five profile units per gradient unit on the printed development set.
-% Discount phase evidence unless both sides carry horizontal lines.
-printed = true;
-profileWeight = 5;
-support = max(0,min(contrast,contrast.'));
-distance = distance+abs(contrast-contrast.')+profileWeight*support.*(1-agreement);
 end

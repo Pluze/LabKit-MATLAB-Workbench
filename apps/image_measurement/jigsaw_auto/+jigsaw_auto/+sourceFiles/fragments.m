@@ -3,6 +3,7 @@ function [cuts,rim] = fragments(paths)
 % shared camera geometry and comparable whole-scene boundary estimates.
 cuts.frame = [];
 cuts.shoulders = [];
+cuts.stripEdges = {};
 cuts.images = {};
 cuts.masks = {};
 cuts.origins = zeros(0,3);
@@ -17,8 +18,28 @@ for k=1:numel(paths)
     end
     if isempty(alpha)
         pixels = jigsaw_auto.pixels.bytes(rgb);
-        [mask,region] = jigsaw_auto.sourceFiles.fragmentMask(pixels);
+        if numel(paths)>=4
+            [strip,trace] = jigsaw_auto.sourceFiles.pageStrip(pixels);
+            if ~isempty(strip)
+                cuts.stripEdges{end+1} = trace;
+                cuts.images{end+1} = strip;
+                cuts.masks{end+1} = true(size(strip,[1 2]));
+                cuts.origins(end+1,:) = [k 1 1];
+                continue
+            end
+        end
         if isscalar(paths)
+            photo = measuredCuts(pixels,rgb,k);
+            if ~isempty(photo)
+                cuts = photo;
+                return
+            end
+        end
+        [mask,region,paper,onMat] = jigsaw_auto.sourceFiles.fragmentMask(pixels);
+        % White paper isolated on a dark surface already supplies a
+        % substrate mask. Reclassifying the cast shadow by contrast can
+        % make a thin strip wider even when its ink boundary was clear.
+        if isscalar(paths) && ~paper && ~onMat
             mask = jigsaw_auto.sourceFiles.lightingMask(pixels,mask);
         end
     else
@@ -30,8 +51,24 @@ for k=1:numel(paths)
     cuts.origins = [cuts.origins;pieces.origins];
     if isempty(alpha) && isscalar(paths)
         cuts.frame = double(size(rgb,[1 2]));
+        cuts.photo = rgb;
         if numel(cuts.masks)>8 && numel(cuts.masks)<16
             cuts = repairNotches(cuts,mask);
+        end
+        if ~paper && ~onMat && numel(cuts.masks)<32 && ...
+                ~jigsaw_auto.sourceFiles.resolvedContours(cuts.masks)
+            primary = false(cuts.frame);
+            for j=1:numel(cuts.masks)
+                primary(indices(cuts,j,cuts.frame)) = true;
+            end
+            stable = jigsaw_auto.sourceFiles.stableBodies(pixels,primary);
+            if ~isequal(stable,primary)
+                pieces = extract(rgb,stable,k,false);
+                cuts.masks = pieces.masks;
+                cuts.images = pieces.images;
+                cuts.origins = pieces.origins;
+                mask = stable;
+            end
         end
         if numel(cuts.masks)>=3
             % A tilted tab may lose a small tip against pale paper.
@@ -176,4 +213,34 @@ end
 function ids = indices(cuts,k,frame)
 [row,col] = find(cuts.masks{k});
 ids = sub2ind(frame,row+cuts.origins(k,3)-1,col+cuts.origins(k,2)-1);
+end
+
+function cuts = measuredCuts(pixels,rgb,k)
+cuts = [];
+[h,w] = size(pixels,[1 2]);
+if min(h,w)<96
+    return
+end
+step = max(2,ceil(max(h,w)/310));
+x = 3:step:w-2;
+y = 3:step:h-2;
+% Use the colored-field model only where there is a measurable
+% chromatic signal. Repeated neutral page marks have their own support.
+sample = pixels(y,x,:);
+if nnz(max(sample,[],3)-min(sample,[],3)>24)<.01*numel(x)*numel(y)
+    return
+end
+[score,shade] = jigsaw_auto.sourceFiles.cutField(pixels);
+parallel = jigsaw_auto.sourceFiles.parallelCuts(pixels,score>2,x,y);
+if ~isempty(parallel)
+    cuts = extract(rgb,parallel,k,false);
+else
+    cuts = jigsaw_auto.sourceFiles.repeatedCuts(rgb,score,shade);
+end
+if ~isempty(cuts)
+    cuts.frame = [h w];
+    cuts.photo = rgb;
+    cuts.stripEdges = {};
+    cuts.shoulders = [];
+end
 end

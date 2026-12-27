@@ -1,4 +1,18 @@
-function bw=tableMask(I,mode)
+function [bw,onMat,subtle,housing]=tableMask(I,mode)
+onMat = false;
+subtle = [];
+housing = [];
+if nargin<2 && jigsaw_auto.sourceFiles.hasMat(I)
+    if nargout>2
+        [bw,subtle,housing] = jigsaw_auto.sourceFiles.matMask(I);
+    else
+        bw = jigsaw_auto.sourceFiles.matMask(I);
+    end
+    if ~isempty(bw)
+        onMat = true;
+        return
+    end
+end
 if nargin<2,mode=0;end
 % Estimate substrate color locally. Use border statistics to suppress grain.
 dims=size(I,[1 2]);

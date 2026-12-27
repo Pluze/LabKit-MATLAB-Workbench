@@ -1,6 +1,20 @@
 function reason = fragmentReason(result,seam)
 % A path remaining after deleting this edge independently supports the pair.
 pair = result.pairs(seam,:);
+if isfield(result,'stripPath')
+    if ismember(pair,result.required,'rows')
+        reason = "Locked pair.";
+    elseif any(result.stripPath.blank(pair))
+        reason = "Blank strip. Check order.";
+    elseif result.stripAdvantage(seam)==0
+        reason = "Equal edge fits.";
+    elseif result.reciprocal(seam)
+        reason = "Best on both sides.";
+    else
+        reason = "Closer local fit exists.";
+    end
+    return
+end
 other = result.pairs;
 other(seam,:) = [];
 seen = false(1,numel(result.groups));

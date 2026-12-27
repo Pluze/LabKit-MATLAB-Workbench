@@ -684,7 +684,9 @@ for i=left
                 max(imag(bounds))<1-padding || min(imag(bounds))>size(mask,1)+padding
             continue
         end
-        z = (inside{j}*a(j)+t(j)-t(i))/a(i);
+        % Compose once in the target frame. The same similarity maps
+        % every source pixel, including the forbidden rim.
+        z = inside{j}*(a(j)/a(i))+(t(j)-t(i))/a(i);
         if forbidden
             mask = jigsaw_auto.pixels.expand(jigsaw_auto.pixels.surround(mask,[3 3]),ones(7));
             z = z+3+3i;

@@ -53,6 +53,7 @@ end
 % Change segmentation only to resolve a split or a bridge.
 original = jigsaw_auto.pixels.components(mask);
 proposed = jigsaw_auto.pixels.components(candidate);
+[candidate,proposed] = bridgeInk(candidate,proposed);
 quality = coherence(original,size(gray));
 if proposed.NumObjects~=original.NumObjects && coherence(proposed,size(gray))>quality
     mask = candidate;
@@ -140,10 +141,59 @@ for step=1:numel(levels)
 end
 end
 
-function value = coherence(parts,frame)
+function [mask,parts] = bridgeInk(mask,parts)
+% A dark rule can cut through a light strip. Only close an interrupted
+% page if all resulting bodies have the same long, straight geometry.
+if parts.NumObjects<5
+    return
+end
+areas = cellfun(@numel,parts.PixelIdxList);
+if min(areas)>=median(areas)/2
+    return
+end
+[~,lengths,widths] = coherence(parts,size(mask));
+if median(lengths./widths)<4 || min(lengths)>=median(lengths)/2
+    return
+end
+% The field estimate already closes one pixel on each side. Test
+% one more, leaving the other silhouettes exactly as measured.
+test = jigsaw_auto.pixels.closeMask(mask,ones(5));
+joined = jigsaw_auto.pixels.components(test);
+if joined.NumObjects>=parts.NumObjects || joined.NumObjects<4
+    return
+end
+[~,span,breadth] = coherence(joined,size(mask));
+if any(span<4*breadth) || min(span)<max(span)/2
+    return
+end
+labels = zeros(size(mask));
+for k=1:parts.NumObjects
+    labels(parts.PixelIdxList{k}) = k;
+end
+for k=1:joined.NumObjects
+    ids = joined.PixelIdxList{k};
+    source = unique(labels(ids));
+    source = source(source>0);
+    if numel(source)>1
+        % Both sections must fit the same width within the two-pixel
+        % uncertainty at each edge. Do not bridge two full-length pieces.
+        if min(lengths(source))>=median(lengths)/2 || any(abs(widths(source)-breadth(k))>4)
+            return
+        end
+    else
+        test(ids) = mask(ids);
+    end
+end
+mask = test;
+parts = jigsaw_auto.pixels.components(mask);
+end
+
+function [value,lengths,widths] = coherence(parts,frame)
 % A filled rectangle has area 12 times the product of its principal
 % standard deviations. Bridges inflate the spread, debris splits area.
 value = 0;
+lengths = zeros(1,parts.NumObjects);
+widths = lengths;
 if parts.NumObjects<3
     return
 end
@@ -154,6 +204,11 @@ for k=1:numel(areas)
     coords = [x-mean(x) y-mean(y)];
     moment = (coords'*coords)/areas(k);
     spread = moment(1,1)*moment(2,2)-moment(1,2)^2;
+    % Twelve times each principal variance estimates squared side length.
+    trace = moment(1,1)+moment(2,2);
+    gap = hypot(moment(1,1)-moment(2,2),2*moment(1,2));
+    lengths(k) = sqrt(6*(trace+gap)+1);
+    widths(k) = sqrt(6*max(0,trace-gap)+1);
     fill(k) = min(1,areas(k)/(12*sqrt(max(eps,spread))));
 end
 typical = median(areas);

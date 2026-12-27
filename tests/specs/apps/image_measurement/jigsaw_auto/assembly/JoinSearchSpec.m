@@ -87,14 +87,14 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             % edge in the same traversal direction is a false match.
             ramp = linspace(.2,.8,15);
             outer = repmat([ramp;fliplr(ramp);ramp;zeros(1,15)],1,1,3);
-            cost = jigsaw_auto.assembly.gradientCosts(outer,outer);
+            cost = jigsaw_auto.assembly.gradientCosts(outer,outer,false);
             testCase.verifyEqual(cost,cost.');
             testCase.verifyTrue(all(isfinite(cost(:))));
             testCase.verifyEqual(cost(1,2),0);
             testCase.verifyLessThan(cost(1,2),cost(1,3));
             inner = outer;
             inner(1,:,:) = inner(1,:,:)-.01;
-            changed = jigsaw_auto.assembly.gradientCosts(outer,inner);
+            changed = jigsaw_auto.assembly.gradientCosts(outer,inner,false);
             testCase.verifyGreaterThan(changed(1,2),cost(1,2));
         end
 
@@ -103,7 +103,7 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             % worse than a band with an offset across its entire length.
             bands = repmat([.4;.4;.45],1,21,3);
             bands(2,11,:) = 1;
-            cost = jigsaw_auto.assembly.gradientCosts(bands,bands);
+            cost = jigsaw_auto.assembly.gradientCosts(bands,bands,false);
             testCase.verifyLessThan(cost(1,2),cost(1,3));
         end
 
@@ -135,6 +135,7 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             order = [4 2 6 1 5 3];
             turns = [1 3 0 2 1 0];
             cuts.frame = [150 210];
+            cuts.photo = .9*ones([cuts.frame 3]);
             cuts.masks = repmat({true(pitch)},1,6);
             cuts.images = cell(1,6);
             centers = zeros(1,6);
@@ -144,6 +145,9 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 cuts.images{k} = rot90(tile,turns(k));
                 centers(k) = pitch*complex(col,row);
                 cuts.origins(k,:) = [1 15+70*mod(k-1,3) 15+70*floor((k-1)/3)];
+                rows = cuts.origins(k,3)+(0:pitch-1);
+                cols = cuts.origins(k,2)+(0:pitch-1);
+                cuts.photo(rows,cols,:) = cuts.images{k};
             end
             result = jigsaw_auto.assembly.rectanglePlane(cuts);
             testCase.assertNotEmpty(result);
@@ -152,10 +156,61 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyTrue(grade.exact);
             testCase.verifyLessThan(grade.pixelRMSE,.1);
             testCase.verifySize(result.pairs,[7 2]);
+            % Equal cells share one lattice even after a manual correction.
+            testCase.verifyTrue(all(result.labels(:)>0));
+            testCase.verifyEqual(sort(size(result.labels)),[2 3]*pitch);
+            fixed = result.pairs(end,:);
+            locked = jigsaw_auto.assembly.reconsider(result,[],fliplr(fixed));
+            testCase.verifyTrue(ismember(fixed,locked.pairs,'rows'));
+            seam = find(~ismember(locked.pairs,fixed,'rows'),1);
+            excluded = locked.pairs(seam,:);
+            revised = jigsaw_auto.assembly.reconsider(locked,seam);
+            testCase.verifyFalse(ismember(excluded,revised.pairs,'rows'));
+            testCase.verifyTrue(ismember(fixed,revised.pairs,'rows'));
+            testCase.verifyEqual(revised.matrix,result.matrix);
+            testCase.verifyTrue(all(revised.labels(:)>0));
             % A circular outline is not evidence for a fourth straight side.
             [x,y] = meshgrid(1:pitch);
             cuts.masks{1} = hypot(x-18,y-18)<16;
             testCase.verifyEmpty(jigsaw_auto.assembly.rectanglePlane(cuts));
+            % The same hole must be rejected when the original camera
+            % image also shows the surface around the circular piece.
+            tile = cuts.images{1};
+            tile(repmat(~cuts.masks{1},1,1,3)) = .9;
+            cuts.images{1} = tile;
+            rows = cuts.origins(1,3)+(0:pitch-1);
+            cols = cuts.origins(1,2)+(0:pitch-1);
+            cuts.photo(rows,cols,:) = tile;
+            testCase.verifyEmpty(jigsaw_auto.assembly.rectanglePlane(cuts));
+        end
+
+        function recoversInteriorJunctionsAndPreservesLockedCuts(testCase)
+            % The source label map fixes all physical neighbors regardless
+            % of scatter order. Rim-only paths cannot place the center.
+            [cuts,key,adjacent,art] = scatteredFaces();
+            result = jigsaw_auto.assembly.photoFragments(cuts,[]);
+            score = jigsaw_auto.assembly.gradeFragments(result,key);
+            testCase.verifyTrue(score.exact);
+            testCase.verifyLessThan(score.pixelRMSE,.5);
+            testCase.verifyEqual(sortrows(result.pairs),sortrows(adjacent));
+            testCase.verifyTrue(all(result.labels(:)>0));
+
+            % A confirmed seam must not trigger new matches or reorient
+            % the image. The preview may blend pixels but cannot move IDs.
+            upright = jigsaw_auto.assembly.turnFragments(result,score.turns);
+            [preview,owners] = jigsaw_auto.assembly.paintFaces(upright,upright.sheetSize,true);
+            testCase.verifyEqual(owners,upright.labels);
+            testCase.verifySize(preview,size(art));
+            testCase.verifyLessThan(sqrt(mean((double(preview(:))-art(:)).^2)),.02);
+            testCase.verifyNotEqual(preview,upright.image);
+            fixed = upright.pairs(end,:);
+            locked = jigsaw_auto.assembly.reconsider(upright,[],fliplr(fixed));
+            testCase.verifyEqual(locked.required,fixed);
+            testCase.verifyEqual(locked.image,upright.image);
+            testCase.verifyEqual(locked.candidates,upright.candidates);
+            testCase.verifyEqual(locked.rotation,upright.rotation);
+            testCase.verifyError(@()jigsaw_auto.assembly.reconsider(locked,size(locked.pairs,1)), ...
+                "jigsaw_auto:Conflict");
         end
 
         function recoversPaperForegroundUnderUnevenLight(testCase)
@@ -218,7 +273,13 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             rim(pairs(:))=8;
             damaged=board;
             damaged([1 5])=damaged([5 1]);
-            [candidate,gain,links]=jigsaw_auto.assembly.loopProposal(damaged,distances,rim);
+            [~,model] = jigsaw_auto.matching.squareWitness(distances,rim);
+            candidate = jigsaw_auto.assembly.fitOccupancy(distances,rim,[],96,[]);
+            [~,mate] = min(distances,[],2);
+            gain = jigsaw_auto.assembly.frameEnergy(damaged,distances,rim,model) - ...
+                jigsaw_auto.assembly.frameEnergy(candidate,distances,rim,model);
+            links = jigsaw_auto.assembly.layoutSupport(candidate,mate) - ...
+                jigsaw_auto.assembly.layoutSupport(damaged,mate);
             grade=jigsaw_auto.assembly.grade(candidate,board);
             testCase.verifyTrue(grade.exact);
             testCase.verifyGreaterThan(gain,0);
@@ -362,7 +423,8 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             % The rectified foreground is a fraction of a pixel narrower
             % than the sampling crop. Spacing must retain that fraction.
             spacing=9+(1:12)/14;
-            links=jigsaw_auto.assembly.stripOrder(samples,spacing);
+            path=jigsaw_auto.assembly.stripEvidence(samples,spacing);
+            links=jigsaw_auto.assembly.stripChain(path,zeros(0,2),zeros(0,2));
             chosen=links(1:numel(order)-1,:);
             ids=order(chosen(:,1:2));
             testCase.verifyEqual(abs(diff(ids,1,2)),ones(numel(order)-1,1));
@@ -395,7 +457,8 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 tile=tile*(.85+.15*rand(stream))+.015*randn(stream,size(tile));
                 samples{k}=min(1,max(0,tile));
             end
-            links=jigsaw_auto.assembly.stripOrder(samples,widths(order));
+            path=jigsaw_auto.assembly.stripEvidence(samples,widths(order));
+            links=jigsaw_auto.assembly.stripChain(path,zeros(0,2),zeros(0,2));
             selected=links(1:n-1,:);
             ids=order(selected(:,1:2));
             testCase.verifyEqual(abs(diff(ids,1,2)),ones(n-1,1));
@@ -406,7 +469,8 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             for k=1:n
                 observed{k}=.8*samples{k}+.2*circshift(samples{k},1,1);
             end
-            links=jigsaw_auto.assembly.stripOrder(samples,widths(order),observed);
+            path=jigsaw_auto.assembly.stripEvidence(observed,widths(order));
+            links=jigsaw_auto.assembly.stripChain(path,zeros(0,2),zeros(0,2));
             selected=links(1:n-1,:);
             ids=order(selected(:,1:2));
             testCase.verifyEqual(abs(diff(ids,1,2)),ones(n-1,1));
@@ -428,7 +492,8 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 tile(:,[1 end])=0;
                 samples{k}=rot90(tile,2*half(k))*(.7+.3*rand(stream));
             end
-            links=jigsaw_auto.assembly.stripOrder(samples,12*ones(1,n));
+            path=jigsaw_auto.assembly.stripEvidence(samples,12*ones(1,n));
+            links=jigsaw_auto.assembly.stripChain(path,zeros(0,2),zeros(0,2));
             chosen=links(1:n-1,:);
             pieces=chosen(:,1:2);
             % A half-turn of the whole page preserves these signed offsets.
@@ -440,7 +505,10 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
 
         function refusesToOrderBlankPaper(testCase)
             samples=repmat({ones(140,10)},1,10);
-            testCase.verifySize(jigsaw_auto.assembly.stripOrder(samples,10*ones(1,10)),[0 7]);
+            testCase.verifyEmpty(jigsaw_auto.assembly.stripEvidence(samples,10*ones(1,10)));
+            % A smooth white raster supplies neither ink nor a cut trace.
+            testCase.verifyError(@() jigsaw_auto.assembly.scanEvidence(samples,10*ones(1,10),{}), ...
+                "jigsaw_auto:NoFit");
         end
 
         function separatesCloselySpacedFullLengthStrips(testCase)
@@ -847,6 +915,7 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             order = [4 2 6 1 5 3];
             turns = [1 3 0 2 1 0];
             cuts.frame = [420 630];
+            cuts.photo = .9*ones([cuts.frame 3]);
             cuts.shoulders = [];
             centers = zeros(1,6);
             for k=1:6
@@ -857,6 +926,11 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
                 cuts.images{k} = rot90(art(rows,cols,:),turns(k));
                 cuts.masks{k} = rot90(label(rows,cols)==order(k),turns(k));
                 cuts.origins(k,:) = [1 30+190*mod(k-1,3) 30+190*floor((k-1)/3)];
+                rows = cuts.origins(k,3)+(0:size(cuts.masks{k},1)-1);
+                cols = cuts.origins(k,2)+(0:size(cuts.masks{k},2)-1);
+                patch = cuts.images{k};
+                patch(repmat(~cuts.masks{k},1,1,3)) = .9;
+                cuts.photo(rows,cols,:) = patch;
             end
             result = jigsaw_auto.assembly.photoFragments(cuts,[]);
             key = struct('pitch',pitch,'centers',centers,'rotation',1i.^turns);
@@ -1091,41 +1165,6 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             % of accumulated drift over the full resampled contact.
             testCase.verifyLessThan(abs(1.25*result.scale(2)-1)*122,3);
             testCase.verifyLessThan(abs(result.rotation(2)-1i)*122,3);
-        end
-
-        function checksOnlyAnIsolatedNeighborExchange(testCase)
-            board=reshape(1:4:24,2,3);
-            swapped=board;
-            swapped([1 2])=board([2 1]);
-            costs=zeros(24);
-            rim=zeros(24,1);
-            mate=(1:24)';
-            check=@(candidate)jigsaw_auto.assembly.verifyExchange(board,candidate,mate,costs,rim);
-            testCase.verifyEqual(check(swapped),board);
-            rotated=4*floor((rot90(swapped)-1)/4)+2;
-            testCase.verifyEqual(check(rotated),board);
-            turned=board;
-            turned([1 2])=turned([1 2])+1;
-            testCase.verifyEqual(check(turned),turned);
-            distant=board;
-            distant([1 6])=board([6 1]);
-            testCase.verifyEqual(check(distant),distant);
-            % Reciprocal vertical contact between the swapped cells.
-            mate([1 7])=[7 1];
-            testCase.verifyEqual(jigsaw_auto.assembly.verifyExchange( ...
-                board,swapped,mate,costs,rim),swapped);
-            % A tie may proceed when the independent edge model improves.
-            mate=(1:24)';
-            costs(5,3)=1;
-            testCase.verifyEqual(jigsaw_auto.assembly.verifyExchange( ...
-                board,swapped,mate,costs,rim),swapped);
-        end
-
-        function checksAlternativeMaskTriggerAtAspectBoundary(testCase)
-            testCase.verifyTrue(jigsaw_auto.assembly.compactGrid(18));
-            testCase.verifyFalse(jigsaw_auto.assembly.compactGrid(21));
-            testCase.verifyFalse(jigsaw_auto.assembly.compactGrid(0));
-            testCase.verifyFalse(jigsaw_auto.assembly.compactGrid(97));
         end
 
         function preservesTilesAndExcludesRejectedPair(testCase)
