@@ -297,8 +297,17 @@ batches{4} = {9};
 a = [empty batches{:}];
 end
 """, encoding="utf-8")
+    (root / "columnProbe.m").write_text("""function [value,n] = columnProbe(z)
+value = cell(1,size(z,2));
+n = 0;
+for col = z
+    n = n+1;
+    value{n} = col;
+end
+end
+""", encoding="utf-8")
     code, _ = link([
-        "repeatScalar", "reduceJoin", "cellRowProbe", "flagsProbe", "stackProbe", "logicalProbe", "tensorProbe",
+        "columnProbe", "repeatScalar", "reduceJoin", "cellRowProbe", "flagsProbe", "stackProbe", "logicalProbe", "tensorProbe",
         "sizeProbe", "joinProbe", "solveProbe", "elementProbe", "repeatProbe",
         "momentProbe", "scatterProbe", "cellPage", "clipProbe", "powerProbe",
         "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe",
@@ -306,6 +315,16 @@ end
     ], [root])
     scope = {}
     exec(code, scope)
+    columns = scope["ENTRIES"]["columnProbe"]
+    for dtype in (np.complex64, np.complex128):
+        matrix = np.array([[2j, 1-2j, -4], [-1, 4j, 8+3j]], dtype=dtype)
+        for sample in (matrix, matrix[:1], matrix[:, :1], matrix[0, 0]):
+            result, count = columns(sample, _m_nargout=2)
+            assert count == np.atleast_2d(sample).shape[1]
+            assert len(result) == count
+            for i, column in enumerate(result):
+                assert np.asarray(column).dtype == dtype
+                np.testing.assert_array_equal(np.atleast_2d(column), np.atleast_2d(sample)[:, i:i+1])
     for blank in (np.empty((0, 0)), np.empty((2, 0), dtype=bool), Cell(shape=(1, 0))):
         joined = scope["ENTRIES"]["cellRowProbe"](blank)
         assert isinstance(joined, Cell) and joined.shape == (1, 3) and joined == [7, 8, 9]

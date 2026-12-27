@@ -4693,11 +4693,11 @@ def for_columns(value):
         for unit in char_units(value):
             yield char_from_units(unit)
         return
-    if isinstance(value, (Real, np.bool_)):
+    if isinstance(value, (Complex, np.bool_)):
         yield value
         return
-    if not isinstance(value, np.ndarray) or value.ndim not in (1, 2) or value.dtype.kind not in "bifuU":
-        raise Unsupported("for currently requires a real, logical, text, struct or graphics handle array")
+    if not isinstance(value, np.ndarray) or value.ndim not in (1, 2) or value.dtype.kind not in "bifucU":
+        raise Unsupported("for currently requires a numeric, logical, text, struct or graphics handle array")
     rows = np.atleast_2d(value)
     for column in rows.T:
         if column.size == 1:
