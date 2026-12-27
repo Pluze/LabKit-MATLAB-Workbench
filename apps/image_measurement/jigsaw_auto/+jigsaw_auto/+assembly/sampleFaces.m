@@ -22,12 +22,25 @@ distance = inf(4*n);
 stems = [];
 % Long and short edges cannot be interchanged. Preserve the physical
 % spacing of the samples instead of stretching every side to one length.
-for k=1:numel(pitch)
-    sides = (k:numel(pitch):4*n).';
-    opposite = numel(pitch)+1-k;
-    count = round(width(opposite));
+individual = size(pitch,1)>1;
+families = numel(pitch);
+if individual
+    families = 1;
+end
+for k=1:families
+    sides = (k:families:4*n).';
+    if individual
+        depth = reshape([pitch pitch].',[],1);
+        lengthOnSide = reshape(pitch(:,[2 1 2 1]).',[],1);
+        count = round(median(width(:)));
+    else
+        opposite = families+1-k;
+        depth = pitch(k);
+        lengthOnSide = pitch(opposite);
+        count = round(width(opposite));
+    end
     along = ((2:count-1)-.5)/count-.5;
-    outer = positions(sides)+normal(sides).*(pitch(k)/2-1+1i*pitch(opposite)*along);
+    outer = positions(sides)+normal(sides).*(depth/2-1+1i*lengthOnSide*along);
     inner = outer-normal(sides);
     measure = [outer;inner;inner-normal(sides);inner-2*normal(sides)];
     sensor = jigsaw_auto.assembly.projectPhoto(measure,shear,slope)+mid;
@@ -47,19 +60,26 @@ for k=1:numel(pitch)
     if isempty(measured)
         measured = jigsaw_auto.assembly.seamCosts(bands,spread);
     end
+    if individual
+        % Model the length discrepancy as one scalar residual with
+        % a pixel of uncertainty. Linear tails let strong texture
+        % overrule the span estimate at a clipped corner.
+        measured = measured.*sqrt(1+(lengthOnSide-lengthOnSide.').^2);
+    end
     distance(sides,sides) = measured;
 end
 piece = ceil((1:4*n)/4);
 distance(piece==piece.') = inf;
-extent = ceil(hypot(width(1),width(end))/2)-.5*mod(round(width(1))+1,2);
 tiles = cell(1,n);
 masks = cell(1,n);
-grid = -extent:extent;
-z = grid+1i*grid.';
 for k=1:n
+    sizeXY = width(min(k,size(width,1)),:);
+    extent = ceil(hypot(sizeXY(1),sizeXY(end))/2)-.5*mod(round(sizeXY(1))+1,2);
+    grid = -extent:extent;
+    z = grid+1i*grid.';
     local = z/axis(k);
-    masks{k} = abs(real(local))<width(1)/2 & abs(imag(local))<width(end)/2;
-    limit = width/2-1;
+    masks{k} = abs(real(local))<sizeXY(1)/2 & abs(imag(local))<sizeXY(end)/2;
+    limit = sizeXY/2-1;
     local = complex(max(-limit(1),min(limit(1),real(local))), ...
         max(-limit(end),min(limit(end),imag(local))));
     point = center(k)+axis(k)*local*pitch(1)/width(1);

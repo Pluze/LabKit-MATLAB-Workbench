@@ -164,6 +164,12 @@ classdef TableAssemblySpec < matlab.unittest.TestCase
             testCase.assertSize(found,[4 3]);
             testCase.verifyLessThan(norm(found(4,1:2)-180.5),1);
             testCase.verifyEqual(scale(4),1,AbsTol=.03);
+            % The same apparent square abuts a housing edge. Its outer
+            % ring can no longer supply four independent background sides.
+            radius = max(abs(x-180.5),abs(y-180.5));
+            sheet.housing = sheet.housing | (radius>28 & radius<39 & y<163);
+            found = jigsaw_auto.geometry.opticalFrame(image,sheet,geometry,54);
+            testCase.verifySize(found,[3 3]);
         end
 
         function fitsThePictureWhenASilhouetteLosesACorner(testCase)

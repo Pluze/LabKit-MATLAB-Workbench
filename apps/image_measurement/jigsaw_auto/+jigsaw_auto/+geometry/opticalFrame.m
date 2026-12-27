@@ -309,7 +309,10 @@ end
 [u,v] = meshgrid(-.4:.05:.4);
 [x,y] = meshgrid([flank -flank],[.55 .6 .65]);
 rim = [x(:).' -y(:).' -x(:).' y(:).';y(:).' x(:).' -y(:).' -x(:).'];
-if mean(occupied(mask,frame*rim+center))>=.5
+% If a full side's worth of the reference ring belongs to other
+% pieces, their edges can supply the missing shoulders on bare wood.
+oneSide = 1/4;
+if mean(occupied(mask,frame*rim+center))>=oneSide
     fraction = 0;
     return
 end

@@ -1,4 +1,4 @@
-function [slope,shear,first,weight] = areaPlane(areas,center,span,compact)
+function [slope,shear,weight] = areaPlane(areas,center,span,compact)
 % A plane projectivity has an inverse-cube Jacobian. At common area
 % the cube roots of apparent areas are affine in the sensor coordinates.
 area = areas.^(1/3);
@@ -14,7 +14,6 @@ else
     passes = 7;
 end
 slope = 0;
-first = 0;
 for pass=1:passes
     midXY = sum(weight.*xy,1)/sum(weight);
     midArea = sum(weight.*area)/sum(weight);
@@ -30,9 +29,6 @@ for pass=1:passes
     % Uncalibrated corner and area estimates share the supported tilt range.
     if abs(slope)*span>tan(40*pi/180) || abs(slope)*span<tan(2*pi/180)
         slope = 0;
-    end
-    if pass==1
-        first = slope;
     end
     residual = (design*gradient+midArea-area)/median(area);
     weight = compact./(1+(12*residual).^2).^2;

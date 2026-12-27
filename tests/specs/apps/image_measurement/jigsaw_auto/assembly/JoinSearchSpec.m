@@ -126,32 +126,32 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(jigsaw_auto.assembly.seamSupport(ramp,ones(20)),0);
         end
 
-        function assemblesFlatFacesWithoutTabOrGridHints(testCase)
-            % Six rotated photographs of a continuous two-dimensional color
-            % ramp. Only the evaluator knows their positions and poses.
-            pitch = 36;
-            [x,y] = meshgrid(1:3*pitch,1:2*pitch);
-            art = cat(3,x/(3*pitch),y/(2*pitch),.5+.3*sin((x+y)/13));
-            order = [4 2 6 1 5 3];
-            turns = [1 3 0 2 1 0];
-            cuts.frame = [150 210];
-            cuts.photo = .9*ones([cuts.frame 3]);
-            cuts.masks = repmat({true(pitch)},1,6);
-            cuts.images = cell(1,6);
-            centers = zeros(1,6);
-            for k=1:6
-                [row,col] = ind2sub([2 3],order(k));
-                tile = art((row-1)*pitch+(1:pitch),(col-1)*pitch+(1:pitch),:);
-                cuts.images{k} = rot90(tile,turns(k));
-                centers(k) = pitch*complex(col,row);
-                cuts.origins(k,:) = [1 15+70*mod(k-1,3) 15+70*floor((k-1)/3)];
-                rows = cuts.origins(k,3)+(0:pitch-1);
-                cols = cuts.origins(k,2)+(0:pitch-1);
-                cuts.photo(rows,cols,:) = cuts.images{k};
-            end
+        function sharesCutPositionsWhenFaceSizesDiffer(testCase)
+            [cuts,key] = cutGrid([29 52 39],[48 27]);
+            % Two segmented sides stop three pixels inside the print.
+            % The original photograph still records the cut locations.
+            cuts.masks{2}(:,end-2:end) = false;
+            cuts.masks{5}(1:3,:) = false;
             result = jigsaw_auto.assembly.rectanglePlane(cuts);
             testCase.assertNotEmpty(result);
-            key = struct('pitch',pitch,'centers',centers,'rotation',1i.^turns);
+            grade = jigsaw_auto.assembly.gradeFragments(result,key);
+            testCase.verifyTrue(grade.exact);
+            % A tenth of a pixel distinguishes fitting the edges from
+            % propagating the three-pixel mask error into the next cell.
+            testCase.verifyLessThan(grade.pixelRMSE,.1);
+            testCase.verifySize(result.labels,[75 120]);
+            testCase.verifyTrue(all(result.labels(:)>0));
+            fixed = result.pairs(1,:);
+            locked = jigsaw_auto.assembly.reconsider(result,[],fixed);
+            testCase.verifyTrue(ismember(fixed,locked.pairs,'rows'));
+            testCase.verifyEqual(locked.labels,result.labels);
+        end
+
+        function assemblesFlatFacesWithoutTabOrGridHints(testCase)
+            pitch = 36;
+            [cuts,key] = cutGrid([36 36 36],[36 36]);
+            result = jigsaw_auto.assembly.rectanglePlane(cuts);
+            testCase.assertNotEmpty(result);
             grade = jigsaw_auto.assembly.gradeFragments(result,key);
             testCase.verifyTrue(grade.exact);
             testCase.verifyLessThan(grade.pixelRMSE,.1);
@@ -1179,4 +1179,32 @@ classdef JoinSearchSpec < matlab.unittest.TestCase
             testCase.verifyEqual(revised.blocked,sort(r.pairs(1,:)));
         end
     end
+end
+
+function [cuts,key] = cutGrid(widths,heights)
+% A continuous print with two rows and three columns. Only the
+% evaluator sees the order, turn and distance between successive cuts.
+xcut = [0 cumsum(widths)];
+ycut = [0 cumsum(heights)];
+[x,y] = meshgrid(1:xcut(end),1:ycut(end));
+art = cat(3,x/xcut(end),y/ycut(end),.5+.3*sin((x+y)/13));
+order = [4 2 6 1 5 3];
+turns = [1 3 0 2 1 0];
+cuts.frame = [150 210];
+cuts.photo = .9*ones([cuts.frame 3]);
+centers = zeros(1,6);
+for k=1:6
+    [row,col] = ind2sub([2 3],order(k));
+    columns = xcut(col)+(1:widths(col));
+    rows = ycut(row)+(1:heights(row));
+    tile = rot90(art(rows,columns,:),turns(k));
+    cuts.images{k} = tile;
+    cuts.masks{k} = true(size(tile,[1 2]));
+    centers(k) = complex(mean(columns),mean(rows));
+    left = 15+70*mod(k-1,3);
+    top = 15+70*floor((k-1)/3);
+    cuts.origins(k,:) = [1 left top];
+    cuts.photo(top+(0:size(tile,1)-1),left+(0:size(tile,2)-1),:) = tile;
+end
+key = struct('pitch',median([widths heights]),'centers',centers,'rotation',1i.^turns);
 end

@@ -66,7 +66,7 @@ center = center.*polarity;
 lateral = (center-center.')*pitch;
 width = 2*pitch*(sizeFeatures(:,1)-sizeFeatures(:,1).');
 height = pitch*(sizeFeatures(:,2)-sizeFeatures(:,2).')/1.5;
-shape = log1p(lateral.^2+.5*(width.^2+height.^2));
+displacement = lateral.^2+.5*(width.^2+height.^2);
 texture = jigsaw_auto.matching.printContinuity(images,masks,observedProfile,mid,span);
 % With no raw camera image (the cut-tile example), the silhouette
 % is exact. A photographed socket filled in by segmentation should
@@ -89,10 +89,28 @@ rimCost = 3;
 directionGain = 4;
 contourWeight = .4;
 breaks = abs(flat(next)-flat(previous).');
-raw = texture+contourWeight*shape+polarityCost*(polarity==polarity.')+ ...
+raw = texture+polarityCost*(polarity==polarity.')+ ...
     rimCost*(flat+flat.')-directionGain*agreement;
 same = ceil(id/4)==ceil(id.'/4);
 raw(same) = inf;
+% Estimate the scale before pricing displacement. A pair must win from
+% both directions on print, polarity and optical evidence alone.
+variance = 1;
+if ~isempty(observation)
+    eligible = raw;
+    eligible(flat>.5,:) = inf;
+    eligible(:,flat>.5) = inf;
+    [best,peer] = min(eligible,[],2);
+    mutual = find(isfinite(best) & peer(peer)==id);
+    if ~isempty(mutual)
+        % Two independently localized edges each contribute at least
+        % half a pixel of uncertainty, even in a very clean photograph.
+        minimumVariance = 2*.5^2;
+        errors = displacement(mutual+sides*(peer(mutual)-1));
+        variance = max(minimumVariance,median(errors));
+    end
+end
+raw = raw+contourWeight*log1p(displacement/variance);
 % Price an observed contact against exposing both sides. A single
 % false nearest neighbor cannot determine the scale.
 rank = jigsaw_auto.matching.mateCount(sides);

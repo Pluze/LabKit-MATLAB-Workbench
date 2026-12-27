@@ -11,7 +11,7 @@ curved = isfield(faces,'shapeCost');
 % horizontal frame, then the lowest corner ID as a stable display origin.
 corners = [board(1,1) board(1,end) board(end,end) board(end,1)];
 [height,width] = dimensions(faces.width,board);
-span = [height width].*size(board);
+span = [height(end) width(end)];
 if span(1)>span(2)
     corners([1 3]) = inf;
 elseif span(1)<span(2)
@@ -46,7 +46,12 @@ for k=1:n
 end
 [i,j] = find(piece<piece.' & isfinite(faces.matrix));
 spin = -normal(i)./normal(j);
-step = reshape(width(1+mod(i-1,numel(width))),[],1);
+if size(width,1)>1
+    depth = reshape([width width].',[],1);
+    step = (depth(i)+depth(j))/2;
+else
+    step = reshape(width(1+mod(i-1,numel(width))),[],1);
+end
 delta = origin(piece(i))+step.*normal(i)-spin.*origin(piece(j));
 index = i+4*n*(j-1);
 cost = faces.matrix(index);
@@ -72,18 +77,19 @@ result.blocked = blocked;
 centers = zeros(1,n);
 rotation = zeros(1,n);
 [height,width] = dimensions(faces.width,board);
-offset = complex(width+1,height+1)/2;
+x = (width(1:end-1)+width(2:end)+1)/2;
+y = (height(1:end-1)+height(2:end)+1)/2;
 for k=1:n
     [row,column] = ind2sub(size(board),k);
     id = piece(board(k));
-    centers(id) = offset+complex(width*(column-1),height*(row-1));
+    centers(id) = complex(x(column),y(row));
     rotation(id) = -1i/normal(board(k));
 end
 result.centers = centers;
 result.rotation = rotation;
 result.shift = centers-origin.'.*rotation;
 result.scale = ones(1,n);
-result.sheetSize = round(size(board).*[height width]);
+result.sheetSize = round([height(end) width(end)]);
 if curved
     [result.image,result.labels] = jigsaw_auto.assembly.paintFaces(result,result.sheetSize,false);
 else
@@ -95,7 +101,7 @@ function [image,labels] = paintSquares(faces,board,origin,rotation)
 % Render each destination cell exactly once. Sampling stops one
 % pixel inside the face, avoiding the mixed table/print boundary.
 [height,width] = dimensions(faces.width,board);
-frame = round(size(board).*[height width]);
+frame = round([height(end) width(end)]);
 image = zeros([frame 3],'single');
 labels = zeros(frame,'uint32');
 for k=1:numel(board)
@@ -113,13 +119,23 @@ end
 
 function [height,width] = dimensions(dims,board)
 % The pose identifies the outward normal at the top of a cell.
-height = dims(1+mod(board(1)-1,numel(dims)));
-width = dims(1+mod(board(1),numel(dims)));
+if size(dims,1)>1
+    % Every member of a row measures its height. A single clipped
+    % fragment must not move every downstream cut in that row.
+    deep = reshape([dims dims].',[],1);
+    wide = reshape(dims(:,[2 1 2 1]).',[],1);
+    height = [0 cumsum(median(deep(board),2).')];
+    width = [0 cumsum(median(wide(board),1))];
+else
+    height = (0:size(board,1))*dims(1+mod(board(1)-1,numel(dims)));
+    width = (0:size(board,2))*dims(1+mod(board(1),numel(dims)));
+end
 end
 
 function [ids,positions] = gridPoints(index,width)
 % Use cumulative cuts, not repeated rounding of a fractional step.
-start = (index-1)*width;
-ids = round(start)+1:round(index*width);
+start = width(index);
+ids = round(start)+1:round(width(index+1));
+width = width(index+1)-start;
 positions = max(1.5,min(width-.5,ids-start))-(width+1)/2;
 end

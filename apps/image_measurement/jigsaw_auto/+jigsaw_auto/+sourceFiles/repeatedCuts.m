@@ -16,7 +16,7 @@ if size(main,1)<minimum
 end
 area = real(main(:,1));
 compact = min(1,real(main(:,5))).^4;
-[slope,shear,~,weight] = jigsaw_auto.assembly.areaPlane(area,main(:,2),span,compact);
+[slope,shear,weight] = jigsaw_auto.assembly.areaPlane(area,main(:,2),span,compact);
 inliers = weight>.3*max(weight);
 % Surface texture may produce more components than the paper. Test
 % the supported area, so a small island has only a small vote.
