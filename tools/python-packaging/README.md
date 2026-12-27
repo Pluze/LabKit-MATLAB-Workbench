@@ -813,6 +813,10 @@ Run `PYTHONPATH=. uv run --locked python coverage/verify_matrix_pages.py` for th
 | `RandStream`, `randperm`, `randi` | Explicit MT19937 seeds, full and partial permutations | Check selected indices and subsequent draws against MATLAB. |
 | `conncomp`, `dmperm` | Undirected graphs and symmetric sparsity patterns with full diagonal | Check block membership including isolated nodes. A valid permutation need not be unique. |
 
+For finite real scalar bounds, `a:d:b` and `a:b` return a double row by default, even for whole numbers. An explicit single or supported integer operand selects the row class. Non-double numeric operands must agree on the class. Integer rows require whole-number operands and bounds within the class range. A zero step or a step pointing away from the endpoint returns an empty row of that class.
+
+`find` and `ind2sub` return double indices. The third output of `find` retains the input value class. A stored one-by-one array keeps both dimensions when read with a row of indices. A numeric or logical scalar also has a first page. Page reads can repeat that page, and assignment can grow the page axis using the same class and shape rules as a larger array.
+
 The compiler links single-output `min` and `max` for numeric reductions and comparisons. With two outputs, the default reduction uses the first nonsingleton dimension and returns one-based indices for the first occurrence. The linked explicit-dimension form accepts one positive dimension, including a page or a trailing singleton. A tie returns the first matching position. An all-NaN slice returns NaN and index one. Run `PYTHONPATH=. uv run --locked python coverage/verify_reductions.py` to check matrix, vector, empty, NaN and tie cases against Base MATLAB output.
 
 `cumsum` and `cumprod` work along the first nonsingleton dimension or one positive integer dimension. They preserve shape, single or double precision and complex values. Logical inputs produce doubles. Integer arrays keep their class and saturate at each step. A dimension beyond the rank has length one. Reverse accumulation and missing-value flags are outside this subset.

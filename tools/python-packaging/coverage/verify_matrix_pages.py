@@ -11,7 +11,8 @@ from graph_runtime import graph, connected_components
 from matlab_numeric import binary_contours, eigenpairs, linear_subscripts, page_inverse, page_product, quarter_turns
 from sparse_runtime import dmperm
 from matlab_values import Cell, NumericalError, Unsupported
-from matlab_subset import assign_index, assign_index2, index, index2, right_divide, row, times
+from matlab_subset import (assign_index, assign_index2, assign_tensor, find, index, index2, index_tensor,
+                           right_divide, row, times)
 
 # Page-shaped numeric selectors preserve every index dimension, even
 # for a column source. Logical selection always gathers a column.
@@ -20,12 +21,23 @@ for source in (np.arange(1, 7).reshape(2, 3, order="F"), np.arange(1, 7)[:, None
     np.testing.assert_equal(index(source, query), query)
     np.testing.assert_equal(index(source, query > 3), [[1], [4]])
 
+for stored in (np.array([["x"]]), np.array([[5.]])):
+    assert index(stored, np.ones(1)).shape == (1, 1)
+    assert index(stored, np.ones(3)).shape == (1, 3)
+    assert index(stored, np.ones((3, 1))).shape == (3, 1)
+
 # Two subscripts select Cartesian axes, even when one selector is a
 # single stored array, an empty matrix or a matrix of repeated indices.
 # A scalar occupies exactly one row and column. Repeated selectors
 # can expand either dimension, but cannot read a second source element.
 for item in (2.5, np.float32(2), np.uint16(3), np.complex64(1 + 2j), np.bool_(True), np.array(4.)):
     twice = np.array([1, 1])
+    plane = index_tensor(item, slice(None), slice(None), 1)
+    np.testing.assert_equal(plane, np.asarray(item).reshape(1, 1))
+    repeated = index_tensor(item, 1, 1, twice)
+    np.testing.assert_equal(repeated, np.full((1, 1, 2), item))
+    pages = assign_tensor(item, plane, slice(None), slice(None), 2)
+    np.testing.assert_equal(pages, repeated)
     result = index2(item, slice(None), twice)
     assert result.dtype == np.asarray(item).dtype
     np.testing.assert_equal(result, np.full((1, 2), item))
@@ -121,7 +133,15 @@ for shape in [(135, 122), (15, 9, 122)]:
     indices = np.arange(1, np.prod(shape) + 1).reshape(-1, 1)
     actual = linear_subscripts(shape, indices, outputs=len(shape))
     for coordinate, expected in zip(actual, np.indices(shape)):
+        assert coordinate.dtype == np.float64
         np.testing.assert_array_equal(coordinate, expected.reshape(-1, 1, order="F") + 1)
+
+# Index outputs are double even when the matching values are not.
+for data in (np.array([0, 2], dtype=np.uint8), np.array([3, 2], dtype=np.float32)):
+    rows, columns, hits = find(data, outputs=3)
+    assert find(data).dtype == rows.dtype == columns.dtype == np.float64
+    assert hits.dtype == data.dtype
+    np.testing.assert_equal(np.atleast_1d(hits), data[data != 0])
 
 compact = np.array([5., 7., 9.])
 np.testing.assert_array_equal(index(compact, np.array([[3.], [1.]])), [9., 5.])
@@ -313,6 +333,10 @@ batches{4} = {9};
 a = [empty batches{:}];
 end
 """, encoding="utf-8")
+    (root / "rangeProbe.m").write_text("""function z = rangeProbe(a,d,b)
+z = a:d:b;
+end
+""", encoding="utf-8")
     (root / "columnProbe.m").write_text("""function [value,n] = columnProbe(z)
 value = cell(1,size(z,2));
 n = 0;
@@ -323,7 +347,7 @@ end
 end
 """, encoding="utf-8")
     code, _ = link([
-        "columnProbe", "repeatScalar", "reduceJoin", "cellRowProbe", "flagsProbe", "stackProbe", "logicalProbe", "tensorProbe",
+        "rangeProbe", "columnProbe", "repeatScalar", "reduceJoin", "cellRowProbe", "flagsProbe", "stackProbe", "logicalProbe", "tensorProbe",
         "sizeProbe", "joinProbe", "solveProbe", "elementProbe", "repeatProbe",
         "momentProbe", "scatterProbe", "cellPage", "clipProbe", "powerProbe",
         "angleProbe", "forwardProbe", "sampleProbe", "pageProbe", "readProbe",
@@ -331,6 +355,39 @@ end
     ], [root])
     scope = {}
     exec(code, scope)
+    intervals = scope["ENTRIES"]["rangeProbe"]
+    # Storage is observable in class(), indexed writes and MAT exports.
+    for start, step, stop, expected, dtype in (
+        (1, 1, 3, [1, 2, 3], np.float64),
+        (4, -2, 0, [4, 2, 0], np.float64),
+        (3, 1, 0, [], np.float64),
+        (0, 0, 1, [], np.float64),
+        (np.uint16(1), 0, 5, [], np.uint16),
+        (0, np.float32(.3), .9, np.array([0, .3, .59999996, .9], dtype=np.float32), np.float32),
+        (np.float32(1), .1, 1.3, np.array([1, 1.1, 1.2, 1.3], dtype=np.float32), np.float32),
+        (1, np.float32(.5), 2, [1, 1.5, 2], np.float32),
+        (np.array([[1]], dtype=np.float32), 1, 3, [1, 2, 3], np.float32),
+        (np.uint8(3), -1, 0, [3, 2, 1, 0], np.uint8),
+        (np.uint8(3), 1, 0, [], np.uint8),
+        (1, 1, np.uint16(2), [1, 2], np.uint16),
+        (np.uint8(250), 1, 255, [250, 251, 252, 253, 254, 255], np.uint8),
+    ):
+        result = intervals(start, step, stop)
+        assert result.dtype == dtype, (start, step, stop, result.dtype)
+        np.testing.assert_equal(result, expected)
+    for args, reason in (
+        ((np.uint8(1), 1, np.int16(3)), "mixedNonDoubleOperands"),
+        ((np.uint8(1), .5, 2), "scalarDoubleMustBeIntegerValued"),
+        ((np.uint8(250), 1, 257), "OutOfRange"),
+    ):
+        try:
+            intervals(*args)
+        except NumericalError as error:
+            assert error.identifier == "MATLAB:colon:" + reason
+        else:
+            raise AssertionError(args)
+    print("PASS translated scalar ranges retain double, single and integer storage and diagnostics")
+
     columns = scope["ENTRIES"]["columnProbe"]
     for dtype in (np.complex64, np.complex128):
         matrix = np.array([[2j, 1-2j, -4], [-1, 4j, 8+3j]], dtype=dtype)

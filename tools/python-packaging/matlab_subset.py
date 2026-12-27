@@ -4305,6 +4305,8 @@ def index(value, key, *, outputs=1):
         result = data[subscript(data, key)]
         if isinstance(result, np.ndarray) and np.asarray(key).dtype.kind == "b":
             return result.reshape((1, 1) if result.size else (0, 0))
+        if value.ndim >= 2 and isinstance(result, np.ndarray) and result.ndim == 1:
+            return result.reshape(1, -1)
         return Text(result) if isinstance(result, np.str_) else result
     if isinstance(value, np.ndarray) and value.ndim >= 2:
         selected = index(flatten(value), flatten(key) if np.ndim(key) else key)
@@ -4526,27 +4528,45 @@ def assign_index(value, key, replacement):
 
 
 def colon(first, last, stride=1):
-    first, last, stride = (value.item() if isinstance(value, np.ndarray) and value.size == 1 else value
-                           for value in (first, last, stride))
-    values = (first, last, stride)
-    if any(not isinstance(value, Real) or not np.isfinite(value) for value in values):
+    # MATLAB numeric literals and dimensions are doubles, even when
+    # represented by Python ints. A typed scalar bound or step selects
+    # the class of the entire row, including a zero-length interval.
+    values = tuple(v.flat[0] if isinstance(v, np.ndarray) and v.size == 1 else v
+                   for v in (first, last, stride))
+    if any(not isinstance(v, Real) or not np.isfinite(v) for v in values):
         raise Unsupported("Range bounds and step must be finite real scalars")
+    typed = {v.dtype for v in values if isinstance(v, np.generic)
+             and v.dtype in NUMERIC_DTYPES.values() and v.dtype != np.float64}
+    if len(typed) > 1:
+        raise NumericalError("Range operands must share one non-double class.",
+                             identifier="MATLAB:colon:mixedNonDoubleOperands")
+    dtype = next(iter(typed), np.dtype(float))
+    first, last, stride = (v.item() if isinstance(v, np.generic) else v for v in values)
+    integral = all(int(v) == v for v in (first, last, stride))
+    if dtype.kind in "iu":
+        if not integral:
+            raise NumericalError("Integer ranges require whole numbers.",
+                                 identifier="MATLAB:colon:scalarDoubleMustBeIntegerValued")
+        limits = np.iinfo(dtype)
+        if min(first, last) < limits.min or max(first, last) > limits.max:
+            raise NumericalError("Range bounds exceed the integer class.", identifier="MATLAB:colon:OutOfRange")
     if stride == 0:
-        raise NumericalError("Range step may not be zero")
-    if all(int(value) == value for value in values):
-        return np.arange(int(first), int(last) + (1 if stride > 0 else -1), int(stride))
+        return np.empty(0, dtype=dtype)
+    if integral:
+        stop = int(last) + (1 if stride > 0 else -1)
+        return np.arange(int(first), stop, int(stride), dtype=dtype)
     quotient = (last - first) / stride
     if quotient < 0:
-        return np.empty(0)
+        return np.empty(0, dtype=dtype)
     closest = round(quotient)
     candidate = first + closest * stride
-    tolerance = 2 * np.spacing(max(abs(first), abs(last)))
+    tolerance = 2 * np.spacing(dtype.type(max(abs(first), abs(last))))
     reaches_end = closest > 0 and abs(candidate - last) <= tolerance
     steps = closest if reaches_end else int(np.floor(quotient))
     end = last if reaches_end else first + steps * stride
     offsets = np.arange(steps + 1)
     return np.where(2 * offsets <= steps, first + offsets * stride,
-                    end - (steps - offsets) * stride)
+                    end - (steps - offsets) * stride).astype(dtype, copy=False)
 
 
 def concatenate_dimension(dimension, *values):
@@ -5607,6 +5627,8 @@ def tensor_indices(shape, *keys):
 
 
 def tensor_view(value, count):
+    if isinstance(value, (Real, complex, np.complexfloating, np.bool_)):
+        value = np.asarray(float(value) if type(value) is int else value)
     if not isinstance(value, np.ndarray) or value.dtype.kind not in "bifuc":
         raise Unsupported("Tensor indexing requires a numeric or logical array")
     shape = matlab_shape(value)
@@ -5640,7 +5662,7 @@ def assign_tensor(value, replacement, *indices):
     keys = tensor_indices(tensor.shape, *indices)
     shape = tuple(key.size for key in keys)
     data = np.asarray(replacement)
-    if value.dtype.kind in "biu" and data.dtype != value.dtype:
+    if tensor.dtype.kind in "biu" and data.dtype != tensor.dtype:
         raise Unsupported("Assignment into integer or logical tensors requires matching classes")
     selected_shape = tuple(extent for extent in shape if extent != 1)
     replacement_shape = tuple(extent for extent in data.shape if extent != 1)
@@ -5649,7 +5671,7 @@ def assign_tensor(value, replacement, *indices):
     dtype, data = indexed_values(tensor, data)
     updated = tensor.astype(dtype, copy=True)
     updated[keys] = data.reshape(shape, order="F") if data.size != 1 else data.item()
-    return updated.reshape(value.shape, order="F")
+    return updated.reshape(np.shape(value) or (1, 1), order="F")
 
 
 def grow_matrix(value, row, column, replacement):
@@ -7169,9 +7191,11 @@ def find(values, count=None, direction="first", *, outputs=1):
             indices = indices[-limit:]
         else:
             raise Unsupported("find direction must be first or last")
+    # MATLAB positions are doubles. Keep integer offsets until the
+    # optional third result has gathered the original typed values.
     def orient(selected):
         if selected.size == 1:
-            return selected.item()
+            return selected[0]
         if data.ndim == 1:
             return selected
         if not selected.size and data.shape in ((), (1, 1), (0, 0)):
@@ -7181,13 +7205,13 @@ def find(values, count=None, direction="first", *, outputs=1):
         return selected.reshape(-1, 1)
 
     if outputs == 1:
-        return orient(indices)
+        return orient(indices.astype(float))
     height = matlab_shape(data)[0]
     rows, columns = np.empty(0, dtype=np.intp), np.empty(0, dtype=np.intp)
     if indices.size:
         columns, rows = np.divmod(indices - 1, height)
         columns, rows = columns + 1, rows + 1
-    result = (orient(rows), orient(columns))
+    result = (orient(rows.astype(float)), orient(columns.astype(float)))
     return (*result, orient(data.ravel(order="F")[indices - 1])) if outputs == 3 else result
 
 

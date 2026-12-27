@@ -738,7 +738,7 @@ def linear_subscripts(shape, indices, *, outputs):
     coordinates = []
     for size in sizes:
         remaining, offset = np.divmod(remaining, size)
-        coordinates.append(offset + 1)
+        coordinates.append(offset.astype(float) + 1)
     return tuple(coordinates)
 
 
