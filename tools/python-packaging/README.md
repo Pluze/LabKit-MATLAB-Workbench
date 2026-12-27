@@ -1117,7 +1117,7 @@ The compiler also links normalized floating-point RGB/HSV conversion,
 numeric tensor reshape/repetition, floating-point page assignment and the
 observed scalar integer saturation behavior. The original DIC reference
 enhancement is checked by `coverage/verify_image_enhancement.py`.
-Two-subscript reads and existing-element assignments on dense numeric or logical tensors fold trailing dimensions into the second subscript in column-major order. In this form, `end` in the final position uses the folded extent. Complex arrays can pass through translated function arguments, including FFT spectra stored in a scalar struct.
+A numeric or logical scalar has one row and one column. For example, `x(:,[1 end])` reads a two-element row of the same class as `x`. Two-subscript reads and existing-element assignments on dense numeric or logical tensors fold trailing dimensions into the second subscript in column-major order. In this form, `end` in the final position uses the folded extent. Complex arrays can pass through translated function arguments, including FFT spectra stored in a scalar struct.
 
 Run `PYTHONPATH=. uv run --locked python coverage/verify_reductions.py` to check cumulative sums, cumulative products, integer saturation and `prod` over explicit dimensions, the default dimension and all elements, including NaN omission. This probe also checks column accumulation with `@min` or `@max`, where empty groups retain zero and occupied groups start from their own values. Run `coverage/verify_struct_index.py` in the same environment for field assignment into empty numeric, logical and cell arrays and indexed structure growth.
 

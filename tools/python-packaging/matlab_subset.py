@@ -5581,7 +5581,13 @@ def index2(value, row, column):
         if result.size == 1 and isinstance(row, Real) and isinstance(column, Real):
             return result[0, 0]
         return result
-    if isinstance(value, np.ndarray) and value.ndim == 1:
+    # Repeated row and column subscripts also apply to scalars. Use
+    # the usual Cartesian selector so logical masks and bounds agree.
+    if isinstance(value, (Real, complex, np.complexfloating, np.bool_)):
+        value = np.asarray(value).reshape(1, 1)
+    elif isinstance(value, np.ndarray) and value.ndim == 0 and value.dtype.kind in "bifuc":
+        value = value.reshape(1, 1)
+    elif isinstance(value, np.ndarray) and value.ndim == 1:
         value = value[:, None] if isinstance(value, TableColumn) else value[None, :]
     rows, columns = matrix_indices(value, row, column)
     result = value[rows, columns]

@@ -22,6 +22,22 @@ for source in (np.arange(1, 7).reshape(2, 3, order="F"), np.arange(1, 7)[:, None
 
 # Two subscripts select Cartesian axes, even when one selector is a
 # single stored array, an empty matrix or a matrix of repeated indices.
+# A scalar occupies exactly one row and column. Repeated selectors
+# can expand either dimension, but cannot read a second source element.
+for item in (2.5, np.float32(2), np.uint16(3), np.complex64(1 + 2j), np.bool_(True), np.array(4.)):
+    twice = np.array([1, 1])
+    result = index2(item, slice(None), twice)
+    assert result.dtype == np.asarray(item).dtype
+    np.testing.assert_equal(result, np.full((1, 2), item))
+    np.testing.assert_equal(index2(item, twice, twice), np.full((2, 2), item))
+    assert index2(item, False, twice).shape == (0, 2)
+    try:
+        index2(item, 1, 2)
+    except NumericalError as exc:
+        assert exc.identifier == "MATLAB:badsubscript"
+    else:
+        raise AssertionError("a scalar has no second column")
+
 fixture = np.arange(1., 7.).reshape(3, 2)
 np.testing.assert_array_equal(index2(fixture, np.array(2.), np.arange(1, 3)), [[3, 4]])
 assert index2(fixture, np.empty((0, 0)), np.arange(1, 3)).shape == (0, 2)
